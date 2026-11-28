@@ -51,6 +51,7 @@ import {
   normalizeSdkworkAuthThirdPartyLoginErrorMessage,
   readSdkworkIdentityErrorMessage,
   resolveSdkworkAuthOAuthProviders,
+  resolveSdkworkAuthRequiredLoginScope,
   type SdkworkAuthRuntimeConfig,
 } from "../auth-config.ts";
 import {
@@ -107,6 +108,14 @@ function SdkworkAuthOAuthCallbackPageContent({
 }: SdkworkAuthOAuthCallbackPageContentProps) {
   const { copy } = useSdkworkAuthIntl();
   const resolvedAppearance = resolveSdkworkAuthAppearance(appearance);
+  const requiredLoginScope = resolveSdkworkAuthRequiredLoginScope(runtimeConfig?.requiredLoginScope);
+  const organizationSelectionCopy = requiredLoginScope === "ORGANIZATION"
+    ? {
+        ...copy.organizationSelection,
+        description: copy.organizationSelection.organizationDescription,
+        title: copy.organizationSelection.organizationTitle,
+      }
+    : copy.organizationSelection;
   const controllerOptions = useMemo<CreateSdkworkAuthControllerOptions>(() => ({}), []);
   const controller = useSdkworkAuthController(providedController, controllerOptions);
   const authState = useSdkworkAuthControllerState(controller);
@@ -158,7 +167,9 @@ function SdkworkAuthOAuthCallbackPageContent({
     } catch (error) {
       setSelectedOrganizationId("");
       setOrganizationSelectionErrorMessage(
-        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed),
+        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+          organizationLoginRequired: copy.service.organizationLoginRequired,
+        }),
       );
     }
   };
@@ -181,7 +192,9 @@ function SdkworkAuthOAuthCallbackPageContent({
     } catch (error) {
       setSelectingPersonalLogin(false);
       setOrganizationSelectionErrorMessage(
-        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed),
+        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+          organizationLoginRequired: copy.service.organizationLoginRequired,
+        }),
       );
     }
   };
@@ -388,7 +401,7 @@ function SdkworkAuthOAuthCallbackPageContent({
       {organizationSelectionChallenge ? (
         <SdkworkOrganizationSelectionDialog
           challenge={organizationSelectionChallenge}
-          copy={copy.organizationSelection}
+          copy={organizationSelectionCopy}
           errorMessage={organizationSelectionErrorMessage}
           onCancel={() => {
             if (selectedOrganizationId || selectingPersonalLogin) {
@@ -400,7 +413,8 @@ function SdkworkAuthOAuthCallbackPageContent({
           }}
           onSelectOrganization={handleSelectOrganization}
           onSelectPersonal={
-            organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+            requiredLoginScope !== "ORGANIZATION"
+              && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
               ? handleSelectPersonalLogin
               : undefined
           }

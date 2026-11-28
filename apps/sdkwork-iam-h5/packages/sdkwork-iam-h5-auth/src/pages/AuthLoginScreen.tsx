@@ -123,11 +123,11 @@ export function SdkworkIamH5AuthLoginScreen({
   const registerVerificationRequired = mode === "register"
     && registerChannel !== undefined
     && registerChannel !== "username"
-    && Boolean(
+    && (verificationPolicy === undefined || (
       registerChannel === "email"
-        ? verificationPolicy?.emailRegistrationVerificationRequired
-        : verificationPolicy?.phoneRegistrationVerificationRequired,
-    );
+        ? verificationPolicy.emailRegistrationVerificationRequired
+        : verificationPolicy.phoneRegistrationVerificationRequired
+    ));
   const codeLoginChannelEnabled = loginMethods === undefined
     || loginMethods.includes(account.includes("@") ? "emailCode" : "phoneCode");
   const recoveryChannelEnabled = recoveryMethods === undefined
@@ -597,7 +597,10 @@ function resolveH5RegisterChannel(
 ): "username" | "email" | "phone" | undefined {
   const value = account.trim();
   if (!value) {
-    return undefined;
+    if (methods === undefined || methods.includes("phone")) {
+      return "phone";
+    }
+    return methods.includes("email") ? "email" : undefined;
   }
   if (methods === undefined) {
     return value.includes("@") ? "email" : "phone";

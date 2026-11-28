@@ -1,10 +1,11 @@
 import { isBlank, isSdkWorkSuccessCode, trim } from "@sdkwork/utils";
-import { createIamAppContext, type IamAppContext, extractSdkWorkTreeNodes, resolveSdkWorkListQuery } from "@sdkwork/iam-contracts";
+import { assertIamSessionLoginScope, createIamAppContext, type IamAppContext, type IamLoginScope, extractSdkWorkTreeNodes, resolveSdkWorkListQuery } from "@sdkwork/iam-contracts";
 import {
   buildTenantCurrentSessionUpdateBody,
   isIamLoginContextSelectionChallenge,
+  type IamLoginContextSelectionChallenge,
 } from "@sdkwork/iam-contracts";
-import type { IamAppSdkClient, IamBackendIamResourceClient, IamBackendSdkClient, IamSdkResourceClient } from "@sdkwork/iam-sdk-ports";
+import type { IamAppSdkClient, IamBackendIamResourceClient, IamBackendSdkClient, IamMessagingClient, IamSdkResourceClient } from "@sdkwork/iam-sdk-ports";
 import { createIamBackendOauthService, type IamBackendOauthService } from "./iam-backend-oauth-service.ts";
 
 export type { IamBackendOauthService } from "./iam-backend-oauth-service.ts";
@@ -41,6 +42,7 @@ export interface IamSession {
 }
 
 export type { IamLoginContextSelectionChallenge } from "@sdkwork/iam-contracts";
+export type IamSessionResult = IamSession | IamLoginContextSelectionChallenge;
 export {
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
@@ -111,9 +113,12 @@ export interface CreateSdkworkIamServiceInput {
   appbaseBackendClient?: IamBackendSdkClient;
   clearSession?: () => Promise<unknown> | unknown;
   commitSession?: (session: IamSession, options?: IamSessionCommitOptions) => Promise<unknown> | unknown;
+  messagingClient?: IamMessagingClient;
+  requiredLoginScope?: IamLoginScope;
 }
 
 export interface SdkworkIamService {
+  messaging?: IamMessagingClient;
   auth: {
     passwordResetRequests: {
       create(body: Record<string, unknown>): Promise<unknown>;
@@ -125,15 +130,15 @@ export interface SdkworkIamService {
       create(body: Record<string, unknown>): Promise<unknown>;
     };
     registrations: {
-      create(body: IamCreateRegistrationInput): Promise<IamSession>;
+      create(body: IamCreateRegistrationInput): Promise<IamSessionResult>;
     };
     sessions: {
-      create(body: IamCreateSessionInput): Promise<IamSession>;
+      create(body: IamCreateSessionInput): Promise<IamSessionResult>;
       loginContextSelection: {
-        create(body: Record<string, unknown>): Promise<IamSession>;
+        create(body: Record<string, unknown>): Promise<IamSessionResult>;
       };
       organizationSelection: {
-        create(body: Record<string, unknown>): Promise<IamSession>;
+        create(body: Record<string, unknown>): Promise<IamSessionResult>;
       };
       current: {
         delete(): Promise<void>;
@@ -192,7 +197,7 @@ export interface SdkworkIamService {
       };
     };
     sessions: {
-      create(body: Record<string, unknown>): Promise<IamSession>;
+      create(body: Record<string, unknown>): Promise<IamSessionResult>;
     };
     accountLinks: {
       delete(accountLinkId: string): Promise<unknown>;
@@ -427,6 +432,7 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
   const appIam = input.appbaseAppClient.iam;
 
   return {
+    ...(input.messagingClient ? { messaging: input.messagingClient } : {}),
     auth: {
       passwordResetRequests: {
         create: (body) => callRaw(input.appbaseAppClient.auth?.passwordResetRequests, "create", "appbaseAppClient.auth.passwordResetRequests.create", body),
@@ -870,6 +876,7 @@ async function handleSession(
   options?: IamSessionCommitOptions,
 ): Promise<IamSession> {
   const session = toSession(unwrap<RemoteSession>(value, "iam.session"));
+  assertIamSessionLoginScope(session.context, input.requiredLoginScope);
   if (options) {
     await input.commitSession?.(session, options);
   } else {
@@ -882,16 +889,16 @@ async function handleAuthSession(
   value: unknown,
   input: CreateSdkworkIamServiceInput,
   options?: IamSessionCommitOptions,
-): Promise<IamSession> {
+): Promise<IamSessionResult> {
   const payload = unwrap<RemoteSession>(value, "iam.session");
   if (isAuthSelectionChallenge(payload)) {
-    return payload as IamSession;
+    return payload;
   }
 
   return handleSession(value, input, options);
 }
 
-function isAuthSelectionChallenge(value: unknown): value is RemoteSession {
+function isAuthSelectionChallenge(value: unknown): value is IamLoginContextSelectionChallenge {
   return isIamLoginContextSelectionChallenge(value);
 }
 

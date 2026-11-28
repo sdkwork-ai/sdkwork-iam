@@ -1553,11 +1553,8 @@ ${routes.map((route) => `        '${route.screen}',`).join('\n')}
             `${BANNER_COMMENT}
 /** Locale fragment: domain \`iam\`, capability \`${cap}\`, package \`${entry.name}\`. */
 export const ${symbolBase}Messages = {
-${routes
-  .map(
-    (route) =>
-      `  '${route.titleKey}': '${localeDir === 'zh-CN' ? zhTitle(route) : enTitle(route)}',`,
-  )
+${Object.entries(localeMessagesForPackage(surface, entry, routes, localeDir))
+  .map(([key, value]) => `  '${key}': '${value}',`)
   .join('\n')}
 } as const;
 
@@ -1856,6 +1853,50 @@ function rootEnvFile(surface, profileId, repoRoot, appRoot) {
       .map((key) => `${key}=${entries[key]}`),
     '',
   ].join('\n');
+}
+
+function localeMessagesForPackage(surface, entry, routes, localeDir) {
+  const messages = Object.fromEntries(routes.map((route) => [
+    route.titleKey,
+    localeDir === 'zh-CN' ? zhTitle(route) : enTitle(route),
+  ]));
+  if (surface.key !== 'mp' || entry.surface !== 'app' || entry.capability !== 'user-center') {
+    return messages;
+  }
+  const meMessages = localeDir === 'zh-CN' ? {
+    'iam.userCenter.me.title': '我的',
+    'iam.userCenter.me.state.loading': '加载中…',
+    'iam.userCenter.me.state.loadError': '个人资料加载失败。',
+    'iam.userCenter.me.state.retry': '重试',
+    'iam.userCenter.me.section.account': '账号',
+    'iam.userCenter.me.section.bindings': '绑定管理',
+    'iam.userCenter.me.menu.profile': '个人资料',
+    'iam.userCenter.me.menu.password': '修改密码',
+    'iam.userCenter.me.menu.emailBindings': '邮箱',
+    'iam.userCenter.me.menu.phoneBindings': '手机号',
+    'iam.userCenter.me.menu.thirdPartyAccounts': '第三方账号',
+    'iam.userCenter.me.actions.signOut': '退出登录',
+    'iam.userCenter.me.context.tenant': '租户',
+    'iam.userCenter.me.context.organization': '组织',
+    'iam.userCenter.me.context.authLevel': '认证等级',
+  } : {
+    'iam.userCenter.me.title': 'Me',
+    'iam.userCenter.me.state.loading': 'Loading…',
+    'iam.userCenter.me.state.loadError': 'Could not load your profile.',
+    'iam.userCenter.me.state.retry': 'Retry',
+    'iam.userCenter.me.section.account': 'Account',
+    'iam.userCenter.me.section.bindings': 'Bindings',
+    'iam.userCenter.me.menu.profile': 'Profile',
+    'iam.userCenter.me.menu.password': 'Change password',
+    'iam.userCenter.me.menu.emailBindings': 'Email',
+    'iam.userCenter.me.menu.phoneBindings': 'Phone',
+    'iam.userCenter.me.menu.thirdPartyAccounts': 'Connected accounts',
+    'iam.userCenter.me.actions.signOut': 'Sign out',
+    'iam.userCenter.me.context.tenant': 'Tenant',
+    'iam.userCenter.me.context.organization': 'Organization',
+    'iam.userCenter.me.context.authLevel': 'Auth level',
+  };
+  return { ...messages, ...meMessages };
 }
 
 function zhTitle(route) {  const map = {

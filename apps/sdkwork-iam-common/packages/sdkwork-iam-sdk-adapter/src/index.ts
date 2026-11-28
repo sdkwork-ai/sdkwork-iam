@@ -73,6 +73,7 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
   const oauthProviders = toRecord(oauth.providers);
   const oauthAuthorizationUrls = toRecord(oauth.authorizationUrls);
   const oauthScanLoginModes = toRecord(oauth.scanLoginModes);
+  const oauthLoginFollowQr = toRecord(oauth.loginFollowQr);
   const oauthDeviceAuthorizations = toRecord(oauth.deviceAuthorizations);
   const oauthDeviceAuthorizationScans = toRecord(oauthDeviceAuthorizations.scans);
   const oauthDeviceAuthorizationPasswordCompletions = toRecord(oauthDeviceAuthorizations.passwordCompletions);
@@ -224,6 +225,13 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
       },
       scanLoginModes: {
         list: standardResourceMethod(oauthScanLoginModes, "list", "appbaseApp.oauth.scanLoginModes.list"),
+      },
+      loginFollowQr: {
+        retrieve: standardResourceMethod(
+          oauthLoginFollowQr,
+          "retrieve",
+          "appbaseApp.oauth.loginFollowQr.retrieve",
+        ),
       },
       authorizations: {
         completions: {

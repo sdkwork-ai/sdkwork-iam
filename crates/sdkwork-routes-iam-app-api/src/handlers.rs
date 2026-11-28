@@ -5897,10 +5897,12 @@ async fn active_organization_memberships_for_user(
 ) -> Result<Vec<LocalOrganizationMembership>, sqlx::Error> {
     let row_limit = sdkwork_iam_bootstrap::IAM_ACTIVE_ORGANIZATION_MEMBERSHIP_ROW_LIMIT + 1;
     let rows = sqlx::query(
-        "SELECT id, tenant_id, organization_id, user_id, membership_kind, is_primary, status \
-         FROM iam_organization_membership \
-         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active' \
-         ORDER BY is_primary DESC, organization_id, id \
+        "SELECT m.id, m.tenant_id, m.organization_id, m.user_id, m.membership_kind, m.is_primary, m.status \
+         FROM iam_organization_membership m \
+         JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
+         WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
+           AND o.status = 'active' AND o.verification_status = 'verified' \
+         ORDER BY m.is_primary DESC, m.organization_id, m.id \
          LIMIT $3",
     )
     .bind(tenant_id)
@@ -5976,9 +5978,11 @@ async fn has_active_organization_membership(
     user_id: &str,
 ) -> bool {
     sqlx::query(
-        "SELECT 1 FROM iam_organization_membership \
-         WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 \
-           AND status = 'active' \
+        "SELECT 1 FROM iam_organization_membership m \
+         JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
+         WHERE m.tenant_id = $1 AND m.organization_id = $2 AND m.user_id = $3 \
+           AND m.status = 'active' AND o.status = 'active' \
+           AND o.verification_status = 'verified' \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -6111,6 +6115,7 @@ async fn organizations_by_ids(
                 verification_status, status, {} \
          FROM iam_organization \
          WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active' \
+           AND verification_status = 'verified' \
          ORDER BY name, id",
         crate::directory::ORGANIZATION_PROFILE_COLUMNS
     )))
@@ -6136,6 +6141,7 @@ async fn load_organization(
                 verification_status, status, {} \
          FROM iam_organization \
          WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
+           AND verification_status = 'verified' \
          LIMIT 1",
         crate::directory::ORGANIZATION_PROFILE_COLUMNS
     )))

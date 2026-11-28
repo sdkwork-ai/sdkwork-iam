@@ -17,7 +17,10 @@ export interface CreateSdkworkAppbasePcAuthSessionBridgeOptions<
   TSession extends SdkworkAppbasePcAuthSessionBridgeSession = SdkworkAppbasePcAuthSessionBridgeSession,
 > {
   clearSession(): MaybePromise<void>;
-  commitSession(session: SdkworkAppbasePcAuthSessionBridgeSession): MaybePromise<TSession | void>;
+  commitSession(
+    session: SdkworkAppbasePcAuthSessionBridgeSession,
+    options?: { preserveRefreshToken?: boolean },
+  ): MaybePromise<TSession | void>;
   readSession(): MaybePromise<TSession | null | undefined>;
 }
 

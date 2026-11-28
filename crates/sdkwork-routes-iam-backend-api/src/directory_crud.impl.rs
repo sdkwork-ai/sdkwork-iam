@@ -1056,6 +1056,96 @@ async fn delete_permission(
     }
 }
 
+enum RolePermissionMutationError {
+    NotFound,
+    Conflict(&'static str, &'static str),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for RolePermissionMutationError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+async fn lock_role_for_permission_mutation(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), RolePermissionMutationError> {
+    let role = sqlx::query(
+        "SELECT status, standard FROM iam_role \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(role_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(role) = role else {
+        return Err(RolePermissionMutationError::NotFound);
+    };
+    if let Some((code, message)) = role_permission_mutation_denial(
+        role.get::<String, _>(0).as_str(),
+        role.get::<i32, _>(1),
+    ) {
+        return Err(RolePermissionMutationError::Conflict(code, message));
+    }
+    Ok(())
+}
+
+async fn execute_role_permission_mutation_with_audit<F>(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    action: &str,
+    resource_id: String,
+    detail: Value,
+    tenant_id: &str,
+    role_id: &str,
+    mutate: F,
+) -> Result<u64, RolePermissionMutationError>
+where
+    F: for<'a> FnOnce(
+        &'a mut Transaction<'_, Postgres>,
+    ) -> Pin<Box<dyn Future<Output = Result<u64, sqlx::Error>> + Send + 'a>>,
+{
+    let mut tx = pg.begin().await?;
+    lock_role_for_permission_mutation(&mut tx, tenant_id, role_id).await?;
+    let rows_affected = mutate(&mut tx).await?;
+    if rows_affected > 0 {
+        record_backend_mutation_audit_tx(
+            &mut *tx,
+            ctx,
+            action,
+            "iam_role_permission",
+            &resource_id,
+            detail,
+        )
+        .await
+        .map_err(sqlx::Error::Protocol)?;
+    }
+    tx.commit().await?;
+    Ok(rows_affected)
+}
+
+fn role_permission_mutation_error_response(
+    error: RolePermissionMutationError,
+    failure_code: &str,
+) -> Response {
+    match error {
+        RolePermissionMutationError::NotFound => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        ),
+        RolePermissionMutationError::Conflict(code, message) => {
+            appbase_error(StatusCode::CONFLICT, code, message)
+        }
+        RolePermissionMutationError::Database(error) => {
+            appbase_error(StatusCode::INTERNAL_SERVER_ERROR, failure_code, &error.to_string())
+        }
+    }
+}
+
 async fn create_role_permission(
     State(state): State<BackendIamState>,
     ctx: WebRequestContext,
@@ -1081,15 +1171,46 @@ async fn create_role_permission(
             "permissionId or permissionCode is required",
         );
     };
-    let role_id = resolve_role_id(pg, &tenant_id, &role_id)
-        .await
-        .unwrap_or(role_id);
-    let Some(permission_row) = fetch_permission_row(pg, &permission_ref).await.ok().flatten() else {
-        return appbase_error(
-            StatusCode::NOT_FOUND,
-            "iam_permission_not_found",
-            "permission not found",
-        );
+    let role_row = match resolve_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            );
+        }
+        Err(error) => {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_role_permission_role_lookup_failed",
+                &error.to_string(),
+            );
+        }
+    };
+    if let Some((code, message)) = role_permission_mutation_denial(
+        &role_row.get::<String, _>(4),
+        role_row.try_get::<i32, _>(8).unwrap_or(0),
+    ) {
+        return appbase_error(StatusCode::CONFLICT, code, message);
+    }
+    let role_id: String = role_row.get(0);
+    let permission_row = match fetch_permission_row(pg, &permission_ref).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_permission_not_found",
+                "permission not found",
+            );
+        }
+        Err(error) => {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_role_permission_permission_lookup_failed",
+                &error.to_string(),
+            );
+        }
     };
     let permission_id: String = permission_row.get(0);
     let permission_code: String = permission_row.get(1);
@@ -1123,13 +1244,14 @@ async fn create_role_permission(
     let tenant_id_insert = tenant_id.clone();
     let role_id_insert = role_id.clone();
     let permission_id_insert = permission_id.clone();
-    match execute_conditional_mutation_with_audit(
+    match execute_role_permission_mutation_with_audit(
         pg,
         &ctx,
         "iam_role_permission.create",
-        "iam_role_permission",
         id,
         json!({ "permissionId": permission_id, "roleId": role_id }),
+        &tenant_id,
+        &role_id,
         |tx| Box::pin(async move {
             sqlx::query(
                 "INSERT INTO iam_role_permission (id, tenant_id, role_id, permission_id, created_at) \
@@ -1144,12 +1266,11 @@ async fn create_role_permission(
             .await
             .map(|result| result.rows_affected())
         }),
-        |rows_affected| *rows_affected > 0,
     )
     .await
     {
-        Ok(_) => appbase_ok(json!({ "permissionId": permission_id, "roleId": role_id })),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_role_permission_create_failed", &error),
+        Ok(_) => appbase_created(json!({ "permissionId": permission_id, "roleId": role_id })),
+        Err(error) => role_permission_mutation_error_response(error, "iam_role_permission_create_failed"),
     }
 }
 
@@ -1166,25 +1287,52 @@ async fn delete_role_permission(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let role_id = resolve_role_id(pg, &tenant_id, &role_id)
-        .await
-        .unwrap_or(role_id);
-    let permission_id = fetch_permission_row(pg, &permission_id)
-        .await
-        .ok()
-        .flatten()
-        .map(|row| row.get::<String, _>(0))
-        .unwrap_or(permission_id);
+    let role_row = match resolve_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            );
+        }
+        Err(error) => {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_role_permission_role_lookup_failed",
+                &error.to_string(),
+            );
+        }
+    };
+    if let Some((code, message)) = role_permission_mutation_denial(
+        &role_row.get::<String, _>(4),
+        role_row.try_get::<i32, _>(8).unwrap_or(0),
+    ) {
+        return appbase_error(StatusCode::CONFLICT, code, message);
+    }
+    let role_id: String = role_row.get(0);
+    let permission_id = match fetch_permission_row(pg, &permission_id).await {
+        Ok(Some(row)) => row.get::<String, _>(0),
+        Ok(None) => permission_id,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_role_permission_permission_lookup_failed",
+                &error.to_string(),
+            );
+        }
+    };
     let tenant_id_delete = tenant_id.clone();
     let role_id_delete = role_id.clone();
     let permission_id_delete = permission_id.clone();
-    match execute_conditional_mutation_with_audit(
+    match execute_role_permission_mutation_with_audit(
         pg,
         &ctx,
         "iam_role_permission.delete",
-        "iam_role_permission",
         format!("{role_id}:{permission_id}"),
         json!({ "permissionId": permission_id, "roleId": role_id }),
+        &tenant_id,
+        &role_id,
         |tx| Box::pin(async move {
             sqlx::query(
                 "DELETE FROM iam_role_permission WHERE tenant_id = $1 AND role_id = $2 AND permission_id = $3",
@@ -1196,19 +1344,16 @@ async fn delete_role_permission(
             .await
             .map(|result| result.rows_affected())
         }),
-        |rows_affected| *rows_affected > 0,
     )
     .await
     {
-        Ok(result) if result > 0 => {
-            appbase_ok(json!({ "permissionId": permission_id, "roleId": role_id }))
-        }
+        Ok(result) if result > 0 => StatusCode::NO_CONTENT.into_response(),
         Ok(_) => appbase_error(
             StatusCode::NOT_FOUND,
             "iam_role_permission_not_found",
             "role permission not found",
         ),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_role_permission_delete_failed", &error),
+        Err(error) => role_permission_mutation_error_response(error, "iam_role_permission_delete_failed"),
     }
 }
 

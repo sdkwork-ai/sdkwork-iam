@@ -1320,6 +1320,121 @@ async fn local_app_router_requires_login_context_selection_for_multi_membership_
 }
 
 #[tokio::test]
+async fn local_app_router_excludes_unverified_and_inactive_organizations_from_login_choices() {
+    let app = build_router_with_configured_owner(&[
+        ("org_login_unverified", "Unverified Workspace"),
+        ("org_login_inactive", "Inactive Workspace"),
+    ])
+    .await;
+    let pg = postgres_pool_for_tests().await;
+    sqlx::query(
+        "UPDATE iam_organization SET verification_status = 'pending' \
+         WHERE tenant_id = $1 AND id = 'org_login_unverified'",
+    )
+    .bind(CONFIGURED_TENANT_ID)
+    .execute(&pg)
+    .await
+    .expect("mark organization unverified");
+    sqlx::query(
+        "UPDATE iam_organization SET status = 'disabled' \
+         WHERE tenant_id = $1 AND id = 'org_login_inactive'",
+    )
+    .bind(CONFIGURED_TENANT_ID)
+    .execute(&pg)
+    .await
+    .expect("mark organization inactive");
+
+    let login_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+
+    assert_eq!(login_response.status(), StatusCode::OK);
+    let login_body = read_json(login_response).await;
+    assert_eq!(
+        login_body["data"]["challengeType"],
+        "LOGIN_CONTEXT_SELECTION"
+    );
+    let organizations = login_body["data"]["organizations"]
+        .as_array()
+        .expect("login context challenge should return organization choices");
+    assert_eq!(organizations.len(), 1);
+    assert_eq!(
+        organizations[0]["organizationId"],
+        CONFIGURED_ORGANIZATION_ID
+    );
+}
+
+#[tokio::test]
+async fn local_app_router_revalidates_organization_verification_on_login_continuation() {
+    let app = build_router_with_multiple_organizations().await;
+    let login_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(login_response.status(), StatusCode::OK);
+    let login_body = read_json(login_response).await;
+    let continuation_token = login_body["data"]["continuationToken"]
+        .as_str()
+        .expect("login context challenge should return a continuation token")
+        .to_owned();
+
+    sqlx::query(
+        "UPDATE iam_organization SET verification_status = 'pending' \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(CONFIGURED_TENANT_ID)
+    .bind(SECONDARY_ORGANIZATION_ID)
+    .execute(&postgres_pool_for_tests().await)
+    .await
+    .expect("revoke organization verification after login challenge");
+
+    let selection_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions/login_context_selection",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "loginScope": "ORGANIZATION",
+                "organizationId": SECONDARY_ORGANIZATION_ID
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(selection_response.status(), StatusCode::FORBIDDEN);
+    let selection_body = read_json(selection_response).await;
+    assert_problem_detail_code(
+        &selection_body,
+        StatusCode::FORBIDDEN,
+        "iam_login_context_forbidden",
+    );
+    assert!(selection_body["data"]["authToken"].is_null());
+    assert!(selection_body["data"]["accessToken"].is_null());
+}
+
+#[tokio::test]
 async fn local_app_router_requires_login_context_selection_for_single_membership_login() {
     let app = build_router_with_bootstrap().await;
 

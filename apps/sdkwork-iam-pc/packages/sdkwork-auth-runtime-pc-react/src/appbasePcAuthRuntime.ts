@@ -9,6 +9,7 @@ import {
 import {
   createIamRuntime,
   createMemoryIamTokenStore,
+  isIamLoginContextSelectionChallenge,
   type AuthTokenManager,
   type AuthTokens,
   type IamContextStore,
@@ -33,6 +34,10 @@ import {
   createSdkworkSessionAuthUnauthorizedIntegration,
   type CreateSdkworkSessionAuthUnauthorizedIntegrationOptions,
 } from "./createSdkworkSessionAuthUnauthorizedIntegration.ts";
+import {
+  createSdkworkAuthMessagingClient,
+  type SdkworkAppbasePcAuthRuntimeMessagingClient,
+} from "./authMessagingClient.ts";
 
 /** Single shared API base-url key resolved through `@sdkwork/sdk-common`. */
 const SDKWORK_API_BASE_URL_ENV_KEY = "SDKWORK_API_BASE_URL";
@@ -123,6 +128,8 @@ export interface CreateSdkworkAppbasePcAuthRuntimeOptions {
   credentialEntry?: SdkworkAppbasePcAuthRuntimeCredentialEntryOptions;
   hooks?: SdkworkAppbasePcAuthRuntimeHooks;
   localeProvider?: () => string | undefined;
+  messagingClient?: SdkworkAppbasePcAuthRuntimeMessagingClient;
+  requiredLoginScope?: IamRuntimeConfig["requiredLoginScope"];
   sdkClients?: readonly SdkworkAppbasePcAuthRuntimeSdkClient[];
   sessionAuth?: boolean | CreateSdkworkSessionAuthUnauthorizedIntegrationOptions;
   sessionBridge?: CreateSdkworkAppbasePcAuthSessionBridgeOptions;
@@ -132,6 +139,7 @@ export interface CreateSdkworkAppbasePcAuthRuntimeOptions {
 
 export interface SdkworkAppbasePcAuthRuntimeComposition {
   appbaseApp: AppbaseAppSdkClient;
+  attachSdkClient<TClient extends SdkworkSdkClientWithHttp>(client: TClient): TClient;
   contextStore: IamContextStore;
   getRuntime(): IamRuntime;
   runtime: IamRuntime;
@@ -177,8 +185,13 @@ export function createSdkworkAppbasePcAuthRuntime(
     options,
     clearRuntimeSession,
   );
+  const messagingClient = options.messagingClient
+    ? createSdkworkAuthMessagingClient(options.messagingClient)
+    : undefined;
   const sdkClients = wrapSdkClientsWithSessionAuth(
-    options.sdkClients,
+    options.messagingClient
+      ? [...(options.sdkClients ?? []), options.messagingClient]
+      : options.sdkClients,
     options,
     clearRuntimeSession,
   );
@@ -187,6 +200,7 @@ export function createSdkworkAppbasePcAuthRuntime(
     bootstrapAccessToken,
     clients: {
       appbaseApp,
+      ...(messagingClient ? { messaging: messagingClient } : {}),
       sdkClients,
     },
     config: {
@@ -194,6 +208,7 @@ export function createSdkworkAppbasePcAuthRuntime(
       appId: options.app.appId,
       deploymentMode: options.app.deploymentMode,
       environment: options.app.environment,
+      ...(options.requiredLoginScope ? { requiredLoginScope: options.requiredLoginScope } : {}),
     },
     contextStore: options.contextStore ?? sessionBridge?.contextStore,
     localeProvider: options.localeProvider,
@@ -209,6 +224,13 @@ export function createSdkworkAppbasePcAuthRuntime(
 
   return {
     appbaseApp,
+    attachSdkClient: <TClient extends SdkworkSdkClientWithHttp>(client: TClient): TClient =>
+      shouldEnableSessionAuth(options.sessionAuth)
+        ? attachSdkworkSdkSessionAuthBoundary(
+            client,
+            resolveSessionAuthIntegrationOptions(options, clearRuntimeSession),
+          )
+        : client,
     contextStore: runtime.contextStore,
     getRuntime: () => runtime,
     runtime,
@@ -250,7 +272,9 @@ function createServiceWithHooks(
       registrations: {
         create: async (body) => {
           const session = await service.auth.registrations.create(body);
-          await emitSessionChanged(session);
+          if (!isIamLoginContextSelectionChallenge(session)) {
+            await emitSessionChanged(session);
+          }
           return session;
         },
       },
@@ -258,7 +282,9 @@ function createServiceWithHooks(
         ...service.auth.sessions,
         create: async (body) => {
           const session = await service.auth.sessions.create(body);
-          await emitSessionChanged(session);
+          if (!isIamLoginContextSelectionChallenge(session)) {
+            await emitSessionChanged(session);
+          }
           return session;
         },
         current: {
@@ -290,7 +316,9 @@ function createServiceWithHooks(
       sessions: {
         create: async (body) => {
           const session = await service.oauth.sessions.create(body);
-          await emitSessionChanged(session);
+          if (!isIamLoginContextSelectionChallenge(session)) {
+            await emitSessionChanged(session);
+          }
           return session;
         },
       },

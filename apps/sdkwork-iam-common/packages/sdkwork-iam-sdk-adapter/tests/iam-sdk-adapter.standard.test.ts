@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { assertIamAppSdkClient, assertIamBackendSdkClient, getIamSdkSurface } from "@sdkwork/iam-sdk-ports";
+import {
+  SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
+  assertIamAppSdkClient,
+  assertIamBackendSdkClient,
+  getIamSdkSurface,
+} from "@sdkwork/iam-sdk-ports";
 
 import {
   createIamAppSdkAdapter,
@@ -12,17 +17,18 @@ import { createGeneratedBackendOauthClient } from "./backend-oauth-test-resource
 
 describe("SDKWork IAM generated SDK adapters", () => {
   it("unwraps standard response envelopes at the IAM app SDK adapter boundary", async () => {
+    const createSession = vi.fn().mockResolvedValue({
+      code: 0,
+      msg: "SUCCESS",
+      data: {
+        accessToken: "access",
+        authToken: "auth",
+      },
+    });
     const generatedAppClient = createGeneratedAppClient({
       auth: {
         sessions: {
-          create: vi.fn().mockResolvedValue({
-            code: 0,
-            msg: "SUCCESS",
-            data: {
-              accessToken: "access",
-              authToken: "auth",
-            },
-          }),
+          create: createSession,
         },
       },
       oauth: {
@@ -43,6 +49,7 @@ describe("SDKWork IAM generated SDK adapters", () => {
       },
     });
 
+    expect(generatedAppClient.auth.sessions.create).toBe(createSession);
     const appClient = createIamAppSdkAdapter(generatedAppClient);
 
     await expect(appClient.auth?.sessions?.create?.({
@@ -448,6 +455,9 @@ describe("SDKWork IAM generated SDK adapters", () => {
         sessions: {
           create: vi.fn().mockResolvedValue({ data: { accessToken: "oauth-access", authToken: "oauth-auth" } }),
         },
+        loginFollowQr: {
+          retrieve: vi.fn().mockResolvedValue({ data: { qrContent: "https://auth.example/follow" } }),
+        },
       },
       auth: {
         passwordResetRequests: {
@@ -532,6 +542,9 @@ describe("SDKWork IAM generated SDK adapters", () => {
     await appClient.auth?.sessions?.create?.({ password: "secret", username: "alice" });
     await appClient.oauth?.authorizationUrls?.create?.({ provider: "github", redirectUri: "https://app.example/callback" });
     await appClient.oauth?.sessions?.create?.({ code: "oauth-code", provider: "github" });
+    await expect(appClient.oauth?.loginFollowQr?.retrieve?.({ tenantCode: "default" })).resolves.toEqual({
+      qrContent: "https://auth.example/follow",
+    });
     await appClient.auth?.registrations?.create?.({ password: "secret", username: "alice", verificationCode: "123456" });
     await appClient.system?.iam?.runtime?.retrieve?.({ tenantCode: "default" });
     await appClient.system?.iam?.verificationPolicy?.retrieve?.();
@@ -912,8 +925,22 @@ describe("SDKWork IAM generated SDK adapters", () => {
 
 type AnyRecord = Record<string, any>;
 
+function createMethodTree(methods: readonly string[]): AnyRecord {
+  const root: AnyRecord = {};
+  for (const method of methods) {
+    const segments = method.split(".");
+    let target = root;
+    for (const segment of segments.slice(0, -1)) {
+      target[segment] ??= {};
+      target = target[segment];
+    }
+    target[segments.at(-1) ?? ""] = vi.fn().mockResolvedValue({ data: null });
+  }
+  return root;
+}
+
 function createGeneratedAppClient(overrides: AnyRecord = {}): AnyRecord {
-  return mergeRecords({
+  const client = mergeRecords(createMethodTree(SDKWORK_IAM_APP_SDK_REQUIRED_METHODS), {
     auth: {
       passwordResetRequests: {
         create: vi.fn().mockResolvedValue({ data: null }),
@@ -1058,7 +1085,8 @@ function createGeneratedAppClient(overrides: AnyRecord = {}): AnyRecord {
         },
       },
     },
-  }, overrides);
+  });
+  return mergeRecords(client, overrides);
 }
 
 function createGeneratedBackendClient(overrides: AnyRecord = {}): AnyRecord {
@@ -1219,5 +1247,5 @@ function mergeRecords(base: AnyRecord, overrides: AnyRecord): AnyRecord {
 }
 
 function isPlainRecord(value: unknown): value is AnyRecord {
-  return !!value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }

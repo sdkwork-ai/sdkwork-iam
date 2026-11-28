@@ -1395,11 +1395,16 @@ function flattenOperations(value: unknown): Record<string, IamOperationContract>
 }
 
 export {
+  assertIamSessionLoginScope,
   isLoginEligibleOrganizationId,
   isPlatformOrganizationId,
+  normalizeIamLoginScope,
   normalizeLoginOrganizationClaim,
   PLATFORM_ORGANIZATION_ID,
+  resolveSessionLoginScope,
   resolveSessionOrganizationId,
+  SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE,
+  SdkworkIamOrganizationLoginRequiredError,
 } from './login-context.ts';
 export type { IamLoginScope } from './login-context.ts';
 export {

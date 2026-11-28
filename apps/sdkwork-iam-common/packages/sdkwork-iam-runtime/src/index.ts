@@ -1,6 +1,6 @@
-import { createIamShardingContext, type IamAppContext, type IamDeploymentMode, type IamEnvironment, type IamShardingContext } from "@sdkwork/iam-contracts";
+import { createIamShardingContext, type IamAppContext, type IamDeploymentMode, type IamEnvironment, type IamLoginScope, type IamShardingContext } from "@sdkwork/iam-contracts";
 import { createSdkworkIamService, type IamStoredSession, type SdkworkIamService } from "@sdkwork/iam-service";
-import { assertIamAppSdkClient, assertIamBackendSdkClient, type IamAppSdkClient, type IamBackendSdkClient } from "@sdkwork/iam-sdk-ports";
+import { assertIamAppSdkClient, assertIamBackendSdkClient, type IamAppSdkClient, type IamBackendSdkClient, type IamMessagingClient } from "@sdkwork/iam-sdk-ports";
 import { assertSdkworkJwtCredential, createSdkworkRuntimeBootstrap } from "@sdkwork/runtime-bootstrap";
 import { createTokenManager, type AuthTokenManager, type AuthTokens } from "@sdkwork/sdk-common";
 import type { SdkworkAppClient as AppbaseAppSdkClient } from "@sdkwork/iam-app-sdk";
@@ -12,6 +12,7 @@ export interface IamRuntimeConfig {
   backendApiBaseUrl?: string;
   deploymentMode: IamDeploymentMode;
   environment: IamEnvironment;
+  requiredLoginScope?: IamLoginScope;
 }
 
 export interface IamTokenStore {
@@ -127,6 +128,7 @@ export type IamRuntimeAppbaseBackendClient =
 export interface IamRuntimeClients {
   appbaseApp: IamRuntimeAppbaseAppClient;
   appbaseBackend?: IamRuntimeAppbaseBackendClient;
+  messaging?: IamMessagingClient;
   sdkClients?: readonly Partial<IamRuntimeTokenManagerAwareClient>[];
 }
 
@@ -166,6 +168,7 @@ export function createIamRuntime(input: CreateIamRuntimeInput): IamRuntime {
 
   const contextStore = input.contextStore ?? createMemoryIamContextStore();
   const clearSession = async () => {
+    input.clients.messaging?.clear?.();
     resetTokenManagerToBootstrapAccessToken(tokenManager, bootstrapAccessToken);
     try {
       await Promise.all([
@@ -214,6 +217,8 @@ export function createIamRuntime(input: CreateIamRuntimeInput): IamRuntime {
       }
       syncTokenManager(tokenManager, storedSession, bootstrapAccessToken);
     },
+    ...(input.clients.messaging ? { messagingClient: input.clients.messaging } : {}),
+    ...(input.config.requiredLoginScope ? { requiredLoginScope: input.config.requiredLoginScope } : {}),
   });
 
   const hydrateTokenManager = async () => {
@@ -474,5 +479,6 @@ function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
   return !!value && typeof value === "object" && "then" in value && typeof (value as { then?: unknown }).then === "function";
 }
 
+export { isIamLoginContextSelectionChallenge, SdkworkIamOrganizationLoginRequiredError } from "@sdkwork/iam-contracts";
 export type { IamSession, IamStoredSession, SdkworkIamService } from "@sdkwork/iam-service";
 export type { AuthTokenManager, AuthTokens } from "@sdkwork/sdk-common";

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 
 use axum::{
     extract::{Path, Query, State},
@@ -553,7 +554,7 @@ async fn list_role_permissions(
          FROM iam_role_permission rp \
          JOIN iam_permission p ON p.id = rp.permission_id \
          JOIN iam_role r ON r.id = rp.role_id AND r.tenant_id = rp.tenant_id \
-         WHERE rp.tenant_id = $1 AND rp.role_id = $2 AND r.status = 'active' \
+         WHERE rp.tenant_id = $1 AND rp.role_id = $2 \
            AND ($5::text IS NULL OR LOWER(p.code) LIKE $5 OR LOWER(p.name) LIKE $5 \
                 OR LOWER(p.resource) LIKE $5 OR LOWER(p.action) LIKE $5) \
            AND ($6::text IS NULL OR p.resource = $6) \
@@ -610,7 +611,7 @@ async fn list_permissions(
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.code, p.name, p.resource, p.action, \
-                COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
+                (rp.id IS NOT NULL) AS assigned, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_permission p \
          LEFT JOIN iam_role r ON r.id = $5 AND r.tenant_id = $7 \
          LEFT JOIN iam_role_permission rp ON rp.permission_id = p.id \
@@ -634,7 +635,13 @@ async fn list_permissions(
     .await;
 
     match rows {
-        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, permission_row_to_json)),
+        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| {
+            let mut permission = permission_row_to_json(row);
+            if role_id.is_some() {
+                permission["assigned"] = json!(row.get::<bool, _>(5));
+            }
+            permission
+        })),
         Err(error) => internal_handler_error("iam_permissions_list_failed", error),
     }
 }
@@ -2464,12 +2471,31 @@ async fn fetch_role_row<'e>(
     .await
 }
 
-async fn resolve_role_id(pg: &PgPool, tenant_id: &str, role_ref: &str) -> Option<String> {
-    fetch_role_row(pg, tenant_id, role_ref)
-        .await
-        .ok()
-        .flatten()
-        .map(|row| row.get::<String, _>(0))
+async fn resolve_role_row(
+    pg: &PgPool,
+    tenant_id: &str,
+    role_ref: &str,
+) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
+    fetch_role_row(pg, tenant_id, role_ref).await
+}
+
+fn role_permission_mutation_denial(
+    status: &str,
+    standard: i32,
+) -> Option<(&'static str, &'static str)> {
+    if standard != 0 {
+        Some((
+            "iam_standard_role_read_only",
+            "standard role permissions are platform-managed",
+        ))
+    } else if status != "active" {
+        Some((
+            "iam_role_permission_role_inactive",
+            "role must be active before changing permissions",
+        ))
+    } else {
+        None
+    }
 }
 
 fn user_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
@@ -2810,12 +2836,38 @@ mod tests {
     use super::{
         media_delivery_url, nest_tree, organization_patch_fields, parse_role_binding_patch,
         retry_role_binding_transaction, role_binding_assignment_key, role_binding_assignment_keys,
-        role_binding_list_filter_sql, role_binding_visibility_sql, tenant_patch_fields,
-        validate_role_binding_effective_window, validate_tenant_role_binding_scope, PatchValue,
-        RoleBindingErrorKind, RoleBindingMutationError, RoleBindingRecord,
-        ROLE_BINDING_MAX_RETRIES,
+        role_binding_list_filter_sql, role_binding_visibility_sql, role_permission_mutation_denial,
+        tenant_patch_fields, validate_role_binding_effective_window,
+        validate_tenant_role_binding_scope, PatchValue, RoleBindingErrorKind,
+        RoleBindingMutationError, RoleBindingRecord, ROLE_BINDING_MAX_RETRIES,
     };
     use serde_json::json;
+
+    #[test]
+    fn role_permission_mutations_require_an_active_custom_role() {
+        assert_eq!(role_permission_mutation_denial("active", 0), None);
+        assert_eq!(
+            role_permission_mutation_denial("disabled", 0),
+            Some((
+                "iam_role_permission_role_inactive",
+                "role must be active before changing permissions",
+            ))
+        );
+        assert_eq!(
+            role_permission_mutation_denial("active", 1),
+            Some((
+                "iam_standard_role_read_only",
+                "standard role permissions are platform-managed",
+            ))
+        );
+        assert_eq!(
+            role_permission_mutation_denial("disabled", 1),
+            Some((
+                "iam_standard_role_read_only",
+                "standard role permissions are platform-managed",
+            ))
+        );
+    }
 
     #[test]
     fn organization_patch_fields_clears_the_logo_on_an_explicit_null() {
@@ -3006,6 +3058,67 @@ mod tests {
         assert_eq!(
             role_binding_list_filter_sql(&query, 6),
             " AND b.role_id = $6 AND b.principal_kind = $7"
+        );
+    }
+
+    #[derive(Debug)]
+    struct TestDatabaseError {
+        code: &'static str,
+    }
+
+    impl std::fmt::Display for TestDatabaseError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("database failure")
+        }
+    }
+
+    impl std::error::Error for TestDatabaseError {}
+
+    impl sqlx::error::DatabaseError for TestDatabaseError {
+        fn message(&self) -> &str {
+            "database failure"
+        }
+
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(std::borrow::Cow::Borrowed(self.code))
+        }
+
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
+    }
+
+    #[test]
+    fn role_binding_database_errors_retry_only_transient_sqlstates() {
+        for code in ["40001", "40P01"] {
+            let error = RoleBindingMutationError::database(sqlx::Error::Database(Box::new(
+                TestDatabaseError { code },
+            )));
+            assert!(error.retryable, "{code} must retry the whole transaction");
+        }
+        for code in ["23503", "23505"] {
+            let error = RoleBindingMutationError::database(sqlx::Error::Database(Box::new(
+                TestDatabaseError { code },
+            )));
+            assert!(!error.retryable, "{code} must not be retried");
+        }
+        assert!(
+            !RoleBindingMutationError::database(sqlx::Error::Protocol(
+                "transport failure".to_owned(),
+            ))
+            .retryable
         );
     }
 

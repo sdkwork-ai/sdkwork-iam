@@ -15,12 +15,17 @@ import {
  */
 function assertBorderless(input: HTMLElement, label: string) {
   const style = getComputedStyle(input);
-  expect(style.borderWidth, `${label} border-width`).toBe("0px");
-  expect(style.borderStyle, `${label} border-style`).toBe("solid");
-  expect(
-    ["transparent", "rgba(0, 0, 0, 0)"],
-    `${label} border-color`,
-  ).toContain(style.borderColor);
+  for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+    const borderWidth = style[`border${side}Width`];
+    const borderStyle = style[`border${side}Style`];
+    const borderColor = style[`border${side}Color`];
+    expect(borderWidth, `${label} border-${side.toLowerCase()}-width`).toBe("0px");
+    expect(borderStyle, `${label} border-${side.toLowerCase()}-style`).toBe("solid");
+    expect(
+      ["transparent", "rgba(0, 0, 0, 0)"],
+      `${label} border-${side.toLowerCase()}-color`,
+    ).toContain(borderColor);
+  }
   expect(
     ["transparent", "rgba(0, 0, 0, 0)"],
     `${label} background`,

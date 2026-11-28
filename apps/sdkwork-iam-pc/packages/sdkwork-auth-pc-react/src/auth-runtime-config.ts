@@ -15,9 +15,11 @@ export type {
 } from "@sdkwork/iam-contracts";
 import {
   isSdkworkAuthLoginMethod,
+  SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE,
   isSdkworkAuthOAuthProviderRegion,
   isSdkworkAuthRecoveryMethod,
   isSdkworkAuthRegisterMethod,
+  normalizeIamLoginScope,
 } from "@sdkwork/iam-contracts";
 export {
   isSdkworkAuthLoginMethod,
@@ -389,6 +391,7 @@ function normalizeSdkworkAuthRuntimeConfig(
     ...(typeof config.qrLoginEnabled === "boolean" ? { qrLoginEnabled: config.qrLoginEnabled } : {}),
     ...(config.recoveryMethods ? { recoveryMethods: config.recoveryMethods } : {}),
     ...(config.registerMethods ? { registerMethods: config.registerMethods } : {}),
+    ...(normalizeIamLoginScope(config.requiredLoginScope) ? { requiredLoginScope: normalizeIamLoginScope(config.requiredLoginScope) } : {}),
     ...(config.verificationPolicy ? { verificationPolicy: config.verificationPolicy } : {}),
   };
 }
@@ -396,6 +399,13 @@ function normalizeSdkworkAuthRuntimeConfig(
 function hasRuntimeConfigField<Key extends keyof SdkworkAuthRuntimeConfig>(key: Key): boolean {
   const runtimeConfig = getSdkworkAuthRuntimeConfig();
   return Boolean(runtimeConfig && Object.prototype.hasOwnProperty.call(runtimeConfig, key));
+}
+
+export function resolveSdkworkAuthRequiredLoginScope(
+  explicitScope: SdkworkAuthRuntimeConfig["requiredLoginScope"],
+): SdkworkAuthRuntimeConfig["requiredLoginScope"] {
+  return normalizeIamLoginScope(explicitScope)
+    ?? normalizeIamLoginScope(getSdkworkAuthRuntimeConfig()?.requiredLoginScope);
 }
 
 export function setSdkworkAuthRuntimeConfig(
@@ -837,14 +847,28 @@ export function readSdkworkIdentityErrorMessage(
   fallback: string,
   errorMessages: {
     accountAlreadyExists?: string;
+    organizationLoginRequired?: string;
   } = {},
 ): string {
+  const organizationLoginRequiredMessage = errorMessages.organizationLoginRequired;
+  if (organizationLoginRequiredMessage && isSdkworkOrganizationLoginRequiredError(error)) {
+    return organizationLoginRequiredMessage;
+  }
   const duplicateAccountMessage = errorMessages.accountAlreadyExists;
   if (duplicateAccountMessage && isSdkworkAccountAlreadyExistsError(error)) {
     return duplicateAccountMessage;
   }
 
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function isSdkworkOrganizationLoginRequiredError(error: unknown): boolean {
+  const candidate = error instanceof Error ? error.message : error;
+  const record = parseErrorRecord(error) ?? parseErrorRecord(candidate);
+  const code = typeof record?.code === "string" ? record.code.trim() : "";
+  const message = typeof candidate === "string" ? candidate : "";
+  return code === SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE
+    || message.includes(SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE);
 }
 
 function isSdkworkAccountAlreadyExistsError(error: unknown): boolean {

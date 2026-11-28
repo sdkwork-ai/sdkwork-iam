@@ -248,7 +248,7 @@ describe("tenant application provisioning contract", () => {
 
     await expect(controller.provisionInstallation("tenant-1", {
       ...provisionDraft,
-      applicationType: "desktop" as SdkworkIamInstallationDraft["applicationType"],
+      applicationType: "unsupported" as SdkworkIamInstallationDraft["applicationType"],
     })).rejects.toThrow(/requires applicationType to be one of/u);
     expect(create).not.toHaveBeenCalled();
   });

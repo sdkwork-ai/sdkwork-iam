@@ -1,5 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import {
+  SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
+  SDKWORK_IAM_BACKEND_SDK_REQUIRED_METHODS,
+} from "@sdkwork/iam-sdk-ports";
 
 import {
   IamRuntimeProvider,
@@ -15,10 +19,14 @@ describe("@sdkwork/iam-react integration", () => {
     render(
       <IamRuntimeProvider
         clients={{
-          appbaseApp: createStandardAppClient(),
-          appbaseBackend: {
-            iam: createStandardBackendIamClient(),
-          },
+          appbaseApp: mergeMethodTree(
+            SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
+            createStandardAppClient(),
+          ),
+          appbaseBackend: mergeMethodTree(
+            SDKWORK_IAM_BACKEND_SDK_REQUIRED_METHODS,
+            { iam: createStandardBackendIamClient() },
+          ),
         }}
         config={{
           appId: "sdkwork-router",
@@ -60,6 +68,9 @@ function createStandardAppClient() {
       registrations: {
         create: vi.fn(),
       },
+      verificationCodeRequests: {
+        create: vi.fn(),
+      },
       sessions: {
         create: vi.fn(),
         loginContextSelection: {
@@ -83,6 +94,23 @@ function createStandardAppClient() {
       authorizationUrls: {
         create: vi.fn(),
       },
+      loginFollowQr: {
+        retrieve: vi.fn(),
+      },
+      scanLoginModes: {
+        list: vi.fn(),
+      },
+      phoneBindingSessions: {
+        create: vi.fn(),
+        verificationCodeRequests: {
+          create: vi.fn(),
+        },
+      },
+      authorizations: {
+        completions: {
+          create: vi.fn(),
+        },
+      },
       deviceAuthorizations: {
         create: vi.fn(),
         retrieve: vi.fn(),
@@ -93,6 +121,9 @@ function createStandardAppClient() {
           create: vi.fn(),
         },
         sessionExchanges: {
+          create: vi.fn(),
+        },
+        sessionCompletions: {
           create: vi.fn(),
         },
       },
@@ -284,4 +315,40 @@ function createStandardBackendIamClient() {
       update: vi.fn(),
     },
   };
+}
+
+function mergeMethodTree(
+  methods: readonly string[],
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  const tree: Record<string, unknown> = {};
+  for (const method of methods) {
+    const segments = method.split(".");
+    let target = tree;
+    for (const segment of segments.slice(0, -1)) {
+      const current = target[segment];
+      const child = isRecord(current) ? current : {};
+      target[segment] = child;
+      target = child;
+    }
+    target[segments.at(-1) ?? ""] = vi.fn();
+  }
+  return mergeRecords(tree, overrides);
+}
+
+function mergeRecords(
+  base: Record<string, unknown>,
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    merged[key] = isRecord(value)
+      ? mergeRecords(isRecord(merged[key]) ? merged[key] : {}, value)
+      : value;
+  }
+  return merged;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

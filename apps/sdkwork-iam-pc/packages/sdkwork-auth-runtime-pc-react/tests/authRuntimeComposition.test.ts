@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import * as authRuntimePackage from "../src/index.ts";
+import { createSdkworkAppbasePcAuthRuntime } from "../src/appbasePcAuthRuntime.ts";
+import { createClient as createIamAppClient } from "@sdkwork/iam-app-sdk";
 import {
   SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
 } from "@sdkwork/iam-sdk-ports";
@@ -175,6 +177,85 @@ describe("auth-runtime composition", () => {
     await composition?.runtime.service.auth.sessions.current.delete();
     expect(onSessionChanged).toHaveBeenCalledTimes(2);
     expect(onSessionChanged).toHaveBeenNthCalledWith(2, null);
+  });
+
+  it("exposes the injected messaging verification service and clears it with the session", async () => {
+    const createVerificationCode = vi.fn(async () => ({
+      codeId: "challenge-1",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      status: "pending",
+    }));
+    const verifyVerificationCode = vi.fn(async () => ({ verified: true, status: "verified" }));
+    const messagingClient = {
+      messaging: { verificationCodes: { create: createVerificationCode, verify: verifyVerificationCode } },
+      setTokenManager: vi.fn(),
+    };
+    const composition = createSdkworkAppbasePcAuthRuntime({
+      app: { appId: "sdkwork-chat-pc", deploymentMode: "saas", environment: "dev", platform: "pc" },
+      baseUrls: { appbaseAppApiBaseUrl: "http://127.0.0.1:18079" },
+      createAppbaseAppClient: (config) => createIamAppClient(config),
+      messagingClient,
+      sessionAuth: false,
+    });
+    const messaging = composition.runtime.service.messaging;
+    const body = { scene: "LOGIN", target: "alice@example.com", verifyType: "EMAIL" };
+
+    expect(messaging).toBeDefined();
+    expect(messagingClient.setTokenManager).toHaveBeenCalledWith(composition.tokenManager);
+    await messaging?.verificationCodes.create(body);
+    await messaging?.verificationCodes.verify({ ...body, code: "123456" });
+    expect(createVerificationCode).toHaveBeenCalledWith({
+      channel: "email",
+      sceneCode: "LOGIN",
+      target: "alice@example.com",
+    }, { idempotencyKey: expect.any(String) });
+
+    await messaging?.verificationCodes.create(body);
+    await composition.runtime.clearSession();
+    await expect(messaging?.verificationCodes.verify({ ...body, code: "123456" })).rejects.toThrow("No active");
+  });
+
+  it.each(["ORGANIZATION", "TENANT"] as const)(
+    "forwards the %s required login scope to the canonical IAM runtime",
+    (requiredLoginScope) => {
+      const composition = createSdkworkAppbasePcAuthRuntime({
+        app: {
+          appId: "sdkwork-chat-pc",
+          deploymentMode: "saas",
+          environment: "dev",
+          platform: "pc",
+        },
+        baseUrls: {
+          appbaseAppApiBaseUrl: "http://127.0.0.1:18079",
+        },
+        createAppbaseAppClient: (config) => createIamAppClient(config),
+        requiredLoginScope,
+        sessionAuth: false,
+      });
+
+      expect(composition.runtime).toBe(composition.getRuntime());
+      expect(composition.runtime.config.requiredLoginScope).toBe(requiredLoginScope);
+    },
+  );
+
+  it("attaches the session boundary to clients loaded after authentication", () => {
+    vi.stubGlobal("window", { location: { hostname: "127.0.0.1" } });
+    const composition = createSdkworkAppbasePcAuthRuntime({
+      app: { appId: "sdkwork-chat-pc", deploymentMode: "saas", environment: "dev", platform: "pc" },
+      baseUrls: { appbaseAppApiBaseUrl: "http://127.0.0.1:18079" },
+      createAppbaseAppClient: (config) => createIamAppClient(config),
+      sessionAuth: true,
+    });
+    const request = async <TResponse>(): Promise<TResponse> => ({}) as TResponse;
+    const client = { http: { request } };
+    const boundary = Symbol.for("sdkwork.sdk.sessionAuthBoundary");
+
+    expect(composition.attachSdkClient(client)).toBe(client);
+    expect(Reflect.get(client.http, boundary)).toBe(true);
+    const wrappedRequest = client.http.request;
+    composition.attachSdkClient(client);
+    expect(client.http.request).toBe(wrappedRequest);
+    vi.unstubAllGlobals();
   });
 
   it("creates a product session bridge for app-owned session storage", async () => {

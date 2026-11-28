@@ -53,6 +53,7 @@
     "@sdkwork/iam-contracts": "workspace:*",
     "@sdkwork/iam-credential-entry": "workspace:*",
     "@sdkwork/iam-runtime": "workspace:*",
+    "@sdkwork/iam-sdk-ports": "workspace:*",
     "@sdkwork/sdk-common": "workspace:*",
     "@sdkwork/user-center-core-pc-react": "workspace:*"
   },

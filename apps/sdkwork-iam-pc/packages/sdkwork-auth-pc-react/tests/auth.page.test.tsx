@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode, type CSSProperties, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -362,10 +362,171 @@ describe("sdkwork-auth-pc-react page", () => {
     });
   });
 
-  it("shows personal and organization login options for LOGIN_CONTEXT_SELECTION and completes personal login", async () => {
+  it("keeps organization-only challenges explicit, hides personal login, and localizes continuation errors", async () => {
+    const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
+      locale: "zh-CN",
+      runtimeConfig: {
+        loginMethods: ["password"],
+        requiredLoginScope: "ORGANIZATION",
+      },
+    });
+    const signIn = vi.mocked(controller.service.signIn);
+    const selectOrganization = vi.mocked(controller.service.selectOrganization);
+    const selectPersonalLogin = vi.mocked(controller.service.selectPersonalLogin);
+    signIn.mockRejectedValue(new SdkworkAuthOrganizationSelectionRequiredError({
+      challengeType: "LOGIN_CONTEXT_SELECTION",
+      continuationToken: "continue-organization-only-page-1",
+      options: [
+        {
+          displayName: "Personal account",
+          loginScope: "TENANT",
+        },
+        {
+          displayName: "Organization",
+          loginScope: "ORGANIZATION",
+          requiresOrganizationSelection: true,
+        },
+      ],
+      organizations: [
+        {
+          displayName: "Primary Workspace",
+          organizationId: "org-1",
+          tenantId: "100001",
+        },
+        {
+          displayName: "Secondary Workspace",
+          organizationId: "org-2",
+          tenantId: "100001",
+        },
+        {
+          displayName: "Personal Workspace Sentinel",
+          organizationId: "0",
+          tenantId: "100001",
+        },
+      ],
+    }));
+    selectOrganization
+      .mockRejectedValueOnce(new Error("iam_organization_login_required"))
+      .mockResolvedValueOnce({
+        accessToken: "selected-access-token",
+        authToken: "selected-auth-token",
+      });
+
+    await screen.findByLabelText("账号");
+    fireEvent.change(screen.getByLabelText("账号"), {
+      target: { value: "organization@sdkwork.ai" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^登录$/ }));
+
+    const organizationDialog = await screen.findByRole("dialog");
+    const organizationTitle = within(organizationDialog)
+      .getByRole("heading", { level: 2 })
+      .textContent;
+    expect(screen.getByText("请选择已认证且已开通的组织登录，个人账号无法访问此应用。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /primary workspace/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /secondary workspace/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /personal account/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /personal workspace sentinel/i })).not.toBeInTheDocument();
+    expect(selectOrganization).not.toHaveBeenCalled();
+    expect(selectPersonalLogin).not.toHaveBeenCalled();
+    expect(controller.getState().session).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /secondary workspace/i }));
+
+    const organizationErrorMessage = (
+      await within(organizationDialog).findByRole("alert")
+    ).textContent;
+    expect(selectOrganization).toHaveBeenCalledTimes(1);
+    expect(controller.getState().session).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /secondary workspace/i }));
+
+    await waitFor(() => {
+      expect(selectOrganization).toHaveBeenLastCalledWith({
+        continuationToken: "continue-organization-only-page-1",
+        organizationId: "org-2",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-location")).toHaveTextContent("/workspace");
+    });
+    expect(selectPersonalLogin).not.toHaveBeenCalled();
+    expect({
+      organizationTitle,
+      organizationErrorMessage,
+    }).toEqual({
+      organizationTitle: "选择组织登录",
+      organizationErrorMessage: "选择失败。请先加入已认证且已开通的组织，再登录此应用。",
+    });
+  });
+
+  it("requires organization selection after registration in an organization-only application", async () => {
+    const { controller } = renderAuthPage("/auth/register?redirect=%2Fworkspace", {
+      runtimeConfig: {
+        developmentPrefill: { enabled: false },
+        loginMethods: ["password"],
+        oauthLoginEnabled: false,
+        qrLoginEnabled: false,
+        registerMethods: ["email"],
+        requiredLoginScope: "ORGANIZATION",
+      },
+    });
+    vi.mocked(controller.service.register).mockRejectedValue(
+      new SdkworkAuthOrganizationSelectionRequiredError({
+        challengeType: "LOGIN_CONTEXT_SELECTION",
+        continuationToken: "continue-register-organization-selection",
+        organizations: [
+          { displayName: "Primary Workspace", organizationId: "org-1" },
+          { displayName: "Secondary Workspace", organizationId: "org-2" },
+        ],
+      }),
+    );
+    vi.mocked(controller.service.selectOrganization).mockResolvedValue({
+      accessToken: "registered-access-token",
+      authToken: "registered-auth-token",
+    });
+
+    fireEvent.change(await screen.findByLabelText("Username"), {
+      target: { value: "organization-user" },
+    });
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "organization@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Passw0rd!" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm password"), {
+      target: { value: "Passw0rd!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+
+    expect(await screen.findByRole("dialog", {
+      name: /choose organization/i,
+    })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /personal account/i })).not.toBeInTheDocument();
+    expect(controller.getState().session).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /secondary workspace/i }));
+
+    await waitFor(() => {
+      expect(controller.service.selectOrganization).toHaveBeenCalledWith({
+        continuationToken: "continue-register-organization-selection",
+        organizationId: "org-2",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-location")).toHaveTextContent("/workspace");
+    });
+  });
+
+  it("shows personal and organization login options for TENANT LOGIN_CONTEXT_SELECTION and completes personal login", async () => {
     const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
       runtimeConfig: {
         loginMethods: ["password"],
+        requiredLoginScope: "TENANT",
       },
     });
     const signIn = vi.mocked(controller.service.signIn);

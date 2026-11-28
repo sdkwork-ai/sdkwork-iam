@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
+  SDKWORK_IAM_BACKEND_SDK_REQUIRED_METHODS,
+} from "@sdkwork/iam-sdk-ports";
+import {
   assertIamAppSdkClient,
   assertIamBackendSdkClient,
   createSdkworkIamService,
@@ -224,7 +228,7 @@ describe("sdkwork-iam-core-pc-react", () => {
     });
     await expect(service.iam.roles.permissions.delete("role-1", "iam.users.read")).resolves.toBeUndefined();
 
-    expect(backendClient.iam.tenants.list).toHaveBeenCalledWith({ page_size: 20 });
+    expect(backendClient.iam.tenants.list).toHaveBeenCalledWith({ pageSize: 20 });
     expect(backendClient.iam.organizationMemberships.create).toHaveBeenCalledWith({
       organizationId: "org-1",
       userId: "1",
@@ -407,8 +411,13 @@ describe("sdkwork-iam-core-pc-react", () => {
       },
     };
 
-    expect(() => assertIamAppSdkClient(appClient)).not.toThrow();
-    expect(() => assertIamBackendSdkClient(backendClient)).not.toThrow();
+    const completeAppClient = mergeRecords(createMethodTree(SDKWORK_IAM_APP_SDK_REQUIRED_METHODS), appClient);
+    const completeBackendClient = mergeRecords(
+      createMethodTree(SDKWORK_IAM_BACKEND_SDK_REQUIRED_METHODS),
+      backendClient,
+    );
+    expect(() => assertIamAppSdkClient(completeAppClient)).not.toThrow();
+    expect(() => assertIamBackendSdkClient(completeBackendClient)).not.toThrow();
   });
 
   it("fails with a clear standard error when a required sdk resource is missing", async () => {
@@ -424,6 +433,36 @@ describe("sdkwork-iam-core-pc-react", () => {
     );
   });
 });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function createMethodTree(methods: readonly string[]): Record<string, unknown> {
+  const root: Record<string, unknown> = {};
+  for (const method of methods) {
+    const segments = method.split(".");
+    let target = root;
+    for (const segment of segments.slice(0, -1)) {
+      const current = target[segment];
+      const child = isRecord(current) ? current : {};
+      target[segment] = child;
+      target = child;
+    }
+    target[segments.at(-1) ?? ""] = vi.fn();
+  }
+  return root;
+}
+
+function mergeRecords(base: Record<string, unknown>, overrides: Record<string, unknown>): Record<string, unknown> {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    merged[key] = isRecord(value)
+      ? mergeRecords(isRecord(merged[key]) ? merged[key] : {}, value)
+      : value;
+  }
+  return merged;
+}
 
 function createStandardOauthClient() {
   return {

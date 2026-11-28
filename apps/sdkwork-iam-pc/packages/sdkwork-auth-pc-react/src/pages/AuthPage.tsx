@@ -71,6 +71,7 @@ import {
   resolveSdkworkAuthOAuthProviders,
   resolveSdkworkAuthRecoveryMethods,
   resolveSdkworkAuthRegisterMethods,
+  resolveSdkworkAuthRequiredLoginScope,
   resolveSdkworkAuthVerificationPolicy,
   type SdkworkAuthLoginMethod,
   type SdkworkAuthQrPanelState,
@@ -700,6 +701,14 @@ function SdkworkAuthPageContent({
   );
   const loginRoutePath = createAuthRouteCatalog(basePath).find((route) => route.id === "login")?.path
     ?? resolveSdkworkAuthRoutePath(basePath, "login");
+  const requiredLoginScope = resolveSdkworkAuthRequiredLoginScope(runtimeConfig?.requiredLoginScope);
+  const organizationSelectionCopy = requiredLoginScope === "ORGANIZATION"
+    ? {
+        ...copy.organizationSelection,
+        description: copy.organizationSelection.organizationDescription,
+        title: copy.organizationSelection.organizationTitle,
+      }
+    : copy.organizationSelection;
   const hasExplicitVerificationPolicy = runtimeConfig?.verificationPolicy !== undefined;
   const configuredVerificationPolicy = useMemo(
     () => resolveSdkworkAuthVerificationPolicy(runtimeConfig?.verificationPolicy),
@@ -1038,7 +1047,9 @@ function SdkworkAuthPageContent({
     } catch (error) {
       setSelectedOrganizationId("");
       setOrganizationSelectionErrorMessage(
-        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed),
+        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+          organizationLoginRequired: copy.service.organizationLoginRequired,
+        }),
       );
     }
   };
@@ -1059,7 +1070,9 @@ function SdkworkAuthPageContent({
     } catch (error) {
       setSelectingPersonalLogin(false);
       setOrganizationSelectionErrorMessage(
-        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed),
+        readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+          organizationLoginRequired: copy.service.organizationLoginRequired,
+        }),
       );
     }
   };
@@ -1101,7 +1114,9 @@ function SdkworkAuthPageContent({
     // here, where the card re-enables the choice so a retry stays possible.
     void completeAuthFlow().catch((error: unknown) => {
       setAccountChoiceBusy(false);
-      sdkToast.error(readSdkworkIdentityErrorMessage(error, copy.common.requestFailed));
+      sdkToast.error(readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+        organizationLoginRequired: copy.service.organizationLoginRequired,
+      }));
     });
   };
 
@@ -1379,7 +1394,9 @@ function SdkworkAuthPageContent({
         }
 
         setQrErrorMessage(
-          readSdkworkIdentityErrorMessage(error, copy.qr.unavailable),
+          readSdkworkIdentityErrorMessage(error, copy.qr.unavailable, {
+            organizationLoginRequired: copy.service.organizationLoginRequired,
+          }),
         );
         schedulePoll(sessionKey, QR_RETRY_POLL_INTERVAL_MS);
       } finally {
@@ -1458,7 +1475,9 @@ function SdkworkAuthPageContent({
         setQrState("error");
         currentPollState = "error";
         setQrErrorMessage(
-          readSdkworkIdentityErrorMessage(error, copy.qr.generateFailed),
+          readSdkworkIdentityErrorMessage(error, copy.qr.generateFailed, {
+            organizationLoginRequired: copy.service.organizationLoginRequired,
+          }),
         );
       }
     };
@@ -2030,7 +2049,9 @@ function SdkworkAuthPageContent({
                         await desktopBrowserLogin.begin();
                       } catch (error) {
                         sdkToast.error(
-                          readSdkworkIdentityErrorMessage(error, copy.common.requestFailed),
+                          readSdkworkIdentityErrorMessage(error, copy.common.requestFailed, {
+                            organizationLoginRequired: copy.service.organizationLoginRequired,
+                          }),
                         );
                       }
                     })();
@@ -2082,7 +2103,9 @@ function SdkworkAuthPageContent({
                       setActiveOAuthProvider(null);
                       sdkToast.error(
                         normalizeSdkworkAuthThirdPartyLoginErrorMessage(
-                          readSdkworkIdentityErrorMessage(error, copy.service.startOAuthFailed),
+                          readSdkworkIdentityErrorMessage(error, copy.service.startOAuthFailed, {
+                            organizationLoginRequired: copy.service.organizationLoginRequired,
+                          }),
                           {
                             genericProviderError: copy.service.startOAuthFailed,
                             invalidProvider: copy.validation.oauthProviderNotConfigured,
@@ -2174,7 +2197,7 @@ function SdkworkAuthPageContent({
       {organizationSelectionChallenge ? (
         <SdkworkOrganizationSelectionDialog
           challenge={organizationSelectionChallenge}
-          copy={copy.organizationSelection}
+          copy={organizationSelectionCopy}
           errorMessage={organizationSelectionErrorMessage}
           overlayClassName={presentation === "modal" ? "z-[130]" : undefined}
           onCancel={() => {
@@ -2186,7 +2209,8 @@ function SdkworkAuthPageContent({
           }}
           onSelectOrganization={handleSelectOrganization}
           onSelectPersonal={
-            organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+            requiredLoginScope !== "ORGANIZATION"
+              && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
               ? handleSelectPersonalLogin
               : undefined
           }

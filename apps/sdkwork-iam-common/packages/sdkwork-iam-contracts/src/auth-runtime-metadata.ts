@@ -1,3 +1,5 @@
+import { normalizeIamLoginScope, type IamLoginScope } from './login-context.ts';
+
 export type SdkworkAuthLoginMethod = "emailCode" | "password" | "phoneCode" | "sessionBridge";
 export type SdkworkAuthRegisterMethod = "email" | "phone" | "username";
 export type SdkworkAuthRecoveryMethod = "email" | "phone";
@@ -20,6 +22,7 @@ export interface SdkworkAuthRuntimeConfig {
   qrLoginEnabled?: boolean;
   recoveryMethods?: SdkworkAuthRecoveryMethod[];
   registerMethods?: SdkworkAuthRegisterMethod[];
+  requiredLoginScope?: IamLoginScope;
   verificationPolicy?: SdkworkAuthVerificationPolicyConfig;
 }
 
@@ -36,6 +39,7 @@ export interface SdkworkCanonicalAuthMetadataLike {
   qrLoginEnabled?: boolean;
   recoveryMethods?: readonly (string | undefined)[];
   registerMethods?: readonly (string | undefined)[];
+  requiredLoginScope?: string;
   supportsLocalCredentials?: boolean;
   supportsSessionExchange?: boolean;
   sdkworkOAuthProviderEnabled?: boolean;
@@ -116,8 +120,11 @@ export function resolveSdkworkAuthRuntimeConfigFromMetadata<
   const recoveryMethods: NonNullable<SdkworkAuthRuntimeConfig["recoveryMethods"]> =
     authConfig?.recoveryMethods?.filter(isSdkworkAuthRecoveryMethod) ?? [];
 
+  const requiredLoginScope = normalizeIamLoginScope(authConfig?.requiredLoginScope);
+
   return {
     loginMethods,
+    ...(requiredLoginScope ? { requiredLoginScope } : {}),
     oauthLoginEnabled: authConfig?.oauthLoginEnabled ?? false,
     ...(authConfig?.oauthProviderRegion
       ? { oauthProviderRegion: authConfig.oauthProviderRegion }

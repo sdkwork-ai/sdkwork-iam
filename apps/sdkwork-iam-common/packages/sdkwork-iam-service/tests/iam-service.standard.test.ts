@@ -8,6 +8,15 @@ import {
 
 import { createSdkworkIamService } from "../src/index";
 
+const GENERATED_IAM_SDK_SURFACE_ADDITIONS = [
+  "iam.oauth.operatorPlatforms.componentCredentials.create",
+  "iam.oauth.operatorPlatforms.connectivityChecks.create",
+  "iam.oauth.resourceAuthorizations.capabilityInvocations.create",
+  "iam.organizationMemberships.departments.update",
+  "iam.organizationMemberships.roster.list",
+  "oauth.authorizations.create",
+] as const;
+
 describe("SDKWork IAM service", () => {
   it("exposes the same resource facade surface as the canonical app and backend SDK ports", () => {
     const service = createSdkworkIamService({
@@ -21,6 +30,7 @@ describe("SDKWork IAM service", () => {
       [
         ...SDKWORK_IAM_APP_SDK_REQUIRED_METHODS,
         ...SDKWORK_IAM_BACKEND_SDK_REQUIRED_METHODS,
+        ...GENERATED_IAM_SDK_SURFACE_ADDITIONS,
       ].sort(),
     );
   });
@@ -90,6 +100,59 @@ describe("SDKWork IAM service", () => {
     }));
   });
 
+  it("rejects personal sessions before commit when the application requires organization login", async () => {
+    const commitSession = vi.fn();
+    const create = vi.fn().mockResolvedValue({
+      data: {
+        accessToken: "personal-access-token",
+        authToken: "personal-auth-token",
+        context: {
+          appId: "enterprise-admin",
+          authLevel: "password",
+          dataScope: [],
+          deploymentMode: "saas",
+          environment: "test",
+          loginScope: "TENANT",
+          organizationId: "0",
+          permissionScope: ["iam:self"],
+          sessionId: "s1",
+          tenantId: "t1",
+          userId: "u1",
+        },
+      },
+    });
+    const service = createSdkworkIamService({
+      appbaseAppClient: { auth: { sessions: { create } } },
+      commitSession,
+      requiredLoginScope: "ORGANIZATION",
+    });
+
+    await expect(service.auth.sessions.create({ username: "alice", password: "secret" }))
+      .rejects.toMatchObject({ code: "iam_organization_login_required" });
+    expect(commitSession).not.toHaveBeenCalled();
+  });
+
+  it("returns a login-context challenge without committing it as an authenticated session", async () => {
+    const commitSession = vi.fn();
+    const challenge = {
+      challengeType: "LOGIN_CONTEXT_SELECTION",
+      continuationToken: "continuation-token",
+      organizations: [{ organizationId: "o1", displayName: "Organization" }],
+      options: [],
+    };
+    const service = createSdkworkIamService({
+      appbaseAppClient: {
+        auth: { sessions: { create: vi.fn().mockResolvedValue({ data: challenge }) } },
+      },
+      commitSession,
+      requiredLoginScope: "ORGANIZATION",
+    });
+
+    await expect(service.auth.sessions.create({ username: "alice", password: "secret" }))
+      .resolves.toEqual(challenge);
+    expect(commitSession).not.toHaveBeenCalled();
+  });
+
   it("does not normalize duplicate legacy userInfo as the app session user", async () => {
     const create = vi.fn().mockResolvedValue({
       data: {
@@ -117,7 +180,7 @@ describe("SDKWork IAM service", () => {
       username: "alice",
     });
 
-    expect(session.user).toBeUndefined();
+    expect(session).not.toHaveProperty("user");
   });
 
   it("normalizes session context to AppContext fields without exposing shardingContext duplicates", async () => {
@@ -158,7 +221,7 @@ describe("SDKWork IAM service", () => {
       username: "alice",
     });
 
-    expect(session.context).toEqual({
+    expect(session).toHaveProperty("context", {
       appId: "app",
       authLevel: "password",
       dataScope: ["tenant:t1"],

@@ -10,6 +10,11 @@ export * from "./handleSdkworkSessionAuthUnauthorizedError.ts";
 export * from "./attachSdkworkSdkSessionAuthBoundary.ts";
 export * from "./createSdkworkSessionAuthUnauthorizedIntegration.ts";
 export {
+  assertIamSessionLoginScope,
+  resolveSessionLoginScope,
+  resolveSessionOrganizationId,
+} from "@sdkwork/iam-contracts";
+export {
   resolveSdkworkAuthRuntimeConfigFromMetadata,
 } from "../../sdkwork-auth-pc-react/src/auth-runtime-metadata.ts";
 export type {

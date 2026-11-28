@@ -25,6 +25,45 @@ export function isLoginEligibleOrganizationId(value: unknown): boolean {
   return typeof value === 'string' && !isBlank(value) && !isPlatformOrganizationId(value);
 }
 
+export function normalizeIamLoginScope(value: unknown): IamLoginScope | undefined {
+  const normalized = typeof value === 'string' ? trim(value).toUpperCase() : '';
+  return normalized === 'TENANT' || normalized === 'ORGANIZATION' ? normalized : undefined;
+}
+
+export function resolveSessionLoginScope(input: {
+  loginScope?: unknown;
+  organizationId?: unknown;
+} | null | undefined): IamLoginScope {
+  const loginScope = normalizeIamLoginScope(input?.loginScope);
+  return loginScope === 'ORGANIZATION'
+    && isLoginEligibleOrganizationId(input?.organizationId)
+    ? 'ORGANIZATION'
+    : 'TENANT';
+}
+
+export const SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE = 'iam_organization_login_required' as const;
+
+export class SdkworkIamOrganizationLoginRequiredError extends Error {
+  readonly code = SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE;
+
+  constructor() {
+    super('This application requires an active, verified organization account.');
+    this.name = 'SdkworkIamOrganizationLoginRequiredError';
+  }
+}
+
+export function assertIamSessionLoginScope(
+  context: { loginScope?: unknown; organizationId?: unknown } | null | undefined,
+  requiredLoginScope?: IamLoginScope,
+): void {
+  if (requiredLoginScope !== 'ORGANIZATION') {
+    return;
+  }
+  if (resolveSessionLoginScope(context) !== 'ORGANIZATION') {
+    throw new SdkworkIamOrganizationLoginRequiredError();
+  }
+}
+
 export function resolveSessionOrganizationId(input: {
   loginScope?: unknown;
   organizationId?: unknown;

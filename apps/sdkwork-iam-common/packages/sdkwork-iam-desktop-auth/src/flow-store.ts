@@ -35,7 +35,13 @@ export function createInMemorySdkworkDesktopAuthFlowStore(): SdkworkDesktopAuthF
 
 function readDefaultStorage(): SdkworkDesktopAuthFlowStorage | null {
   try {
-    return globalThis.localStorage ?? null;
+    const storage = globalThis.localStorage;
+    return storage
+      && typeof storage.getItem === "function"
+      && typeof storage.removeItem === "function"
+      && typeof storage.setItem === "function"
+      ? storage
+      : null;
   } catch {
     return null;
   }

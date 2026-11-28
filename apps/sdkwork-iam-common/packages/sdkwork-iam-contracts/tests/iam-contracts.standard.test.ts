@@ -13,11 +13,25 @@ import {
   SDKWORK_STANDARD_PAGE_QUERY_PARAMS,
   createIamAppContext,
   createIamShardingContext,
+  assertIamSessionLoginScope,
   isSdkworkQueryParameterName,
+  resolveSessionLoginScope,
+  SdkworkIamOrganizationLoginRequiredError,
   type IamAppContext,
 } from "../src/index";
 
 describe("SDKWork IAM standard contracts", () => {
+  it("requires a coherent organization scope for enterprise-only sessions", () => {
+    expect(resolveSessionLoginScope({ loginScope: "TENANT", organizationId: "o1" })).toBe("TENANT");
+    expect(resolveSessionLoginScope({ loginScope: "ORGANIZATION", organizationId: "0" })).toBe("TENANT");
+    expect(resolveSessionLoginScope({ loginScope: "ORGANIZATION", organizationId: "o1" })).toBe("ORGANIZATION");
+    expect(() => assertIamSessionLoginScope({ loginScope: "ORGANIZATION", organizationId: "o1" }, "ORGANIZATION")).not.toThrow();
+    expect(() => assertIamSessionLoginScope({ loginScope: "TENANT", organizationId: "0" }, "ORGANIZATION"))
+      .toThrow(SdkworkIamOrganizationLoginRequiredError);
+    expect(() => assertIamSessionLoginScope(undefined, "ORGANIZATION"))
+      .toThrow("active, verified organization");
+  });
+
   it("keeps app and backend API prefixes aligned with the v3 standard", () => {
     expect(SDKWORK_IAM_STANDARD.api.appPrefix).toBe("/app/v3/api");
     expect(SDKWORK_IAM_STANDARD.api.backendPrefix).toBe("/backend/v3/api");

@@ -116,6 +116,25 @@ describe("browser pending-flow store", () => {
     expect(store.load()).toMatchObject({ state: "s" });
   });
 
+  it("falls back to memory when the default storage surface is incomplete", () => {
+    vi.stubGlobal("localStorage", { getItem: vi.fn() });
+    try {
+      const store = createBrowserSdkworkDesktopAuthFlowStore();
+      store.save({
+        appId: "app",
+        codeChallenge: "c",
+        codeVerifier: "v",
+        createdAt: 1,
+        expiresAt: Date.now() + 60_000,
+        redirectUri: REDIRECT_URI,
+        state: "s",
+      });
+      expect(store.load()).toMatchObject({ state: "s" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the in-memory factory usable on its own", () => {
     const store = createInMemorySdkworkDesktopAuthFlowStore();
     store.save({

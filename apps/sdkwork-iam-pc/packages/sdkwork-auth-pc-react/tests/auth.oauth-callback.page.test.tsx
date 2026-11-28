@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -8,9 +8,14 @@ import { SdkworkThemeProvider } from "@sdkwork/ui-pc-react/theme";
 import {
   SDKWORK_AUTH_I18N_CATALOG,
   SdkworkAuthOAuthCallbackPage,
+  SdkworkAuthOrganizationSelectionRequiredError,
   createSdkworkAuthController,
 } from "../src";
-import type { SdkworkAuthRuntimeConfig } from "../src";
+import type {
+  SdkworkAuthOrganizationSelectionChallenge,
+  SdkworkAuthRuntimeConfig,
+  SdkworkAuthService,
+} from "../src";
 
 function LocationProbe() {
   const location = useLocation();
@@ -22,12 +27,43 @@ function LocationProbe() {
   );
 }
 
+function createLoginContextChallenge(): SdkworkAuthOrganizationSelectionChallenge {
+  return {
+    challengeType: "LOGIN_CONTEXT_SELECTION",
+    continuationToken: "continue-oauth-context-page-1",
+    options: [
+      {
+        displayName: "Personal account",
+        loginScope: "TENANT",
+      },
+      {
+        displayName: "Organization",
+        loginScope: "ORGANIZATION",
+        requiresOrganizationSelection: true,
+      },
+    ],
+    organizations: [
+      {
+        displayName: "Primary Workspace",
+        organizationId: "org-1",
+        tenantId: "100001",
+      },
+      {
+        displayName: "Secondary Workspace",
+        organizationId: "org-2",
+        tenantId: "100001",
+      },
+    ],
+  };
+}
+
 describe("sdkwork-auth-pc-react oauth callback page", () => {
   function renderCallbackPage(
     initialEntry: string,
     options: {
       locale?: string;
       runtimeConfig?: Partial<SdkworkAuthRuntimeConfig>;
+      service?: Partial<SdkworkAuthService>;
     } = {},
   ) {
     const controller = createSdkworkAuthController({
@@ -46,6 +82,7 @@ describe("sdkwork-auth-pc-react oauth callback page", () => {
         }),
         getCurrentSession: vi.fn().mockResolvedValue(null),
         getCurrentUser: vi.fn().mockResolvedValue(null),
+        ...options.service,
       },
     });
     const callbackRoutes = (
@@ -173,6 +210,103 @@ describe("sdkwork-auth-pc-react oauth callback page", () => {
       state: undefined,
     });
     expect(screen.queryByText(/provider is not configured/i)).not.toBeInTheDocument();
+  });
+
+  it("applies organization-only policy to oauth challenges and requires an explicit organization selection", async () => {
+    const signInWithOAuth = vi.fn().mockRejectedValue(
+      new SdkworkAuthOrganizationSelectionRequiredError(createLoginContextChallenge()),
+    );
+    const selectOrganization = vi.fn()
+      .mockRejectedValueOnce(new Error("iam_organization_login_required"))
+      .mockResolvedValueOnce({
+        accessToken: "selected-access-token",
+        authToken: "selected-auth-token",
+      });
+    const selectPersonalLogin = vi.fn();
+    const { controller } = renderCallbackPage(
+      "/oauth/callback/github?code=oauth-code&redirect=%2Fworkspace",
+      {
+        runtimeConfig: {
+          requiredLoginScope: "ORGANIZATION",
+        },
+        service: {
+          selectOrganization,
+          selectPersonalLogin,
+          signInWithOAuth,
+        },
+      },
+    );
+
+    const organizationDialog = await screen.findByRole("dialog", {
+      name: "Choose organization",
+    });
+    expect(screen.getByRole("button", { name: /primary workspace/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /secondary workspace/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /personal account/i })).not.toBeInTheDocument();
+    expect(selectOrganization).not.toHaveBeenCalled();
+    expect(selectPersonalLogin).not.toHaveBeenCalled();
+    expect(controller.getState().session).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /primary workspace/i }));
+
+    expect(await within(organizationDialog).findByRole("alert")).toHaveTextContent(
+      "Join an active, verified organization before signing in to this application.",
+    );
+    expect(selectOrganization).toHaveBeenCalledTimes(1);
+    expect(controller.getState().session).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /secondary workspace/i }));
+
+    await waitFor(() => {
+      expect(selectOrganization).toHaveBeenLastCalledWith({
+        continuationToken: "continue-oauth-context-page-1",
+        organizationId: "org-2",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("oauth-callback-location")).toHaveTextContent("/workspace");
+    });
+    expect(selectPersonalLogin).not.toHaveBeenCalled();
+  });
+
+  it("keeps personal login available for TENANT oauth challenges", async () => {
+    const signInWithOAuth = vi.fn().mockRejectedValue(
+      new SdkworkAuthOrganizationSelectionRequiredError(createLoginContextChallenge()),
+    );
+    const selectPersonalLogin = vi.fn().mockResolvedValue({
+      accessToken: "personal-access-token",
+      authToken: "personal-auth-token",
+    });
+    const { controller } = renderCallbackPage(
+      "/oauth/callback/github?code=oauth-code&redirect=%2Fworkspace",
+      {
+        runtimeConfig: {
+          requiredLoginScope: "TENANT",
+        },
+        service: {
+          selectPersonalLogin,
+          signInWithOAuth,
+        },
+      },
+    );
+
+    expect(await screen.findByRole("dialog", {
+      name: "Choose login context",
+    })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /personal account/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /primary workspace/i })).toBeEnabled();
+    expect(selectPersonalLogin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /personal account/i }));
+
+    await waitFor(() => {
+      expect(selectPersonalLogin).toHaveBeenCalledWith({
+        continuationToken: "continue-oauth-context-page-1",
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("oauth-callback-location")).toHaveTextContent("/workspace");
+    });
   });
 
   it("does not resubmit a successful oauth callback when runtime config arrays are recreated", async () => {

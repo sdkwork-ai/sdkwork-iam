@@ -118,6 +118,8 @@ export interface SdkworkAuthMessages {
     cancel: string;
     description: string;
     errorTitle: string;
+    organizationDescription: string;
+    organizationTitle: string;
     personalAccount: string;
     personalDescription: string;
     selecting: string;
@@ -182,6 +184,7 @@ export interface SdkworkAuthMessages {
     currentUserProfileLoadFailed: string;
     generateQrCodeFailed: string;
     iamRuntimeAuthMethodName: string;
+    organizationLoginRequired: string;
     methodUnavailableTemplate: string;
     oauthAuthorizationUrlMissing: string;
     oauthProviderRequired: string;
@@ -354,6 +357,8 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     cancel: "Cancel",
     description: "Choose whether to continue with your personal account or an organization workspace.",
     errorTitle: "Selection failed.",
+    organizationDescription: "Choose an active, verified organization to continue. Personal accounts cannot access this application.",
+    organizationTitle: "Choose organization",
     personalAccount: "Personal account",
     personalDescription: "Access your personal data and apps",
     selecting: "Signing in...",
@@ -422,6 +427,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     currentUserProfileLoadFailed: "Failed to load current user profile.",
     generateQrCodeFailed: "Failed to generate the login QR code.",
     iamRuntimeAuthMethodName: "SDKWork IAM runtime auth method",
+    organizationLoginRequired: "Join an active, verified organization before signing in to this application.",
     methodUnavailableTemplate: "{name} is unavailable on the current app client.",
     oauthAuthorizationUrlMissing: "Third-party login link is unavailable.",
     oauthProviderRequired: "Third-party login method is required.",
@@ -584,6 +590,8 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     cancel: "\u53d6\u6d88",
     description: "\u8bf7\u9009\u62e9\u4ee5\u4e2a\u4eba\u8d26\u53f7\u8fd8\u662f\u7ec4\u7ec7\u5de5\u4f5c\u7a7a\u95f4\u767b\u5f55\u3002",
     errorTitle: "\u9009\u62e9\u5931\u8d25\u3002",
+    organizationDescription: "\u8bf7\u9009\u62e9\u5df2\u8ba4\u8bc1\u4e14\u5df2\u5f00\u901a\u7684\u7ec4\u7ec7\u767b\u5f55\uff0c\u4e2a\u4eba\u8d26\u53f7\u65e0\u6cd5\u8bbf\u95ee\u6b64\u5e94\u7528\u3002",
+    organizationTitle: "\u9009\u62e9\u7ec4\u7ec7\u767b\u5f55",
     personalAccount: "\u4e2a\u4eba\u8d26\u53f7",
     personalDescription: "\u8bbf\u95ee\u4e2a\u4eba\u6570\u636e\u4e0e\u5e94\u7528",
     selecting: "\u6b63\u5728\u767b\u5f55...",
@@ -652,6 +660,7 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     currentUserProfileLoadFailed: "\u52a0\u8f7d\u5f53\u524d\u7528\u6237\u4fe1\u606f\u5931\u8d25\u3002",
     generateQrCodeFailed: "\u751f\u6210\u767b\u5f55\u4e8c\u7ef4\u7801\u5931\u8d25\u3002",
     iamRuntimeAuthMethodName: "SDKWork IAM \u8fd0\u884c\u65f6\u8ba4\u8bc1\u65b9\u6cd5",
+    organizationLoginRequired: "\u8bf7\u5148\u52a0\u5165\u5df2\u8ba4\u8bc1\u4e14\u5df2\u5f00\u901a\u7684\u7ec4\u7ec7\uff0c\u518d\u767b\u5f55\u6b64\u5e94\u7528\u3002",
     methodUnavailableTemplate: "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301 {name}\u3002",
     oauthAuthorizationUrlMissing: "\u7b2c\u4e09\u65b9\u767b\u5f55\u94fe\u63a5\u6682\u4e0d\u53ef\u7528\u3002",
     oauthProviderRequired: "\u8bf7\u9009\u62e9\u7b2c\u4e09\u65b9\u767b\u5f55\u65b9\u5f0f\u3002",

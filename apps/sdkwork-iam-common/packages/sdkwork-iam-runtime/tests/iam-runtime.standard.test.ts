@@ -863,6 +863,9 @@ function createStandardAppClient(session: StandardSessionOptions = {}) {
         delete: vi.fn(),
         list: vi.fn(),
       },
+      loginFollowQr: {
+        retrieve: vi.fn(),
+      },
     },
     system: {
       iam: {

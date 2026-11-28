@@ -3,6 +3,16 @@ import type { IamBackendOAuthResourceClient } from "./backend-oauth-ports.ts";
 
 export type { IamBackendOAuthResourceClient } from "./backend-oauth-ports.ts";
 
+export interface IamMessagingVerificationCodesClient {
+  create(body: Record<string, unknown>): Promise<unknown>;
+  verify(body: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface IamMessagingClient {
+  clear?(): void;
+  verificationCodes: IamMessagingVerificationCodesClient;
+}
+
 export type IamSdkMethod = (...args: any[]) => Promise<unknown>;
 
 export interface IamAppSdkClient {

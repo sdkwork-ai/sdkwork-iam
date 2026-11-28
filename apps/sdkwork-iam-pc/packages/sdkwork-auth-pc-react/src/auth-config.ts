@@ -40,6 +40,7 @@ export {
   resolveSdkworkAuthOAuthProviders,
   resolveSdkworkAuthRecoveryMethods,
   resolveSdkworkAuthRegisterMethods,
+  resolveSdkworkAuthRequiredLoginScope,
   resolveSdkworkAuthVerificationPolicy,
   resolveSdkworkRecoveryChannel,
   setSdkworkAuthRuntimeConfig,
