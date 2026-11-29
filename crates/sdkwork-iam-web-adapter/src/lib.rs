@@ -239,6 +239,7 @@ pub use oauth_integration_exchange::{
     load_oauth_integration_exchange_context_for_client_any_state,
     load_oauth_integration_exchange_context_for_integration,
     load_oauth_integration_exchange_context_for_integration_any_state,
+    load_oauth_integration_exchange_context_for_runtime_app,
     oauth_integration_exchange_credentials_match, probe_wechat_mini_program_configuration,
     seed_builtin_oauth_provider_catalog, OAuthIntegrationExchangeContext,
 };

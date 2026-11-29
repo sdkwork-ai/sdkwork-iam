@@ -24,9 +24,10 @@ use axum::{
 use serde_json::json;
 use std::collections::HashMap;
 
+use sdkwork_iam_context_service::Environment;
 use sdkwork_iam_web_adapter::{
     builtin_authorization_endpoint, exchange_oauth_authorization_code,
-    load_oauth_integration_exchange_context_for_app,
+    load_oauth_integration_exchange_context_for_runtime_app,
 };
 use sdkwork_web_core::WebRequestContext;
 
@@ -50,6 +51,12 @@ const TENANT_COOKIE: &str = "sdkwork_wpoauth_tenant";
 /// secret, which WeChat rejects and which would bind the payer's openid to the
 /// wrong application.
 const APP_COOKIE: &str = "sdkwork_wpoauth_app";
+/// Runtime environment the authorize URL was resolved for.
+///
+/// The callback is unauthenticated, so it cannot derive the session's
+/// environment. It restores this cookie to pick the same Deploy environment's
+/// official-account binding the start resolved, instead of guessing one.
+const ENVIRONMENT_COOKIE: &str = "sdkwork_wpoauth_env";
 /// Capability-token id of the anonymous cashier flow that started this OAuth.
 ///
 /// Present only when the payer paid through a scanned cashier link: it is what
@@ -94,12 +101,14 @@ pub(crate) async fn start_wechat_payment_oauth(
             );
         }
     };
-    let provider_ctx = match load_oauth_integration_exchange_context_for_app(
+    let app_scope = session.context.app_id.trim();
+    let deploy_environment = deploy_environment_for(&session.context.environment);
+    let provider_ctx = match load_oauth_integration_exchange_context_for_runtime_app(
         pg,
         &session.user.tenant_id,
         "wechat",
-        Some(&session.context.app_id),
-        None,
+        Some(app_scope),
+        Some(deploy_environment),
     )
     .await
     {
@@ -139,12 +148,19 @@ pub(crate) async fn start_wechat_payment_oauth(
     );
     // Pin the callback to the same integration scope this start resolved. An
     // empty scope clears a stale cookie left by a previous application.
-    let app_scope = session.context.app_id.trim();
     if app_scope.is_empty() {
         append_payment_oauth_cookie(&mut response, APP_COOKIE, "", 0);
     } else {
         append_payment_oauth_cookie(&mut response, APP_COOKIE, app_scope, STATE_TTL_SECONDS);
     }
+    // Pin the environment too: the callback resolves the same official-account
+    // binding for the same Deploy environment the start selected.
+    append_payment_oauth_cookie(
+        &mut response,
+        ENVIRONMENT_COOKIE,
+        deploy_environment,
+        STATE_TTL_SECONDS,
+    );
     response
 }
 
@@ -200,7 +216,7 @@ pub(crate) async fn start_wechat_payment_oauth_for_cashier(
             );
         }
     };
-    let provider_ctx = match load_oauth_integration_exchange_context_for_app(
+    let provider_ctx = match load_oauth_integration_exchange_context_for_runtime_app(
         pg,
         &claims.tenant_id,
         "wechat",
@@ -255,6 +271,7 @@ pub(crate) async fn start_wechat_payment_oauth_for_cashier(
     // An anonymous cashier has no application scope; clear any stale scope left
     // by a previous signed-in start in the same browser.
     append_payment_oauth_cookie(&mut response, APP_COOKIE, "", 0);
+    append_payment_oauth_cookie(&mut response, ENVIRONMENT_COOKIE, "", 0);
     response
 }
 
@@ -486,12 +503,17 @@ pub(crate) async fn handle_wechat_payment_oauth_callback(
     let app_scope = read_payment_oauth_cookie(&headers, APP_COOKIE)
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
-    let provider_ctx = match load_oauth_integration_exchange_context_for_app(
+    // The environment cookie is what makes the callback resolve the same Deploy
+    // environment's official-account binding the start selected.
+    let deploy_environment = read_payment_oauth_cookie(&headers, ENVIRONMENT_COOKIE)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let provider_ctx = match load_oauth_integration_exchange_context_for_runtime_app(
         pg,
         &tenant_id,
         "wechat",
         app_scope.as_deref(),
-        None,
+        deploy_environment.as_deref(),
     )
     .await
     {
@@ -570,6 +592,20 @@ async fn sign_openid_binding(
         sdkwork_utils_rust::cashier_openid_binding_message(token_id, openid).as_bytes(),
         &key,
     ))
+}
+
+/// Maps the IAM runtime environment to the Deploy lifecycle key.
+///
+/// The two planes spell the same deployment tier differently (`prod` vs
+/// `production`, `dev` vs `development`); the Deploy binding is keyed by the
+/// latter, so the payment OAuth must translate instead of passing the IAM value
+/// through and silently failing to match the environment's binding.
+fn deploy_environment_for(environment: &Environment) -> &'static str {
+    match environment {
+        Environment::Prod => "production",
+        Environment::Test => "test",
+        Environment::Dev => "development",
+    }
 }
 
 /// Builds the WeChat web authorization URL with silent `snsapi_base` scope.
@@ -702,7 +738,14 @@ fn payment_oauth_redirect_to(target: &str) -> Response {
         ],
     )
         .into_response();
-    for name in [STATE_COOKIE, REDIRECT_COOKIE, TENANT_COOKIE, CASHIER_COOKIE] {
+    for name in [
+        STATE_COOKIE,
+        REDIRECT_COOKIE,
+        TENANT_COOKIE,
+        CASHIER_COOKIE,
+        APP_COOKIE,
+        ENVIRONMENT_COOKIE,
+    ] {
         append_payment_oauth_cookie(&mut response, name, "", 0);
     }
     response
@@ -711,9 +754,17 @@ fn payment_oauth_redirect_to(target: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::{
-        append_query_component, build_wechat_authorize_url, is_safe_host,
+        append_query_component, build_wechat_authorize_url, deploy_environment_for, is_safe_host,
         normalize_payment_oauth_redirect, percent_encode_component, WECHAT_PAYMENT_SCOPE,
     };
+    use sdkwork_iam_context_service::Environment;
+
+    #[test]
+    fn deploy_environment_matches_the_binding_lifecycle_keys() {
+        assert_eq!(deploy_environment_for(&Environment::Prod), "production");
+        assert_eq!(deploy_environment_for(&Environment::Test), "test");
+        assert_eq!(deploy_environment_for(&Environment::Dev), "development");
+    }
 
     #[test]
     fn normalize_redirect_accepts_relative_paths() {

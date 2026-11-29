@@ -133,6 +133,249 @@ pub async fn load_oauth_integration_exchange_context_for_app(
     finish_exchange_context(pg, tenant_id, &normalized, row).await
 }
 
+/// Loads the provider connection the **application's bound channel account**
+/// names, falling back to the IAM-owned integration.
+///
+/// `deploy_application_resource_link` is the authority for "which official
+/// account does this application environment represent"
+/// (`TECH-application-resource-bindings.md`). The app center writes that binding
+/// together with the IAM resource-account id in `metadata.accountId`, but until
+/// this resolver existed the runtime never read it: payment OAuth and H5 login
+/// resolved the tenant's first active WeChat integration, so a tenant with more
+/// than one official account could issue the payer an `openid` belonging to a
+/// different AppID than the bound account. WeChat Pay JSAPI then rejects the
+/// prepay request because the payer openid and the merchant AppID disagree.
+///
+/// Selection rules:
+///
+/// * only an `official_account` binding of the runtime application's deploy
+///   anchor is considered (`runtime_app_id` is the deploy application id the
+///   access-token `app_id`/`aud` carries);
+/// * the binding of the session environment wins, then `production`, then the
+///   remaining lifecycle environments;
+/// * the bound resource account's own OAuth client is used, so two official
+///   accounts sharing one integration can never be mixed up;
+/// * when the Deploy schema is absent (a deployment that keeps IAM and Deploy in
+///   separate databases), or the app has no binding, the caller's IAM-owned
+///   integration resolution remains in force. A binding that exists but cannot
+///   be used fails closed instead: silently exchanging the code against another
+///   account would bind the payer to the wrong application.
+pub async fn load_oauth_integration_exchange_context_for_runtime_app(
+    pg: &PgPool,
+    tenant_id: &str,
+    provider_code: &str,
+    runtime_app_id: Option<&str>,
+    environment: Option<&str>,
+) -> Result<Option<OAuthIntegrationExchangeContext>, String> {
+    let normalized = normalize_oauth_provider_code(provider_code)
+        .ok_or_else(|| "OAuth provider is invalid".to_string())?;
+    if normalized == "wechat" {
+        if let Some(runtime_app_id) = runtime_app_id
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if let Some(context) = load_deploy_bound_official_account_context(
+                pg,
+                tenant_id,
+                runtime_app_id,
+                environment,
+            )
+            .await?
+            {
+                return Ok(Some(context));
+            }
+        }
+    }
+    load_oauth_integration_exchange_context_for_app(
+        pg,
+        tenant_id,
+        &normalized,
+        runtime_app_id,
+        None,
+    )
+    .await
+}
+
+/// Resolves the WeChat connection of the official account bound to one deploy
+/// application environment.
+///
+/// Returns `Ok(None)` when the application has no binding (or the Deploy schema
+/// is not reachable from this database), which is the documented fallback. A
+/// binding that names a resource account without usable credentials is an error:
+/// the caller must not exchange the payer's code against a different account.
+async fn load_deploy_bound_official_account_context(
+    pg: &PgPool,
+    tenant_id: &str,
+    runtime_app_id: &str,
+    environment: Option<&str>,
+) -> Result<Option<OAuthIntegrationExchangeContext>, String> {
+    // Deploy application ids are numeric anchors; any other runtime app id
+    // cannot own a resource link, so there is nothing to look up.
+    let Ok(deploy_app_id) = runtime_app_id.parse::<i64>() else {
+        return Ok(None);
+    };
+    if deploy_app_id <= 0 {
+        return Ok(None);
+    }
+    // The Deploy table stores the tenant as BIGINT while IAM keeps TEXT; a
+    // non-numeric tenant (the platform sentinel `0` is numeric, but a
+    // deployment may use a slug) simply has no resource links.
+    let Ok(tenant_anchor) = tenant_id.trim().parse::<i64>() else {
+        return Ok(None);
+    };
+    // A platform-owned application (`tenant_id = 0`) serves every tenant's
+    // session; the app id is globally unique, so the ownership row only adds
+    // defence in depth for tenant-owned applications.
+    let preferred_environment = canonical_deploy_environment(environment).unwrap_or("");
+
+    let row = match sqlx::query(
+        "SELECT env_key, resource_ref, metadata::text AS metadata \
+         FROM deploy_application_resource_link \
+         WHERE app_id = $1 AND (tenant_id = $2 OR tenant_id = 0) \
+           AND resource_kind = 'official_account' \
+           AND binding_status = 'ACTIVE' AND deleted_at IS NULL \
+         ORDER BY CASE env_key \
+                      WHEN $3 THEN 0 \
+                      WHEN 'production' THEN 1 \
+                      WHEN 'staging' THEN 2 \
+                      WHEN 'demo' THEN 3 \
+                      WHEN 'test' THEN 4 \
+                      WHEN 'development' THEN 5 \
+                      ELSE 6 \
+                  END, \
+                  updated_at DESC, id \
+         LIMIT 1",
+    )
+    .bind(deploy_app_id)
+    .bind(tenant_anchor)
+    .bind(preferred_environment)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(row) => row,
+        Err(error) => {
+            // A deployment that keeps Deploy in another database has no such
+            // table; that is "no binding", not a failed OAuth lookup.
+            tracing::debug!(
+                error = %error,
+                deploy_app_id,
+                "deploy resource link lookup unavailable; using the IAM-owned WeChat integration"
+            );
+            return Ok(None);
+        }
+    };
+    let Some(row) = row else {
+        return Ok(None);
+    };
+
+    let env_key: String = row.get(0);
+    let resource_ref: String = row.get(1);
+    let metadata = row.try_get::<String, _>(2).unwrap_or_default();
+    let account_id = bound_account_id(&metadata);
+    tracing::debug!(
+        deploy_app_id,
+        env_key,
+        provider_account_id = %resource_ref,
+        "resolving the WeChat official account bound to the application"
+    );
+
+    let account = sqlx::query(
+        // The stored catalog id is globally unique, so it also finds an account
+        // owned by the platform tenant when the payer's session belongs to a
+        // customer tenant. The AppID still has to match the binding snapshot:
+        // an account whose provider identity changed after the operator
+        // approved it is a stale binding and must not be used silently.
+        "SELECT ra.tenant_id, ra.integration_id, ra.oauth_client_id, ra.provider_account_id \
+         FROM iam_oauth_resource_account ra \
+         JOIN iam_oauth_integration i \
+           ON i.tenant_id = ra.tenant_id AND i.id = ra.integration_id \
+          AND i.provider_code = 'wechat' \
+          AND i.enabled = 1 AND i.status = 'active' \
+         WHERE ra.provider_code = 'wechat' \
+           AND ra.resource_account_kind = 'official_account' \
+           AND ra.enabled = 1 AND ra.status = 'active' \
+           AND ra.provider_account_id = $2 \
+           AND (ra.tenant_id = $1 OR ra.id = $3) \
+         ORDER BY CASE WHEN ra.id = $3 THEN 0 WHEN ra.tenant_id = $1 THEN 1 ELSE 2 END, \
+                  ra.updated_at DESC, ra.id \
+         LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(&resource_ref)
+    .bind(account_id.as_deref().unwrap_or(""))
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load bound official account failed: {error}"))?;
+    let Some(account) = account else {
+        return Err(format!(
+            "the application's bound official account {} has no active WeChat resource account",
+            resource_ref
+        ));
+    };
+    // The integration/client live in the catalog account's tenant, which may be
+    // the platform tenant while the payer's session belongs to a customer.
+    let account_tenant_id: String = account.get(0);
+    let integration_id: String = account.get(1);
+    let stored_client_id: Option<String> = account.get(2);
+    let provider_account_id: String = account.get(3);
+
+    let client = sqlx::query(
+        "SELECT id FROM iam_oauth_client \
+         WHERE tenant_id = $1 AND integration_id = $2 AND provider_code = 'wechat' \
+           AND provider_client_id = $3 AND enabled = 1 AND status = 'active' \
+         ORDER BY CASE WHEN id = $4 THEN 0 ELSE 1 END, id \
+         LIMIT 1",
+    )
+    .bind(&account_tenant_id)
+    .bind(&integration_id)
+    .bind(&provider_account_id)
+    .bind(stored_client_id.as_deref().unwrap_or(""))
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load bound official account client failed: {error}"))?;
+    let Some(client) = client else {
+        return Err(format!(
+            "the application's bound official account {provider_account_id} has no active OAuth client"
+        ));
+    };
+    let oauth_client_id: String = client.get(0);
+
+    load_oauth_integration_exchange_context_for_client_any_state(
+        pg,
+        &account_tenant_id,
+        &integration_id,
+        &oauth_client_id,
+        "wechat",
+        &provider_account_id,
+    )
+    .await
+}
+
+/// The catalog resource-account id stored next to a binding.
+///
+/// New console writes use `accountId`; backfilled rows use `sourceAccountId`.
+fn bound_account_id(metadata: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(metadata).ok()?;
+    ["accountId", "sourceAccountId"]
+        .into_iter()
+        .find_map(|key| value.get(key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// Maps an IAM runtime environment onto the Deploy lifecycle key.
+fn canonical_deploy_environment(environment: Option<&str>) -> Option<&'static str> {
+    match environment?.trim().to_ascii_lowercase().as_str() {
+        "prod" | "production" => Some("production"),
+        "staging" | "stage" => Some("staging"),
+        "demo" => Some("demo"),
+        "test" | "testing" => Some("test"),
+        "dev" | "development" | "local" => Some("development"),
+        _ => None,
+    }
+}
+
 /// Loads the exchange context for one integration regardless of the enabled
 /// switch and lifecycle status.
 ///
@@ -1550,6 +1793,46 @@ mod tests {
     use super::*;
 
     use serde_json::json;
+
+    #[test]
+    fn bound_account_metadata_reads_console_and_backfill_ids() {
+        assert_eq!(
+            bound_account_id(r#"{"accountId":"ra-console","sourceAccountId":"ra-legacy"}"#)
+                .as_deref(),
+            Some("ra-console")
+        );
+        assert_eq!(
+            bound_account_id(r#"{"sourceAccountId":"ra-legacy"}"#).as_deref(),
+            Some("ra-legacy")
+        );
+        assert_eq!(bound_account_id(r#"{"accountId":"   "}"#), None);
+        assert_eq!(bound_account_id("not-json"), None);
+        assert_eq!(bound_account_id("{}"), None);
+    }
+
+    #[test]
+    fn deploy_environment_mapping_covers_the_lifecycle_keys() {
+        assert_eq!(
+            canonical_deploy_environment(Some("prod")),
+            Some("production")
+        );
+        assert_eq!(
+            canonical_deploy_environment(Some(" PRODUCTION ")),
+            Some("production")
+        );
+        assert_eq!(
+            canonical_deploy_environment(Some("dev")),
+            Some("development")
+        );
+        assert_eq!(canonical_deploy_environment(Some("test")), Some("test"));
+        assert_eq!(
+            canonical_deploy_environment(Some("staging")),
+            Some("staging")
+        );
+        assert_eq!(canonical_deploy_environment(Some("demo")), Some("demo"));
+        assert_eq!(canonical_deploy_environment(Some("unknown")), None);
+        assert_eq!(canonical_deploy_environment(None), None);
+    }
 
     #[test]
     fn credential_revisions_change_without_exposing_plaintext_secrets() {
