@@ -1,7 +1,7 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { AppbaseOperationCommand, IamAppAccessToken, IamAppAccessTokenCreateCommand, IamOrganizationMember, IamPersonaCatalog, IamUserPersona, IamUserPersonaUpdateCommand, PageInfo, SdkWorkPageData } from '../types';
+import type { AppbaseOperationCommand, IamAppAccessToken, IamAppAccessTokenCreateCommand, IamOrganizationMember, IamOrganizationMembership, IamPersonaCatalog, IamRoleBinding, IamUserPersona, IamUserPersonaUpdateCommand, PageInfo, SdkWorkPageData } from '../types';
 
 
 export class IamUsersCurrentPhoneBindingsApi {
@@ -138,7 +138,7 @@ export class IamRoleBindingsApi {
 
 
 /** Role Bindings list. */
-  async list(params?: IamRoleBindingsListParams, requestOptions?: ApiRequestOptions): Promise<SdkWorkPageData> {
+  async list(params?: IamRoleBindingsListParams, requestOptions?: ApiRequestOptions): Promise<{ items: IamRoleBinding[]; pageInfo: PageInfo; }> {
     const query = buildQueryString([
       { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
       { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
@@ -151,7 +151,7 @@ export class IamRoleBindingsApi {
       { name: 'scope_kind', value: params?.scopeKind, style: 'form', explode: true, allowReserved: false },
       { name: 'scope_id', value: params?.scopeId, style: 'form', explode: true, allowReserved: false },
     ]);
-    return this.client.request<SdkWorkPageData>(appendQueryString(appApiPath(`/iam/role_bindings`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+    return this.client.request<{ items: IamRoleBinding[]; pageInfo: PageInfo; }>(appendQueryString(appApiPath(`/iam/role_bindings`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
 }
 
@@ -324,7 +324,7 @@ export class IamOrganizationMembershipsApi {
 
 
 /** Organization Memberships list. */
-  async list(params?: IamOrganizationMembershipsListParams, requestOptions?: ApiRequestOptions): Promise<SdkWorkPageData> {
+  async list(params?: IamOrganizationMembershipsListParams, requestOptions?: ApiRequestOptions): Promise<{ items: IamOrganizationMembership[]; pageInfo: PageInfo; }> {
     const query = buildQueryString([
       { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
       { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
@@ -334,7 +334,7 @@ export class IamOrganizationMembershipsApi {
       { name: 'organization_id', value: params?.organizationId, style: 'form', explode: true, allowReserved: false },
       { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
     ]);
-    return this.client.request<SdkWorkPageData>(appendQueryString(appApiPath(`/iam/organization_memberships`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+    return this.client.request<{ items: IamOrganizationMembership[]; pageInfo: PageInfo; }>(appendQueryString(appApiPath(`/iam/organization_memberships`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
 }
 

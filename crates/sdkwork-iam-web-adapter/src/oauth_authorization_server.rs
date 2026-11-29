@@ -1091,20 +1091,11 @@ pub async fn exchange_refresh_token(
 pub async fn load_oauth_bearer_scopes(pg: &PgPool, bearer_token: &str) -> Vec<String> {
     let token = strip_optional_bearer_prefix(bearer_token);
     if token.is_empty() {
-        return vec!["openid".to_string()];
+        return Vec::new();
     }
-
-    if let Ok(scopes) = load_grant_scopes_by_access_token_hash(pg, &hash_value(token)).await {
-        if !scopes.is_empty() {
-            return scopes;
-        }
-    }
-
-    if let Some(scope_claim) = jwt_scope_claim(token) {
-        return scope_claim;
-    }
-
-    vec!["openid".to_string()]
+    load_grant_scopes_by_access_token_hash(pg, &hash_value(token))
+        .await
+        .unwrap_or_default()
 }
 
 pub async fn build_userinfo_claims(
@@ -1233,8 +1224,8 @@ pub async fn introspect_oauth_token(
         crate::iam_session::resolve_iam_app_context_from_oauth_bearer(pg, token).await
     {
         let token_hash = hash_value(token);
-        let token_client_id: Option<String> = sqlx::query_scalar(
-            "SELECT oauth_client_id FROM iam_oauth_grant \
+        let token_grant: Option<(String, String)> = sqlx::query_as(
+            "SELECT oauth_client_id, authorized_scopes_json FROM iam_oauth_grant \
              WHERE access_token_hash = $1 AND status = 'active' LIMIT 1",
         )
         .bind(&token_hash)
@@ -1242,12 +1233,15 @@ pub async fn introspect_oauth_token(
         .await
         .ok()
         .flatten();
+        let Some((token_client_id, granted_scopes)) = token_grant else {
+            return Ok(json!({ "active": false }));
+        };
         return Ok(json!({
             "active": true,
             "sub": context.user_id,
             "client_id": token_client_id,
             "token_type": "Bearer",
-            "scope": "openid profile email",
+            "scope": parse_scope_json(&granted_scopes).join(" "),
             "tenant_id": context.tenant_id,
         }));
     }

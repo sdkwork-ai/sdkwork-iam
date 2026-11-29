@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -44,7 +44,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "886062e89cd7a2584c0c279edf1cb37342aa63d471fd9357d5cee114f5e36527"
+      "sha256": "a1a96b9fdbf646806e88d068cc81696edb44e1d8288241c8786be494e5b1b021"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -60,7 +60,7 @@
     },
     {
       "path": "src/api/iam.ts",
-      "sha256": "828af858a8e7db3a817f72c5ee66eea2c58c81150a34ec81c884841ea5845bd1"
+      "sha256": "594d9ab24de7aecafb04684bf5a015f665179ed6bf82d2069b65957f1c146e23"
     },
     {
       "path": "src/api/index.ts",
@@ -104,7 +104,7 @@
     },
     {
       "path": "src/types/appbase-session-create-command.ts",
-      "sha256": "070a861eddfb12425c85ff7e64227fd805d4d8e6b55c72464144362289b0b558"
+      "sha256": "caef1d88b15901e4178dcb9d554281612f85fadb6a21551776201a98d1ed1a8e"
     },
     {
       "path": "src/types/authorizations-completions-create-request.ts",
@@ -159,6 +159,14 @@
       "sha256": "ca9c9bb76892a21c88c598e414547c5bec0cecc09d416892e993ce4a973125af"
     },
     {
+      "path": "src/types/iam-organization-membership-list-response.ts",
+      "sha256": "bcc5434b07223ec9a65a6c9d31288a52b3bbcdf209710d6b5eab76b6f2ef0dbe"
+    },
+    {
+      "path": "src/types/iam-organization-membership.ts",
+      "sha256": "38bb45c1f96040c7b1bd5af2456720785a21b62ff0ae7e6bc4e3601172935152"
+    },
+    {
       "path": "src/types/iam-persona-catalog-response.ts",
       "sha256": "51c8e28da01d46d888bcd39f78bef2879f40e3ee4a3a9cc06b224d1eda3dbb70"
     },
@@ -179,6 +187,14 @@
       "sha256": "7a4701cfe06bee774b6a12077b667b72925ede9cbb40f35ea9c2c25e62afbc8b"
     },
     {
+      "path": "src/types/iam-role-binding-list-response.ts",
+      "sha256": "717a10d4af9de0ede80e4b3d7cee5fd4b238832a059d5249ede0fa8dd1ea1714"
+    },
+    {
+      "path": "src/types/iam-role-binding.ts",
+      "sha256": "a67d8ed0f05df6c77e9f778cc71c38da8089eaf046583ffece91701fa2191acb"
+    },
+    {
       "path": "src/types/iam-user-persona-response.ts",
       "sha256": "a9768e890895dcdb7d9b009ca6da5b5b2136d2d4d8a4bfedd2b2c6ec7ad53743"
     },
@@ -192,15 +208,15 @@
     },
     {
       "path": "src/types/index.ts",
-      "sha256": "4252634b8532095ee63ffc3303b717c0f21d5f2dd6a3764a7b849eaf14cdac46"
+      "sha256": "fa7c88964bdad5d1c508b17678cc4e67328091a511ea66c8e8b17716387e75a8"
     },
     {
       "path": "src/types/oauth-phone-binding-session-create-command.ts",
-      "sha256": "ff10ba5460eed39011b39ec1bc2060f100ed26fce0732ea62c956aa7cc537456"
+      "sha256": "bd51ff23d831b3e5a6070cea2840ed198087fa7231f6acf74bc99f80f1ed3d27"
     },
     {
       "path": "src/types/oauth-phone-binding-verification-code-request-command.ts",
-      "sha256": "a696400601d83dc80cf789a89c0e9950d3089b9e5aef2a3e68d76db259f4bbb1"
+      "sha256": "981b5c4a339fc251908c1a1efce0d75901cfc961517445e72215ffc8523ccc7a"
     },
     {
       "path": "src/types/page-info.ts",

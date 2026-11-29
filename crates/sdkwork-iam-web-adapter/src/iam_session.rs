@@ -16,6 +16,7 @@ use crate::session_scope_cache::{insert_session_scopes, SessionScopes};
 #[cfg(feature = "sqlite")]
 use sqlx::SqlitePool;
 use sqlx::{types::Json, PgPool, Row};
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 type HmacSha256 = Hmac<Sha256>;
@@ -375,20 +376,38 @@ async fn find_iam_context_from_dual_tokens(
 /// Returns `false` when the snapshot is stale and could not be refreshed:
 /// authorization fails closed (AUTHORIZATION_STATE_SPEC 3.2) instead of
 /// authorizing with scopes that may no longer be current.
+fn session_authorization_epoch_is_current(
+    principal_kind: &IamPrincipalKind,
+    session_epoch: Option<i64>,
+    current_epoch: i64,
+) -> bool {
+    match principal_kind {
+        IamPrincipalKind::User => true,
+        IamPrincipalKind::ServiceAccount => session_epoch == Some(current_epoch),
+    }
+}
+
 async fn refresh_session_authorization_if_stale(
     pg: &PgPool,
     row: &sqlx::postgres::PgRow,
     context: &mut IamAppContext,
 ) -> bool {
-    if context.principal_kind != IamPrincipalKind::User {
-        return true;
-    }
     let session_epoch = row
         .try_get::<Option<i64>, _>("session_authz_epoch")
         .ok()
         .flatten();
     let current_epoch = row.try_get::<i64, _>("current_authz_epoch").unwrap_or(0);
-    if session_epoch == Some(current_epoch) {
+    if !session_authorization_epoch_is_current(
+        &context.principal_kind,
+        session_epoch,
+        current_epoch,
+    ) {
+        // Service-account scopes are deliberately intersected with the bound
+        // tenant application's access permissions. A generic RBAC refresh could
+        // widen that credential, so stale service-account snapshots fail closed.
+        return false;
+    }
+    if context.principal_kind != IamPrincipalKind::User || session_epoch == Some(current_epoch) {
         return true;
     }
     let Ok((data_scope, permission_scope)) = sdkwork_iam_bootstrap::resolve_session_scopes(
@@ -405,15 +424,20 @@ async fn refresh_session_authorization_if_stale(
         "UPDATE iam_session \
             SET data_scope_json = $2, permission_scope_json = $3, \
                 authz_epoch = $4, updated_at = CURRENT_TIMESTAMP \
-          WHERE id = $1",
+          WHERE id = $1 AND authz_epoch IS NOT DISTINCT FROM $5",
     )
     .bind(&context.session_id)
     .bind(Json(&data_scope))
     .bind(Json(&permission_scope))
     .bind(current_epoch)
+    .bind(session_epoch)
     .execute(pg)
     .await;
-    if persisted.is_err() {
+    if persisted.is_err()
+        || persisted
+            .as_ref()
+            .is_ok_and(|result| result.rows_affected() != 1)
+    {
         return false;
     }
     context.data_scope = data_scope.clone();
@@ -494,7 +518,7 @@ async fn find_iam_context_from_access_token(
     .await
     .ok()??;
 
-    let context = iam_context_from_session_row(&row)?;
+    let mut context = iam_context_from_session_row(&row)?;
     if access_token.contains('.') {
         let kid = jwt_header_kid(access_token)?;
         let signing_key = load_signing_key_by_kid(pg, &kid).await?;
@@ -512,6 +536,9 @@ async fn find_iam_context_from_access_token(
             return None;
         }
     }
+    if !refresh_session_authorization_if_stale(pg, &row, &mut context).await {
+        return None;
+    }
     Some(context)
 }
 
@@ -522,17 +549,188 @@ async fn find_iam_context_from_oauth_jwt(pg: &PgPool, token: &str) -> Option<Iam
     let now_unix = (current_millis() / 1000) as i64;
     let claims = verify_oauth_access_token_claims_for_database(pg, token, now_unix).await?;
     let mut context = iam_context_from_token_claims(&claims)?;
-    // Scope is deliberately *not* taken from the claims (IAM_SPEC 搂5.2): the
-    // claims carry an identity envelope only, and the authoritative scope is
-    // resolved from the session row. A subject whose scope cannot be resolved
-    // is rejected rather than degraded to an empty scope.
-    let (data_scope, permission_scope) = resolve_session_authorization_scope(pg, &context).await?;
-    context.data_scope = data_scope;
-    context.permission_scope = permission_scope;
-    if !oauth_access_token_grant_is_active(pg, &hash_token(token)).await {
+    if !session_claims_match_context(&claims, &context)
+        || !session_scope_matches_claims(&claims, session_ownership_scope_from_context(&context))
+        || context.session_id.starts_with("oauth:")
+    {
         return None;
     }
+    let authorization = resolve_oauth_bearer_authorization(
+        pg,
+        &context.session_id,
+        &context.tenant_id,
+        &context.app_id,
+        token,
+        &claims,
+    )
+    .await?;
+    context.data_scope = authorization.data_scope;
+    context.permission_scope = authorization.permission_scope;
     Some(context)
+}
+
+struct OAuthBearerAuthorization {
+    data_scope: Vec<String>,
+    permission_scope: Vec<String>,
+}
+
+async fn resolve_oauth_bearer_authorization(
+    pg: &PgPool,
+    session_id: &str,
+    tenant_id: &str,
+    app_id: &str,
+    token: &str,
+    claims: &Value,
+) -> Option<OAuthBearerAuthorization> {
+    let row = sqlx::query(OAUTH_BEARER_AUTHORIZATION_SELECT)
+        .bind(session_id)
+        .bind(tenant_id)
+        .bind(app_id)
+        .bind(claim_string_value(claims, &["aud", "azp"])?)
+        .bind(&hash_token(token))
+        .bind(current_timestamp_utc())
+        .fetch_optional(pg)
+        .await
+        .ok()
+        .flatten()?;
+    let mut session_context = iam_context_from_oauth_authorization_row(&row)?;
+    if !session_claims_match_context(claims, &session_context)
+        || !session_scope_matches_claims(claims, session_row_ownership_scope(&row))
+    {
+        return None;
+    }
+    if !refresh_session_authorization_if_stale(pg, &row, &mut session_context).await {
+        return None;
+    }
+
+    let granted_scopes = oauth_granted_scopes_from_row(&row)?;
+    let permission_scope =
+        attenuate_oauth_permission_scope(session_context.permission_scope, granted_scopes);
+    Some(OAuthBearerAuthorization {
+        data_scope: session_context.data_scope,
+        permission_scope,
+    })
+}
+
+const OAUTH_BEARER_AUTHORIZATION_SELECT: &str =
+    "SELECT s.data_scope_json, s.permission_scope_json, s.id, s.tenant_id, \
+            s.organization_id, s.login_scope, s.user_id, s.app_id, s.environment, \
+            s.deployment_mode, s.auth_level, COALESCE(u.display_name, ''), \
+            COALESCE(u.email, ''), u.email_verified, s.principal_kind, \
+            COALESCE(s.principal_id, s.user_id), s.authz_epoch AS session_authz_epoch, \
+            COALESCE((SELECT e.epoch FROM iam_authz_epoch e WHERE e.id = 1), 0) AS current_authz_epoch, \
+            s.scope_kind, g.authorized_scopes_json \
+       FROM iam_session s \
+       JOIN iam_tenant t ON t.id = s.tenant_id AND t.status = 'active' \
+       LEFT JOIN iam_user u ON s.principal_kind = 'user' \
+         AND u.id = COALESCE(s.principal_id, s.user_id) AND u.tenant_id = s.tenant_id \
+       LEFT JOIN iam_service_account sa ON s.principal_kind = 'service_account' \
+         AND sa.id = s.principal_id AND sa.tenant_id = s.tenant_id \
+       LEFT JOIN iam_service_account_credential sac ON sac.id = s.credential_id \
+       JOIN iam_oauth_grant g ON g.access_token_hash = $5 \
+         AND g.tenant_id = s.tenant_id AND g.organization_id = s.organization_id \
+         AND g.user_id = COALESCE(s.user_id, s.principal_id) \
+         AND g.oauth_client_id = $4 AND g.status = 'active' \
+         AND g.token_expires_at::timestamptz > $6::timestamptz \
+      WHERE s.id = $1 AND s.tenant_id = $2 AND s.app_id = $3 \
+        AND s.revoked_at IS NULL AND s.expires_at::timestamptz > $6::timestamptz \
+        AND ((s.principal_kind = 'user' AND u.status = 'active' \
+             AND COALESCE(u.is_deleted, 0) = 0 \
+             AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
+               SELECT 1 FROM iam_organization o \
+               WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id AND o.status = 'active' \
+                 AND EXISTS ( \
+                   SELECT 1 FROM iam_organization_membership m \
+                   WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
+                     AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active'))) \
+          OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
+              AND sac.status = 'active' \
+              AND (sac.expires_at IS NULL OR sac.expires_at > $6::timestamptz))) \
+      LIMIT 1";
+
+fn iam_context_from_oauth_authorization_row(row: &sqlx::postgres::PgRow) -> Option<IamAppContext> {
+    let session_id: String = row.get(2);
+    let tenant_id: String = row.get(3);
+    let organization_id: String = row.get(4);
+    let login_scope = login_scope_from_string(&row.get::<String, _>(5));
+    let user_id: Option<String> = row.get(6);
+    let app_id: String = row.get(7);
+    let organization_id = resolve_context_organization_scope(Some(&organization_id), &login_scope)?;
+    let principal_kind: String = row.get(14);
+    let principal_id: String = row.get(15);
+    let (display_name, email, email_verified) = user_profile_from_session_row(row);
+    Some(IamAppContext {
+        tenant_id,
+        organization_id: Some(organization_id),
+        login_scope: login_scope.clone(),
+        user_id: user_id.unwrap_or_else(|| principal_id.clone()),
+        principal_kind: if principal_kind == "service_account" {
+            IamPrincipalKind::ServiceAccount
+        } else {
+            IamPrincipalKind::User
+        },
+        principal_id,
+        session_id,
+        app_id,
+        environment: environment_from_config(&row.get::<String, _>(8)),
+        deployment_mode: match row.get::<String, _>(9).as_str() {
+            "local" => DeploymentMode::Local,
+            "private" => DeploymentMode::Private,
+            _ => DeploymentMode::Saas,
+        },
+        auth_level: match row.get::<String, _>(10).as_str() {
+            "password" => AuthLevel::Password,
+            "mfa" => AuthLevel::Mfa,
+            "system" => AuthLevel::System,
+            _ => AuthLevel::Anonymous,
+        },
+        data_scope: json_string_vec_from_row(row, 0),
+        permission_scope: json_string_vec_from_row(row, 1),
+        user_surface: IamUserSurface {
+            app: true,
+            organization_member: login_scope == LoginScope::Organization,
+        },
+        standard_role_codes: Vec::new(),
+        display_name,
+        email,
+        email_verified,
+    })
+}
+
+fn session_ownership_scope_from_context(context: &IamAppContext) -> ApplicationOwnershipScope {
+    ApplicationOwnershipScope::derive_from_organization_scope(context.organization_id.as_deref())
+}
+
+fn oauth_granted_scopes_from_row(row: &sqlx::postgres::PgRow) -> Option<Vec<String>> {
+    let raw: String = row.try_get(18).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn attenuate_oauth_permission_scope(
+    session_scope: Vec<String>,
+    granted_scopes: Vec<String>,
+) -> Vec<String> {
+    let granted = granted_scopes
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    session_scope
+        .into_iter()
+        .filter(|permission| oauth_scope_allows_permission(&granted, permission))
+        .collect()
+}
+
+fn oauth_scope_allows_permission(granted: &BTreeSet<&str>, permission: &str) -> bool {
+    granted.contains("*")
+        || granted.contains(permission)
+        || permission == "*" && granted.iter().any(|scope| scope.ends_with(":*"))
+        || granted.iter().any(|scope| {
+            scope.strip_suffix(":*").is_some_and(|prefix| {
+                permission
+                    .strip_prefix(prefix)
+                    .is_some_and(|suffix| suffix.starts_with('.'))
+            })
+        })
 }
 
 async fn verify_oauth_access_token_claims_for_database(
@@ -566,23 +764,6 @@ async fn verify_oauth_access_token_claims_for_database(
     }
     let signing_key = load_signing_key_by_kid(pg, kid).await?;
     verify_oauth_access_token_claims(&signing_key, token, now_unix)
-}
-
-async fn oauth_access_token_grant_is_active(pg: &PgPool, access_token_hash: &str) -> bool {
-    sqlx::query_scalar::<_, i32>(
-        "SELECT 1 FROM iam_oauth_grant g \
-         JOIN iam_tenant t ON t.id = g.tenant_id AND t.status = 'active' \
-         WHERE g.access_token_hash = $1 AND g.status = 'active' \
-           AND g.token_expires_at::timestamptz > $2::timestamptz \
-         LIMIT 1",
-    )
-    .bind(access_token_hash)
-    .bind(current_timestamp_utc())
-    .fetch_optional(pg)
-    .await
-    .ok()
-    .flatten()
-    .is_some()
 }
 
 pub(crate) fn oauth_issuer_base_url() -> String {
@@ -639,50 +820,6 @@ fn oauth_access_token_claims_are_valid(payload: &Value, now_unix: i64) -> bool {
         && claims_ownership_scope_consistent(payload)
         && validate_token_version_json(payload, &TokenVersionPolicy::standard()).is_ok()
 }
-
-/// IAM_SPEC 搂5.6: the authorization scope of an OAuth bearer subject is a
-/// server-side fact read from the authoritative session row, never a claim.
-/// Liveness and scope come from the *same* row in a *single* query, so a
-/// subject that passes this gate cannot be authorized against a row it did not
-/// pass the gate for. A subject whose row is missing/inactive resolves to
-/// `None`, which makes the caller reject the request instead of degrading to an
-/// empty (i.e. silently ungated) scope.
-async fn resolve_session_authorization_scope(
-    pg: &PgPool,
-    context: &IamAppContext,
-) -> Option<(Vec<String>, Vec<String>)> {
-    if context.session_id.starts_with("oauth:") {
-        return None;
-    }
-    let row = sqlx::query(IAM_SESSION_AUTHORIZATION_SCOPE_SELECT)
-        .bind(&context.session_id)
-        .bind(&context.tenant_id)
-        .bind(current_timestamp_utc())
-        .fetch_optional(pg)
-        .await
-        .ok()
-        .flatten()?;
-    Some((
-        json_string_vec_from_row(&row, 0),
-        json_string_vec_from_row(&row, 1),
-    ))
-}
-
-/// Predicate kept byte-identical to the app-api main-path session lookup so
-/// liveness can never agree in one path and disagree in the other.
-const IAM_SESSION_AUTHORIZATION_SCOPE_SELECT: &str =
-    "SELECT s.data_scope_json, s.permission_scope_json FROM iam_session s \
-     WHERE s.id = $1 AND s.tenant_id = $2 AND s.revoked_at IS NULL \
-       AND s.expires_at::timestamptz > $3::timestamptz \
-       AND (s.principal_kind = 'service_account' OR EXISTS ( \
-         SELECT 1 FROM iam_user u \
-         WHERE u.id = COALESCE(s.principal_id, s.user_id) AND u.tenant_id = s.tenant_id \
-           AND u.status = 'active' AND u.is_deleted = 0 \
-           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
-             SELECT 1 FROM iam_organization_membership m \
-             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
-               AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active')))) \
-     LIMIT 1";
 
 fn iam_context_from_token_claims(claims: &Value) -> Option<IamAppContext> {
     let tenant_id = claim_string_value(claims, &["tenant_id"])?;
@@ -1248,6 +1385,116 @@ mod tests {
     }
 
     #[test]
+    fn stale_service_account_authorization_fails_closed() {
+        assert!(session_authorization_epoch_is_current(
+            &IamPrincipalKind::ServiceAccount,
+            Some(7),
+            7,
+        ));
+        assert!(!session_authorization_epoch_is_current(
+            &IamPrincipalKind::ServiceAccount,
+            Some(6),
+            7,
+        ));
+        assert!(!session_authorization_epoch_is_current(
+            &IamPrincipalKind::ServiceAccount,
+            None,
+            7,
+        ));
+        // User snapshots are re-resolved rather than rejected merely for age.
+        assert!(session_authorization_epoch_is_current(
+            &IamPrincipalKind::User,
+            None,
+            7,
+        ));
+    }
+
+    #[test]
+    fn access_token_sessions_refresh_authorization_before_use() {
+        let source = include_str!("iam_session.rs");
+        let function = source
+            .split_once("async fn find_iam_context_from_access_token")
+            .expect("access-token session resolver")
+            .1
+            .split_once("async fn find_iam_context_from_oauth_jwt")
+            .expect("next session resolver")
+            .0;
+        assert!(function.contains("let mut context = iam_context_from_session_row"));
+        assert!(function.contains("refresh_session_authorization_if_stale(pg, &row, &mut context)"));
+    }
+
+    #[test]
+    fn session_refresh_does_not_overwrite_a_newer_authorization_epoch() {
+        let source = include_str!("iam_session.rs");
+        let function = source
+            .split_once("async fn refresh_session_authorization_if_stale")
+            .expect("session refresh")
+            .1
+            .split_once("async fn find_iam_context_from_auth_token")
+            .expect("next resolver")
+            .0;
+        assert!(function.contains("authz_epoch IS NOT DISTINCT FROM $5"));
+        assert!(function.contains(".bind(session_epoch)"));
+        assert!(function.contains("rows_affected() != 1"));
+    }
+
+    #[test]
+    fn oauth_bearer_authorization_fails_closed_until_its_grant_is_reissued() {
+        let source = include_str!("iam_session.rs");
+        let function = source
+            .split_once("async fn resolve_oauth_bearer_authorization")
+            .expect("OAuth authorization resolver")
+            .1
+            .split_once("const OAUTH_BEARER_AUTHORIZATION_SELECT")
+            .expect("OAuth authorization query")
+            .0;
+        assert!(function.contains("refresh_session_authorization_if_stale"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains(
+            "COALESCE((SELECT e.epoch FROM iam_authz_epoch e WHERE e.id = 1), 0) AS current_authz_epoch"
+        ));
+        assert!(!OAUTH_BEARER_AUTHORIZATION_SELECT.contains("AND s.authz_epoch = (SELECT e.epoch"));
+        assert!(function.contains("oauth_granted_scopes_from_row(&row)?"));
+        assert!(function.contains("attenuate_oauth_permission_scope"));
+        assert!(!function.contains("oauth_access_token_grant_is_active"));
+    }
+
+    #[test]
+    fn oauth_granted_scopes_only_attenuate_session_permissions() {
+        assert_eq!(
+            attenuate_oauth_permission_scope(
+                vec!["iam.roles.read".to_owned(), "iam.users.read".to_owned()],
+                vec!["iam.roles.read".to_owned()],
+            ),
+            vec!["iam.roles.read".to_owned()]
+        );
+        assert_eq!(
+            attenuate_oauth_permission_scope(
+                vec!["iam.roles.read".to_owned(), "iam.users.read".to_owned()],
+                vec!["iam:*".to_owned()],
+            ),
+            vec!["iam.roles.read".to_owned(), "iam.users.read".to_owned()]
+        );
+        assert_eq!(
+            attenuate_oauth_permission_scope(
+                vec!["iam.roles.read".to_owned(), "iam.users.read".to_owned()],
+                vec!["openid".to_owned(), "profile".to_owned()],
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            attenuate_oauth_permission_scope(vec!["iam.roles.read".to_owned()], Vec::new(),),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            attenuate_oauth_permission_scope(
+                vec!["iam.roles.read".to_owned()],
+                vec!["iam.roles.*".to_owned()],
+            ),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn organization_session_resolution_requires_an_active_matching_membership() {
         for timestamp_param in ["$2", "$3"] {
             let predicate = iam_session_principal_active(timestamp_param);
@@ -1258,7 +1505,11 @@ mod tests {
             assert!(predicate.contains("m.status = 'active'"));
             assert!(predicate.contains(&format!("sac.expires_at > {timestamp_param}::timestamptz")));
         }
-        assert!(IAM_SESSION_AUTHORIZATION_SCOPE_SELECT.contains("m.status = 'active'"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains("u.status = 'active'"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains("o.status = 'active'"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains("g.oauth_client_id = $4"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains("current_authz_epoch"));
+        assert!(OAUTH_BEARER_AUTHORIZATION_SELECT.contains("g.authorized_scopes_json"));
         #[cfg(feature = "sqlite")]
         {
             let query = sqlite_session_context_query("s.access_token_hash = ?", true);

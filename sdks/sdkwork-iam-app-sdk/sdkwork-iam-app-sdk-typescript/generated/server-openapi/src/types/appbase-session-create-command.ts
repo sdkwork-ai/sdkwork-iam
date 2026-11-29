@@ -12,6 +12,8 @@ export interface AppbaseSessionCreateCommand {
   phone?: string;
   /** Write-only password credential used by standard password login. */
   password?: string;
+  /** One-time verification code of the `phone_code`/`email_code` grants requested for the same `phone`/`email` target. Ignored by the password grant. */
+  code?: string;
   /** Opaque upstream credential used only by an external user-center session exchange. */
   externalToken?: string;
   /** External authority provider key used to select the configured bridge. */

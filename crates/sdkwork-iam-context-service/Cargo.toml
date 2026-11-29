@@ -10,7 +10,10 @@ description = "SDKWork canonical IAM domain, context, and dual-token contracts f
 [lints]
 workspace = true
 [dependencies]
+async-trait.workspace = true
+chrono.workspace = true
 sdkwork_utils_rust.workspace = true
+thiserror.workspace = true
 
 [lib]
 name = "sdkwork_iam_context_service"

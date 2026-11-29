@@ -51,6 +51,7 @@ export {
 export { SdkworkIamH5AuthCallbackSurface } from "./pages/AuthCallbackSurface";
 export type { SdkworkIamH5AuthCallbackSurfaceProps } from "./pages/AuthCallbackSurface";
 export { SdkworkIamH5AuthOAuthCallbackScreen } from "./pages/AuthOAuthCallbackScreen";
+export { SdkworkIamH5AuthOAuthContactBindingScreen } from "./pages/AuthOAuthContactBindingScreen";
 export { SdkworkIamH5AuthRoutes } from "./pages/AuthH5Routes";
 export type { SdkworkIamH5AuthRoutesProps } from "./pages/AuthH5Routes";
 export { isSdkworkMobileAuthViewport } from "./utils/viewport";

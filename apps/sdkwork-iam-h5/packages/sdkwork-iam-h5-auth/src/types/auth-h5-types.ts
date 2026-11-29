@@ -7,6 +7,8 @@ export type SdkworkIamH5VerifyType = "PHONE" | "EMAIL";
 /** Verification-code business scene used by IAM verification clients. */
 export type SdkworkIamH5VerificationScene =
   | "LOGIN"
+  | "OAUTH_EMAIL_BINDING"
+  | "OAUTH_PHONE_BINDING"
   | "REGISTER"
   | "RESET_PASSWORD";
 
@@ -65,8 +67,15 @@ export interface SdkworkIamH5AuthSession {
 export interface SdkworkIamH5AuthState {
   challenge?: IamLoginContextSelectionChallenge;
   lastError?: string;
+  oauthChallenge?: SdkworkIamH5OAuthContactChallenge;
   session?: SdkworkIamH5AuthSession;
-  status: "idle" | "loading" | "loginContextSelectionRequired" | "ready" | "error";
+  status:
+    | "idle"
+    | "loading"
+    | "loginContextSelectionRequired"
+    | "oauthContactBindingRequired"
+    | "ready"
+    | "error";
 }
 
 export interface SdkworkIamH5LoginCredentials {
@@ -136,10 +145,47 @@ export interface SdkworkIamH5OAuthProvider {
   displayName?: string;
   providerCode: string;
   supportsLogin?: boolean;
+  /**
+   * Scope the application's official-account binding configured.
+   *
+   * `base` is silent (`snsapi_base`), `userinfo` asks for consent
+   * (`snsapi_userinfo`). Absent for legacy providers that have no app binding.
+   */
+  loginScope?: "base" | "userinfo";
+  /** Contact channel the application configured for existing-account linking. */
+  accountAssociationChannel?: "email" | "phone";
+}
+
+/**
+ * Ownership-proof challenge raised when an OAuth identity must be associated
+ * with an existing IAM account on the application's configured channel.
+ *
+ * The challenge never carries a session. The client proves control of the
+ * phone/email with a verification code, and only then does the backend issue a
+ * session or attach the external identity.
+ */
+export interface SdkworkIamH5OAuthContactChallenge {
+  challengeType: "OAUTH_EMAIL_BINDING_REQUIRED" | "OAUTH_PHONE_BINDING_REQUIRED";
+  channel: "email" | "phone";
+  continuationToken: string;
+  expiresAt?: number;
+  maskedEmail?: string;
+  maskedPhone?: string;
+  reason?: string;
+  verificationCodeScene?: string;
+}
+
+/** Targets and code collected by the OAuth contact-binding screen. */
+export interface SdkworkIamH5OAuthContactBindingInput {
+  channel: "email" | "phone";
+  code: string;
+  continuationToken: string;
+  target: string;
 }
 
 export type SdkworkIamH5LoginResult =
   | { challenge: IamLoginContextSelectionChallenge; kind: "loginContextSelectionRequired" }
+  | { challenge: SdkworkIamH5OAuthContactChallenge; kind: "oauthContactBindingRequired" }
   | { kind: "session"; session: SdkworkIamH5AuthSession };
 
 /** Phone- or email-code login credentials (验证码登录). */
@@ -205,8 +251,16 @@ export interface SdkworkIamH5AuthController {
   listOAuthProviders(): Promise<SdkworkIamH5OAuthProvider[]>;
   login(credentials: SdkworkIamH5LoginCredentials): Promise<SdkworkIamH5LoginResult>;
   loginWithCode(input: SdkworkIamH5CodeLoginInput): Promise<SdkworkIamH5LoginResult>;
-  loginWithOAuth(input: SdkworkIamH5OAuthLoginInput): Promise<SdkworkIamH5AuthSession>;
-  loginWithMiniProgram(input: SdkworkIamH5MiniProgramLoginInput): Promise<SdkworkIamH5AuthSession>;
+  loginWithOAuth(input: SdkworkIamH5OAuthLoginInput): Promise<SdkworkIamH5LoginResult>;
+  loginWithMiniProgram(input: SdkworkIamH5MiniProgramLoginInput): Promise<SdkworkIamH5LoginResult>;
+  completeOAuthContactBinding(
+    input: SdkworkIamH5OAuthContactBindingInput,
+  ): Promise<SdkworkIamH5LoginResult>;
+  requestOAuthContactBindingCode(input: {
+    channel: "email" | "phone";
+    continuationToken: string;
+    target: string;
+  }): Promise<void>;
   logout(): Promise<void>;
   register(input: SdkworkIamH5RegisterInput): Promise<SdkworkIamH5LoginResult>;
   resetPassword(input: SdkworkIamH5ResetPasswordInput): Promise<void>;

@@ -89,14 +89,20 @@ export interface IamWechatMiniProgramSessionCreateInput {
 /** Requests the ownership-proof code for a pending OAuth account association. */
 export interface IamOauthPhoneBindingVerificationCodeRequestInput {
   continuationToken: string;
-  phone: string;
+  /** Contact channel configured by the application; omitted means `phone`. */
+  channel?: "email" | "phone";
+  phone?: string;
+  email?: string;
 }
 
 /** Completes a pending OAuth account association after the ownership proof. */
 export interface IamOauthPhoneBindingSessionCreateInput {
   continuationToken: string;
+  /** Contact channel configured by the application; omitted means `phone`. */
+  channel?: "email" | "phone";
   deviceId?: string;
-  phone: string;
+  phone?: string;
+  email?: string;
   verificationCode: string;
   surfaceCode?: string;
 }
@@ -113,6 +119,15 @@ export interface CreateSdkworkIamServiceInput {
   appbaseBackendClient?: IamBackendSdkClient;
   clearSession?: () => Promise<unknown> | unknown;
   commitSession?: (session: IamSession, options?: IamSessionCommitOptions) => Promise<unknown> | unknown;
+  /**
+   * Current signed-in user id, when the host can read it from its session store.
+   *
+   * The OAuth exchange resolves the provider subject to an IAM user on the
+   * server. If that user differs from the one already signed in, the host must
+   * keep the current session: silently replacing it would let a WeChat account
+   * bound to another person take over the browser session.
+   */
+  readSessionUserId?: () => string | undefined;
   messagingClient?: IamMessagingClient;
   requiredLoginScope?: IamLoginScope;
 }
@@ -647,8 +662,21 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
       sessions: {
         create: async (body) => {
+          const value = await callResourceMethod(
+            appOauth?.sessions,
+            "create",
+            "appbaseAppClient.oauth.sessions.create",
+            body,
+          );
+          const previousUserId = input.readSessionUserId?.();
+          const resolvedUserId = toSession(unwrap<RemoteSession>(value, "iam.session")).context?.userId;
+          if (previousUserId && resolvedUserId && previousUserId !== resolvedUserId) {
+            // Keep the current session and tokens: the caller is signed in as
+            // one account and authorized a provider account bound to another.
+            throw new IamOauthAccountConflictError();
+          }
           await input.clearSession?.();
-          return handleSession(await callResourceMethod(appOauth?.sessions, "create", "appbaseAppClient.oauth.sessions.create", body), input);
+          return handleSession(value, input);
         },
       },
       accountLinks: {
@@ -870,6 +898,24 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
     },
   };
+}
+
+/**
+ * The provider account authorized by a signed-in user is linked to another IAM
+ * account. The exchange succeeded server-side, but adopting that session would
+ * silently switch the browser to a different person; the host keeps the current
+ * session and asks the user to use the linked account explicitly.
+ */
+export class IamOauthAccountConflictError extends Error {
+  readonly code = "iam_oauth_account_link_conflict";
+
+  constructor() {
+    super(
+      "This WeChat account is already linked to another account. "
+      + "Sign out or sign in with that account instead.",
+    );
+    this.name = "IamOauthAccountConflictError";
+  }
 }
 
 async function handleSession(

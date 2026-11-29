@@ -3,6 +3,11 @@ import {
   Button,
   Input,
   Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   SettingsSection,
   StatusNotice,
   Switch,
@@ -13,7 +18,7 @@ import type {
   SdkworkIamAccountBindingSettingsProps,
   SdkworkIamContactBindingPolicy,
   SdkworkIamOauthBindingPolicy,
-  SdkworkIamOauthLoginPhoneAssociationPolicy,
+  SdkworkIamOauthLoginAccountAssociationPolicy,
   SdkworkIamOauthLoginPolicy,
 } from "../types/account-binding-admin-types";
 
@@ -57,15 +62,15 @@ export function SdkworkIamAccountBindingSettings({
     }));
   };
 
-  const updatePhoneAssociation = (
-    patch: Partial<SdkworkIamOauthLoginPhoneAssociationPolicy>,
+  const updateAccountAssociation = (
+    patch: Partial<SdkworkIamOauthLoginAccountAssociationPolicy>,
   ) => {
     setDraft((current) => ({
       ...current,
       oauthLogin: {
         ...current.oauthLogin,
-        phoneAssociation: {
-          ...current.oauthLogin.phoneAssociation,
+        accountAssociation: {
+          ...current.oauthLogin.accountAssociation,
           ...patch,
         },
       },
@@ -151,6 +156,13 @@ export function SdkworkIamAccountBindingSettings({
             onCheckedChange={(enabled) => updateOauthLogin({ enabled })}
           />
           <PolicyToggle
+            checked={draft.oauthLogin.wechatOfficialAccountEnabled}
+            disabled={!draft.oauthLogin.enabled}
+            label={messages.oauthLogin.enableWechatOfficialAccountLogin}
+            onCheckedChange={(wechatOfficialAccountEnabled) =>
+              updateOauthLogin({ wechatOfficialAccountEnabled })}
+          />
+          <PolicyToggle
             checked={draft.oauthLogin.autoRegistrationEnabled}
             disabled={!draft.oauthLogin.enabled}
             label={messages.oauthLogin.allowAutoRegistration}
@@ -175,33 +187,57 @@ export function SdkworkIamAccountBindingSettings({
       </SettingsSection>
 
       <SettingsSection
-        description={messages.oauthLogin.phoneAssociation.description}
-        title={messages.oauthLogin.phoneAssociation.title}
+        description={messages.oauthLogin.accountAssociation.description}
+        title={messages.oauthLogin.accountAssociation.title}
       >
         <div className="space-y-4">
           <PolicyToggle
-            checked={draft.oauthLogin.phoneAssociation.enabled}
+            checked={draft.oauthLogin.accountAssociation.enabled}
             disabled={!draft.oauthLogin.enabled}
-            label={messages.oauthLogin.phoneAssociation.enablePhoneAssociation}
-            onCheckedChange={(enabled) => updatePhoneAssociation({ enabled })}
+            label={messages.oauthLogin.accountAssociation.enableAssociation}
+            onCheckedChange={(enabled) => updateAccountAssociation({ enabled })}
+          />
+          <div className="space-y-2">
+            <Label htmlFor="oauth-login-association-channel">
+              {messages.oauthLogin.accountAssociation.channelLabel}
+            </Label>
+            <Select
+              disabled={!draft.oauthLogin.enabled || !draft.oauthLogin.accountAssociation.enabled}
+              onValueChange={(channel) => updateAccountAssociation({
+                channel: channel === "email" ? "email" : "phone",
+              })}
+              value={draft.oauthLogin.accountAssociation.channel}
+            >
+              <SelectTrigger id="oauth-login-association-channel">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="phone">
+                  {messages.oauthLogin.accountAssociation.channelPhone}
+                </SelectItem>
+                <SelectItem value="email">
+                  {messages.oauthLogin.accountAssociation.channelEmail}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <PolicyToggle
+            checked={draft.oauthLogin.accountAssociation.autoLinkVerifiedContact}
+            disabled={
+              !draft.oauthLogin.enabled || !draft.oauthLogin.accountAssociation.enabled
+            }
+            label={messages.oauthLogin.accountAssociation.autoLinkVerifiedContact}
+            onCheckedChange={(autoLinkVerifiedContact) =>
+              updateAccountAssociation({ autoLinkVerifiedContact })}
           />
           <PolicyToggle
-            checked={draft.oauthLogin.phoneAssociation.autoLinkVerifiedPhone}
+            checked={draft.oauthLogin.accountAssociation.requireContactBinding}
             disabled={
-              !draft.oauthLogin.enabled || !draft.oauthLogin.phoneAssociation.enabled
+              !draft.oauthLogin.enabled || !draft.oauthLogin.accountAssociation.enabled
             }
-            label={messages.oauthLogin.phoneAssociation.autoLinkVerifiedPhone}
-            onCheckedChange={(autoLinkVerifiedPhone) =>
-              updatePhoneAssociation({ autoLinkVerifiedPhone })}
-          />
-          <PolicyToggle
-            checked={draft.oauthLogin.phoneAssociation.requirePhoneBinding}
-            disabled={
-              !draft.oauthLogin.enabled || !draft.oauthLogin.phoneAssociation.enabled
-            }
-            label={messages.oauthLogin.phoneAssociation.requirePhoneBinding}
-            onCheckedChange={(requirePhoneBinding) =>
-              updatePhoneAssociation({ requirePhoneBinding })}
+            label={messages.oauthLogin.accountAssociation.requireContactBinding}
+            onCheckedChange={(requireContactBinding) =>
+              updateAccountAssociation({ requireContactBinding })}
           />
         </div>
       </SettingsSection>

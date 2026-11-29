@@ -153,6 +153,32 @@ pub(crate) async fn mark_phone_verified(
     Ok(())
 }
 
+/// Marks an account's email as verified after an out-of-band ownership proof.
+///
+/// Used by the OAuth email-association step: the person proved control of the
+/// mailbox with a verification code, so an email the account already carried
+/// becomes verified without rewriting the address itself.
+pub(crate) async fn mark_email_verified(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+    email: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE iam_user SET email_verified = 1, updated_at = $4 \
+         WHERE tenant_id = $1 AND id = $2 AND LOWER(email) = LOWER($3) \
+           AND status = 'active' AND is_deleted = 0",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(email)
+    .bind(current_timestamp_utc())
+    .execute(pg)
+    .await
+    .map_err(|error| format!("mark email verified failed: {error}"))?;
+    Ok(())
+}
+
 pub(crate) async fn unbind_contact_for_user(
     pg: &PgPool,
     user: &LocalIamUser,

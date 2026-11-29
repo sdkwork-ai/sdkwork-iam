@@ -166,14 +166,34 @@ const foldedMarker =
 const migrationBody = enterpriseSeatUp
   .slice(enterpriseSeatUp.indexOf('BEGIN;') + 'BEGIN;'.length, enterpriseSeatUp.lastIndexOf('COMMIT;'))
   .trim();
+const foldedStart = normalizedBaseline.indexOf(foldedMarker) + foldedMarker.length;
+const nextFoldedMarker = normalizedBaseline.indexOf('\n-- folded migration:', foldedStart);
 const foldedBody = normalizedBaseline
-  .slice(normalizedBaseline.indexOf(foldedMarker) + foldedMarker.length)
+  .slice(foldedStart, nextFoldedMarker < 0 ? undefined : nextFoldedMarker)
   .trim();
 assert.equal(foldedBody, migrationBody, '0056 baseline fold must exactly match the upgrade migration');
 
 const roleIntegrityUp = fs
   .readFileSync(
     path.join(databaseRoot, 'migrations/postgres/0057_iam_role_relation_integrity.up.sql'),
+    'utf8',
+  )
+  .replace(/\r+\n/g, '\n');
+const roleIntegrityDown = fs
+  .readFileSync(
+    path.join(databaseRoot, 'migrations/postgres/0057_iam_role_relation_integrity.down.sql'),
+    'utf8',
+  )
+  .replace(/\r+\n/g, '\n');
+const rolePrincipalUp = fs
+  .readFileSync(
+    path.join(databaseRoot, 'migrations/postgres/0059_iam_role_principal_integrity.up.sql'),
+    'utf8',
+  )
+  .replace(/\r+\n/g, '\n');
+const rolePrincipalDown = fs
+  .readFileSync(
+    path.join(databaseRoot, 'migrations/postgres/0059_iam_role_principal_integrity.down.sql'),
     'utf8',
   )
   .replace(/\r+\n/g, '\n');
@@ -214,6 +234,202 @@ assert.doesNotMatch(
   /DELETE FROM|TRUNCATE|CASCADE/u,
   'integrity migration must not destroy or cascade existing authorization records',
 );
+
+const enterpriseSeatConstraints = [
+  'ck_iam_application_enterprise_seat_allocation',
+  'ck_iam_application_enterprise_seat_policy_method',
+];
+for (const constraintName of enterpriseSeatConstraints) {
+  assert.match(
+    enterpriseSeatUp,
+    new RegExp(`ALTER TABLE iam_application_enterprise_seat\\s+ADD CONSTRAINT ${constraintName}`, 'u'),
+    `${constraintName} must remain part of the immutable 0056 upgrade path`,
+  );
+  assert.match(
+    enterpriseSeatDown,
+    new RegExp(`DROP CONSTRAINT IF EXISTS ${constraintName}`, 'u'),
+    `${constraintName} must be removed by the matching down migration`,
+  );
+}
+assert.match(
+  enterpriseSeatUp,
+  /ALTER TABLE iam_application_enterprise_order_event\s+DROP CONSTRAINT IF EXISTS ck_iam_application_enterprise_order_event_type;\s*ALTER TABLE iam_application_enterprise_order_event\s+ADD CONSTRAINT ck_iam_application_enterprise_order_event_type/u,
+  'the order-event constraint is intentionally dropped and recreated under its canonical name',
+);
+
+const roleIntegrityConstraints = [
+  ['iam_role', 'uk_iam_role_tenant_id'],
+  ['iam_role_permission', 'fk_iam_role_permission_role'],
+  ['iam_role_permission', 'fk_iam_role_permission_permission'],
+  ['iam_role_binding', 'fk_iam_role_binding_role'],
+];
+for (const [tableName, constraintName] of roleIntegrityConstraints) {
+  assert.match(
+    roleIntegrityUp,
+    new RegExp(`ALTER TABLE ${tableName}\\s+ADD CONSTRAINT ${constraintName}`, 'u'),
+    `${constraintName} must remain in the immutable 0057 upgrade path`,
+  );
+  assert.match(
+    roleIntegrityDown,
+    new RegExp(`DROP CONSTRAINT IF EXISTS ${constraintName}`, 'u'),
+    `${constraintName} must be removed by the matching down migration`,
+  );
+}
+assert.doesNotMatch(
+  roleIntegrityUp,
+  /sdkwork_iam_role_binding_principal_reference_valid|fk_iam_role_exclusion_role/u,
+  '0057 must not be rewritten with later principal-integrity behavior',
+);
+
+const rolePrincipalConstraints = [
+  ['iam_role_exclusion', 'fk_iam_role_exclusion_role'],
+  ['iam_role_exclusion', 'fk_iam_role_exclusion_excludes_role'],
+];
+for (const [tableName, constraintName] of rolePrincipalConstraints) {
+  assert.match(
+    rolePrincipalUp,
+    new RegExp(
+      `IF NOT EXISTS \\(\\s*SELECT 1 FROM pg_constraint\\s+WHERE conname = '${constraintName}'\\s+AND conrelid = '${tableName}'::regclass\\s*\\) THEN\\s*ALTER TABLE ${tableName}\\s+ADD CONSTRAINT ${constraintName}`,
+      'u',
+    ),
+    `${constraintName} must be added only when absent`,
+  );
+  assert.match(
+    rolePrincipalUp,
+    new RegExp(
+      `IF EXISTS \\(\\s*SELECT 1 FROM pg_constraint\\s+WHERE conname = '${constraintName}'\\s+AND conrelid = '${tableName}'::regclass\\s*\\) THEN\\s*ALTER TABLE ${tableName}\\s+VALIDATE CONSTRAINT ${constraintName}`,
+      'u',
+    ),
+    `${constraintName} must be validated before migration completion`,
+  );
+  assert.match(
+    rolePrincipalDown,
+    new RegExp(`DROP CONSTRAINT IF EXISTS ${constraintName}`, 'u'),
+    `${constraintName} must be removed by the matching down migration`,
+  );
+}
+assert.equal(
+  (rolePrincipalUp.match(/ADD CONSTRAINT/g) ?? []).length,
+  rolePrincipalConstraints.length,
+  '0059 must own only the two new role-exclusion constraints',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE OR REPLACE FUNCTION sdkwork_iam_role_binding_principal_reference_valid/u,
+  'active role bindings must validate their principal',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE TRIGGER trg_iam_role_binding_principal_integrity[\s\S]*?BEFORE INSERT OR UPDATE ON iam_role_binding/u,
+  'binding writes and reactivation must enforce principal integrity',
+);
+assert.match(
+  rolePrincipalDown,
+  /DROP TRIGGER IF EXISTS trg_iam_role_binding_principal_integrity/u,
+  'down migration must remove the principal-integrity trigger',
+);
+const rolePrincipalLifecycleTriggers = [
+  ['iam_user', 'trg_iam_user_role_binding_lifecycle'],
+  ['iam_group', 'trg_iam_group_role_binding_lifecycle'],
+  ['iam_service_account', 'trg_iam_service_account_role_binding_lifecycle'],
+  ['iam_organization_membership', 'trg_iam_membership_role_binding_lifecycle'],
+  ['iam_organization', 'trg_iam_organization_role_binding_lifecycle'],
+  ['iam_department', 'trg_iam_department_role_binding_lifecycle'],
+];
+for (const [tableName, triggerName] of rolePrincipalLifecycleTriggers) {
+  assert.match(
+    rolePrincipalUp,
+    new RegExp(
+      `CREATE TRIGGER ${triggerName}[\\s\\S]*?AFTER UPDATE[\\s\\S]*?OR DELETE ON ${tableName}`,
+      'u',
+    ),
+    `${triggerName} must revoke authorization when its principal lifecycle changes`,
+  );
+  assert.match(
+    rolePrincipalDown,
+    new RegExp(`DROP TRIGGER IF EXISTS ${triggerName} ON ${tableName}`, 'u'),
+    `down migration must remove ${triggerName}`,
+  );
+}
+assert.match(
+  rolePrincipalUp,
+  /IF p_status <> 'active' THEN\s+RETURN TRUE;/u,
+  'revoked bindings must retain historical principal references',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE TRIGGER trg_iam_group_member_authz_epoch[\s\S]*?FOR EACH STATEMENT EXECUTE FUNCTION iam_bump_authz_epoch\(\)/u,
+  'group membership changes must invalidate cached authorization once per statement',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE TRIGGER trg_iam_group_metadata_authz_epoch[\s\S]*?AFTER UPDATE OF code, name, group_kind ON iam_group/u,
+  'group metadata changes must invalidate cached authorization',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_organization_role_bindings[\s\S]*?UPDATE iam_session[\s\S]*?UPDATE iam_oauth_grant/u,
+  'organization disablement must revoke scoped bindings, sessions, and OAuth grants',
+);
+assert.match(
+  rolePrincipalUp,
+  /CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_department_role_bindings[\s\S]*?path LIKE v_path \|\| '\/%'/u,
+  'department disablement must revoke bindings across its subtree',
+);
+for (const functionName of [
+  'sdkwork_iam_enforce_role_binding_principal_reference',
+  'sdkwork_iam_revoke_membership_role_bindings',
+  'sdkwork_iam_revoke_direct_principal_role_bindings',
+  'sdkwork_iam_revoke_user_role_bindings',
+  'sdkwork_iam_revoke_scope_role_bindings',
+]) {
+  assert.match(
+    rolePrincipalDown,
+    new RegExp(`DROP FUNCTION IF EXISTS ${functionName}\\(\\)`, 'u'),
+    `down migration must remove ${functionName}`,
+  );
+}
+assert.match(
+  rolePrincipalDown,
+  /DROP FUNCTION IF EXISTS sdkwork_iam_revoke_principal_role_bindings\(TEXT, TEXT, TEXT, TEXT\)/u,
+  'down migration must remove the shared binding revocation helper',
+);
+assert.match(
+  rolePrincipalDown,
+  /DROP FUNCTION IF EXISTS sdkwork_iam_revoke_organization_role_bindings\(TEXT, TEXT\)/u,
+  'down migration must remove organization-scope revocation',
+);
+assert.match(
+  rolePrincipalDown,
+  /DROP FUNCTION IF EXISTS sdkwork_iam_revoke_department_role_bindings\(TEXT, TEXT\)/u,
+  'down migration must remove department-scope revocation',
+);
+const rolePrincipalMarker =
+  '-- folded migration: migrations/postgres/0059_iam_role_principal_integrity.up.sql';
+const rolePrincipalBody = rolePrincipalUp
+  .slice(rolePrincipalUp.indexOf('BEGIN;') + 'BEGIN;'.length, rolePrincipalUp.lastIndexOf('COMMIT;'))
+  .trim();
+const foldedRolePrincipalBody = normalizedBaseline
+  .slice(normalizedBaseline.indexOf(rolePrincipalMarker) + rolePrincipalMarker.length)
+  .trim();
+assert.equal(foldedRolePrincipalBody, rolePrincipalBody, '0059 baseline fold must exactly match the upgrade migration');
+
+assert.match(
+  normalizedBaseline,
+  /CONSTRAINT uk_iam_role_tenant_id UNIQUE \(tenant_id, id\)/u,
+  'baseline must use the canonical role identity constraint name consumed by 0057 up/down',
+);
+for (const [tableName, constraintName] of roleIntegrityConstraints) {
+  const tableBlock = normalizedBaseline.match(
+    new RegExp(`CREATE TABLE IF NOT EXISTS ${tableName} \\(([\\s\\S]*?)\\);`, 'u'),
+  );
+  assert.ok(tableBlock, `${tableName} must exist in the baseline`);
+  assert.match(
+    tableBlock[1],
+    new RegExp(`CONSTRAINT ${constraintName}`, 'u'),
+    `baseline and 0057 down must agree on ${constraintName}`,
+  );
+}
 
 const sqlScope = JSON.parse(
   fs.readFileSync(path.join(databaseRoot, 'contract/sql-scope.json'), 'utf8'),

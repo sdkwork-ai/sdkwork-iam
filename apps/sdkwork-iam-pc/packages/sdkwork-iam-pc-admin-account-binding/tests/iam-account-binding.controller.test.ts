@@ -20,10 +20,17 @@ const samplePolicy: SdkworkIamAccountBindingPolicy = {
     allowedProviders: ["wechat", "google"],
     autoRegistrationEnabled: true,
     enabled: true,
+    wechatOfficialAccountEnabled: false,
     phoneAssociation: {
       autoLinkVerifiedPhone: true,
       enabled: false,
       requirePhoneBinding: false,
+    },
+    accountAssociation: {
+      autoLinkVerifiedContact: false,
+      channel: "email",
+      enabled: true,
+      requireContactBinding: true,
     },
   },
   oauthBinding: {
@@ -50,6 +57,8 @@ describe("@sdkwork/iam-pc-admin-account-binding", () => {
 
     expect(loaded.contactBinding.phoneEnabled).toBe(false);
     expect(loaded.oauthBinding.allowedProviders).toEqual(["github"]);
+    expect(loaded.oauthLogin.accountAssociation.channel).toBe("email");
+    expect(loaded.oauthLogin.accountAssociation.requireContactBinding).toBe(true);
 
     const saved = await controller.save({
       ...loaded,

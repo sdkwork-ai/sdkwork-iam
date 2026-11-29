@@ -1,5 +1,6 @@
 mod access_token_issue;
 mod account_binding_policy;
+mod active_enterprise_seat;
 mod api_key_lookup;
 mod app_manifest;
 mod app_token_exchange;
@@ -22,6 +23,7 @@ mod installation_lifecycle;
 mod installation_readiness;
 mod installation_scope_cache;
 mod messaging_verification;
+mod oauth_application_login;
 mod oauth_authorization_server;
 mod oauth_integration_exchange;
 mod oauth_login_local;
@@ -69,15 +71,23 @@ pub use access_token_issue::{
     IAM_ACCESS_CREDENTIALS_CREATE_PERMISSION,
 };
 pub use account_binding_policy::{
-    account_binding_policy_to_json, contact_binding_allowed, decide_oauth_phone_association,
-    default_account_binding_policy, load_account_binding_policy, merge_account_binding_policy,
-    oauth_binding_allowed, oauth_login_allowed, oauth_phone_association_enabled,
-    oauth_phone_binding_required, parse_account_binding_policy, save_account_binding_policy,
-    AccountBindingPolicyDocument, AccountBindingPolicyOverrides, ContactBindingActionKind,
-    ContactBindingPolicy, OauthBindingActionKind, OauthBindingPolicy,
-    OauthLoginPhoneAssociationPolicy, OauthLoginPolicy, OauthPhoneAssociationOutcome,
-    IAM_ACCOUNT_BINDING_POLICY_CODE,
+    account_binding_policy_to_json, contact_binding_allowed, decide_oauth_account_association,
+    decide_oauth_phone_association, default_account_binding_policy, load_account_binding_policy,
+    merge_account_binding_policy, oauth_account_association_channel,
+    oauth_account_association_enabled, oauth_binding_allowed, oauth_contact_binding_required,
+    oauth_login_allowed, oauth_phone_association_enabled, oauth_phone_binding_required,
+    parse_account_binding_policy, save_account_binding_policy, AccountBindingPolicyDocument,
+    AccountBindingPolicyOverrides, ContactBindingActionKind, ContactBindingPolicy,
+    OauthAccountAssociationOutcome, OauthAssociationChannel, OauthBindingActionKind,
+    OauthBindingPolicy, OauthLoginAccountAssociationPolicy, OauthLoginPhoneAssociationPolicy,
+    OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
 };
+pub use oauth_application_login::{
+    OfficialAccountLoginConfig, OfficialAccountLoginScope,
+    application_association_channel, apply_official_account_login_config,
+    load_official_account_login_config_for_runtime_app,
+};
+pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
 pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
 pub use app_manifest::{
     load_manifest_from_app_root, load_manifest_from_path, manifest_runtime_bindings,

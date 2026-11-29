@@ -32,6 +32,8 @@ export interface CreateIamH5AppServiceInput {
   clearSession?: () => Promise<unknown> | unknown;
   /** Commits a freshly established session to the host store. */
   commitSession?: Parameters<typeof createSdkworkIamService>[0]["commitSession"];
+  /** Current signed-in user id, used to refuse a silent OAuth account switch. */
+  readSessionUserId?: Parameters<typeof createSdkworkIamService>[0]["readSessionUserId"];
   /** Tenant the caller is acting in, when the host pins one. */
   tenantId?: string;
   /** Request timeout in milliseconds; the SDK default applies when omitted. */
@@ -75,6 +77,7 @@ export function createIamH5AppService(input: CreateIamH5AppServiceInput): Sdkwor
     appbaseAppClient,
     ...(input.clearSession ? { clearSession: input.clearSession } : {}),
     ...(input.commitSession ? { commitSession: input.commitSession } : {}),
+    ...(input.readSessionUserId ? { readSessionUserId: input.readSessionUserId } : {}),
   });
 }
 
@@ -130,6 +133,7 @@ export function createIamH5RuntimeService(input: CreateIamH5AppServiceInput): Ia
     appbaseAppClient: client,
     ...(input.clearSession ? { clearSession: input.clearSession } : {}),
     ...(input.commitSession ? { commitSession: input.commitSession } : {}),
+    ...(input.readSessionUserId ? { readSessionUserId: input.readSessionUserId } : {}),
   });
   return {
     client,

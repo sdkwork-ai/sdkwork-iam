@@ -82,7 +82,7 @@ export function SdkworkIamAuditAdminWorkspace({
     setError(undefined);
     setEventDetail(undefined);
     const timeout = window.setTimeout(() => {
-      const loader = tab === "audit"
+      const loader: () => Promise<unknown> = tab === "audit"
         ? () => refreshAuditEvents(searchQuery, page.audit, pageSize.audit)
         : () => refreshSecurityEvents(searchQuery, page.security, pageSize.security);
       void loader().catch((loadError) => {

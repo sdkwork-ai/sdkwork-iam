@@ -1,6 +1,11 @@
+mod enterprise_seat;
 pub mod permission_standard;
 
 use sdkwork_utils_rust::is_blank;
+
+pub use enterprise_seat::{
+    ActiveEnterpriseSeat, ActiveEnterpriseSeatError, ActiveEnterpriseSeatResolver,
+};
 
 pub use permission_standard::{
     expand_permission_patterns, has_permission_in_scope, is_standard_role_code, permission_matches,

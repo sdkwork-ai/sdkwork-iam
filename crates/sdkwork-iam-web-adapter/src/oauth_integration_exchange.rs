@@ -11,6 +11,10 @@ const SECRET_KIND_CLIENT_SECRET: &str = "client_secret";
 
 #[derive(Clone, Debug)]
 pub struct OAuthIntegrationExchangeContext {
+    /// Tenant that owns the OAuth client/integration. A platform-owned official
+    /// account may serve a customer session, so this is not always the session
+    /// tenant.
+    pub tenant_id: String,
     pub integration_id: String,
     pub oauth_client_row_id: String,
     pub provider_code: String,
@@ -587,6 +591,7 @@ async fn finish_exchange_context_with_secret_policy(
     };
 
     Ok(Some(OAuthIntegrationExchangeContext {
+        tenant_id: tenant_id.to_string(),
         integration_id,
         oauth_client_row_id,
         provider_code: normalized.to_string(),

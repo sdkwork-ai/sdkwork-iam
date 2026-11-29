@@ -57,6 +57,12 @@ export function createIamH5BootstrapRuntime(sessionStore: IamH5SessionStore): {
     baseUrl,
     ...(initialAccessToken ? { accessToken: initialAccessToken } : {}),
     ...(initialSnapshot?.authToken ? { authToken: initialSnapshot.authToken } : {}),
+    // OAuth must not replace a session belonging to another user: the service
+    // compares the resolved user with this id and keeps the current session.
+    readSessionUserId: () => {
+      const snapshot = sessionStore.get();
+      return snapshot?.userId ?? snapshot?.context?.userId;
+    },
     clearSession: () => {
       sessionStore.clear();
     },

@@ -102,7 +102,17 @@ function normalizePolicy(value: unknown): SdkworkIamAccountBindingPolicy {
         DEFAULT_ACCOUNT_BINDING_POLICY.oauthLogin.autoRegistrationEnabled,
       ),
       enabled: readBoolean(oauthLogin.enabled, DEFAULT_ACCOUNT_BINDING_POLICY.oauthLogin.enabled),
+      wechatOfficialAccountEnabled: readBoolean(
+        oauthLogin.wechatOfficialAccountEnabled ?? oauthLogin.wechat_official_account_enabled,
+        DEFAULT_ACCOUNT_BINDING_POLICY.oauthLogin.wechatOfficialAccountEnabled,
+      ),
       phoneAssociation: normalizePhoneAssociation(oauthLogin.phoneAssociation ?? oauthLogin.phone_association),
+      accountAssociation: normalizeAccountAssociation(
+        oauthLogin.accountAssociation
+          ?? oauthLogin.account_association
+          ?? oauthLogin.phoneAssociation
+          ?? oauthLogin.phone_association,
+      ),
     },
     oauthBinding: {
       allowedProviders: Array.isArray(allowedProviders)
@@ -127,6 +137,15 @@ function toRemotePolicy(policy: SdkworkIamAccountBindingPolicy): Record<string, 
     oauthLogin: {
       ...policy.oauthLogin,
       allowedProviders: [...policy.oauthLogin.allowedProviders],
+      // Keep the legacy phone field coherent for readers that predate
+      // `accountAssociation`; the new field is authoritative.
+      phoneAssociation: {
+        enabled: policy.oauthLogin.accountAssociation.enabled,
+        autoLinkVerifiedPhone:
+          policy.oauthLogin.accountAssociation.autoLinkVerifiedContact,
+        requirePhoneBinding:
+          policy.oauthLogin.accountAssociation.requireContactBinding,
+      },
     },
     oauthBinding: {
       ...policy.oauthBinding,
@@ -153,6 +172,32 @@ function normalizePhoneAssociation(
     requirePhoneBinding: readBoolean(
       record.requirePhoneBinding ?? record.require_phone_binding,
       fallback.requirePhoneBinding,
+    ),
+  };
+}
+
+function normalizeAccountAssociation(
+  value: unknown,
+): SdkworkIamAccountBindingPolicy["oauthLogin"]["accountAssociation"] {
+  const fallback = DEFAULT_ACCOUNT_BINDING_POLICY.oauthLogin.accountAssociation;
+  const record = toRecord(value);
+  const rawChannel = String(record.channel ?? "").trim().toLowerCase();
+  return {
+    enabled: readBoolean(record.enabled, fallback.enabled),
+    channel: rawChannel === "email" ? "email" : "phone",
+    autoLinkVerifiedContact: readBoolean(
+      record.autoLinkVerifiedContact
+        ?? record.auto_link_verified_contact
+        ?? record.autoLinkVerifiedPhone
+        ?? record.auto_link_verified_phone,
+      fallback.autoLinkVerifiedContact,
+    ),
+    requireContactBinding: readBoolean(
+      record.requireContactBinding
+        ?? record.require_contact_binding
+        ?? record.requirePhoneBinding
+        ?? record.require_phone_binding,
+      fallback.requireContactBinding,
     ),
   };
 }

@@ -9,14 +9,16 @@ use sdkwork_iam_context_service::{
     is_platform_organization_id, LoginScope, PLATFORM_ORGANIZATION_ID,
 };
 use sdkwork_iam_web_adapter::{
-    account_binding_policy_to_json, contact_binding_allowed, default_account_binding_policy,
-    issue_application_access_credential, issued_access_credential_to_json,
-    load_account_binding_policy, merge_account_binding_policy, oauth_binding_allowed,
-    oauth_login_allowed, validate_enabled_tenant_runtime_app, AccessTokenActor,
-    AccountBindingPolicyDocument, AppTokenExchangeError, ContactBindingActionKind,
-    OauthBindingActionKind, UserApplicationTokenRequest,
+    account_binding_policy_to_json, apply_official_account_login_config, contact_binding_allowed,
+    default_account_binding_policy, issue_application_access_credential,
+    issued_access_credential_to_json, load_account_binding_policy,
+    load_official_account_login_config_for_runtime_app, merge_account_binding_policy,
+    oauth_binding_allowed, oauth_login_allowed, validate_enabled_tenant_runtime_app,
+    AccessTokenActor, AccountBindingPolicyDocument, AppTokenExchangeError,
+    ContactBindingActionKind, OauthBindingActionKind, OfficialAccountLoginConfig,
+    UserApplicationTokenRequest,
 };
-use sdkwork_web_core::WebRequestContext;
+use sdkwork_web_core::{WebEnvironment, WebRequestContext};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
@@ -343,6 +345,76 @@ async fn effective_public_account_binding_policy(
         .await
         .ok();
     effective_account_binding_policy(state, pg, tenant_id.as_deref()).await
+}
+
+/// The Deploy lifecycle environment of the application behind the request.
+///
+/// Access tokens carry the environment they were issued for; the App Center
+/// binding is keyed by the same lifecycle value, so login policy resolution must
+/// use it instead of guessing from the IAM process environment.
+fn request_runtime_environment(ctx: &WebRequestContext) -> Option<&'static str> {
+    let environment = &ctx.principal.as_ref()?.app.environment;
+    Some(match environment {
+        WebEnvironment::Dev => "development",
+        WebEnvironment::Test => "test",
+        WebEnvironment::Prod => "production",
+    })
+}
+
+/// Effective official-account login policy for one runtime application.
+///
+/// The tenant policy remains the outer gate; the application binding can only
+/// narrow it and chooses the scope and association channel for that application.
+async fn effective_public_account_binding_policy_for_runtime_app(
+    state: &LocalIamState,
+    pg: &PgPool,
+    tenant_id: Option<&str>,
+    runtime_app_id: Option<&str>,
+    environment: Option<&str>,
+    provider: Option<&str>,
+) -> Result<AccountBindingPolicyDocument, String> {
+    let resolved_tenant_id = match tenant_id.filter(|value| !value.is_empty()) {
+        Some(tenant_id) => Some(tenant_id.to_owned()),
+        None => crate::directory::resolve_open_registration_tenant_id(pg)
+            .await
+            .ok(),
+    };
+    let policy = effective_account_binding_policy(state, pg, resolved_tenant_id.as_deref()).await;
+    // The application binding configures the official-account entry. Applying
+    // it to a Google/GitHub sign-in would let an official-account choice
+    // disable that provider's registration or change its association rules.
+    if provider.is_some_and(|provider| !provider.eq_ignore_ascii_case("wechat")) {
+        return Ok(policy);
+    }
+    let Some(config) = load_official_account_login_config_for_runtime_app(
+        pg,
+        resolved_tenant_id
+            .as_deref()
+            .unwrap_or(LOCAL_EPHEMERAL_SCOPE),
+        runtime_app_id,
+        environment,
+    )
+    .await?
+    else {
+        return Ok(policy);
+    };
+    Ok(apply_official_account_login_config(policy, &config))
+}
+
+/// The configured official-account login policy, if this application bound one.
+async fn load_runtime_official_account_login_config(
+    pg: &PgPool,
+    tenant_id: &str,
+    runtime_app_id: &str,
+    environment: Option<&str>,
+) -> Result<Option<OfficialAccountLoginConfig>, String> {
+    load_official_account_login_config_for_runtime_app(
+        pg,
+        tenant_id,
+        Some(runtime_app_id),
+        environment,
+    )
+    .await
 }
 
 fn contact_binding_action_for_user(
@@ -2132,9 +2204,59 @@ async fn list_oauth_providers(
     ctx: WebRequestContext,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let policy = match postgres_pool_or_error(&state) {
-        Ok(pg) => effective_public_account_binding_policy(&state, pg).await,
-        Err(_) => default_account_binding_policy(),
+    let environment = request_runtime_environment(&ctx);
+    let runtime_app_id = ctx.app_id().filter(|value| !value.is_empty());
+    let request_tenant = ctx.tenant_id().filter(|value| !value.is_empty());
+    let (policy, official_account_login) = match postgres_pool_or_error(&state) {
+        Ok(pg) => {
+            let resolved_tenant = match request_tenant {
+                Some(tenant_id) => Some(tenant_id.to_owned()),
+                None => crate::directory::resolve_open_registration_tenant_id(pg).await.ok(),
+            };
+            let policy = match effective_public_account_binding_policy_for_runtime_app(
+                &state,
+                pg,
+                resolved_tenant.as_deref(),
+                runtime_app_id,
+                environment,
+                None,
+            )
+            .await
+            {
+                Ok(policy) => policy,
+                Err(error) => {
+                    return appbase_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_oauth_application_policy_invalid",
+                        &error,
+                    );
+                }
+            };
+            let official_account_login = match (runtime_app_id, resolved_tenant.as_deref()) {
+                (Some(app_id), Some(tenant_id)) => {
+                    match load_runtime_official_account_login_config(
+                        pg,
+                        tenant_id,
+                        app_id,
+                        environment,
+                    )
+                    .await
+                    {
+                        Ok(config) => config,
+                        Err(error) => {
+                            return appbase_error(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "iam_oauth_application_policy_invalid",
+                                &error,
+                            );
+                        }
+                    }
+                }
+                _ => None,
+            };
+            (policy, official_account_login)
+        }
+        Err(_) => (default_account_binding_policy(), None),
     };
 
     if !policy.oauth_login.enabled {
@@ -2152,9 +2274,10 @@ async fn list_oauth_providers(
     match crate::oauth_login::list_login_enabled_providers(
         pg,
         tenant_id,
-        ctx.app_id().filter(|value| !value.is_empty()),
+        runtime_app_id,
         &policy,
         &state.oauth_login,
+        official_account_login.as_ref(),
     )
     .await
     {
@@ -2222,7 +2345,26 @@ async fn create_oauth_authorization_url(
     {
         return response;
     }
-    let policy = effective_public_account_binding_policy(&state, pg).await;
+    let environment = request_runtime_environment(&ctx);
+    let policy = match effective_public_account_binding_policy_for_runtime_app(
+        &state,
+        pg,
+        Some(tenant_id),
+        Some(&runtime_app_id),
+        environment,
+        Some(provider.as_str()),
+    )
+    .await
+    {
+        Ok(policy) => policy,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_oauth_application_policy_invalid",
+                &error,
+            );
+        }
+    };
     if !oauth_login_allowed(&policy, Some(provider.as_str())) {
         return appbase_error(
             StatusCode::FORBIDDEN,
@@ -2230,6 +2372,23 @@ async fn create_oauth_authorization_url(
             "OAuth login is disabled for this provider",
         );
     }
+    let official_account_login = match load_runtime_official_account_login_config(
+        pg,
+        tenant_id,
+        &runtime_app_id,
+        environment,
+    )
+    .await
+    {
+        Ok(config) => config,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_oauth_application_policy_invalid",
+                &error,
+            );
+        }
+    };
 
     let integration_tenant = match crate::oauth_login::find_active_integration_tenant_for_tenant(
         pg,
@@ -2272,12 +2431,23 @@ async fn create_oauth_authorization_url(
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty() && value.len() <= 256)
         .unwrap_or_else(|| crate::tokens::generate_opaque_token("oauthstate"));
-    // Optional WeChat official-account web scope (`snsapi_base` silent /
-    // `snsapi_userinfo` consent). The URL builder validates it; it rides the
-    // state record so the code exchange can skip userinfo for silent codes.
-    let oauth_scope = optional_string(body.get("scope"))
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
+    // The application's binding owns the WeChat scope. A client-supplied value
+    // is only a fallback for a tenant-owned integration that has no application
+    // binding; once an app config exists the operator's choice wins.
+    let oauth_scope = if provider.eq_ignore_ascii_case("wechat") {
+        official_account_login
+            .as_ref()
+            .map(|config| config.scope.as_snsapi_scope().to_string())
+            .or_else(|| {
+                optional_string(body.get("scope"))
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            })
+    } else {
+        optional_string(body.get("scope"))
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
     let (pkce_verifier, pkce_challenge) = crate::oauth_login::create_oauth_pkce(&provider)
         .map(|(verifier, challenge)| (Some(verifier), Some(challenge)))
         .unwrap_or((None, None));
@@ -2320,6 +2490,7 @@ async fn create_oauth_authorization_url(
         &state.oauth_login,
         tenant_id,
         &runtime_app_id,
+        environment,
         &provider,
         &redirect_uri,
         Some(oauth_state.as_str()),
@@ -2352,9 +2523,11 @@ async fn create_oauth_session(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Some(response) = reject_login_credential_headers(&headers) {
-        return response;
-    }
+    // A signed-in browser must be able to complete a provider authorization:
+    // the exchange is authorized by the OAuth state (tenant/app), never by the
+    // request credential. Credentials are ignored here; the client compares the
+    // resolved user with its current session and keeps that session when the
+    // provider account belongs to someone else.
     let provider = optional_string(body.get("provider"))
         .or_else(|| optional_string(body.get("providerCode")))
         .or_else(|| optional_string(body.get("provider_code")));
@@ -2391,15 +2564,6 @@ async fn create_oauth_session(
             .err()
             .expect("error response");
     };
-
-    let policy = effective_public_account_binding_policy(&state, pg).await;
-    if !oauth_login_allowed(&policy, Some(provider.as_str())) {
-        return appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_oauth_login_disabled",
-            "OAuth login is disabled for this provider",
-        );
-    }
 
     let Some(oauth_state) = optional_string(body.get("state")) else {
         return appbase_error(
@@ -2459,6 +2623,43 @@ async fn create_oauth_session(
         );
     }
 
+    // Optional current session: a signed-in browser may complete a provider
+    // authorization. It never authorizes the exchange (the OAuth state does),
+    // but it decides whether the resolved identity may replace the session.
+    let current_session = crate::tokens::resolve_session_from_headers(pg, &headers).await;
+    let current_user_id = current_session
+        .as_ref()
+        .filter(|session| session.user.tenant_id == tenant_id)
+        .map(|session| session.user.id.as_str());
+
+    let environment = request_runtime_environment(&ctx);
+    let policy = match effective_public_account_binding_policy_for_runtime_app(
+        &state,
+        pg,
+        Some(&tenant_id),
+        Some(&runtime_app_id),
+        environment,
+        Some(provider.as_str()),
+    )
+    .await
+    {
+        Ok(policy) => policy,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_oauth_application_policy_invalid",
+                &error,
+            );
+        }
+    };
+    if !oauth_login_allowed(&policy, Some(provider.as_str())) {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_oauth_login_disabled",
+            "OAuth login is disabled for this provider",
+        );
+    }
+
     let expected_redirect_uri = stored_state.redirect_uri.trim().to_string();
     let redirect_uri = redirect_uri
         .or(Some(expected_redirect_uri.clone()))
@@ -2485,11 +2686,13 @@ async fn create_oauth_session(
         &state.oauth_login,
         &tenant_id,
         &runtime_app_id,
+        environment,
         &provider,
         &code,
         Some(redirect_uri.as_str()),
         stored_state.pkce_verifier.as_deref(),
         stored_state.scope.as_deref(),
+        current_user_id,
     )
     .await
     {
@@ -2559,6 +2762,13 @@ async fn respond_oauth_login_resolution(
                 .await;
         }
         crate::oauth_login::OAuthLoginResolution::PhoneBindingRequired(challenge) => challenge,
+        crate::oauth_login::OAuthLoginResolution::AccountConflict => {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_oauth_account_link_conflict",
+                "the provider account is already linked to another IAM account; sign out or use that account",
+            )
+        }
     };
 
     let binding = crate::oauth_phone_binding::PendingOAuthPhoneBinding::new(
@@ -2567,7 +2777,9 @@ async fn respond_oauth_login_resolution(
         &challenge.profile,
         &challenge.integration_id,
         challenge.reason.as_str(),
+        challenge.channel,
         challenge.masked_phone.clone(),
+        challenge.masked_email.clone(),
         crate::ephemeral::OAUTH_PHONE_BINDING_TTL_MILLIS,
         device_id,
     );
@@ -2593,10 +2805,9 @@ async fn handle_oauth_callback_get(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if let Some(response) = reject_login_credential_headers(&headers) {
-        return response;
-    }
-
+    // Same as `create_oauth_session`: the signed-in client may carry its
+    // session credentials through the provider callback; the OAuth state still
+    // authorizes the exchange, not the credential.
     let code = query.get("code").cloned();
     let Some(code) = code else {
         return appbase_error(
@@ -2750,11 +2961,22 @@ async fn create_oauth_phone_binding_verification_code_request(
             "OAuth phone binding token is required",
         );
     };
-    let Some(phone) = oauth_phone_binding_phone(&body) else {
+    let channel = oauth_binding_channel(&body);
+    let Some(target) = oauth_binding_target(&body, channel) else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
-            "iam_phone_required",
-            "phone number is required",
+            match channel {
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => "iam_phone_required",
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Email => "iam_email_required",
+            },
+            match channel {
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => {
+                    "phone number is required"
+                }
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Email => {
+                    "email address is required"
+                }
+            },
         );
     };
     let tenant_id = match require_credential_entry_tenant_id(&ctx) {
@@ -2768,24 +2990,39 @@ async fn create_oauth_phone_binding_verification_code_request(
     if let Some(response) = enforce_rate_limit(
         &state,
         &tenant_id,
-        &format!("oauth:phone_binding:code:{}", canonical_identity(&phone)),
+        &format!(
+            "oauth:{}_binding:code:{}",
+            channel.as_str(),
+            canonical_identity(&target)
+        ),
     )
     .await
     {
         return response;
     }
 
-    match crate::oauth_phone_binding::request_code(pg, &state.config, &tenant_id, &token, &phone)
-        .await
+    match crate::oauth_phone_binding::request_code(
+        pg,
+        &state.config,
+        &tenant_id,
+        &token,
+        &target,
+        channel,
+    )
+    .await
     {
         Ok(dev_code) => {
             let mut payload = serde_json::Map::new();
             payload.insert("accepted".to_string(), json!(true));
+            payload.insert("scene".to_string(), json!(channel.verification_scene()));
+            payload.insert("channel".to_string(), json!(channel.as_str()));
             payload.insert(
-                "scene".to_string(),
-                json!(sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING),
+                "deliveryChannel".to_string(),
+                json!(match channel {
+                    sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => "sms",
+                    sdkwork_iam_web_adapter::OauthAssociationChannel::Email => "email",
+                }),
             );
-            payload.insert("channel".to_string(), json!("sms"));
             if let Some(code) = dev_code {
                 payload.insert("devCode".to_string(), json!(code));
             }
@@ -2812,11 +3049,22 @@ async fn create_oauth_phone_binding_session(
             "OAuth phone binding token is required",
         );
     };
-    let Some(phone) = oauth_phone_binding_phone(&body) else {
+    let channel = oauth_binding_channel(&body);
+    let Some(target) = oauth_binding_target(&body, channel) else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
-            "iam_phone_required",
-            "phone number is required",
+            match channel {
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => "iam_phone_required",
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Email => "iam_email_required",
+            },
+            match channel {
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => {
+                    "phone number is required"
+                }
+                sdkwork_iam_web_adapter::OauthAssociationChannel::Email => {
+                    "email address is required"
+                }
+            },
         );
     };
     let Some(code) = optional_string(body.get("verificationCode"))
@@ -2841,8 +3089,9 @@ async fn create_oauth_phone_binding_session(
         &state,
         &tenant_id,
         &format!(
-            "oauth:phone_binding:complete:{}",
-            canonical_identity(&phone)
+            "oauth:{}_binding:complete:{}",
+            channel.as_str(),
+            canonical_identity(&target)
         ),
     )
     .await
@@ -2850,14 +3099,38 @@ async fn create_oauth_phone_binding_session(
         return response;
     }
 
-    let policy = effective_account_binding_policy(&state, pg, Some(&tenant_id)).await;
+    let environment = request_runtime_environment(&ctx);
+    let runtime_app_id = match resolve_credential_entry_runtime_app(pg, &ctx, &tenant_id).await {
+        Ok(app_id) => app_id,
+        Err(response) => return response,
+    };
+    let policy = match effective_public_account_binding_policy_for_runtime_app(
+        &state,
+        pg,
+        Some(&tenant_id),
+        Some(&runtime_app_id),
+        environment,
+        None,
+    )
+    .await
+    {
+        Ok(policy) => policy,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_oauth_application_policy_invalid",
+                &error,
+            );
+        }
+    };
     match crate::oauth_phone_binding::complete(
         pg,
         &state.config,
         &policy,
         &tenant_id,
         &token,
-        &phone,
+        &target,
+        channel,
         &code,
     )
     .await
@@ -2912,11 +3185,40 @@ fn oauth_phone_binding_token(body: &Value) -> Option<String> {
         .or_else(|| optional_string(body.get("oauth_phone_binding_token")))
 }
 
-fn oauth_phone_binding_phone(body: &Value) -> Option<String> {
-    optional_string(body.get("phone"))
-        .or_else(|| optional_string(body.get("phoneNumber")))
-        .or_else(|| optional_string(body.get("phone_number")))
-        .or_else(|| optional_string(body.get("target")))
+/// The ownership-proof channel of a pending OAuth association.
+///
+/// Omitted means `phone`, preserving the original phone-only contract. The
+/// channel always comes from the application's policy; this field only confirms
+/// which challenge the client is completing.
+fn oauth_binding_channel(body: &Value) -> sdkwork_iam_web_adapter::OauthAssociationChannel {
+    let raw = optional_string(body.get("channel"))
+        .or_else(|| optional_string(body.get("verifyType")))
+        .or_else(|| optional_string(body.get("verify_type")))
+        .unwrap_or_default();
+    if raw.trim().eq_ignore_ascii_case("email") {
+        sdkwork_iam_web_adapter::OauthAssociationChannel::Email
+    } else {
+        sdkwork_iam_web_adapter::OauthAssociationChannel::Phone
+    }
+}
+
+fn oauth_binding_target(
+    body: &Value,
+    channel: sdkwork_iam_web_adapter::OauthAssociationChannel,
+) -> Option<String> {
+    let by_channel = match channel {
+        sdkwork_iam_web_adapter::OauthAssociationChannel::Phone => {
+            optional_string(body.get("phone"))
+                .or_else(|| optional_string(body.get("phoneNumber")))
+                .or_else(|| optional_string(body.get("phone_number")))
+        }
+        sdkwork_iam_web_adapter::OauthAssociationChannel::Email => {
+            optional_string(body.get("email"))
+                .or_else(|| optional_string(body.get("emailAddress")))
+                .or_else(|| optional_string(body.get("email_address")))
+        }
+    };
+    by_channel.or_else(|| optional_string(body.get("target")))
 }
 
 fn oauth_phone_binding_error_response(
@@ -2932,6 +3234,9 @@ fn oauth_phone_binding_error_response(
         Error::PhoneInvalid(message) => {
             appbase_error(StatusCode::BAD_REQUEST, "iam_phone_invalid", &message)
         }
+        Error::EmailInvalid(message) => {
+            appbase_error(StatusCode::BAD_REQUEST, "iam_email_invalid", &message)
+        }
         Error::CodeInvalid => appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_verification_code_invalid",
@@ -2939,8 +3244,8 @@ fn oauth_phone_binding_error_response(
         ),
         Error::VerificationUnavailable => appbase_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "iam_oauth_phone_binding_verification_unavailable",
-            "phone verification is not configured on this deployment",
+            "iam_oauth_contact_binding_verification_unavailable",
+            "contact verification is not configured on this deployment",
         ),
         Error::RegistrationDisabled => appbase_error(
             StatusCode::FORBIDDEN,
@@ -2950,7 +3255,7 @@ fn oauth_phone_binding_error_response(
         Error::AccountUnavailable => appbase_error(
             StatusCode::FORBIDDEN,
             "iam_oauth_account_unavailable",
-            "the phone number belongs to an account that is not available for sign-in",
+            "the contact belongs to an account that is not available for sign-in",
         ),
         Error::Storage(message) => appbase_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -4021,6 +4326,7 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
                 ctx.app_id().filter(|value| !value.is_empty()),
                 &policy,
                 &crate::oauth_login::OAuthLoginContext::new(),
+                None,
             )
             .await
             {
@@ -4437,6 +4743,7 @@ async fn create_provider_scan_login(
         &state.oauth_login,
         &integration_tenant,
         "",
+        None,
         &normalized,
         &redirect_uri,
         Some(&oauth_state),

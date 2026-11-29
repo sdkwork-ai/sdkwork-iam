@@ -31,11 +31,15 @@ export interface SdkworkIamAccountBindingAdminMessages {
     allowedProvidersPlaceholder: string;
     description: string;
     enableOauthLogin: string;
-    phoneAssociation: {
-      autoLinkVerifiedPhone: string;
+    enableWechatOfficialAccountLogin: string;
+    accountAssociation: {
+      autoLinkVerifiedContact: string;
+      channelEmail: string;
+      channelLabel: string;
+      channelPhone: string;
       description: string;
-      enablePhoneAssociation: string;
-      requirePhoneBinding: string;
+      enableAssociation: string;
+      requireContactBinding: string;
       title: string;
     };
     title: string;

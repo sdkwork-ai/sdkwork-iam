@@ -7,6 +7,27 @@ is applied with explicit no-compatibility approval instead of a parallel v2
 surface (`API_SPEC.md` section 15.8: "Breaking changes require a new version or
 explicit no-compatibility approval for pre-launch systems").
 
+## 2026-11-30 — official-account login authorization and email association
+
+### Added (non-breaking)
+
+- `oauth.phoneBindingSessions.create` and
+  `oauth.phoneBindingSessions.verificationCodeRequests.create` accept an
+  optional `channel` (`phone` default | `email`) and an optional `email`
+  target. The `phone` field becomes optional when `channel` is `email`; the
+  original phone-only body keeps working unchanged. The wire operation name is
+  retained for compatibility, while IAM generalizes the underlying challenge to
+  a contact-ownership proof.
+- The account-binding policy response gains `oauthLogin.accountAssociation`
+  (`enabled`, `channel`, `autoLinkVerifiedContact`, `requireContactBinding`) and
+  `oauthLogin.wechatOfficialAccountEnabled`. Legacy documents that only carry
+  `phoneAssociation` are projected into the new field on read, so existing
+  tenants keep their behavior.
+- The official-account binding metadata (`deploy_application_resource_link
+  .metadata.loginAuthorization`) is now validated by the Deploy contract and
+  consumed by IAM: application-level enable/disable, `base`/`userinfo` scope,
+  phone/email association, and auto-registration.
+
 ## 2026-11-20 — operation-pattern conformance
 
 Every change below is recorded against the `application factory` hardening pass.

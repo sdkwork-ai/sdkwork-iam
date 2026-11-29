@@ -15,6 +15,7 @@ import type {
   SdkworkIamH5CodeLoginInput,
   SdkworkIamH5LoginCredentials,
   SdkworkIamH5LoginResult,
+  SdkworkIamH5OAuthContactChallenge,
   SdkworkIamH5OAuthFlowContext,
   SdkworkIamH5OAuthLoginInput,
   SdkworkIamH5OAuthScope,
@@ -91,8 +92,50 @@ export function createSdkworkIamH5AuthController(
 
   const completeSession = (response: unknown): SdkworkIamH5AuthSession => {
     const session = toSession(response);
-    setState({ challenge: undefined, session, status: "ready" });
+    setState({
+      challenge: undefined,
+      oauthChallenge: undefined,
+      session,
+      status: "ready",
+    });
     return session;
+  };
+
+  /**
+   * Resolves an OAuth response that may be a session, a login-context
+   * selection, or an ownership-proof challenge. The challenge path never
+   * carries a session: the person must prove control of the configured contact
+   * before the account is linked or created.
+   */
+  const resolveOAuthResult = (response: unknown): SdkworkIamH5LoginResult => {
+    const contactChallenge = readOAuthContactChallenge(response);
+    if (contactChallenge) {
+      setState({
+        challenge: undefined,
+        oauthChallenge: contactChallenge,
+        session: undefined,
+        status: "oauthContactBindingRequired",
+      });
+      return {
+        challenge: contactChallenge,
+        kind: "oauthContactBindingRequired",
+      };
+    }
+    const contextChallenge = normalizeIamLoginContextSelectionChallenge(response);
+    if (contextChallenge) {
+      setState({
+        challenge: contextChallenge,
+        oauthChallenge: undefined,
+        session: undefined,
+        status: "loginContextSelectionRequired",
+      });
+      return {
+        challenge: contextChallenge,
+        kind: "loginContextSelectionRequired",
+      };
+    }
+    const session = completeSession(response);
+    return { kind: "session", session };
   };
 
   /** Normalizes a session/context-selection response like {@link login}. */
@@ -117,6 +160,7 @@ export function createSdkworkIamH5AuthController(
     getState: () => ({
       ...state,
       challenge: state.challenge ? { ...state.challenge } : undefined,
+      oauthChallenge: state.oauthChallenge ? { ...state.oauthChallenge } : undefined,
       session: state.session ? { ...state.session } : undefined,
     }),
     login: async (credentials) => {
@@ -212,7 +256,12 @@ export function createSdkworkIamH5AuthController(
       }
     },
     loginWithOAuth: async (input: SdkworkIamH5OAuthLoginInput) => {
-      setState({ challenge: undefined, lastError: undefined, status: "loading" });
+      setState({
+        challenge: undefined,
+        lastError: undefined,
+        oauthChallenge: undefined,
+        status: "loading",
+      });
       try {
         const response = await service.oauth.sessions.create({
           code: input.code,
@@ -220,7 +269,7 @@ export function createSdkworkIamH5AuthController(
           redirectUri: input.redirectUri,
           state: input.state,
         });
-        return completeSession(response);
+        return resolveOAuthResult(response);
       } catch (error) {
         const message = error instanceof Error ? error.message : "OAuth login failed";
         setState({ lastError: message, status: "error" });
@@ -228,12 +277,66 @@ export function createSdkworkIamH5AuthController(
       }
     },
     loginWithMiniProgram: async (input: SdkworkIamH5MiniProgramLoginInput) => {
-      setState({ challenge: undefined, lastError: undefined, status: "loading" });
+      setState({
+        challenge: undefined,
+        lastError: undefined,
+        oauthChallenge: undefined,
+        status: "loading",
+      });
       try {
         const response = await service.oauth.miniProgramSessions.create(input);
-        return completeSession(response);
+        return resolveOAuthResult(response);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Mini program login failed";
+        setState({ lastError: message, status: "error" });
+        throw error;
+      }
+    },
+    requestOAuthContactBindingCode: async ({ channel, continuationToken, target }) => {
+      const trimmedTarget = target.trim();
+      if (!trimmedTarget) {
+        throw new Error(channel === "email" ? "Email is required" : "Phone number is required");
+      }
+      await service.oauth.phoneBindingSessions.verificationCodeRequests.create({
+        channel,
+        continuationToken,
+        ...(channel === "email" ? { email: trimmedTarget } : { phone: trimmedTarget }),
+      });
+      // The IAM endpoint stages the pending target and proves the ticket; code
+      // delivery is owned by the messaging client. Fail closed when the host
+      // injected no client instead of pretending a code was sent.
+      if (!verificationCodeClient?.send) {
+        throw new Error(SDKWORK_IAM_H5_AUTH_VERIFICATION_UNAVAILABLE_MESSAGE);
+      }
+      await verificationCodeClient.send({
+        scene: channel === "email" ? "OAUTH_EMAIL_BINDING" : "OAUTH_PHONE_BINDING",
+        target: trimmedTarget,
+        verifyType: channel === "email" ? "EMAIL" : "PHONE",
+      });
+    },
+    completeOAuthContactBinding: async ({
+      channel,
+      code,
+      continuationToken,
+      target,
+    }) => {
+      setState({ lastError: undefined, status: "loading" });
+      const trimmedTarget = target.trim();
+      if (!trimmedTarget || !code.trim()) {
+        throw new Error("Contact and verification code are required");
+      }
+      try {
+        const response = await service.oauth.phoneBindingSessions.create({
+          channel,
+          continuationToken,
+          verificationCode: code.trim(),
+          ...(channel === "email" ? { email: trimmedTarget } : { phone: trimmedTarget }),
+        });
+        return resolveOAuthResult(response);
+      } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : "OAuth account association failed";
         setState({ lastError: message, status: "error" });
         throw error;
       }
@@ -242,13 +345,34 @@ export function createSdkworkIamH5AuthController(
       const response = await service.oauth.providers.list();
       const records = readProviderRecords(response);
       return records
-        .map((record) => ({
-          displayName: optionalString(record.displayName) || optionalString(record.display_name),
-          providerCode: optionalString(record.providerCode)
-            || optionalString(record.provider_code)
-            || "",
-          supportsLogin: readBoolean(record.supportsLogin, record.supports_login),
-        }))
+        .map((record) => {
+          const rawScope =
+            optionalString(record.loginScope)
+            || optionalString(record.login_scope)
+            || optionalString(record.loginScopeSnsapi)
+            || optionalString(record.login_scope_snsapi);
+          const loginScope = rawScope === "userinfo" || rawScope === "snsapi_userinfo"
+            ? "userinfo" as const
+            : rawScope === "base" || rawScope === "snsapi_base"
+              ? "base" as const
+              : undefined;
+          const association = firstRecord(
+            record.accountAssociation,
+            record.account_association,
+          );
+          const rawChannel = optionalString(association.channel)?.toLowerCase();
+          const accountAssociationChannel: "email" | "phone" | undefined =
+            rawChannel === "email" || rawChannel === "phone" ? rawChannel : undefined;
+          return {
+            displayName: optionalString(record.displayName) || optionalString(record.display_name),
+            providerCode: optionalString(record.providerCode)
+              || optionalString(record.provider_code)
+              || "",
+            supportsLogin: readBoolean(record.supportsLogin, record.supports_login),
+            ...(loginScope === undefined ? {} : { loginScope }),
+            ...(accountAssociationChannel === undefined ? {} : { accountAssociationChannel }),
+          };
+        })
         .filter((provider) => !isBlank(provider.providerCode));
     },
     createOAuthAuthorizationUrl: async ({ provider, redirectUri, scope, state: oauthState }) => {
@@ -632,6 +756,84 @@ function readBoolean(...values: unknown[]): boolean | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * Reads the ownership-proof challenge the IAM backend returns instead of a
+ * session. Handles both the unwrapped generated-SDK item and a raw envelope so
+ * the controller does not depend on one transport hop.
+ */
+function readOAuthContactChallenge(
+  value: unknown,
+): SdkworkIamH5OAuthContactChallenge | undefined {
+  const outer = asRecord(value);
+  const data = asRecord(outer.data);
+  const item = asRecord(data.item);
+  const record = Object.keys(item).length > 0 ? item : Object.keys(data).length > 0 ? data : outer;
+  const challengeType = optionalString(record.challengeType) || optionalString(record.challenge_type);
+  if (
+    challengeType !== "OAUTH_PHONE_BINDING_REQUIRED"
+    && challengeType !== "OAUTH_EMAIL_BINDING_REQUIRED"
+  ) {
+    return undefined;
+  }
+  const continuationToken =
+    optionalString(record.continuationToken)
+    || optionalString(record.continuation_token);
+  if (!continuationToken) {
+    return undefined;
+  }
+  const association = firstRecord(
+    record.contactAssociation,
+    record.contact_association,
+    record.phoneAssociation,
+    record.phone_association,
+  );
+  const rawChannel = optionalString(record.channel) || optionalString(association.channel);
+  const channel = challengeType === "OAUTH_EMAIL_BINDING_REQUIRED" || rawChannel === "email"
+    ? "email"
+    : "phone";
+  const expiresAt = typeof record.expiresAt === "number"
+    ? record.expiresAt
+    : typeof record.expires_at === "number"
+      ? record.expires_at
+      : undefined;
+  return {
+    challengeType,
+    channel,
+    continuationToken,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(optionalString(record.maskedEmail) || optionalString(association.maskedEmail)
+      ? { maskedEmail: optionalString(record.maskedEmail) || optionalString(association.maskedEmail) }
+      : {}),
+    ...(optionalString(record.maskedPhone) || optionalString(association.maskedPhone)
+      ? { maskedPhone: optionalString(record.maskedPhone) || optionalString(association.maskedPhone) }
+      : {}),
+    ...(optionalString(record.reason) || optionalString(association.reason)
+      ? { reason: optionalString(record.reason) || optionalString(association.reason) }
+      : {}),
+    ...(optionalString(association.verificationCodeScene)
+      ? { verificationCodeScene: optionalString(association.verificationCodeScene) }
+      : challengeType === "OAUTH_EMAIL_BINDING_REQUIRED"
+        ? { verificationCodeScene: "OAUTH_EMAIL_BINDING" }
+        : { verificationCodeScene: "OAUTH_PHONE_BINDING" }),
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function firstRecord(...values: unknown[]): Record<string, unknown> {
+  for (const value of values) {
+    const record = asRecord(value);
+    if (Object.keys(record).length > 0) {
+      return record;
+    }
+  }
+  return {};
 }
 
 function toSession(value: unknown): SdkworkIamH5AuthSession {

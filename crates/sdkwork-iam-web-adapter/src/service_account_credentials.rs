@@ -246,6 +246,15 @@ pub async fn revoke_service_account_credential(
     Ok(true)
 }
 
+const SERVICE_ACCOUNT_SESSION_INSERT_SQL: &str =
+    "INSERT INTO iam_session \
+     (id, tenant_id, organization_id, login_scope, user_id, principal_kind, principal_id, \
+      credential_id, app_id, environment, deployment_mode, auth_level, auth_token_hash, \
+      auth_token_kid, access_token_hash, access_token_kid, sharding_key, sharding_strategy, \
+      data_scope_json, permission_scope_json, scope_kind, authz_epoch, expires_at, created_at, updated_at) \
+     VALUES ($1, $2, $3, $4, NULL, 'service_account', $5, $6, $7, $8, $9, $10, \
+             $11, $12, $13, $12, $2, 'tenant', $14, $15, $16, $17, $18, $19, $19)";
+
 pub async fn exchange_service_account_credential(
     pg: &PgPool,
     request: &ServiceAccountTokenExchangeRequest,
@@ -309,6 +318,11 @@ pub async fn exchange_service_account_credential(
     )
     .await?;
 
+    let authz_epoch: i64 =
+        sqlx::query_scalar("SELECT COALESCE(epoch, 0) FROM iam_authz_epoch WHERE id = 1")
+            .fetch_one(pg)
+            .await
+            .map_err(|error| format!("load authorization epoch failed: {error}"))?;
     let (mut data_scope, service_permission_scope) = sdkwork_iam_bootstrap::resolve_session_scopes(
         pg,
         &credential.tenant_id,
@@ -376,36 +390,29 @@ pub async fn exchange_service_account_credential(
         .begin()
         .await
         .map_err(|error| format!("begin token exchange failed: {error}"))?;
-    sqlx::query(
-        "INSERT INTO iam_session \
-         (id, tenant_id, organization_id, login_scope, user_id, principal_kind, principal_id, \
-          credential_id, app_id, environment, deployment_mode, auth_level, auth_token_hash, \
-          auth_token_kid, access_token_hash, access_token_kid, sharding_key, sharding_strategy, \
-          data_scope_json, permission_scope_json, scope_kind, expires_at, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, NULL, 'service_account', $5, $6, $7, $8, $9, $10, \
-                 $11, $12, $13, $12, $2, 'tenant', $14, $15, $16, $17, $18, $18)",
-    )
-    .bind(&session_id)
-    .bind(&credential.tenant_id)
-    .bind(&organization_id)
-    .bind(login_scope_to_string(&context.login_scope))
-    .bind(&credential.service_account_id)
-    .bind(&credential.id)
-    .bind(&credential.app_id)
-    .bind(environment_to_string(&context.environment))
-    .bind(deployment_mode_to_string(&context.deployment_mode))
-    .bind(auth_level_to_string(&context.auth_level))
-    .bind(hash_token(&auth_token))
-    .bind(&signing_key.kid)
-    .bind(hash_token(&access_token))
-    .bind(Json(&context.data_scope))
-    .bind(Json(&context.permission_scope))
-    .bind(scope.as_str())
-    .bind(expires_at)
-    .bind(now)
-    .execute(&mut *transaction)
-    .await
-    .map_err(|error| format!("insert service account session failed: {error}"))?;
+    sqlx::query(SERVICE_ACCOUNT_SESSION_INSERT_SQL)
+        .bind(&session_id)
+        .bind(&credential.tenant_id)
+        .bind(&organization_id)
+        .bind(login_scope_to_string(&context.login_scope))
+        .bind(&credential.service_account_id)
+        .bind(&credential.id)
+        .bind(&credential.app_id)
+        .bind(environment_to_string(&context.environment))
+        .bind(deployment_mode_to_string(&context.deployment_mode))
+        .bind(auth_level_to_string(&context.auth_level))
+        .bind(hash_token(&auth_token))
+        .bind(&signing_key.kid)
+        .bind(hash_token(&access_token))
+        .bind(Json(&context.data_scope))
+        .bind(Json(&context.permission_scope))
+        .bind(scope.as_str())
+        .bind(authz_epoch)
+        .bind(expires_at)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| format!("insert service account session failed: {error}"))?;
     sqlx::query(
         "UPDATE iam_service_account_credential SET last_used_at = $2, updated_at = $2 \
          WHERE id = $1 AND status = 'active' AND tenant_id = $3",
@@ -535,6 +542,12 @@ fn environment_from_string(value: &str) -> Environment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_account_sessions_are_stamped_with_authorization_epoch() {
+        assert!(SERVICE_ACCOUNT_SESSION_INSERT_SQL.contains("authz_epoch"));
+        assert!(SERVICE_ACCOUNT_SESSION_INSERT_SQL.contains("$16, $17, $18, $19, $19"));
+    }
 
     #[test]
     fn exchange_rejects_tenant_selector() {

@@ -1022,6 +1022,44 @@ describe("SDKWork IAM service", () => {
     expect(appClient.system.iam.verificationPolicy.retrieve).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the current session when OAuth resolves to a different IAM user", async () => {
+    const clearSession = vi.fn();
+    const commitSession = vi.fn();
+    const service = createSdkworkIamService({
+      appbaseAppClient: {
+        oauth: {
+          sessions: {
+            create: vi.fn().mockResolvedValue({
+              data: {
+                accessToken: "other-access",
+                authToken: "other-auth",
+                context: {
+                  appId: "sdkwork-router",
+                  authLevel: "password",
+                  dataScope: ["tenant:t1"],
+                  deploymentMode: "saas",
+                  environment: "dev",
+                  permissionScope: ["iam.users.read"],
+                  sessionId: "other-session",
+                  tenantId: "t1",
+                  userId: "other-user",
+                },
+              },
+            }),
+          },
+        },
+      },
+      clearSession,
+      commitSession,
+      readSessionUserId: () => "current-user",
+    });
+
+    await expect(service.oauth.sessions.create({ code: "oauth-code", provider: "wechat" }))
+      .rejects.toMatchObject({ code: "iam_oauth_account_link_conflict" });
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(commitSession).not.toHaveBeenCalled();
+  });
+
   it("routes OAuth device authorization resources to the generated app SDK", async () => {
     const appClient = {
       oauth: {

@@ -5,7 +5,7 @@ H5/mobile React authentication capability for `sdkwork-iam-h5`.
 - Package pattern: `sdkwork-iam-h5-auth` (`APP_H5_ARCHITECTURE_SPEC.md`)
 - API surface: app-api via `@sdkwork/iam-app-sdk` through `@sdkwork/iam-service`
 - Login context selection: personal login uses `loginScope=TENANT` with `organizationId=0`; organization login uses `loginScope=ORGANIZATION` with a non-zero organization id returned by appbase
-- Exports: `createSdkworkIamH5AuthController`, `SdkworkIamH5AuthLoginScreen`, `SdkworkIamH5AuthLoginContextSelectionScreen`, `IAM_H5_AUTH_ROUTES`
+- Exports: `createSdkworkIamH5AuthController`, `SdkworkIamH5AuthLoginScreen`, `SdkworkIamH5AuthLoginContextSelectionScreen`, `SdkworkIamH5AuthOAuthCallbackScreen`, `SdkworkIamH5AuthOAuthContactBindingScreen`, `IAM_H5_AUTH_ROUTES`
 
 ## Auth and OAuth namespaces
 
@@ -16,6 +16,29 @@ base path: the login screen sends that path as the provider redirect URI, and
 the callback screen redeems the code against it. A host that registered a
 different callback with the provider passes `oauthCallbackPath` to the screens
 and to `SdkworkIamH5AuthRoutes`.
+
+## Official-account login and account association
+
+The WeChat provider entry is rendered from `oauth.providers.list`. When the
+runtime application has an official-account binding, IAM adds the binding's
+`loginScope` and `accountAssociation` to that provider row:
+
+- `base` starts `snsapi_base` (silent); `userinfo` starts `snsapi_userinfo`
+  (consent). The login screen follows the configured scope instead of always
+  choosing silent.
+- An OAuth identity that must be linked to an existing IAM account is answered
+  with `OAUTH_PHONE_BINDING_REQUIRED` or `OAUTH_EMAIL_BINDING_REQUIRED` and no
+  session. `SdkworkIamH5AuthOAuthContactBindingScreen` collects the configured
+  contact plus a verification code, requests the code through the host's
+  messaging client, and completes the association through
+  `oauth.phoneBindingSessions` (the wire name is retained for compatibility).
+- Auto-registration, silent linking on a provider-verified phone, and the
+  required-proof rule are application configuration owned by the App Center and
+  enforced by IAM.
+- Verification-code delivery is host-injected. The deployment must provide a
+  messaging client and enable the `OAUTH_PHONE_BINDING` / `OAUTH_EMAIL_BINDING`
+  verification scenes; without a client the flow fails closed with an
+  actionable error rather than pretending a code was sent.
 
 ## Verification
 

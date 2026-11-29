@@ -64,7 +64,90 @@ impl Default for OauthLoginPhoneAssociationPolicy {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+/// The contact channel a provider-asserted identity proves ownership through.
+///
+/// Multi-surface products associate an inbound OAuth identity with an existing
+/// account by matching a contact the person can prove they own. Phone and email
+/// are the two channels IAM supports; the channel is tenant/application
+/// configuration, never client input, so a login cannot downgrade from a
+/// verified-phone association to an unverified email one.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OauthAssociationChannel {
+    #[default]
+    Phone,
+    Email,
+}
+
+impl OauthAssociationChannel {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Phone => "phone",
+            Self::Email => "email",
+        }
+    }
+
+    #[must_use]
+    pub const fn verification_scene(self) -> &'static str {
+        match self {
+            Self::Phone => "OAUTH_PHONE_BINDING",
+            Self::Email => "OAUTH_EMAIL_BINDING",
+        }
+    }
+}
+
+/// Generalizes the phone-only association policy to the channel IAM is
+/// configured to verify.
+///
+/// `phone_association` remains on [`OauthLoginPolicy`] as the compatibility
+/// input for documents persisted before this field existed. New writes always
+/// persist `account_association`; readers project the legacy field into it when
+/// the new field is absent, so an existing deployment keeps its behavior.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OauthLoginAccountAssociationPolicy {
+    /// Master switch for associating an inbound OAuth identity with an existing
+    /// IAM account instead of creating a duplicate.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Channel whose ownership the person must prove before the association.
+    #[serde(default)]
+    pub channel: OauthAssociationChannel,
+    /// When the provider asserts a verified contact on the configured channel,
+    /// link and sign in directly. Off means the person proves ownership first.
+    #[serde(default = "default_true")]
+    pub auto_link_verified_contact: bool,
+    /// Force the ownership-proof step even when the provider supplies no
+    /// trusted contact. An email association always needs the step because
+    /// OAuth providers do not assert a verified IAM email.
+    #[serde(default)]
+    pub require_contact_binding: bool,
+}
+
+impl Default for OauthLoginAccountAssociationPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            channel: OauthAssociationChannel::Phone,
+            auto_link_verified_contact: true,
+            require_contact_binding: false,
+        }
+    }
+}
+
+impl From<&OauthLoginPhoneAssociationPolicy> for OauthLoginAccountAssociationPolicy {
+    fn from(legacy: &OauthLoginPhoneAssociationPolicy) -> Self {
+        Self {
+            enabled: legacy.enabled,
+            channel: OauthAssociationChannel::Phone,
+            auto_link_verified_contact: legacy.auto_link_verified_phone,
+            require_contact_binding: legacy.require_phone_binding,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OauthLoginPolicy {
     #[serde(default)]
@@ -73,8 +156,20 @@ pub struct OauthLoginPolicy {
     pub allowed_providers: Vec<String>,
     #[serde(default = "default_true")]
     pub auto_registration_enabled: bool,
+    /// Tenant-level switch for WeChat official-account web authorization.
+    ///
+    /// The App Center may narrow this per application, but it can never enable
+    /// the entry when the tenant turned it off. Defaults to `true` so a policy
+    /// document persisted before this field existed keeps its behavior.
+    #[serde(default = "default_true")]
+    pub wechat_official_account_enabled: bool,
+    /// Deprecated compatibility input (`phoneAssociation`). New writes use
+    /// [`Self::account_association`]; readers mirror this value into it when the
+    /// new field is absent.
     #[serde(default)]
     pub phone_association: OauthLoginPhoneAssociationPolicy,
+    #[serde(default)]
+    pub account_association: OauthLoginAccountAssociationPolicy,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -108,6 +203,19 @@ pub struct AccountBindingPolicyOverrides {
     pub oauth_login_enabled: Option<bool>,
 }
 
+impl Default for OauthLoginPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allowed_providers: Vec::new(),
+            auto_registration_enabled: true,
+            wechat_official_account_enabled: true,
+            phone_association: OauthLoginPhoneAssociationPolicy::default(),
+            account_association: OauthLoginAccountAssociationPolicy::default(),
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -128,11 +236,13 @@ pub fn default_account_binding_policy() -> AccountBindingPolicyDocument {
             enabled: false,
             allowed_providers: Vec::new(),
             auto_registration_enabled: true,
+            wechat_official_account_enabled: true,
             phone_association: OauthLoginPhoneAssociationPolicy {
                 enabled: false,
                 auto_link_verified_phone: true,
                 require_phone_binding: false,
             },
+            account_association: OauthLoginAccountAssociationPolicy::default(),
         },
         oauth_binding: OauthBindingPolicy {
             enabled: false,
@@ -148,7 +258,21 @@ pub fn account_binding_policy_to_json(policy: &AccountBindingPolicyDocument) -> 
 }
 
 pub fn parse_account_binding_policy(value: &Value) -> AccountBindingPolicyDocument {
-    serde_json::from_value(value.clone()).unwrap_or_else(|_| default_account_binding_policy())
+    let mut policy = serde_json::from_value::<AccountBindingPolicyDocument>(value.clone())
+        .unwrap_or_else(|_| default_account_binding_policy());
+    // Older documents only carry `phoneAssociation`. Projecting it into the
+    // channel-general field keeps an existing deployment's silent-link and
+    // required-binding behavior instead of silently disabling association when
+    // the new field is absent.
+    let has_account_association = value
+        .get("oauthLogin")
+        .and_then(Value::as_object)
+        .is_some_and(|oauth_login| oauth_login.contains_key("accountAssociation"));
+    if !has_account_association {
+        policy.oauth_login.account_association =
+            OauthLoginAccountAssociationPolicy::from(&policy.oauth_login.phone_association);
+    }
+    policy
 }
 
 pub fn merge_account_binding_policy(
@@ -289,6 +413,12 @@ pub fn oauth_login_allowed(
         return false;
     }
 
+    if provider_code.is_some_and(|provider| provider.eq_ignore_ascii_case("wechat"))
+        && !policy.oauth_login.wechat_official_account_enabled
+    {
+        return false;
+    }
+
     provider_code
         .map(|provider| {
             crate::oauth_provider_catalog::oauth_provider_allowed(
@@ -318,88 +448,146 @@ pub enum OauthBindingActionKind {
 
 /// The account-association decision for one inbound OAuth sign-in.
 ///
-/// This is the complete outcome space of the phone-association matrix; the
-/// caller maps it onto "issue a session", "link an existing account", or
-/// "return a phone-binding challenge".
+/// This is the complete outcome space of the association matrix; the caller maps
+/// it onto "issue a session", "link an existing account", or "return a
+/// contact-ownership challenge on the configured channel".
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OauthPhoneAssociationOutcome {
-    /// A provider-verified phone matched an existing account and the policy
+pub enum OauthAccountAssociationOutcome {
+    /// A provider-verified contact matched an existing account and the policy
     /// allows silent linking. The external identity is attached and the
     /// person signs in as that account.
     LinkExistingAccount,
-    /// The phone belongs to an existing account but silent linking is not
+    /// The contact belongs to an existing account but silent linking is not
     /// allowed (or the association switch is off). The person must prove
-    /// control of the phone before the link is created.
+    /// control of the contact before the link is created.
     RequireOwnershipProof,
-    /// The OAuth identity carries no trusted phone and the policy requires
-    /// one, so the person must bind a phone before an account is issued.
-    RequirePhoneBinding,
+    /// The configured ownership-proof step must run before an account can be
+    /// issued (an email association always needs it; a phone association needs
+    /// it when the policy requires a bound phone).
+    RequireContactBinding,
     /// No account matched and registration is allowed.
     RegisterNewAccount,
     /// No account matched and OAuth auto-registration is disabled.
     RejectRegistrationDisabled,
 }
 
-/// True when the tenant allows phone-based account association at all.
+/// Backward-compatible name for the generalization above.
+pub type OauthPhoneAssociationOutcome = OauthAccountAssociationOutcome;
+
+/// True when the tenant allows contact-based account association at all.
 #[must_use]
-pub fn oauth_phone_association_enabled(policy: &AccountBindingPolicyDocument) -> bool {
-    policy.oauth_login.enabled && policy.oauth_login.phone_association.enabled
+pub fn oauth_account_association_enabled(policy: &AccountBindingPolicyDocument) -> bool {
+    policy.oauth_login.enabled && policy.oauth_login.account_association.enabled
 }
 
-/// True when a phone-binding challenge must be raised instead of silently
-/// creating an account: the tenant wants every OAuth account to own a phone.
+/// True when the tenant allows the legacy phone-association policy.
+#[must_use]
+pub fn oauth_phone_association_enabled(policy: &AccountBindingPolicyDocument) -> bool {
+    oauth_account_association_enabled(policy)
+        && policy.oauth_login.account_association.channel == OauthAssociationChannel::Phone
+}
+
+/// The channel the tenant configured for an OAuth account association.
+#[must_use]
+pub fn oauth_account_association_channel(
+    policy: &AccountBindingPolicyDocument,
+) -> OauthAssociationChannel {
+    policy.oauth_login.account_association.channel
+}
+
+/// True when a contact-binding challenge must be raised instead of silently
+/// creating an account.
+#[must_use]
+pub fn oauth_contact_binding_required(policy: &AccountBindingPolicyDocument) -> bool {
+    let association = &policy.oauth_login.account_association;
+    oauth_account_association_enabled(policy)
+        && (association.channel == OauthAssociationChannel::Email
+            || association.require_contact_binding)
+}
+
+/// Backward-compatible alias for [`oauth_contact_binding_required`].
 #[must_use]
 pub fn oauth_phone_binding_required(policy: &AccountBindingPolicyDocument) -> bool {
-    oauth_phone_association_enabled(policy)
-        && policy.oauth_login.phone_association.require_phone_binding
+    oauth_account_association_enabled(policy)
+        && policy.oauth_login.account_association.channel == OauthAssociationChannel::Phone
+        && policy
+            .oauth_login
+            .account_association
+            .require_contact_binding
 }
 
 /// Decides how one inbound OAuth identity should be turned into a session.
 ///
-/// `provider_phone_present` must only be `true` when the provider asserted a
-/// phone number and its verification state is trusted. `existing_account_found`
-/// is the result of the caller's tenant-scoped phone lookup and is only
-/// consulted together with a present phone.
+/// `trusted_contact_present` must only be `true` when the provider asserted a
+/// contact on the configured channel and its verification state is trusted.
+/// `existing_account_found` is the result of the caller's tenant-scoped lookup
+/// on that same channel.
+///
+/// Rules, in order:
+///
+/// 1. A verified contact on the configured channel may link the account the
+///    contact already owns; silent linking requires
+///    `auto_link_verified_contact`, otherwise the person proves ownership.
+/// 2. A collision that is already known always needs ownership proof: the
+///    contact-unique index is the identity invariant, so the login must never
+///    clone a contact onto a second account.
+/// 3. When association is enabled, an email channel always requires the
+///    ownership proof (providers do not assert a verified IAM email), and a
+///    phone channel requires it when `require_contact_binding` is set.
+/// 4. Otherwise the registration switch decides between a new account and a
+///    clean refusal.
+#[must_use]
+pub fn decide_oauth_account_association(
+    policy: &AccountBindingPolicyDocument,
+    trusted_contact_present: bool,
+    existing_account_found: bool,
+) -> OauthAccountAssociationOutcome {
+    let oauth_login = &policy.oauth_login;
+    let association = &oauth_login.account_association;
+    let registration_enabled = oauth_login.auto_registration_enabled;
+
+    if trusted_contact_present && association.enabled {
+        if existing_account_found {
+            return if association.auto_link_verified_contact {
+                OauthAccountAssociationOutcome::LinkExistingAccount
+            } else {
+                OauthAccountAssociationOutcome::RequireOwnershipProof
+            };
+        }
+        return if registration_enabled {
+            OauthAccountAssociationOutcome::RegisterNewAccount
+        } else {
+            OauthAccountAssociationOutcome::RejectRegistrationDisabled
+        };
+    }
+
+    if existing_account_found {
+        return OauthAccountAssociationOutcome::RequireOwnershipProof;
+    }
+
+    if association.enabled
+        && (association.channel == OauthAssociationChannel::Email
+            || association.require_contact_binding)
+    {
+        return OauthAccountAssociationOutcome::RequireContactBinding;
+    }
+
+    if registration_enabled {
+        OauthAccountAssociationOutcome::RegisterNewAccount
+    } else {
+        OauthAccountAssociationOutcome::RejectRegistrationDisabled
+    }
+}
+
+/// Phone-only compatibility wrapper over
+/// [`decide_oauth_account_association`].
 #[must_use]
 pub fn decide_oauth_phone_association(
     policy: &AccountBindingPolicyDocument,
     provider_phone_present: bool,
     existing_account_found: bool,
-) -> OauthPhoneAssociationOutcome {
-    let oauth_login = &policy.oauth_login;
-    let phone_association = &oauth_login.phone_association;
-    let registration_enabled = oauth_login.auto_registration_enabled;
-
-    if provider_phone_present && phone_association.enabled {
-        if existing_account_found {
-            return if phone_association.auto_link_verified_phone {
-                OauthPhoneAssociationOutcome::LinkExistingAccount
-            } else {
-                OauthPhoneAssociationOutcome::RequireOwnershipProof
-            };
-        }
-        return if registration_enabled {
-            OauthPhoneAssociationOutcome::RegisterNewAccount
-        } else {
-            OauthPhoneAssociationOutcome::RejectRegistrationDisabled
-        };
-    }
-
-    // A phone that another account already owns must never be cloned onto a
-    // second account: the single-phone index is the identity invariant.
-    if existing_account_found {
-        return OauthPhoneAssociationOutcome::RequireOwnershipProof;
-    }
-
-    if phone_association.enabled && phone_association.require_phone_binding {
-        return OauthPhoneAssociationOutcome::RequirePhoneBinding;
-    }
-
-    if registration_enabled {
-        OauthPhoneAssociationOutcome::RegisterNewAccount
-    } else {
-        OauthPhoneAssociationOutcome::RejectRegistrationDisabled
-    }
+) -> OauthAccountAssociationOutcome {
+    decide_oauth_account_association(policy, provider_phone_present, existing_account_found)
 }
 
 #[cfg(test)]
@@ -481,10 +669,17 @@ mod tests {
                 enabled,
                 allowed_providers: Vec::new(),
                 auto_registration_enabled: registration,
+                wechat_official_account_enabled: true,
                 phone_association: OauthLoginPhoneAssociationPolicy {
                     enabled: phone_enabled,
                     auto_link_verified_phone: auto_link,
                     require_phone_binding: require_binding,
+                },
+                account_association: OauthLoginAccountAssociationPolicy {
+                    enabled: phone_enabled,
+                    channel: OauthAssociationChannel::Phone,
+                    auto_link_verified_contact: auto_link,
+                    require_contact_binding: require_binding,
                 },
             },
             ..Default::default()
@@ -523,7 +718,7 @@ mod tests {
         let policy = oauth_login_policy(true, true, true, true, true);
         assert_eq!(
             decide_oauth_phone_association(&policy, false, false),
-            OauthPhoneAssociationOutcome::RequirePhoneBinding
+            OauthAccountAssociationOutcome::RequireContactBinding
         );
 
         let policy = oauth_login_policy(true, true, true, true, false);
@@ -596,5 +791,123 @@ mod tests {
                 .auto_link_verified_phone
         );
         assert!(!policy.oauth_login.phone_association.require_phone_binding);
+        assert!(!policy.oauth_login.account_association.enabled);
+        assert_eq!(
+            policy.oauth_login.account_association.channel,
+            OauthAssociationChannel::Phone
+        );
+    }
+
+    #[test]
+    fn a_legacy_phone_document_projects_into_the_general_association_policy() {
+        let legacy = json!({
+            "oauthLogin": {
+                "enabled": true,
+                "allowedProviders": ["wechat"],
+                "autoRegistrationEnabled": false,
+                "phoneAssociation": {
+                    "enabled": true,
+                    "autoLinkVerifiedPhone": false,
+                    "requirePhoneBinding": true
+                }
+            }
+        });
+        let policy = parse_account_binding_policy(&legacy);
+        let association = &policy.oauth_login.account_association;
+        assert!(association.enabled);
+        assert_eq!(association.channel, OauthAssociationChannel::Phone);
+        assert!(!association.auto_link_verified_contact);
+        assert!(association.require_contact_binding);
+        assert_eq!(
+            decide_oauth_account_association(&policy, true, true),
+            OauthAccountAssociationOutcome::RequireOwnershipProof
+        );
+    }
+
+    #[test]
+    fn the_tenant_can_turn_off_wechat_official_account_login_alone() {
+        let mut policy = AccountBindingPolicyDocument {
+            oauth_login: OauthLoginPolicy {
+                enabled: true,
+                allowed_providers: Vec::new(),
+                ..OauthLoginPolicy::default()
+            },
+            ..AccountBindingPolicyDocument::default()
+        };
+        assert!(oauth_login_allowed(&policy, Some("wechat")));
+        assert!(oauth_login_allowed(&policy, Some("google")));
+        policy.oauth_login.wechat_official_account_enabled = false;
+        assert!(!oauth_login_allowed(&policy, Some("wechat")));
+        assert!(oauth_login_allowed(&policy, Some("google")));
+    }
+
+    #[test]
+    fn a_legacy_policy_keeps_wechat_enabled_by_default() {
+        let legacy = json!({
+            "oauthLogin": {
+                "enabled": true,
+                "allowedProviders": ["wechat"],
+                "autoRegistrationEnabled": true
+            }
+        });
+        let policy = parse_account_binding_policy(&legacy);
+        assert!(policy.oauth_login.wechat_official_account_enabled);
+        assert!(oauth_login_allowed(&policy, Some("wechat")));
+    }
+
+    #[test]
+    fn an_email_association_always_requires_contact_ownership_proof() {
+        let policy = AccountBindingPolicyDocument {
+            oauth_login: OauthLoginPolicy {
+                enabled: true,
+                auto_registration_enabled: true,
+                account_association: OauthLoginAccountAssociationPolicy {
+                    enabled: true,
+                    channel: OauthAssociationChannel::Email,
+                    auto_link_verified_contact: true,
+                    require_contact_binding: false,
+                },
+                ..OauthLoginPolicy::default()
+            },
+            ..AccountBindingPolicyDocument::default()
+        };
+        assert_eq!(
+            decide_oauth_account_association(&policy, false, false),
+            OauthAccountAssociationOutcome::RequireContactBinding
+        );
+        assert_eq!(
+            oauth_account_association_channel(&policy),
+            OauthAssociationChannel::Email
+        );
+        assert!(oauth_contact_binding_required(&policy));
+        assert_eq!(
+            OauthAssociationChannel::Email.verification_scene(),
+            "OAUTH_EMAIL_BINDING"
+        );
+    }
+
+    #[test]
+    fn a_verified_email_from_a_provider_is_not_trusted_without_a_flag() {
+        // The decision API has no "provider asserted a verified email" input:
+        // email always goes through the ownership challenge, so a provider
+        // claim can never silently take over an existing account.
+        let policy = AccountBindingPolicyDocument {
+            oauth_login: OauthLoginPolicy {
+                enabled: true,
+                auto_registration_enabled: false,
+                account_association: OauthLoginAccountAssociationPolicy {
+                    enabled: true,
+                    channel: OauthAssociationChannel::Email,
+                    auto_link_verified_contact: true,
+                    require_contact_binding: false,
+                },
+                ..OauthLoginPolicy::default()
+            },
+            ..AccountBindingPolicyDocument::default()
+        };
+        assert_eq!(
+            decide_oauth_account_association(&policy, false, false),
+            OauthAccountAssociationOutcome::RequireContactBinding
+        );
     }
 }

@@ -75,13 +75,20 @@ const BINDING_SCOPE_SQL: &str = " \
 const PRINCIPAL_MATCH_SQL: &str = " \
   ( \
     (b.principal_kind = 'organization_membership' AND b.principal_id IN ( \
-      SELECT id FROM iam_organization_membership \
-      WHERE tenant_id = $1 AND user_id = $2 AND status = 'active' \
-    )) \
-    OR (b.principal_kind = 'user' AND b.principal_id = $2) \
+      SELECT m.id FROM iam_organization_membership m \
+      JOIN iam_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id \
+       AND u.status = 'active' AND COALESCE(u.is_deleted, 0) = 0 \
+      WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
+        AND (b.scope_kind = 'tenant' OR m.organization_id = $3))) \
+    OR (b.principal_kind = 'user' AND b.principal_id = $2 \
+        AND (b.scope_kind = 'tenant' OR EXISTS ( \
+          SELECT 1 FROM iam_organization_membership m \
+          WHERE m.tenant_id = $1 AND m.organization_id = $3 \
+            AND m.user_id = $2 AND m.status = 'active'))) \
     OR (b.principal_kind = 'group' AND b.principal_id IN ( \
       SELECT gm.group_id FROM iam_group_member gm \
       JOIN iam_group g ON g.id = gm.group_id AND g.tenant_id = gm.tenant_id AND g.status = 'active' \
+        AND (b.scope_kind = 'tenant' OR g.organization_id = $3) \
       WHERE gm.tenant_id = $1 AND gm.principal_kind = 'user' AND gm.principal_id = $2 AND gm.status = 'active' \
     )) \
     OR (b.principal_kind = 'service_account' AND b.principal_id = $2) \
@@ -95,6 +102,45 @@ pub enum DataScope {
     SelfOnly,
     Tenant,
 }
+
+const PRINCIPAL_DATA_SCOPE_SQL: &str = "SELECT b.scope_kind, b.data_scope_kind \
+           FROM iam_role_binding b \
+           JOIN iam_role_permission rp \
+             ON rp.tenant_id = b.tenant_id AND rp.role_id = b.role_id \
+           JOIN iam_permission p ON p.id = rp.permission_id \
+           JOIN iam_user caller ON caller.tenant_id = $1 AND caller.id = $2 \
+            AND caller.status = 'active' AND COALESCE(caller.is_deleted, 0) = 0 \
+           JOIN iam_organization target ON target.tenant_id = $1 AND target.id = $4 \
+            AND target.status = 'active' \
+          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
+            AND p.code = $3 \
+            AND (b.scope_kind = 'tenant' \
+                 OR (b.scope_kind = 'organization' AND b.scope_id = $4) \
+                 OR (b.scope_kind = 'department' AND b.organization_id = $4)) \
+            AND ((b.principal_kind = 'user' AND b.principal_id = $2 \
+                  AND (b.scope_kind = 'tenant' OR EXISTS ( \
+                    SELECT 1 FROM iam_organization_membership m \
+                    WHERE m.tenant_id = $1 AND m.organization_id = $4 \
+                      AND m.user_id = $2 AND m.status = 'active'))) \
+                 OR (b.principal_kind = 'organization_membership' \
+                     AND b.principal_id IN ( \
+                       SELECT m.id FROM iam_organization_membership m \
+                       JOIN iam_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id \
+                        AND u.status = 'active' AND COALESCE(u.is_deleted, 0) = 0 \
+                       WHERE m.tenant_id = $1 AND m.organization_id = $4 \
+                         AND m.user_id = $2 AND m.status = 'active')) \
+                 OR (b.principal_kind = 'group' AND b.principal_id IN ( \
+                       SELECT gm.group_id FROM iam_group_member gm \
+                       JOIN iam_group g ON g.id = gm.group_id AND g.tenant_id = gm.tenant_id \
+                        AND g.status = 'active' AND g.organization_id = $4 \
+                       WHERE gm.tenant_id = $1 AND gm.principal_kind = 'user' \
+                         AND gm.principal_id = $2 AND gm.status = 'active'))) \
+            AND (b.effective_from IS NULL OR b.effective_from = '' \
+                 OR (b.effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' \
+                     AND b.effective_from::timestamptz <= now())) \
+            AND (b.effective_to IS NULL OR b.effective_to = '' \
+                 OR (b.effective_to ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' \
+                     AND b.effective_to::timestamptz > now()))";
 
 /// Resolves the widest data scope an allow binding grants for a read surface.
 ///
@@ -118,20 +164,34 @@ where
         DataScope::Tenant => 4,
     };
     for (scope_kind, data_scope_kind) in bindings {
-        let scope = match data_scope_kind {
+        let binding_scope = match scope_kind {
+            "tenant" => DataScope::Tenant,
+            "organization" => DataScope::Organization,
+            "department" => DataScope::Department,
+            _ => DataScope::SelfOnly,
+        };
+        let requested_scope = match data_scope_kind {
             "tenant" => DataScope::Tenant,
             "organization" => DataScope::Organization,
             "department_and_children" => DataScope::DepartmentAndChildren,
             "department" => DataScope::Department,
             // Legacy default: inherit the binding's own scope.
-            "scope" | "" => match scope_kind {
-                "tenant" => DataScope::Tenant,
-                "organization" => DataScope::Organization,
-                "department" => DataScope::Department,
-                _ => DataScope::SelfOnly,
-            },
+            "scope" | "" => binding_scope,
             "self" => DataScope::SelfOnly,
             _ => DataScope::SelfOnly,
+        };
+        let scope = if scope_kind == "department" {
+            // A subtree filter narrows within the bound department tree rather than widening it.
+            match requested_scope {
+                DataScope::SelfOnly | DataScope::Department | DataScope::DepartmentAndChildren => {
+                    requested_scope
+                }
+                _ => DataScope::Department,
+            }
+        } else if rank(requested_scope) > rank(binding_scope) {
+            binding_scope
+        } else {
+            requested_scope
         };
         if rank(scope) > rank(widest) {
             widest = scope;
@@ -148,30 +208,15 @@ pub async fn resolve_principal_data_scope(
     tenant_id: &str,
     user_id: &str,
     permission_code: &str,
+    target_organization_id: &str,
 ) -> Result<DataScope, sqlx::Error> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT b.scope_kind, b.data_scope_kind \
-           FROM iam_role_binding b \
-           JOIN iam_role_permission rp \
-             ON rp.tenant_id = b.tenant_id AND rp.role_id = b.role_id \
-           JOIN iam_permission p ON p.id = rp.permission_id \
-          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
-            AND p.code = $3 \
-            AND ((b.principal_kind = 'user' AND b.principal_id = $2) \
-                 OR (b.principal_kind = 'organization_membership' \
-                     AND b.principal_id IN ( \
-                       SELECT id FROM iam_organization_membership \
-                        WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'))) \
-            AND (b.effective_from IS NULL OR b.effective_from = '' \
-                 OR b.effective_from::timestamptz <= now()) \
-            AND (b.effective_to IS NULL OR b.effective_to = '' \
-                 OR b.effective_to::timestamptz > now())",
-    )
-    .bind(tenant_id)
-    .bind(user_id)
-    .bind(permission_code)
-    .fetch_all(pg)
-    .await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(PRINCIPAL_DATA_SCOPE_SQL)
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(permission_code)
+        .bind(target_organization_id)
+        .fetch_all(pg)
+        .await?;
     Ok(resolve_data_scope(rows.iter().map(
         |(scope_kind, data_scope_kind)| (scope_kind.as_str(), data_scope_kind.as_str()),
     )))
@@ -179,7 +224,30 @@ pub async fn resolve_principal_data_scope(
 
 #[cfg(test)]
 mod data_scope_tests {
-    use super::{resolve_data_scope, DataScope};
+    use super::{resolve_data_scope, DataScope, PRINCIPAL_DATA_SCOPE_SQL, PRINCIPAL_MATCH_SQL};
+
+    #[test]
+    fn target_organization_scope_never_borrows_another_organizations_bindings() {
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("target.tenant_id = $1 AND target.id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("target.status = 'active'"));
+        assert!(
+            PRINCIPAL_DATA_SCOPE_SQL.contains("b.scope_kind = 'organization' AND b.scope_id = $4")
+        );
+        assert!(PRINCIPAL_DATA_SCOPE_SQL
+            .contains("b.scope_kind = 'department' AND b.organization_id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("m.organization_id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("g.organization_id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("caller.status = 'active'"));
+        assert!(!PRINCIPAL_DATA_SCOPE_SQL.contains("b.scope_id IN"));
+    }
+
+    #[test]
+    fn principal_matching_rechecks_live_identity_and_organization() {
+        assert!(PRINCIPAL_MATCH_SQL.contains("u.status = 'active'"));
+        assert!(PRINCIPAL_MATCH_SQL.contains("COALESCE(u.is_deleted, 0) = 0"));
+        assert!(PRINCIPAL_MATCH_SQL.contains("m.organization_id = $3"));
+        assert!(PRINCIPAL_MATCH_SQL.contains("g.organization_id = $3"));
+    }
 
     #[test]
     fn empty_bindings_fail_closed_to_self() {
@@ -206,6 +274,32 @@ mod data_scope_tests {
             ]),
             DataScope::DepartmentAndChildren,
         );
+    }
+
+    #[test]
+    fn malformed_data_scopes_never_widen_the_binding_scope() {
+        for (binding_scope, requested_scope, expected) in [
+            (
+                "department",
+                "department_and_children",
+                DataScope::DepartmentAndChildren,
+            ),
+            ("department", "organization", DataScope::Department),
+            ("department", "tenant", DataScope::Department),
+            ("organization", "tenant", DataScope::Organization),
+            (
+                "organization",
+                "department_and_children",
+                DataScope::DepartmentAndChildren,
+            ),
+            ("tenant", "self", DataScope::SelfOnly),
+        ] {
+            assert_eq!(
+                resolve_data_scope([(binding_scope, requested_scope)]),
+                expected,
+                "{binding_scope} binding with {requested_scope} data scope"
+            );
+        }
     }
 
     #[test]

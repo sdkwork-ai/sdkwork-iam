@@ -9,14 +9,32 @@ fn patch_fields(body: &Value) -> Vec<(String, PatchValue)> {
         ("code", ["code"].as_slice()),
         ("status", ["status"].as_slice()),
         ("policy_json", ["policyJson", "policy_json"].as_slice()),
-        ("membership_kind", ["membershipKind", "membership_kind"].as_slice()),
-        ("department_kind", ["departmentKind", "department_kind"].as_slice()),
-        ("position_kind", ["positionKind", "position_kind"].as_slice()),
-        ("assignment_kind", ["assignmentKind", "assignment_kind"].as_slice()),
+        (
+            "membership_kind",
+            ["membershipKind", "membership_kind"].as_slice(),
+        ),
+        (
+            "department_kind",
+            ["departmentKind", "department_kind"].as_slice(),
+        ),
+        (
+            "position_kind",
+            ["positionKind", "position_kind"].as_slice(),
+        ),
+        (
+            "assignment_kind",
+            ["assignmentKind", "assignment_kind"].as_slice(),
+        ),
         ("member_kind", ["memberKind", "member_kind"].as_slice()),
         ("group_kind", ["groupKind", "group_kind"].as_slice()),
-        ("credential_kind", ["credentialKind", "credential_kind"].as_slice()),
-        ("organization_id", ["organizationId", "organization_id"].as_slice()),
+        (
+            "credential_kind",
+            ["credentialKind", "credential_kind"].as_slice(),
+        ),
+        (
+            "organization_id",
+            ["organizationId", "organization_id"].as_slice(),
+        ),
     ] {
         if let Some(value) = read_string_field(body, keys) {
             assignments.push((column.to_owned(), PatchValue::Text(value)));
@@ -96,7 +114,10 @@ fn read_profile_country(body: &Value) -> Result<Option<String>, Response> {
         return Ok(None);
     };
     let normalized = country.to_ascii_uppercase();
-    let is_alpha_two = normalized.len() == 2 && normalized.chars().all(|character| character.is_ascii_alphabetic());
+    let is_alpha_two = normalized.len() == 2
+        && normalized
+            .chars()
+            .all(|character| character.is_ascii_alphabetic());
     if !is_alpha_two {
         return Err(appbase_error(
             StatusCode::BAD_REQUEST,
@@ -108,7 +129,11 @@ fn read_profile_country(body: &Value) -> Result<Option<String>, Response> {
 }
 
 fn external_image_snapshot(url: &str) -> String {
-    let source = if url.starts_with("data:") { "data_url" } else { "external_url" };
+    let source = if url.starts_with("data:") {
+        "data_url"
+    } else {
+        "external_url"
+    };
     json!({ "kind": "image", "publicUrl": url, "source": source, "url": url }).to_string()
 }
 
@@ -122,13 +147,15 @@ fn read_image_snapshot(
     error_code: &str,
 ) -> Result<Option<String>, Response> {
     let snapshot = match body.get(object_key) {
-        Some(Value::Object(resource)) => Some(serde_json::to_string(resource).map_err(|error| {
-            appbase_error(
-                StatusCode::BAD_REQUEST,
-                error_code,
-                &format!("{object_key} resource is not serializable: {error}"),
-            )
-        })?),
+        Some(Value::Object(resource)) => {
+            Some(serde_json::to_string(resource).map_err(|error| {
+                appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    error_code,
+                    &format!("{object_key} resource is not serializable: {error}"),
+                )
+            })?)
+        }
         Some(Value::String(url)) => Some(external_image_snapshot(url.trim())),
         _ => read_string_field(body, url_keys).map(|url| external_image_snapshot(&url)),
     };
@@ -149,19 +176,34 @@ fn read_image_snapshot(
 /// URL (`avatarUrl`) and returns the JSON snapshot stored in
 /// `iam_user.avatar_resource_snapshot`.
 fn read_avatar_snapshot(body: &Value) -> Result<Option<String>, Response> {
-    read_image_snapshot(body, "avatar", &["avatarUrl", "avatar_url"], "iam_user_invalid_avatar")
+    read_image_snapshot(
+        body,
+        "avatar",
+        &["avatarUrl", "avatar_url"],
+        "iam_user_invalid_avatar",
+    )
 }
 
 /// Same contract as `read_avatar_snapshot` for the organization logo stored in
 /// `iam_organization.logo_resource_snapshot`.
 fn read_logo_snapshot(body: &Value) -> Result<Option<String>, Response> {
-    read_image_snapshot(body, "logo", &["logoUrl", "logo_url"], "iam_organization_invalid_logo")
+    read_image_snapshot(
+        body,
+        "logo",
+        &["logoUrl", "logo_url"],
+        "iam_organization_invalid_logo",
+    )
 }
 
 /// Same contract as `read_avatar_snapshot` for the tenant logo stored in
 /// `iam_tenant.logo_resource_snapshot`.
 fn read_tenant_logo_snapshot(body: &Value) -> Result<Option<String>, Response> {
-    read_image_snapshot(body, "logo", &["logoUrl", "logo_url"], "iam_tenant_invalid_logo")
+    read_image_snapshot(
+        body,
+        "logo",
+        &["logoUrl", "logo_url"],
+        "iam_tenant_invalid_logo",
+    )
 }
 
 /// Organization kinds the backend-admin console may submit for
@@ -353,13 +395,20 @@ async fn soft_delete(
     error_code: &str,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(state) else {
-        return postgres_pool_or_error(state)
-            .err()
-            .expect("error response");
+        return postgres_pool_or_error(state).err().expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(ctx) else {
         return tenant_id_from_context(ctx).err().expect("error response");
     };
+    if table == "iam_role" {
+        return match soft_delete_role_record(pg, ctx, &tenant_id, id, &Utc::now().to_rfc3339())
+            .await
+        {
+            Ok(true) => StatusCode::NO_CONTENT.into_response(),
+            Ok(false) => appbase_error(StatusCode::NOT_FOUND, not_found_code, "resource not found"),
+            Err(error) => role_crud_error_response(error, error_code),
+        };
+    }
     let now = Utc::now().to_rfc3339();
     let sql = format!(
         "UPDATE {table} SET status = 'disabled', updated_at = $3 \
@@ -369,7 +418,6 @@ async fn soft_delete(
     let id = id.to_owned();
     let table = table.to_owned();
     let action = format!("{table}.delete");
-    let role_delete = table == "iam_role";
     match execute_conditional_mutation_with_audit(
         pg,
         ctx,
@@ -377,51 +425,29 @@ async fn soft_delete(
         &table,
         id.to_string(),
         json!({ "deleted": true }),
-        |tx| Box::pin(async move {
-            let sql = sql.clone();
-            let tenant_id = tenant_id.clone();
-            let row_id = id.clone();
-            let now = now.clone();
+        |tx| {
+            Box::pin(async move {
+                let sql = sql.clone();
+                let tenant_id = tenant_id.clone();
+                let row_id = id.clone();
+                let now = now.clone();
 
-                if role_delete {
-                    sqlx::query(
-                        "SELECT id FROM iam_role WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-                    )
-                    .bind(&tenant_id)
-                    .bind(&row_id)
-                    .fetch_optional(&mut **tx)
-                    .await?;
-                }
                 let result = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                     .bind(&tenant_id)
                     .bind(&row_id)
                     .bind(&now)
                     .execute(&mut **tx)
                     .await?;
-                if role_delete {
-                    sqlx::query(
-                        "UPDATE iam_role_binding SET status = 'revoked', updated_at = $3 \
-                         WHERE tenant_id = $1 AND role_id = $2 AND status <> 'revoked'",
-                    )
-                    .bind(&tenant_id)
-                    .bind(&row_id)
-                    .bind(&now)
-                    .execute(&mut **tx)
-                    .await?;
-                }
                 Ok::<u64, sqlx::Error>(result.rows_affected())
-            }),
+            })
+        },
         |rows_affected| *rows_affected > 0,
     )
     .await
     {
         Ok(rows_affected) if rows_affected > 0 => StatusCode::NO_CONTENT.into_response(),
         Ok(_) => appbase_error(StatusCode::NOT_FOUND, not_found_code, "resource not found"),
-        Err(error) => appbase_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            error_code,
-            &error,
-        ),
+        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, error_code, &error),
     }
 }
 
@@ -626,7 +652,10 @@ async fn update_user(
     };
     if let Some(status) = read_string_field(&body, &["status"]) {
         let normalized = status.trim().to_ascii_lowercase();
-        if !matches!(normalized.as_str(), "active" | "banned" | "disabled" | "locked") {
+        if !matches!(
+            normalized.as_str(),
+            "active" | "banned" | "disabled" | "locked"
+        ) {
             return appbase_error(
                 StatusCode::BAD_REQUEST,
                 "iam_user_invalid_status",
@@ -656,9 +685,15 @@ async fn update_user(
         assignments.push(("country".to_owned(), PatchValue::Text(country)));
     }
     if let Some(avatar_snapshot) = profile.avatar_snapshot {
-        assignments.push(("avatar_resource_snapshot".to_owned(), PatchValue::Text(avatar_snapshot)));
+        assignments.push((
+            "avatar_resource_snapshot".to_owned(),
+            PatchValue::Text(avatar_snapshot),
+        ));
     }
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     if assignments.len() == 1 && initial_password_hash.is_none() {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -669,16 +704,26 @@ async fn update_user(
     match patch_directory_row(pg, &ctx, &tenant_id, "iam_user", &user_id, &assignments).await {
         Ok(true) => {
             if let Some(password_hash) = initial_password_hash.as_deref() {
-                if let Err(error) = apply_admin_password(pg, &tenant_id, &user_id, password_hash).await {
+                if let Err(error) =
+                    apply_admin_password(pg, &tenant_id, &user_id, password_hash).await
+                {
                     return internal_handler_error("iam_user_update_failed", error);
                 }
             }
             match fetch_user_row(pg, &tenant_id, &user_id).await {
                 Ok(Some(row)) => appbase_ok(user_row_to_json(&row)),
-                _ => appbase_error(StatusCode::NOT_FOUND, "iam_user_not_found", "user not found"),
+                _ => appbase_error(
+                    StatusCode::NOT_FOUND,
+                    "iam_user_not_found",
+                    "user not found",
+                ),
             }
         }
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_user_not_found", "user not found"),
+        Ok(false) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_user_not_found",
+            "user not found",
+        ),
         Err(error) => internal_handler_error("iam_user_update_failed", error),
     }
 }
@@ -697,6 +742,209 @@ async fn delete_user(
         "iam_user_delete_failed",
     )
     .await
+}
+
+enum RoleCrudError {
+    NotFound,
+    StandardRoleReadOnly,
+    DuplicateCode,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for RoleCrudError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+fn role_crud_error_response(error: RoleCrudError, failure_code: &str) -> Response {
+    match error {
+        RoleCrudError::NotFound => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        ),
+        RoleCrudError::StandardRoleReadOnly => appbase_error(
+            StatusCode::CONFLICT,
+            "iam_standard_role_read_only",
+            "standard roles are platform-managed",
+        ),
+        RoleCrudError::DuplicateCode => appbase_error(
+            StatusCode::CONFLICT,
+            "iam_role_code_exists",
+            "role code already exists",
+        ),
+        RoleCrudError::Database(error) => internal_handler_error(failure_code, error),
+    }
+}
+
+async fn lock_role_for_crud_mutation(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    role_id: &str,
+) -> Result<(), RoleCrudError> {
+    let standard: Option<i32> = sqlx::query_scalar(
+        "SELECT standard FROM iam_role WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(role_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(standard) = standard else {
+        return Err(RoleCrudError::NotFound);
+    };
+    if standard != 0 {
+        return Err(RoleCrudError::StandardRoleReadOnly);
+    }
+    Ok(())
+}
+
+async fn create_role_record(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    tenant_id: &str,
+    id: &str,
+    code: &str,
+    name: &str,
+    now: &str,
+) -> Result<(), RoleCrudError> {
+    let mut tx = pg.begin().await?;
+    if let Err(error) = sqlx::query(
+        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'active', $5, $5)",
+    )
+    .bind(id)
+    .bind(tenant_id)
+    .bind(code)
+    .bind(name)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    {
+        return Err(if is_role_code_unique_violation(&error) {
+            RoleCrudError::DuplicateCode
+        } else {
+            RoleCrudError::Database(error)
+        });
+    }
+    record_backend_mutation_audit_tx(
+        &mut *tx,
+        ctx,
+        "iam_role.create",
+        "iam_role",
+        id,
+        json!({ "code": code }),
+    )
+    .await
+    .map_err(|error| RoleCrudError::Database(sqlx::Error::Protocol(error)))?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn is_role_code_unique_violation(error: &sqlx::Error) -> bool {
+    let sqlx::Error::Database(database_error) = error else {
+        return false;
+    };
+    database_error.code().as_deref() == Some("23505")
+        && database_error.table().as_deref() == Some("iam_role")
+        && database_error.constraint().as_deref() == Some("iam_role_tenant_id_code_key")
+}
+
+async fn revoke_role_bindings_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    role_id: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE iam_role_binding SET status = 'revoked', updated_at = $3 \
+         WHERE tenant_id = $1 AND role_id = $2 AND status <> 'revoked'",
+    )
+    .bind(tenant_id)
+    .bind(role_id)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn role_patch_disables_role(assignments: &[(String, PatchValue)]) -> bool {
+    assignments.iter().any(|(column, value)| {
+        column == "status" && matches!(value, PatchValue::Text(status) if status == "disabled")
+    })
+}
+
+async fn update_role_record(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    tenant_id: &str,
+    role_id: &str,
+    assignments: &[(String, PatchValue)],
+) -> Result<bool, RoleCrudError> {
+    let mut tx = pg.begin().await?;
+    lock_role_for_crud_mutation(&mut tx, tenant_id, role_id).await?;
+    let updated =
+        patch_tenant_row_tx(&mut *tx, tenant_id, "iam_role", role_id, assignments).await?;
+    if updated {
+        if role_patch_disables_role(assignments) {
+            revoke_role_bindings_tx(&mut tx, tenant_id, role_id, &Utc::now().to_rfc3339()).await?;
+        }
+        let audit_detail = json!({
+            "updatedFields": assignments
+                .iter()
+                .map(|(column, _)| column.as_str())
+                .filter(|column| *column != "updated_at")
+                .collect::<Vec<_>>()
+        });
+        record_backend_mutation_audit_tx(
+            &mut *tx,
+            ctx,
+            "iam_role.update",
+            "iam_role",
+            role_id,
+            audit_detail,
+        )
+        .await
+        .map_err(|error| RoleCrudError::Database(sqlx::Error::Protocol(error)))?;
+    }
+    tx.commit().await?;
+    Ok(updated)
+}
+
+async fn soft_delete_role_record(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    tenant_id: &str,
+    role_id: &str,
+    now: &str,
+) -> Result<bool, RoleCrudError> {
+    let mut tx = pg.begin().await?;
+    lock_role_for_crud_mutation(&mut tx, tenant_id, role_id).await?;
+    let result = sqlx::query(
+        "UPDATE iam_role SET status = 'disabled', updated_at = $3 \
+         WHERE tenant_id = $1 AND id = $2 AND status <> 'disabled'",
+    )
+    .bind(tenant_id)
+    .bind(role_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Ok(false);
+    }
+    revoke_role_bindings_tx(&mut tx, tenant_id, role_id, now).await?;
+    record_backend_mutation_audit_tx(
+        &mut *tx,
+        ctx,
+        "iam_role.delete",
+        "iam_role",
+        role_id,
+        json!({ "deleted": true }),
+    )
+    .await
+    .map_err(|error| RoleCrudError::Database(sqlx::Error::Protocol(error)))?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 async fn create_role(
@@ -722,52 +970,19 @@ async fn create_role(
         );
     }
     let id = format!("iamr-{}", Uuid::new_v4());
-    let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
     let name_value = name.as_ref().expect("validated").clone();
-    let tenant_id_insert = tenant_id.clone();
-    match directory_create_with_audit(
-        pg,
-        &ctx,
-        "iam_role",
-        id.clone(),
-        json!({ "code": code }),
-        |tx| Box::pin(async move {
-            let tenant_id = tenant_id_insert.clone();
-            let code_value = code_value.clone();
-            let name_value = name_value.clone();
-            let now = now.clone();
-            
-                sqlx::query(
-                    "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
-                     VALUES ($1, $2, $3, $4, 'active', $5, $5)",
-                )
-                .bind(&insert_id)
-                .bind(&tenant_id)
-                .bind(&code_value)
-                .bind(&name_value)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await
-                .map(|_| ())
-            }),
-    )
-    .await
-    {
-        Ok(_) => match fetch_role_row(pg, &tenant_id, &id).await {
+    match create_role_record(pg, &ctx, &tenant_id, &id, &code_value, &name_value, &now).await {
+        Ok(()) => match fetch_role_row(pg, &tenant_id, &id).await {
             Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
-            _ => appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
+            Ok(None) => internal_handler_error(
                 "iam_role_create_failed",
                 "role created but could not be loaded",
             ),
+            Err(error) => internal_handler_error("iam_role_create_failed", error),
         },
-        Err(error) => appbase_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "iam_role_create_failed",
-            &error,
-        ),
+        Err(error) => role_crud_error_response(error, "iam_role_create_failed"),
     }
 }
 
@@ -786,14 +1001,26 @@ async fn update_role(
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let mut assignments = patch_fields(&body);
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    match patch_directory_row(pg, &ctx, &tenant_id, "iam_role", &role_id, &assignments).await {
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
+    match update_role_record(pg, &ctx, &tenant_id, &role_id, &assignments).await {
         Ok(true) => match fetch_role_row(pg, &tenant_id, &role_id).await {
             Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
-            _ => appbase_error(StatusCode::NOT_FOUND, "iam_role_not_found", "role not found"),
+            Ok(None) => appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            ),
+            Err(error) => internal_handler_error("iam_role_update_failed", error),
         },
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_role_not_found", "role not found"),
-        Err(error) => internal_handler_error("iam_role_update_failed", error),
+        Ok(false) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        ),
+        Err(error) => role_crud_error_response(error, "iam_role_update_failed"),
     }
 }
 
@@ -830,9 +1057,14 @@ async fn create_permission(
     let name = read_string_field(&body, &["name"]);
     let resource = read_string_field(&body, &["resource"]);
     let action = read_string_field(&body, &["action"]);
-    if [code.as_deref(), name.as_deref(), resource.as_deref(), action.as_deref()]
-        .iter()
-        .any(|value| value.is_none_or(|text| text.is_empty()))
+    if [
+        code.as_deref(),
+        name.as_deref(),
+        resource.as_deref(),
+        action.as_deref(),
+    ]
+    .iter()
+    .any(|value| value.is_none_or(|text| text.is_empty()))
     {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -853,13 +1085,14 @@ async fn create_permission(
         "iam_permission",
         id.clone(),
         json!({ "code": code }),
-        |tx| Box::pin(async move {
-            let code_value = code_value.clone();
-            let name_value = name_value.clone();
-            let resource_value = resource_value.clone();
-            let action_value = action_value.clone();
-            let now = now.clone();
-            
+        |tx| {
+            Box::pin(async move {
+                let code_value = code_value.clone();
+                let name_value = name_value.clone();
+                let resource_value = resource_value.clone();
+                let action_value = action_value.clone();
+                let now = now.clone();
+
                 sqlx::query(
                     "INSERT INTO iam_permission (id, code, name, resource, action, created_at) \
                      VALUES ($1, $2, $3, $4, $5, $6)",
@@ -873,7 +1106,8 @@ async fn create_permission(
                 .execute(&mut **tx)
                 .await
                 .map(|_| ())
-            }),
+            })
+        },
     )
     .await
     {
@@ -926,7 +1160,8 @@ async fn update_permission(
     }
     let sql = format!("UPDATE iam_permission SET {set_clause} WHERE id = $1 OR code = $1");
     let permission_id_for_update = permission_id.clone();
-    let assignment_values: Vec<PatchValue> = assignments.iter().map(|(_, value)| value.clone()).collect();
+    let assignment_values: Vec<PatchValue> =
+        assignments.iter().map(|(_, value)| value.clone()).collect();
     let audit_detail = json!({
         "updatedFields": assignments
             .iter()
@@ -940,11 +1175,12 @@ async fn update_permission(
         "iam_permission",
         permission_id.clone(),
         audit_detail,
-        |tx| Box::pin(async move {
-let sql = sql.clone();
-            let permission_id = permission_id_for_update.clone();
-            let assignment_values = assignment_values.clone();
-            
+        |tx| {
+            Box::pin(async move {
+                let sql = sql.clone();
+                let permission_id = permission_id_for_update.clone();
+                let assignment_values = assignment_values.clone();
+
                 let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(&permission_id);
                 for value in &assignment_values {
                     query = match value {
@@ -957,7 +1193,8 @@ let sql = sql.clone();
                     .execute(&mut **tx)
                     .await
                     .map(|result| result.rows_affected())
-            }),
+            })
+        },
         |rows_affected| *rows_affected > 0,
     )
     .await
@@ -1007,30 +1244,32 @@ async fn delete_permission(
         "iam_permission",
         permission_id_owned.clone(),
         json!({ "deleted": true }),
-        |tx| Box::pin(async move {
-            let resolved_id = sqlx::query_scalar::<_, String>(
-                "SELECT id FROM iam_permission WHERE id = $1 OR code = $1 FOR UPDATE",
-            )
-            .bind(&insert_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-            let Some(resolved_id) = resolved_id else {
-                return Ok::<u64, sqlx::Error>(0);
-            };
-            sqlx::query(
-                "DELETE FROM iam_role_permission rp USING iam_role r \
+        |tx| {
+            Box::pin(async move {
+                let resolved_id = sqlx::query_scalar::<_, String>(
+                    "SELECT id FROM iam_permission WHERE id = $1 OR code = $1 FOR UPDATE",
+                )
+                .bind(&insert_id)
+                .fetch_optional(&mut **tx)
+                .await?;
+                let Some(resolved_id) = resolved_id else {
+                    return Ok::<u64, sqlx::Error>(0);
+                };
+                sqlx::query(
+                    "DELETE FROM iam_role_permission rp USING iam_role r \
                  WHERE rp.role_id = r.id AND rp.tenant_id = r.tenant_id \
                  AND rp.permission_id = $1",
-            )
+                )
                 .bind(&resolved_id)
                 .execute(&mut **tx)
                 .await?;
-            let result = sqlx::query("DELETE FROM iam_permission WHERE id = $1")
-                .bind(&resolved_id)
-                .execute(&mut **tx)
-                .await?;
-            Ok::<u64, sqlx::Error>(result.rows_affected())
-        }),
+                let result = sqlx::query("DELETE FROM iam_permission WHERE id = $1")
+                    .bind(&resolved_id)
+                    .execute(&mut **tx)
+                    .await?;
+                Ok::<u64, sqlx::Error>(result.rows_affected())
+            })
+        },
         |rows_affected| *rows_affected > 0,
     )
     .await
@@ -1041,7 +1280,11 @@ async fn delete_permission(
             "iam_permission_not_found",
             "permission not found",
         ),
-        Err(error) if error.as_database_error().is_some_and(|error| error.code().as_deref() == Some("23503")) => {
+        Err(error)
+            if error
+                .as_database_error()
+                .is_some_and(|error| error.code().as_deref() == Some("23503")) =>
+        {
             appbase_error(
                 StatusCode::CONFLICT,
                 "iam_permission_in_use",
@@ -1058,6 +1301,9 @@ async fn delete_permission(
 
 enum RolePermissionMutationError {
     NotFound,
+    PermissionNotFound,
+    PermissionRetired,
+    AssignerForbidden(String),
     Conflict(&'static str, &'static str),
     Database(sqlx::Error),
 }
@@ -1068,63 +1314,89 @@ impl From<sqlx::Error> for RolePermissionMutationError {
     }
 }
 
+const ROLE_PERMISSION_ROLE_LOCK_SQL: &str = "SELECT id, status, standard FROM iam_role \
+     WHERE tenant_id = $1 AND (id = $2 OR code = $2) LIMIT 1 FOR UPDATE";
+const ROLE_PERMISSION_PERMISSION_LOCK_SQL: &str =
+    "SELECT id, code, COALESCE(status, 'active') AS status \
+     FROM iam_permission WHERE id = $1 OR code = $1 LIMIT 1 FOR UPDATE";
+
 async fn lock_role_for_permission_mutation(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: &str,
-    role_id: &str,
-) -> Result<(), RolePermissionMutationError> {
-    let role = sqlx::query(
-        "SELECT status, standard FROM iam_role \
-         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-    )
-    .bind(tenant_id)
-    .bind(role_id)
-    .fetch_optional(&mut **tx)
-    .await?;
+    role_ref: &str,
+) -> Result<String, RolePermissionMutationError> {
+    let role = sqlx::query(ROLE_PERMISSION_ROLE_LOCK_SQL)
+        .bind(tenant_id)
+        .bind(role_ref)
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(role) = role else {
         return Err(RolePermissionMutationError::NotFound);
     };
-    if let Some((code, message)) = role_permission_mutation_denial(
-        role.get::<String, _>(0).as_str(),
-        role.get::<i32, _>(1),
-    ) {
+    if let Some((code, message)) =
+        role_permission_mutation_denial(role.get::<String, _>(1).as_str(), role.get::<i32, _>(2))
+    {
         return Err(RolePermissionMutationError::Conflict(code, message));
     }
-    Ok(())
+    Ok(role.get(0))
+}
+
+async fn lock_permission_for_role_mutation(
+    tx: &mut Transaction<'_, Postgres>,
+    permission_ref: &str,
+) -> Result<sqlx::postgres::PgRow, RolePermissionMutationError> {
+    sqlx::query(ROLE_PERMISSION_PERMISSION_LOCK_SQL)
+        .bind(permission_ref)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(RolePermissionMutationError::PermissionNotFound)
+}
+
+struct RolePermissionMutationOutput {
+    rows_affected: u64,
+    permission_id: String,
 }
 
 async fn execute_role_permission_mutation_with_audit<F>(
     pg: &PgPool,
     ctx: &WebRequestContext,
     action: &str,
-    resource_id: String,
-    detail: Value,
     tenant_id: &str,
     role_id: &str,
     mutate: F,
-) -> Result<u64, RolePermissionMutationError>
+) -> Result<(String, RolePermissionMutationOutput), RolePermissionMutationError>
 where
     F: for<'a> FnOnce(
         &'a mut Transaction<'_, Postgres>,
-    ) -> Pin<Box<dyn Future<Output = Result<u64, sqlx::Error>> + Send + 'a>>,
+        String,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<RolePermissionMutationOutput, RolePermissionMutationError>>
+                + Send
+                + 'a,
+        >,
+    >,
 {
     let mut tx = pg.begin().await?;
-    lock_role_for_permission_mutation(&mut tx, tenant_id, role_id).await?;
-    let rows_affected = mutate(&mut tx).await?;
-    if rows_affected > 0 {
+    let locked_role_id = lock_role_for_permission_mutation(&mut tx, tenant_id, role_id).await?;
+    let mutation_result = mutate(&mut tx, locked_role_id.clone()).await?;
+    if mutation_result.rows_affected > 0 {
         record_backend_mutation_audit_tx(
             &mut *tx,
             ctx,
             action,
             "iam_role_permission",
-            &resource_id,
-            detail,
+            &format!("{locked_role_id}:{}", mutation_result.permission_id),
+            json!({
+                "permissionId": mutation_result.permission_id,
+                "roleId": locked_role_id,
+            }),
         )
         .await
         .map_err(sqlx::Error::Protocol)?;
     }
     tx.commit().await?;
-    Ok(rows_affected)
+    Ok((locked_role_id, mutation_result))
 }
 
 fn role_permission_mutation_error_response(
@@ -1137,13 +1409,38 @@ fn role_permission_mutation_error_response(
             "iam_role_not_found",
             "role not found",
         ),
+        RolePermissionMutationError::PermissionNotFound => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_permission_not_found",
+            "permission not found",
+        ),
+        RolePermissionMutationError::PermissionRetired => appbase_error(
+            StatusCode::CONFLICT,
+            "iam_permission_retired",
+            "cannot grant retired permission to role",
+        ),
+        RolePermissionMutationError::AssignerForbidden(message) => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_role_permission_assigner_scope_exceeded",
+            &message,
+        ),
         RolePermissionMutationError::Conflict(code, message) => {
             appbase_error(StatusCode::CONFLICT, code, message)
         }
-        RolePermissionMutationError::Database(error) => {
-            appbase_error(StatusCode::INTERNAL_SERVER_ERROR, failure_code, &error.to_string())
-        }
+        RolePermissionMutationError::Database(error) => internal_handler_error(failure_code, error),
     }
+}
+
+fn validate_locked_role_permission(
+    status: &str,
+    code: &str,
+    assigner_scope: &[String],
+) -> Result<(), RolePermissionMutationError> {
+    if status == "retired" {
+        return Err(RolePermissionMutationError::PermissionRetired);
+    }
+    sdkwork_iam_bootstrap::ensure_permission_grant_within_assigner_scope(assigner_scope, code)
+        .map_err(RolePermissionMutationError::AssignerForbidden)
 }
 
 async fn create_role_permission(
@@ -1162,7 +1459,12 @@ async fn create_role_permission(
     };
     let permission_ref = read_string_field(
         &body,
-        &["permissionId", "permission_id", "permissionCode", "permission_code"],
+        &[
+            "permissionId",
+            "permission_id",
+            "permissionCode",
+            "permission_code",
+        ],
     );
     let Some(permission_ref) = permission_ref else {
         return appbase_error(
@@ -1171,105 +1473,56 @@ async fn create_role_permission(
             "permissionId or permissionCode is required",
         );
     };
-    let role_row = match resolve_role_row(pg, &tenant_id, &role_id).await {
-        Ok(Some(row)) => row,
-        Ok(None) => {
-            return appbase_error(
-                StatusCode::NOT_FOUND,
-                "iam_role_not_found",
-                "role not found",
-            );
-        }
-        Err(error) => {
-            return appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_role_permission_role_lookup_failed",
-                &error.to_string(),
-            );
-        }
-    };
-    if let Some((code, message)) = role_permission_mutation_denial(
-        &role_row.get::<String, _>(4),
-        role_row.try_get::<i32, _>(8).unwrap_or(0),
-    ) {
-        return appbase_error(StatusCode::CONFLICT, code, message);
-    }
-    let role_id: String = role_row.get(0);
-    let permission_row = match fetch_permission_row(pg, &permission_ref).await {
-        Ok(Some(row)) => row,
-        Ok(None) => {
-            return appbase_error(
-                StatusCode::NOT_FOUND,
-                "iam_permission_not_found",
-                "permission not found",
-            );
-        }
-        Err(error) => {
-            return appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_role_permission_permission_lookup_failed",
-                &error.to_string(),
-            );
-        }
-    };
-    let permission_id: String = permission_row.get(0);
-    let permission_code: String = permission_row.get(1);
-    let permission_status: String = permission_row.get(5);
-    if permission_status == "retired" {
-        return appbase_error(
-            StatusCode::CONFLICT,
-            "iam_permission_retired",
-            "cannot grant retired permission to role",
-        );
-    }
-
     let assigner_scope = match crate::handlers::assigner_permission_scope(&ctx) {
         Ok(scope) => scope,
         Err(response) => return response,
     };
-    if let Err(error) = sdkwork_iam_bootstrap::ensure_permission_grant_within_assigner_scope(
-        &assigner_scope,
-        &permission_code,
-    ) {
-        return appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_role_permission_assigner_scope_exceeded",
-            &error,
-        );
-    }
 
-    let id = format!("iamrp-{}", Uuid::new_v4());
+    let id_insert = format!("iamrp-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
-    let id_insert = id.clone();
     let tenant_id_insert = tenant_id.clone();
-    let role_id_insert = role_id.clone();
-    let permission_id_insert = permission_id.clone();
+    let permission_id_insert = permission_ref.clone();
+    let assigner_scope_insert = assigner_scope.clone();
     match execute_role_permission_mutation_with_audit(
         pg,
         &ctx,
         "iam_role_permission.create",
-        id,
-        json!({ "permissionId": permission_id, "roleId": role_id }),
         &tenant_id,
         &role_id,
-        |tx| Box::pin(async move {
-            sqlx::query(
+        |tx, locked_role_id| Box::pin(async move {
+            let permission =
+                lock_permission_for_role_mutation(tx, &permission_id_insert).await?;
+            let permission_id: String = permission.get(0);
+            let permission_code: String = permission.get(1);
+            validate_locked_role_permission(
+                permission.get::<String, _>(2).as_str(),
+                &permission_code,
+                &assigner_scope_insert,
+            )?;
+            let result = sqlx::query(
                 "INSERT INTO iam_role_permission (id, tenant_id, role_id, permission_id, created_at) \
                  VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, role_id, permission_id) DO NOTHING",
             )
             .bind(id_insert)
             .bind(tenant_id_insert)
-            .bind(role_id_insert)
-            .bind(permission_id_insert)
+            .bind(locked_role_id)
+            .bind(&permission_id)
             .bind(now)
             .execute(&mut **tx)
             .await
-            .map(|result| result.rows_affected())
+            .map_err(RolePermissionMutationError::Database)?;
+            Ok(RolePermissionMutationOutput {
+                rows_affected: result.rows_affected(),
+                permission_id,
+            })
         }),
     )
     .await
     {
-        Ok(_) => appbase_created(json!({ "permissionId": permission_id, "roleId": role_id })),
+        Ok((locked_role_id, result)) => {
+            let permission_id = result.permission_id;
+            appbase_created(json!({ "permissionId": permission_id, "roleId": locked_role_id }))
+        }
         Err(error) => role_permission_mutation_error_response(error, "iam_role_permission_create_failed"),
     }
 }
@@ -1287,67 +1540,35 @@ async fn delete_role_permission(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let role_row = match resolve_role_row(pg, &tenant_id, &role_id).await {
-        Ok(Some(row)) => row,
-        Ok(None) => {
-            return appbase_error(
-                StatusCode::NOT_FOUND,
-                "iam_role_not_found",
-                "role not found",
-            );
-        }
-        Err(error) => {
-            return appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_role_permission_role_lookup_failed",
-                &error.to_string(),
-            );
-        }
-    };
-    if let Some((code, message)) = role_permission_mutation_denial(
-        &role_row.get::<String, _>(4),
-        role_row.try_get::<i32, _>(8).unwrap_or(0),
-    ) {
-        return appbase_error(StatusCode::CONFLICT, code, message);
-    }
-    let role_id: String = role_row.get(0);
-    let permission_id = match fetch_permission_row(pg, &permission_id).await {
-        Ok(Some(row)) => row.get::<String, _>(0),
-        Ok(None) => permission_id,
-        Err(error) => {
-            return appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_role_permission_permission_lookup_failed",
-                &error.to_string(),
-            );
-        }
-    };
     let tenant_id_delete = tenant_id.clone();
-    let role_id_delete = role_id.clone();
     let permission_id_delete = permission_id.clone();
     match execute_role_permission_mutation_with_audit(
         pg,
         &ctx,
         "iam_role_permission.delete",
-        format!("{role_id}:{permission_id}"),
-        json!({ "permissionId": permission_id, "roleId": role_id }),
         &tenant_id,
         &role_id,
-        |tx| Box::pin(async move {
-            sqlx::query(
+        |tx, locked_role_id| Box::pin(async move {
+            let permission = lock_permission_for_role_mutation(tx, &permission_id_delete).await?;
+            let permission_id: String = permission.get(0);
+            let result = sqlx::query(
                 "DELETE FROM iam_role_permission WHERE tenant_id = $1 AND role_id = $2 AND permission_id = $3",
             )
             .bind(tenant_id_delete)
-            .bind(role_id_delete)
-            .bind(permission_id_delete)
+            .bind(locked_role_id)
+            .bind(&permission_id)
             .execute(&mut **tx)
             .await
-            .map(|result| result.rows_affected())
+            .map_err(RolePermissionMutationError::Database)?;
+            Ok(RolePermissionMutationOutput {
+                rows_affected: result.rows_affected(),
+                permission_id,
+            })
         }),
     )
     .await
     {
-        Ok(result) if result > 0 => StatusCode::NO_CONTENT.into_response(),
+        Ok((_, result)) if result.rows_affected > 0 => StatusCode::NO_CONTENT.into_response(),
         Ok(_) => appbase_error(
             StatusCode::NOT_FOUND,
             "iam_role_permission_not_found",
@@ -1371,7 +1592,9 @@ async fn list_policies(
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     match list_tenant_rows(
         pg,
@@ -1414,7 +1637,11 @@ async fn retrieve_policy(
     .await
     {
         Ok(Some(row)) => appbase_ok(policy_row_to_json(&row)),
-        Ok(None) => appbase_error(StatusCode::NOT_FOUND, "iam_policy_not_found", "policy not found"),
+        Ok(None) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_policy_not_found",
+            "policy not found",
+        ),
         Err(error) => internal_handler_error("iam_policy_retrieve_failed", error),
     }
 }
@@ -1497,10 +1724,17 @@ async fn update_policy(
         assignments.retain(|(column, _)| column != "policy_json");
         assignments.push(("policy_json".to_owned(), PatchValue::Text(policy_json)));
     }
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     match patch_directory_row(pg, &ctx, &tenant_id, "iam_policy", &policy_id, &assignments).await {
         Ok(true) => retrieve_policy(State(state), ctx, Path(policy_id)).await,
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_policy_not_found", "policy not found"),
+        Ok(false) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_policy_not_found",
+            "policy not found",
+        ),
         Err(error) => internal_handler_error("iam_policy_update_failed", error),
     }
 }
@@ -1526,12 +1760,22 @@ async fn create_organization(
     ctx: WebRequestContext,
     Json(body): Json<Value>,
 ) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let code = read_string_field(&body, &["code"]);
     let name = read_string_field(&body, &["name"]);
     if code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_organization_invalid", "code and name are required");
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_organization_invalid",
+            "code and name are required",
+        );
     }
     let organization_kind = match read_organization_kind(&body) {
         Ok(kind) => kind.unwrap_or_else(|| "enterprise".to_owned()),
@@ -1672,12 +1916,26 @@ async fn create_organization(
     }
 }
 
-async fn retrieve_organization(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(organization_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn retrieve_organization(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     match fetch_organization_row(pg, &tenant_id, &organization_id).await {
         Ok(Some(row)) => appbase_ok(organization_row_to_json(&row)),
-        Ok(None) => appbase_error(StatusCode::NOT_FOUND, "iam_organization_not_found", "organization not found"),
+        Ok(None) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_organization_not_found",
+            "organization not found",
+        ),
         Err(error) => internal_handler_error("iam_organization_retrieve_failed", error),
     }
 }
@@ -1700,11 +1958,23 @@ fn organization_patch_fields(body: &Value) -> Result<Vec<(String, PatchValue)>, 
     }
     // Nullable profile columns accept an explicit empty string as "clear it".
     for (column, keys) in [
-        ("organization_category", ["organizationCategory", "organization_category"].as_slice()),
-        ("industry_category", ["industryCategory", "industry_category"].as_slice()),
+        (
+            "organization_category",
+            ["organizationCategory", "organization_category"].as_slice(),
+        ),
+        (
+            "industry_category",
+            ["industryCategory", "industry_category"].as_slice(),
+        ),
         ("description", ["description"].as_slice()),
-        ("contact_phone", ["contactPhone", "contact_phone"].as_slice()),
-        ("contact_email", ["contactEmail", "contact_email"].as_slice()),
+        (
+            "contact_phone",
+            ["contactPhone", "contact_phone"].as_slice(),
+        ),
+        (
+            "contact_email",
+            ["contactEmail", "contact_email"].as_slice(),
+        ),
         ("address", ["address"].as_slice()),
     ] {
         if let Some(value) = read_patch_text(body, keys) {
@@ -1727,7 +1997,10 @@ fn organization_patch_fields(body: &Value) -> Result<Vec<(String, PatchValue)>, 
     if clears_logo {
         assignments.push(("logo_resource_snapshot".to_owned(), PatchValue::NullText));
     } else if let Some(snapshot) = read_logo_snapshot(body)? {
-        assignments.push(("logo_resource_snapshot".to_owned(), PatchValue::Text(snapshot)));
+        assignments.push((
+            "logo_resource_snapshot".to_owned(),
+            PatchValue::Text(snapshot),
+        ));
     }
     Ok(assignments)
 }
@@ -1746,7 +2019,11 @@ fn read_parent_move_request(body: &Value) -> Result<Option<Option<String>>, Resp
         Value::Null => None,
         Value::String(text) => {
             let trimmed = text.trim();
-            if trimmed.is_empty() { None } else { Some(trimmed.to_owned()) }
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
         }
         _ => {
             return Err(appbase_error(
@@ -1903,9 +2180,20 @@ async fn apply_organization_parent_move(
     Ok(normalized_request)
 }
 
-async fn update_organization(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(organization_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn update_organization(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let mut assignments = match organization_patch_fields(&body) {
         Ok(assignments) => assignments,
         Err(response) => return response,
@@ -1915,12 +2203,22 @@ async fn update_organization(State(state): State<BackendIamState>, ctx: WebReque
         Err(response) => return response,
     };
     let parent_key_present = parent_request.is_some();
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     let mut tx = match pg.begin().await {
         Ok(transaction) => transaction,
         Err(error) => return internal_handler_error("iam_organization_update_failed", error),
     };
-    let moved_parent = match apply_organization_parent_move(&mut *tx, &tenant_id, &organization_id, parent_request.flatten()).await {
+    let moved_parent = match apply_organization_parent_move(
+        &mut *tx,
+        &tenant_id,
+        &organization_id,
+        parent_request.flatten(),
+    )
+    .await
+    {
         Ok(parent) => parent,
         Err(response) => {
             let _ = tx.rollback().await;
@@ -1933,11 +2231,23 @@ async fn update_organization(State(state): State<BackendIamState>, ctx: WebReque
             moved_parent.map_or(PatchValue::NullText, PatchValue::Text),
         ));
     }
-    match patch_tenant_row_tx(&mut *tx, &tenant_id, "iam_organization", &organization_id, &assignments).await {
+    match patch_tenant_row_tx(
+        &mut *tx,
+        &tenant_id,
+        "iam_organization",
+        &organization_id,
+        &assignments,
+    )
+    .await
+    {
         Ok(true) => {}
         Ok(false) => {
             let _ = tx.rollback().await;
-            return appbase_error(StatusCode::NOT_FOUND, "iam_organization_not_found", "organization not found");
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_organization_not_found",
+                "organization not found",
+            );
         }
         Err(error) => {
             let _ = tx.rollback().await;
@@ -1962,24 +2272,53 @@ async fn update_organization(State(state): State<BackendIamState>, ctx: WebReque
     .await
     {
         let _ = tx.rollback().await;
-        return appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_organization_update_failed", &error);
+        return appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_organization_update_failed",
+            &error,
+        );
     }
     if let Err(error) = tx.commit().await {
         return internal_handler_error("iam_organization_update_failed", error);
     }
     match fetch_organization_row(pg, &tenant_id, &organization_id).await {
         Ok(Some(row)) => appbase_ok(organization_row_to_json(&row)),
-        _ => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_organization_update_failed", "organization updated but could not be loaded"),
+        _ => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_organization_update_failed",
+            "organization updated but could not be loaded",
+        ),
     }
 }
 
-async fn delete_organization(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(organization_id): Path<String>) -> Response {
-    soft_delete(&state, &ctx, "iam_organization", &organization_id, "iam_organization_not_found", "iam_organization_delete_failed").await
+async fn delete_organization(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+) -> Response {
+    soft_delete(
+        &state,
+        &ctx,
+        "iam_organization",
+        &organization_id,
+        "iam_organization_not_found",
+        "iam_organization_delete_failed",
+    )
+    .await
 }
 
-async fn organizations_tree(State(state): State<BackendIamState>, ctx: WebRequestContext) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn organizations_tree(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let tree_limit = sdkwork_iam_bootstrap::IAM_TREE_MAX_NODES + 1;
     match sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id, tenant_id, code, name, status, organization_kind, parent_organization_id, \
@@ -1996,13 +2335,30 @@ async fn organizations_tree(State(state): State<BackendIamState>, ctx: WebReques
     }
 }
 
-async fn create_organization_membership(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"]).or_else(|| organization_id_from_context(&ctx));
+async fn create_organization_membership(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .or_else(|| organization_id_from_context(&ctx));
     let user_id = read_string_field(&body, &["userId", "user_id"]);
-    if organization_id.as_deref().unwrap_or("").is_empty() || user_id.as_deref().unwrap_or("").is_empty() {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_membership_invalid", "organizationId and userId are required");
+    if organization_id.as_deref().unwrap_or("").is_empty()
+        || user_id.as_deref().unwrap_or("").is_empty()
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_invalid",
+            "organizationId and userId are required",
+        );
     }
     let id = format!("iamom-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
@@ -2058,7 +2414,9 @@ async fn organization_membership_roster(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -2072,6 +2430,17 @@ async fn organization_membership_roster(
             "organization_id is required for the member roster",
         );
     };
+    if let Some(context_organization_id) =
+        organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0")
+    {
+        if context_organization_id != organization_id {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_organization_scope_forbidden",
+                "the requested organization is outside the authenticated organization scope",
+            );
+        }
+    }
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
             .err()
@@ -2099,6 +2468,7 @@ async fn organization_membership_roster(
         &tenant_id,
         &caller_user_id,
         "iam.memberships.read",
+        &organization_id,
     )
     .await
     {
@@ -2115,11 +2485,18 @@ async fn organization_membership_roster(
              JOIN iam_role_permission rp ON rp.tenant_id = b.tenant_id AND rp.role_id = b.role_id \
              JOIN iam_permission p ON p.id = rp.permission_id \
              WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
-               AND b.scope_kind = 'department' AND p.code = 'iam.memberships.read' \
-               AND ((b.principal_kind = 'user' AND b.principal_id = $2) \
-                    OR (b.principal_kind = 'organization_membership' AND b.principal_id IN ( \
-                          SELECT id FROM iam_organization_membership \
-                           WHERE tenant_id = $1 AND organization_id = $3 AND user_id = $2 AND status = 'active'))) \
+               AND b.organization_id = $3 AND b.scope_kind = 'department' \
+               AND p.code = 'iam.memberships.read' \
+               AND ((b.principal_kind = 'user' AND b.principal_id = $2 \
+                    AND EXISTS ( \
+                      SELECT 1 FROM iam_organization_membership m \
+                      WHERE m.tenant_id = $1 AND m.organization_id = $3 \
+                        AND m.user_id = $2 AND m.status = 'active')) \
+                    OR (b.principal_kind = 'organization_membership' \
+                        AND b.principal_id IN ( \
+                          SELECT m.id FROM iam_organization_membership m \
+                          WHERE m.tenant_id = $1 AND m.organization_id = $3 \
+                            AND m.user_id = $2 AND m.status = 'active'))) \
                AND (b.effective_from IS NULL OR b.effective_from = '' \
                     OR b.effective_from::timestamptz <= now()) \
                AND (b.effective_to IS NULL OR b.effective_to = '' \
@@ -2262,30 +2639,26 @@ async fn organization_membership_roster(
     .await;
 
     match rows {
-        Ok(rows) => appbase_ok(page_json_from_rows(
-            rows,
-            &params,
-            |row| {
-                json!({
-                    "departments": json_array_column(row, 13),
-                    "displayName": row.get::<String, _>(4),
-                    "email": row.get::<Option<String>, _>(7),
-                    "employeeNo": row.get::<Option<String>, _>(5),
-                    "isPrimary": row.get::<i32, _>(12) == 1,
-                    "joinedAt": row.get::<String, _>(11),
-                    "membershipId": row.get::<String, _>(0),
-                    "membershipKind": row.get::<String, _>(9),
-                    "organizationId": row.get::<String, _>(2),
-                    "phone": row.get::<Option<String>, _>(8),
-                    "positions": json_array_column(row, 14),
-                    "roles": json_array_column(row, 15),
-                    "status": row.get::<String, _>(10),
-                    "tenantId": row.get::<String, _>(1),
-                    "userId": row.get::<String, _>(3),
-                    "username": row.get::<String, _>(6),
-                })
-            },
-        )),
+        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| {
+            json!({
+                "departments": json_array_column(row, 13),
+                "displayName": row.get::<String, _>(4),
+                "email": row.get::<Option<String>, _>(7),
+                "employeeNo": row.get::<Option<String>, _>(5),
+                "isPrimary": row.get::<i32, _>(12) == 1,
+                "joinedAt": row.get::<String, _>(11),
+                "membershipId": row.get::<String, _>(0),
+                "membershipKind": row.get::<String, _>(9),
+                "organizationId": row.get::<String, _>(2),
+                "phone": row.get::<Option<String>, _>(8),
+                "positions": json_array_column(row, 14),
+                "roles": json_array_column(row, 15),
+                "status": row.get::<String, _>(10),
+                "tenantId": row.get::<String, _>(1),
+                "userId": row.get::<String, _>(3),
+                "username": row.get::<String, _>(6),
+            })
+        })),
         Err(error) => internal_handler_error("iam_member_roster_failed", error),
     }
 }
@@ -2301,7 +2674,9 @@ async fn replace_organization_membership_departments(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -2324,14 +2699,18 @@ async fn replace_organization_membership_departments(
     };
     let mut wanted: Vec<(String, bool)> = Vec::new();
     for entry in entries {
-        let Some(department_id) = read_string_field(entry, &["departmentId", "department_id"]) else {
+        let Some(department_id) = read_string_field(entry, &["departmentId", "department_id"])
+        else {
             return appbase_error(
                 StatusCode::BAD_REQUEST,
                 "iam_membership_departments_invalid",
                 "every department needs a departmentId",
             );
         };
-        if wanted.iter().any(|(existing, _)| *existing == department_id) {
+        if wanted
+            .iter()
+            .any(|(existing, _)| *existing == department_id)
+        {
             continue;
         }
         let is_primary = entry
@@ -2381,8 +2760,10 @@ async fn replace_organization_membership_departments(
         );
     }
     if !wanted.is_empty() {
-        let department_ids: Vec<String> =
-            wanted.iter().map(|(department, _)| department.clone()).collect();
+        let department_ids: Vec<String> = wanted
+            .iter()
+            .map(|(department, _)| department.clone())
+            .collect();
         let found: i64 = match sqlx::query_scalar(
             "SELECT COUNT(*) FROM iam_department \
              WHERE tenant_id = $1 AND organization_id = $2 AND status = 'active' \
@@ -2457,20 +2838,18 @@ async fn replace_organization_membership_departments(
             .iter()
             .find(|(_, existing_department)| existing_department == department_id);
         let outcome = match existing_assignment {
-            Some((assignment_id, _)) => {
-                sqlx::query(
-                    "UPDATE iam_department_assignment SET is_primary = $4, updated_at = $5 \
+            Some((assignment_id, _)) => sqlx::query(
+                "UPDATE iam_department_assignment SET is_primary = $4, updated_at = $5 \
                      WHERE tenant_id = $1 AND organization_id = $2 AND id = $3",
-                )
-                .bind(&tenant_id)
-                .bind(&organization_id)
-                .bind(assignment_id)
-                .bind(primary_flag)
-                .bind(&now)
-                .execute(&mut *tx)
-                .await
-                .map(|_| ())
-            }
+            )
+            .bind(&tenant_id)
+            .bind(&organization_id)
+            .bind(assignment_id)
+            .bind(primary_flag)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map(|_| ()),
             None => {
                 let assignment_id = format!("iamda-{}", Uuid::new_v4());
                 sqlx::query(
@@ -2583,12 +2962,26 @@ fn retryable_membership_update_error(error: &OrganizationMembershipUpdateError) 
     }
 }
 
-async fn update_organization_membership(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(membership_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn update_organization_membership(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(membership_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let assignments = patch_fields(&body);
     let requested_status = read_string_field(&body, &["status"]);
-    let reports_to = read_string_field(&body, &["reportsToMembershipId", "reports_to_membership_id"]);
+    let reports_to = read_string_field(
+        &body,
+        &["reportsToMembershipId", "reports_to_membership_id"],
+    );
     if reports_to.as_deref() == Some(&membership_id) {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -2606,9 +2999,10 @@ async fn update_organization_membership(State(state): State<BackendIamState>, ct
             "membership status must be active or inactive",
         );
     }
-    if assignments.iter().any(|(column, _)| {
-        !matches!(column.as_str(), "status" | "membership_kind" | "is_primary")
-    }) {
+    if assignments
+        .iter()
+        .any(|(column, _)| !matches!(column.as_str(), "status" | "membership_kind" | "is_primary"))
+    {
         return appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_membership_update_invalid",
@@ -2663,16 +3057,20 @@ async fn update_organization_membership(State(state): State<BackendIamState>, ct
             Ok(OrganizationMembershipRemoval::Removed) => {
                 appbase_ok(json!({ "membershipId": membership_id }))
             }
-            Ok(OrganizationMembershipRemoval::NotFound | OrganizationMembershipRemoval::OrganizationMismatch) => {
-                OrganizationMembershipUpdateError::NotFound.into_response()
-            }
+            Ok(
+                OrganizationMembershipRemoval::NotFound
+                | OrganizationMembershipRemoval::OrganizationMismatch,
+            ) => OrganizationMembershipUpdateError::NotFound.into_response(),
             Err(error) => internal_handler_error("iam_membership_update_failed", error),
         };
     }
 
     let result = retry_postgres_transaction_result(
         || async {
-            let mut tx = pg.begin().await.map_err(OrganizationMembershipUpdateError::Database)?;
+            let mut tx = pg
+                .begin()
+                .await
+                .map_err(OrganizationMembershipUpdateError::Database)?;
             let mut attempt_assignments = assignments.clone();
             if let Some(reports_to) = reports_to.as_deref() {
                 let locked: Vec<(String, String, String)> = sqlx::query_as(
@@ -2774,7 +3172,9 @@ async fn update_organization_membership(State(state): State<BackendIamState>, ct
                     audit_detail,
                 )
                 .await
-                .map_err(|error| OrganizationMembershipUpdateError::Database(sqlx::Error::Protocol(error)))?;
+                .map_err(|error| {
+                    OrganizationMembershipUpdateError::Database(sqlx::Error::Protocol(error))
+                })?;
             }
             tx.commit()
                 .await
@@ -2823,45 +3223,45 @@ async fn deactivate_organization_membership(
             detail.clone(),
             move |tx| {
                 Box::pin(async move {
-                let locked_memberships: Vec<(String, String, String, String)> = sqlx::query_as(
-                    "SELECT id, organization_id, user_id, status \
+                    let locked_memberships: Vec<(String, String, String, String)> = sqlx::query_as(
+                        "SELECT id, organization_id, user_id, status \
                      FROM iam_organization_membership \
                      WHERE tenant_id = $1 AND (id = $2 OR reports_to_membership_id = $2) \
                      ORDER BY id FOR UPDATE",
-                )
-                .bind(&tenant_id)
-                .bind(&membership_id_owned)
-                .fetch_all(&mut **tx)
-                .await?;
-                let Some(current) = locked_memberships
-                    .iter()
-                    .find(|(id, _, _, _)| id == &membership_id_owned)
-                else {
-                    return Ok(OrganizationMembershipRemoval::NotFound);
-                };
-                if current.1 != organization_id {
-                    return Ok(OrganizationMembershipRemoval::OrganizationMismatch);
-                }
-                if current.3 != "active" {
-                    return Ok(OrganizationMembershipRemoval::NotFound);
-                }
-                let user_id = current.2.clone();
+                    )
+                    .bind(&tenant_id)
+                    .bind(&membership_id_owned)
+                    .fetch_all(&mut **tx)
+                    .await?;
+                    let Some(current) = locked_memberships
+                        .iter()
+                        .find(|(id, _, _, _)| id == &membership_id_owned)
+                    else {
+                        return Ok(OrganizationMembershipRemoval::NotFound);
+                    };
+                    if current.1 != organization_id {
+                        return Ok(OrganizationMembershipRemoval::OrganizationMismatch);
+                    }
+                    if current.3 != "active" {
+                        return Ok(OrganizationMembershipRemoval::NotFound);
+                    }
+                    let user_id = current.2.clone();
 
-                let now = Utc::now().to_rfc3339();
-                sqlx::query(
-                    "UPDATE iam_session \
+                    let now = Utc::now().to_rfc3339();
+                    sqlx::query(
+                        "UPDATE iam_session \
                      SET revoked_at = $4, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 AND user_id = $2 \
                        AND revoked_at IS NULL",
-                )
-                .bind(&tenant_id)
-                .bind(&user_id)
-                .bind(&organization_id)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
-                sqlx::query(
-                    "UPDATE iam_position_assignment \
+                    )
+                    .bind(&tenant_id)
+                    .bind(&user_id)
+                    .bind(&organization_id)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE iam_position_assignment \
                      SET status = 'inactive', is_primary = 0, effective_to = $4, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 AND status = 'active' \
                        AND department_assignment_id IN (\
@@ -2869,103 +3269,101 @@ async fn deactivate_organization_membership(
                            WHERE tenant_id = $1 AND organization_id = $3 \
                              AND organization_membership_id = $2\
                        )",
-                )
-                .bind(&tenant_id)
-                .bind(&membership_id_owned)
-                .bind(&organization_id)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                    )
+                    .bind(&tenant_id)
+                    .bind(&membership_id_owned)
+                    .bind(&organization_id)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
 
-                sqlx::query(
-                    "UPDATE iam_department_assignment \
+                    sqlx::query(
+                        "UPDATE iam_department_assignment \
                      SET status = 'inactive', is_primary = 0, effective_to = $4, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 \
                        AND organization_membership_id = $2 AND status = 'active'",
-                )
-                .bind(&tenant_id)
-                .bind(&membership_id_owned)
-                .bind(&organization_id)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                    )
+                    .bind(&tenant_id)
+                    .bind(&membership_id_owned)
+                    .bind(&organization_id)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
 
-                sqlx::query(
-                    "UPDATE iam_department \
+                    sqlx::query(
+                        "UPDATE iam_department \
                      SET manager_membership_id = NULL, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 \
                        AND manager_membership_id = $2",
-                )
-                .bind(&tenant_id)
-                .bind(&organization_id)
-                .bind(&membership_id_owned)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                    )
+                    .bind(&tenant_id)
+                    .bind(&organization_id)
+                    .bind(&membership_id_owned)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
 
-                sqlx::query(
-                    "UPDATE iam_organization_membership \
+                    sqlx::query(
+                        "UPDATE iam_organization_membership \
                      SET reports_to_membership_id = NULL, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 \
                        AND reports_to_membership_id = $2",
-                )
-                .bind(&tenant_id)
-                .bind(&organization_id)
-                .bind(&membership_id_owned)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                    )
+                    .bind(&tenant_id)
+                    .bind(&organization_id)
+                    .bind(&membership_id_owned)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
 
-                sqlx::query(
-                    "UPDATE iam_role_binding \
+                    sqlx::query(
+                        "UPDATE iam_role_binding \
                      SET status = 'revoked', updated_at = $3 \
                      WHERE tenant_id = $1 AND status = 'active' \
                        AND principal_kind = 'organization_membership' AND principal_id = $2",
-                )
-                .bind(&tenant_id)
-                .bind(&membership_id_owned)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                    )
+                    .bind(&tenant_id)
+                    .bind(&membership_id_owned)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
 
-                let removed = sqlx::query(
-                    "UPDATE iam_organization_membership \
+                    let removed = sqlx::query(
+                        "UPDATE iam_organization_membership \
                      SET status = 'inactive', left_at = $4, is_primary = 0, \
                          reports_to_membership_id = NULL, updated_at = $4 \
                      WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
                        AND status = 'active'",
-                )
-                .bind(&tenant_id)
-                .bind(&organization_id)
-                .bind(&membership_id_owned)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
-                if removed.rows_affected() == 0 {
-                    return Err(sqlx::Error::RowNotFound);
-                }
-                if !additional_assignments.is_empty() {
-                    let mut attempt_assignments = additional_assignments;
-                    attempt_assignments.push((
-                        "updated_at".to_owned(),
-                        PatchValue::Text(now.clone()),
-                    ));
-                    let updated = patch_tenant_row_tx(
-                        &mut **tx,
-                        &tenant_id,
-                        "iam_organization_membership",
-                        &membership_id_owned,
-                        &attempt_assignments,
                     )
+                    .bind(&tenant_id)
+                    .bind(&organization_id)
+                    .bind(&membership_id_owned)
+                    .bind(&now)
+                    .execute(&mut **tx)
                     .await?;
-                    if !updated {
+                    if removed.rows_affected() == 0 {
                         return Err(sqlx::Error::RowNotFound);
                     }
-                }
-                Ok(OrganizationMembershipRemoval::Removed)
-            })
-        },
-        |outcome| matches!(outcome, OrganizationMembershipRemoval::Removed),
+                    if !additional_assignments.is_empty() {
+                        let mut attempt_assignments = additional_assignments;
+                        attempt_assignments
+                            .push(("updated_at".to_owned(), PatchValue::Text(now.clone())));
+                        let updated = patch_tenant_row_tx(
+                            &mut **tx,
+                            &tenant_id,
+                            "iam_organization_membership",
+                            &membership_id_owned,
+                            &attempt_assignments,
+                        )
+                        .await?;
+                        if !updated {
+                            return Err(sqlx::Error::RowNotFound);
+                        }
+                    }
+                    Ok(OrganizationMembershipRemoval::Removed)
+                })
+            },
+            |outcome| matches!(outcome, OrganizationMembershipRemoval::Removed),
         )
     })
     .await
@@ -2982,9 +3380,7 @@ async fn delete_organization_membership(
             .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
-        return tenant_id_from_context(&ctx)
-            .err()
-            .expect("error response");
+        return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Some(organization_id) = organization_id_from_context(&ctx)
         .filter(|organization_id| !organization_id.is_empty() && organization_id != "0")
@@ -3008,27 +3404,48 @@ async fn delete_organization_membership(
     .await
     {
         Ok(OrganizationMembershipRemoval::Removed) => StatusCode::NO_CONTENT.into_response(),
-        Ok(OrganizationMembershipRemoval::NotFound | OrganizationMembershipRemoval::OrganizationMismatch) => {
-            appbase_error(
-                StatusCode::NOT_FOUND,
-                "iam_membership_not_found",
-                "organization membership not found",
-            )
-        }
+        Ok(
+            OrganizationMembershipRemoval::NotFound
+            | OrganizationMembershipRemoval::OrganizationMismatch,
+        ) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_membership_not_found",
+            "organization membership not found",
+        ),
         Err(error) => internal_handler_error("iam_membership_delete_failed", error),
     }
 }
 
-async fn create_department(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"]).or_else(|| organization_id_from_context(&ctx));
-    let code = read_string_field(&body, &["code"]); let name = read_string_field(&body, &["name"]);
-    if organization_id.as_deref().unwrap_or("").is_empty() || code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_department_invalid", "organizationId, code, and name are required");
+async fn create_department(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .or_else(|| organization_id_from_context(&ctx));
+    let code = read_string_field(&body, &["code"]);
+    let name = read_string_field(&body, &["name"]);
+    if organization_id.as_deref().unwrap_or("").is_empty()
+        || code.as_deref().unwrap_or("").is_empty()
+        || name.as_deref().unwrap_or("").is_empty()
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_department_invalid",
+            "organizationId, code, and name are required",
+        );
     }
     let organization_id = organization_id.expect("validated");
-    let parent_department_id = read_string_field(&body, &["parentDepartmentId", "parent_department_id"]);
+    let parent_department_id =
+        read_string_field(&body, &["parentDepartmentId", "parent_department_id"]);
     // New siblings append to the end of their group unless the caller pins an
     // explicit ordinal (the tree editor renumbers on drop).
     let requested_sort_order = read_i32_field(&body, &["sortOrder", "sort_order"]);
@@ -3065,7 +3482,8 @@ async fn create_department(State(state): State<BackendIamState>, ctx: WebRequest
             "a department with this code already exists in the organization",
         );
     }
-    let id = format!("iamdept-{}", Uuid::new_v4()); let now = Utc::now();
+    let id = format!("iamdept-{}", Uuid::new_v4());
+    let now = Utc::now();
     let insert_id = id.clone();
     let code_value = code.as_ref().expect("validated").clone();
     let name_value = name.as_ref().expect("validated").clone();
@@ -3133,12 +3551,26 @@ async fn create_department(State(state): State<BackendIamState>, ctx: WebRequest
     }
 }
 
-async fn retrieve_department(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(department_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn retrieve_department(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(department_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     match fetch_department_row(pg, &tenant_id, &department_id).await {
         Ok(Some(row)) => appbase_ok(department_row_to_json(&row)),
-        Ok(None) => appbase_error(StatusCode::NOT_FOUND, "iam_department_not_found", "department not found"),
+        Ok(None) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_department_not_found",
+            "department not found",
+        ),
         Err(error) => internal_handler_error("iam_department_retrieve_failed", error),
     }
 }
@@ -3154,7 +3586,10 @@ fn department_patch_fields(body: &Value) -> Vec<(String, PatchValue)> {
         ("name", ["name"].as_slice()),
         ("code", ["code"].as_slice()),
         ("status", ["status"].as_slice()),
-        ("department_kind", ["departmentKind", "department_kind"].as_slice()),
+        (
+            "department_kind",
+            ["departmentKind", "department_kind"].as_slice(),
+        ),
     ] {
         if let Some(value) = read_string_field(body, keys) {
             assignments.push((column.to_owned(), PatchValue::Text(value)));
@@ -3177,7 +3612,11 @@ fn read_department_parent_move_request(body: &Value) -> Result<Option<Option<Str
         Value::Null => None,
         Value::String(text) => {
             let trimmed = text.trim();
-            if trimmed.is_empty() { None } else { Some(trimmed.to_owned()) }
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
         }
         _ => {
             return Err(appbase_error(
@@ -3474,19 +3913,49 @@ async fn apply_department_parent_move(
     Ok((target_parent, sort_order))
 }
 
-async fn update_department(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(department_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let parent_request = match read_department_parent_move_request(&body) { Ok(value) => value, Err(response) => return response };
+async fn update_department(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(department_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let parent_request = match read_department_parent_move_request(&body) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let requested_sort_order = read_i32_field(&body, &["sortOrder", "sort_order"]);
     let code_override = read_string_field(&body, &["code"]);
     if parent_request.is_none() && requested_sort_order.is_none() && code_override.is_none() {
         // Plain profile edit: no tree facts involved.
         let mut assignments = department_patch_fields(&body);
-        assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-        return match patch_directory_row(pg, &ctx, &tenant_id, "iam_department", &department_id, &assignments).await {
+        assignments.push((
+            "updated_at".to_owned(),
+            PatchValue::Text(Utc::now().to_rfc3339()),
+        ));
+        return match patch_directory_row(
+            pg,
+            &ctx,
+            &tenant_id,
+            "iam_department",
+            &department_id,
+            &assignments,
+        )
+        .await
+        {
             Ok(true) => retrieve_department(State(state), ctx, Path(department_id)).await,
-            Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_department_not_found", "department not found"),
+            Ok(false) => appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_department_not_found",
+                "department not found",
+            ),
             Err(error) => internal_handler_error("iam_department_update_failed", error),
         };
     }
@@ -3504,7 +3973,11 @@ async fn update_department(State(state): State<BackendIamState>, ctx: WebRequest
         Err(error) => return internal_handler_error("iam_department_update_failed", error),
     };
     let Some((organization_id, current_version)) = row else {
-        return appbase_error(StatusCode::NOT_FOUND, "iam_department_not_found", "department not found");
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_department_not_found",
+            "department not found",
+        );
     };
     if let Some(expected) = expected_version {
         if expected != current_version {
@@ -3585,10 +4058,19 @@ async fn update_department(State(state): State<BackendIamState>, ctx: WebRequest
     retrieve_department(State(state), ctx, Path(department_id)).await
 }
 
-
-async fn delete_department(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(department_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn delete_department(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(department_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     // Business rule (personnel management): a department can only be retired
     // when it has no active child department and no active member assignment.
     // Soft-deleting either case would leave orphaned tree nodes or memberships
@@ -3605,7 +4087,11 @@ async fn delete_department(State(state): State<BackendIamState>, ctx: WebRequest
         Err(error) => return internal_handler_error("iam_department_delete_failed", error),
     };
     let Some(organization_id) = organization_id else {
-        return appbase_error(StatusCode::NOT_FOUND, "iam_department_not_found", "department not found");
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_department_not_found",
+            "department not found",
+        );
     };
     let has_children: Option<i32> = match sqlx::query_scalar(
         "SELECT 1 FROM iam_department \
@@ -3648,13 +4134,32 @@ async fn delete_department(State(state): State<BackendIamState>, ctx: WebRequest
             "reassign or remove the active members before deleting this department",
         );
     }
-    soft_delete(&state, &ctx, "iam_department", &department_id, "iam_department_not_found", "iam_department_delete_failed").await
+    soft_delete(
+        &state,
+        &ctx,
+        "iam_department",
+        &department_id,
+        "iam_department_not_found",
+        "iam_department_delete_failed",
+    )
+    .await
 }
 
-async fn departments_tree(State(state): State<BackendIamState>, ctx: WebRequestContext, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = optional_query_value(&query, "organization_id").or_else(|| organization_id_from_context(&ctx));
+async fn departments_tree(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = optional_query_value(&query, "organization_id")
+        .or_else(|| organization_id_from_context(&ctx));
     let tree_limit = sdkwork_iam_bootstrap::IAM_TREE_MAX_NODES + 1;
     let rows = if let Some(organization_id) = organization_id.as_deref() {
         sqlx::query("SELECT id, tenant_id, organization_id, code, name, status, parent_department_id, sort_order, department_kind, path, version FROM iam_department WHERE tenant_id = $1 AND organization_id = $2 AND status = 'active' ORDER BY sort_order, name, id LIMIT $3").bind(&tenant_id).bind(organization_id).bind(tree_limit).fetch_all(pg).await
@@ -3664,19 +4169,39 @@ async fn departments_tree(State(state): State<BackendIamState>, ctx: WebRequestC
     match rows {
         Ok(rows) => {
             if rows.len() > sdkwork_iam_bootstrap::IAM_TREE_MAX_NODES as usize {
-                return appbase_error(StatusCode::BAD_REQUEST, "iam_departments_tree_too_large", "department tree exceeds configured node limit");
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_departments_tree_too_large",
+                    "department tree exceeds configured node limit",
+                );
             }
-            appbase_ok(tree_resource_json(nest_tree(rows.iter().map(department_row_to_json).collect(), "id", "parentDepartmentId")))
-        },
+            appbase_ok(tree_resource_json(nest_tree(
+                rows.iter().map(department_row_to_json).collect(),
+                "id",
+                "parentDepartmentId",
+            )))
+        }
         Err(error) => internal_handler_error("iam_departments_tree_failed", error),
     }
 }
 
-async fn list_department_assignments(State(state): State<BackendIamState>, ctx: WebRequestContext, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn list_department_assignments(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -3804,7 +4329,9 @@ async fn lock_assignment_department(
     .await
     .map_err(AssignmentMutationError::Database)?;
     let Some((department_organization_id, status)) = department else {
-        return Err(AssignmentMutationError::NotFound("iam_department_not_found"));
+        return Err(AssignmentMutationError::NotFound(
+            "iam_department_not_found",
+        ));
     };
     if department_organization_id != organization_id {
         return Err(AssignmentMutationError::Invalid(
@@ -3910,7 +4437,10 @@ where
 {
     let mut backoff_ms = 10_u64;
     for attempt in 0..=3 {
-        let mut tx = pg.begin().await.map_err(AssignmentMutationError::Database)?;
+        let mut tx = pg
+            .begin()
+            .await
+            .map_err(AssignmentMutationError::Database)?;
         let result = async {
             let outcome = operation(&mut tx).await?;
             if should_audit(&outcome) {
@@ -3925,7 +4455,9 @@ where
                 .await
                 .map_err(|error| AssignmentMutationError::Database(sqlx::Error::Protocol(error)))?;
             }
-            tx.commit().await.map_err(AssignmentMutationError::Database)?;
+            tx.commit()
+                .await
+                .map_err(AssignmentMutationError::Database)?;
             Ok(outcome)
         }
         .await;
@@ -3951,15 +4483,41 @@ fn assignment_audit_detail(assignments: &[(String, PatchValue)]) -> Value {
     })
 }
 
-async fn create_department_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"]).or_else(|| organization_id_from_context(&ctx));
+async fn create_department_assignment(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .or_else(|| organization_id_from_context(&ctx));
     let user_id = read_string_field(&body, &["userId", "user_id"]);
     let department_id = read_string_field(&body, &["departmentId", "department_id"]);
-    let membership_id = read_string_field(&body, &["organizationMembershipId", "organization_membership_id"]);
-    if [organization_id.as_deref(), user_id.as_deref(), department_id.as_deref(), membership_id.as_deref()].iter().any(|v| v.is_none_or(|t| t.is_empty())) {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_department_assignment_invalid", "organizationId, userId, departmentId, and organizationMembershipId are required");
+    let membership_id = read_string_field(
+        &body,
+        &["organizationMembershipId", "organization_membership_id"],
+    );
+    if [
+        organization_id.as_deref(),
+        user_id.as_deref(),
+        department_id.as_deref(),
+        membership_id.as_deref(),
+    ]
+    .iter()
+    .any(|v| v.is_none_or(|t| t.is_empty()))
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_department_assignment_invalid",
+            "organizationId, userId, departmentId, and organizationMembershipId are required",
+        );
     }
     let id = format!("iamda-{}", Uuid::new_v4());
     let organization_id = organization_id.expect("validated");
@@ -4025,11 +4583,23 @@ async fn create_department_assignment(State(state): State<BackendIamState>, ctx:
     }
 }
 
-async fn update_department_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(assignment_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn update_department_assignment(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(assignment_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let assignments = patch_fields(&body);
-    let requested_organization_id = read_string_field(&body, &["organizationId", "organization_id"]);
+    let requested_organization_id =
+        read_string_field(&body, &["organizationId", "organization_id"]);
     let requested_status = read_string_field(&body, &["status"]);
     let current: Option<(String, String, String, String, String)> = match sqlx::query_as(
         "SELECT organization_membership_id, status, organization_id, user_id, department_id \
@@ -4041,7 +4611,9 @@ async fn update_department_assignment(State(state): State<BackendIamState>, ctx:
     .await
     {
         Ok(value) => value,
-        Err(error) => return internal_handler_error("iam_department_assignment_update_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_assignment_update_failed", error)
+        }
     };
     let Some((membership_id, current_status, _, _, _)) = current else {
         return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
@@ -4128,25 +4700,72 @@ async fn update_department_assignment(State(state): State<BackendIamState>, ctx:
     }
 }
 
-async fn list_positions(State(state): State<BackendIamState>, ctx: WebRequestContext, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+async fn list_positions(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
-    match list_tenant_rows(pg, &tenant_id, "iam_position", "id, tenant_id, organization_id, code, name, position_kind, status, created_at, updated_at", "name, id", &params, list_search_pattern(&query), &["code", "name"], &[]).await {
-        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| json!({"code": row.get::<String,_>(3), "id": row.get::<String,_>(0), "name": row.get::<String,_>(4), "organizationId": row.get::<String,_>(2), "positionId": row.get::<String,_>(0), "positionKind": row.get::<String,_>(5), "status": row.get::<String,_>(6), "tenantId": row.get::<String,_>(1)}))),
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let Ok(params) = list_page_params_or_error(&query) else {
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
+    };
+    match list_tenant_rows(
+        pg,
+        &tenant_id,
+        "iam_position",
+        "id, tenant_id, organization_id, code, name, position_kind, status, created_at, updated_at",
+        "name, id",
+        &params,
+        list_search_pattern(&query),
+        &["code", "name"],
+        &[],
+    )
+    .await
+    {
+        Ok(rows) => appbase_ok(page_json_from_rows(
+            rows,
+            &params,
+            |row| json!({"code": row.get::<String,_>(3), "id": row.get::<String,_>(0), "name": row.get::<String,_>(4), "organizationId": row.get::<String,_>(2), "positionId": row.get::<String,_>(0), "positionKind": row.get::<String,_>(5), "status": row.get::<String,_>(6), "tenantId": row.get::<String,_>(1)}),
+        )),
         Err(error) => internal_handler_error("iam_positions_list_failed", error),
     }
 }
 
-async fn create_position(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"]).or_else(|| organization_id_from_context(&ctx));
-    let code = read_string_field(&body, &["code"]); let name = read_string_field(&body, &["name"]);
-    if organization_id.as_deref().unwrap_or("").is_empty() || code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_position_invalid", "organizationId, code, and name are required");
+async fn create_position(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .or_else(|| organization_id_from_context(&ctx));
+    let code = read_string_field(&body, &["code"]);
+    let name = read_string_field(&body, &["name"]);
+    if organization_id.as_deref().unwrap_or("").is_empty()
+        || code.as_deref().unwrap_or("").is_empty()
+        || name.as_deref().unwrap_or("").is_empty()
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_position_invalid",
+            "organizationId, code, and name are required",
+        );
     }
     let id = format!("iampo-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
@@ -4189,26 +4808,78 @@ async fn create_position(State(state): State<BackendIamState>, ctx: WebRequestCo
     }
 }
 
-async fn update_position(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(position_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let mut assignments = patch_fields(&body); assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    match patch_directory_row(pg, &ctx, &tenant_id, "iam_position", &position_id, &assignments).await {
+async fn update_position(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(position_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let mut assignments = patch_fields(&body);
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
+    match patch_directory_row(
+        pg,
+        &ctx,
+        &tenant_id,
+        "iam_position",
+        &position_id,
+        &assignments,
+    )
+    .await
+    {
         Ok(true) => appbase_ok(json!({ "positionId": position_id })),
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_position_not_found", "position not found"),
+        Ok(false) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_position_not_found",
+            "position not found",
+        ),
         Err(error) => internal_handler_error("iam_position_update_failed", error),
     }
 }
 
-async fn delete_position(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(position_id): Path<String>) -> Response {
-    soft_delete(&state, &ctx, "iam_position", &position_id, "iam_position_not_found", "iam_position_delete_failed").await
+async fn delete_position(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(position_id): Path<String>,
+) -> Response {
+    soft_delete(
+        &state,
+        &ctx,
+        "iam_position",
+        &position_id,
+        "iam_position_not_found",
+        "iam_position_delete_failed",
+    )
+    .await
 }
 
-async fn list_position_assignments(State(state): State<BackendIamState>, ctx: WebRequestContext, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn list_position_assignments(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -4231,15 +4902,41 @@ async fn list_position_assignments(State(state): State<BackendIamState>, ctx: We
     }
 }
 
-async fn create_position_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"]).or_else(|| organization_id_from_context(&ctx));
-    let department_assignment_id = read_string_field(&body, &["departmentAssignmentId", "department_assignment_id"]);
+async fn create_position_assignment(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .or_else(|| organization_id_from_context(&ctx));
+    let department_assignment_id = read_string_field(
+        &body,
+        &["departmentAssignmentId", "department_assignment_id"],
+    );
     let position_id = read_string_field(&body, &["positionId", "position_id"]);
     let user_id = read_string_field(&body, &["userId", "user_id"]);
-    if [organization_id.as_deref(), department_assignment_id.as_deref(), position_id.as_deref(), user_id.as_deref()].iter().any(|v| v.is_none_or(|t| t.is_empty())) {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_position_assignment_invalid", "organizationId, departmentAssignmentId, positionId, and userId are required");
+    if [
+        organization_id.as_deref(),
+        department_assignment_id.as_deref(),
+        position_id.as_deref(),
+        user_id.as_deref(),
+    ]
+    .iter()
+    .any(|v| v.is_none_or(|t| t.is_empty()))
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_position_assignment_invalid",
+            "organizationId, departmentAssignmentId, positionId, and userId are required",
+        );
     }
     let id = format!("iampa-{}", Uuid::new_v4());
     let organization_id = organization_id.expect("validated");
@@ -4257,7 +4954,9 @@ async fn create_position_assignment(State(state): State<BackendIamState>, ctx: W
     .await
     {
         Ok(value) => value,
-        Err(error) => return internal_handler_error("iam_position_assignment_create_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_position_assignment_create_failed", error)
+        }
     };
     let Some(membership_id) = membership_id else {
         return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
@@ -4352,11 +5051,23 @@ async fn create_position_assignment(State(state): State<BackendIamState>, ctx: W
     }
 }
 
-async fn update_position_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(assignment_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn update_position_assignment(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(assignment_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let assignments = patch_fields(&body);
-    let requested_organization_id = read_string_field(&body, &["organizationId", "organization_id"]);
+    let requested_organization_id =
+        read_string_field(&body, &["organizationId", "organization_id"]);
     let requested_status = read_string_field(&body, &["status"]);
     let current: Option<(String, String, String, String, String)> = match sqlx::query_as(
         "SELECT department_assignment_id, status, organization_id, user_id, position_id \
@@ -4368,9 +5079,12 @@ async fn update_position_assignment(State(state): State<BackendIamState>, ctx: W
     .await
     {
         Ok(value) => value,
-        Err(error) => return internal_handler_error("iam_position_assignment_update_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_position_assignment_update_failed", error)
+        }
     };
-    let Some((department_assignment_id, current_status, current_organization_id, _, _)) = current else {
+    let Some((department_assignment_id, current_status, current_organization_id, _, _)) = current
+    else {
         return AssignmentMutationError::NotFound("iam_position_assignment_not_found")
             .into_response("iam_position_assignment_update_failed");
     };
@@ -4386,7 +5100,9 @@ async fn update_position_assignment(State(state): State<BackendIamState>, ctx: W
     .await
     {
         Ok(value) => value,
-        Err(error) => return internal_handler_error("iam_position_assignment_update_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_position_assignment_update_failed", error)
+        }
     };
     let Some(membership_id) = membership_id else {
         return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
@@ -4536,10 +5252,7 @@ fn tenant_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
 /// columns keep their explicit-clear semantics.
 fn tenant_patch_fields(body: &Value) -> Result<Vec<(String, PatchValue)>, Response> {
     let mut assignments = Vec::new();
-    for (column, keys) in [
-        ("code", ["code"].as_slice()),
-        ("name", ["name"].as_slice()),
-    ] {
+    for (column, keys) in [("code", ["code"].as_slice()), ("name", ["name"].as_slice())] {
         if let Some(value) = read_string_field(body, keys) {
             assignments.push((column.to_owned(), PatchValue::Text(value)));
         }
@@ -4548,10 +5261,19 @@ fn tenant_patch_fields(body: &Value) -> Result<Vec<(String, PatchValue)>, Respon
         assignments.push(("status".to_owned(), PatchValue::Text(status)));
     }
     for (column, keys) in [
-        ("industry_category", ["industryCategory", "industry_category"].as_slice()),
+        (
+            "industry_category",
+            ["industryCategory", "industry_category"].as_slice(),
+        ),
         ("description", ["description"].as_slice()),
-        ("contact_phone", ["contactPhone", "contact_phone"].as_slice()),
-        ("contact_email", ["contactEmail", "contact_email"].as_slice()),
+        (
+            "contact_phone",
+            ["contactPhone", "contact_phone"].as_slice(),
+        ),
+        (
+            "contact_email",
+            ["contactEmail", "contact_email"].as_slice(),
+        ),
         ("address", ["address"].as_slice()),
     ] {
         if let Some(value) = read_patch_text(body, keys) {
@@ -4566,16 +5288,31 @@ fn tenant_patch_fields(body: &Value) -> Result<Vec<(String, PatchValue)>, Respon
     if clears_logo {
         assignments.push(("logo_resource_snapshot".to_owned(), PatchValue::NullText));
     } else if let Some(snapshot) = read_tenant_logo_snapshot(body)? {
-        assignments.push(("logo_resource_snapshot".to_owned(), PatchValue::Text(snapshot)));
+        assignments.push((
+            "logo_resource_snapshot".to_owned(),
+            PatchValue::Text(snapshot),
+        ));
     }
     Ok(assignments)
 }
 
-async fn list_tenants(State(state): State<BackendIamState>, ctx: WebRequestContext, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn list_tenants(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -4586,21 +5323,38 @@ async fn list_tenants(State(state): State<BackendIamState>, ctx: WebRequestConte
          WHERE id = $1 \
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4) \
          LIMIT $2 OFFSET $3"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
-    .fetch_all(pg).await {
+    .fetch_all(pg)
+    .await
+    {
         Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, tenant_row_to_json)),
         Err(error) => internal_handler_error("iam_tenants_list_failed", error),
     }
 }
 
-async fn create_tenant(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let code = read_string_field(&body, &["code"]); let name = read_string_field(&body, &["name"]);
-    if code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() { return appbase_error(StatusCode::BAD_REQUEST, "iam_tenant_invalid", "code and name are required"); }
+async fn create_tenant(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let code = read_string_field(&body, &["code"]);
+    let name = read_string_field(&body, &["name"]);
+    if code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_tenant_invalid",
+            "code and name are required",
+        );
+    }
     let logo_snapshot = match read_tenant_logo_snapshot(&body) {
         Ok(snapshot) => snapshot,
         Err(response) => return response,
@@ -4610,7 +5364,8 @@ async fn create_tenant(State(state): State<BackendIamState>, ctx: WebRequestCont
     let contact_phone = read_string_field(&body, &["contactPhone", "contact_phone"]);
     let contact_email = read_string_field(&body, &["contactEmail", "contact_email"]);
     let address = read_string_field(&body, &["address"]);
-    let id = format!("iamt-{}", Uuid::new_v4()); let now = Utc::now().to_rfc3339();
+    let id = format!("iamt-{}", Uuid::new_v4());
+    let now = Utc::now().to_rfc3339();
     let insert_id = id.clone();
     let code_value = code.as_ref().expect("validated").clone();
     let name_value = name.as_ref().expect("validated").clone();
@@ -4657,8 +5412,16 @@ async fn create_tenant(State(state): State<BackendIamState>, ctx: WebRequestCont
     }
 }
 
-async fn retrieve_tenant(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(tenant_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn retrieve_tenant(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(tenant_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
@@ -4666,15 +5429,32 @@ async fn retrieve_tenant(State(state): State<BackendIamState>, ctx: WebRequestCo
         "SELECT id, code, name, status, logo_resource_snapshot, industry_category, description, \
                 contact_phone, contact_email, address, created_at, updated_at \
          FROM iam_tenant WHERE id = $1 LIMIT 1",
-    ).bind(&tenant_id).fetch_optional(pg).await {
+    )
+    .bind(&tenant_id)
+    .fetch_optional(pg)
+    .await
+    {
         Ok(Some(row)) => appbase_ok(tenant_row_to_json(&row)),
-        Ok(None) => appbase_error(StatusCode::NOT_FOUND, "iam_tenant_not_found", "tenant not found"),
+        Ok(None) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_tenant_not_found",
+            "tenant not found",
+        ),
         Err(error) => internal_handler_error("iam_tenant_retrieve_failed", &error),
     }
 }
 
-async fn update_tenant(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(tenant_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn update_tenant(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
@@ -4682,10 +5462,26 @@ async fn update_tenant(State(state): State<BackendIamState>, ctx: WebRequestCont
         Ok(assignments) => assignments,
         Err(response) => return response,
     };
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    if assignments.len() == 1 { return appbase_error(StatusCode::BAD_REQUEST, "iam_tenant_invalid", "no updatable fields provided"); }
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
+    if assignments.len() == 1 {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_tenant_invalid",
+            "no updatable fields provided",
+        );
+    }
     let mut set_clause = String::new();
-    for (index, (column, _)) in assignments.iter().enumerate() { if index > 0 { set_clause.push_str(", "); } set_clause.push_str(column); set_clause.push_str(" = $"); set_clause.push_str(&(index + 2).to_string()); }
+    for (index, (column, _)) in assignments.iter().enumerate() {
+        if index > 0 {
+            set_clause.push_str(", ");
+        }
+        set_clause.push_str(column);
+        set_clause.push_str(" = $");
+        set_clause.push_str(&(index + 2).to_string());
+    }
     let sql = format!("UPDATE iam_tenant SET {set_clause} WHERE id = $1");
     let audit_detail = json!({
         "updatedFields": assignments
@@ -4703,11 +5499,12 @@ async fn update_tenant(State(state): State<BackendIamState>, ctx: WebRequestCont
         "iam_tenant",
         tenant_id_owned.clone(),
         audit_detail,
-        |tx| Box::pin(async move {
-let sql = sql.clone();
-            let tenant_id = tenant_id_owned.clone();
-            let assignments = assignments_owned.clone();
-            
+        |tx| {
+            Box::pin(async move {
+                let sql = sql.clone();
+                let tenant_id = tenant_id_owned.clone();
+                let assignments = assignments_owned.clone();
+
                 let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(&tenant_id);
                 for (_, value) in &assignments {
                     query = match value {
@@ -4720,18 +5517,38 @@ let sql = sql.clone();
                     .execute(&mut **tx)
                     .await
                     .map(|result| result.rows_affected())
-            }),
+            })
+        },
         |rows_affected| *rows_affected > 0,
     )
-    .await {
-        Ok(rows_affected) if rows_affected > 0 => retrieve_tenant(State(state), ctx, Path(tenant_id)).await,
-        Ok(_) => appbase_error(StatusCode::NOT_FOUND, "iam_tenant_not_found", "tenant not found"),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_tenant_update_failed", &error),
+    .await
+    {
+        Ok(rows_affected) if rows_affected > 0 => {
+            retrieve_tenant(State(state), ctx, Path(tenant_id)).await
+        }
+        Ok(_) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_tenant_not_found",
+            "tenant not found",
+        ),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_tenant_update_failed",
+            &error,
+        ),
     }
 }
 
-async fn delete_tenant(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(tenant_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn delete_tenant(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(tenant_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
@@ -4766,13 +5583,24 @@ let tenant_id = tenant_id_owned.clone();
     }
 }
 
-async fn list_tenant_members(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(tenant_id): Path<String>, Query(query): Query<HashMap<String, String>>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn list_tenant_members(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -4783,24 +5611,45 @@ async fn list_tenant_members(State(state): State<BackendIamState>, ctx: WebReque
            AND ($4::text IS NULL OR LOWER(user_id) LIKE $4) \
          ORDER BY joined_at DESC \
          LIMIT $2 OFFSET $3"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
-    .fetch_all(pg).await {
-        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| json!({"id": row.get::<String,_>(0), "memberKind": row.get::<String,_>(3), "status": row.get::<String,_>(4), "tenantId": row.get::<String,_>(1), "userId": row.get::<String,_>(2)}))),
+    .fetch_all(pg)
+    .await
+    {
+        Ok(rows) => appbase_ok(page_json_from_rows(
+            rows,
+            &params,
+            |row| json!({"id": row.get::<String,_>(0), "memberKind": row.get::<String,_>(3), "status": row.get::<String,_>(4), "tenantId": row.get::<String,_>(1), "userId": row.get::<String,_>(2)}),
+        )),
         Err(error) => internal_handler_error("iam_tenant_members_list_failed", &error),
     }
 }
 
-async fn create_tenant_member(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(tenant_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn create_tenant_member(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
     let user_id = read_string_field(&body, &["userId", "user_id"]);
-    if user_id.as_deref().unwrap_or("").is_empty() { return appbase_error(StatusCode::BAD_REQUEST, "iam_tenant_member_invalid", "userId is required"); }
+    if user_id.as_deref().unwrap_or("").is_empty() {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_tenant_member_invalid",
+            "userId is required",
+        );
+    }
     let id = format!("iamtm-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     let user_id = user_id.expect("validated");
@@ -4833,15 +5682,36 @@ async fn create_tenant_member(State(state): State<BackendIamState>, ctx: WebRequ
     }
 }
 
-async fn update_tenant_member(State(state): State<BackendIamState>, ctx: WebRequestContext, Path((tenant_id, user_id)): Path<(String, String)>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn update_tenant_member(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path((tenant_id, user_id)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
-    let mut assignments = patch_fields(&body); assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    let mut assignments = patch_fields(&body);
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     let mut set_clause = String::new();
-    for (index, (column, _)) in assignments.iter().enumerate() { if index > 0 { set_clause.push_str(", "); } set_clause.push_str(column); set_clause.push_str(" = $"); set_clause.push_str(&(index + 3).to_string()); }
-    let sql = format!("UPDATE iam_tenant_member SET {set_clause} WHERE tenant_id = $1 AND user_id = $2");
+    for (index, (column, _)) in assignments.iter().enumerate() {
+        if index > 0 {
+            set_clause.push_str(", ");
+        }
+        set_clause.push_str(column);
+        set_clause.push_str(" = $");
+        set_clause.push_str(&(index + 3).to_string());
+    }
+    let sql =
+        format!("UPDATE iam_tenant_member SET {set_clause} WHERE tenant_id = $1 AND user_id = $2");
     let tenant_id_update = tenant_id.clone();
     let user_id_update = user_id.clone();
     match execute_conditional_mutation_with_audit(
@@ -4851,27 +5721,52 @@ async fn update_tenant_member(State(state): State<BackendIamState>, ctx: WebRequ
         "iam_tenant_member",
         user_id.clone(),
         json!({ "userId": user_id }),
-        |tx| Box::pin(async move {
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).bind(tenant_id_update).bind(user_id_update);
-            for (_, value) in assignments {
-                query = match value {
-                    PatchValue::Text(text) => query.bind(text),
-                    PatchValue::Int(int) => query.bind(int),
-                    PatchValue::NullText => query.bind(Option::<String>::None),
-                };
-            }
-            query.execute(&mut **tx).await.map(|result| result.rows_affected())
-        }),
+        |tx| {
+            Box::pin(async move {
+                let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(tenant_id_update)
+                    .bind(user_id_update);
+                for (_, value) in assignments {
+                    query = match value {
+                        PatchValue::Text(text) => query.bind(text),
+                        PatchValue::Int(int) => query.bind(int),
+                        PatchValue::NullText => query.bind(Option::<String>::None),
+                    };
+                }
+                query
+                    .execute(&mut **tx)
+                    .await
+                    .map(|result| result.rows_affected())
+            })
+        },
         |rows_affected| *rows_affected > 0,
-    ).await {
+    )
+    .await
+    {
         Ok(result) if result > 0 => appbase_ok(json!({ "tenantId": tenant_id, "userId": user_id })),
-        Ok(_) => appbase_error(StatusCode::NOT_FOUND, "iam_tenant_member_not_found", "tenant member not found"),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_tenant_member_update_failed", &error),
+        Ok(_) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_tenant_member_not_found",
+            "tenant member not found",
+        ),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_tenant_member_update_failed",
+            &error,
+        ),
     }
 }
 
-async fn delete_tenant_member(State(state): State<BackendIamState>, ctx: WebRequestContext, Path((tenant_id, user_id)): Path<(String, String)>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+async fn delete_tenant_member(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path((tenant_id, user_id)): Path<(String, String)>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
@@ -4902,9 +5797,19 @@ async fn delete_tenant_member(State(state): State<BackendIamState>, ctx: WebRequ
     }
 }
 
-async fn revoke_api_key(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(api_key_id): Path<String>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+async fn revoke_api_key(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(api_key_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
     let now = Utc::now().to_rfc3339();
     let tenant_id_update = tenant_id.clone();
     let api_key_id_update = api_key_id.clone();
@@ -4917,10 +5822,13 @@ async fn revoke_api_key(State(state): State<BackendIamState>, ctx: WebRequestCon
         "iam_api_key",
         api_key_id.clone(),
         json!({}),
-        |tx| Box::pin(async move {
-            sqlx::query("UPDATE iam_api_key SET status = 'revoked', revoked_at = $3, updated_at = $3 \
+        |tx| {
+            Box::pin(async move {
+                sqlx::query(
+                    "UPDATE iam_api_key SET status = 'revoked', revoked_at = $3, updated_at = $3 \
                          WHERE tenant_id = $1 AND id = $2 AND status <> 'revoked' \
-                           AND ($4 = '0' OR organization_id = $4)")
+                           AND ($4 = '0' OR organization_id = $4)",
+                )
                 .bind(tenant_id_update)
                 .bind(api_key_id_update)
                 .bind(now)
@@ -4928,12 +5836,25 @@ async fn revoke_api_key(State(state): State<BackendIamState>, ctx: WebRequestCon
                 .execute(&mut **tx)
                 .await
                 .map(|result| result.rows_affected())
-        }),
+            })
+        },
         |rows_affected| *rows_affected > 0,
-    ).await {
-        Ok(result) if result > 0 => appbase_ok(json!({ "apiKeyId": api_key_id, "status": "revoked" })),
-        Ok(_) => appbase_error(StatusCode::NOT_FOUND, "iam_api_key_not_found", "api key not found"),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_api_key_revoke_failed", &error),
+    )
+    .await
+    {
+        Ok(result) if result > 0 => {
+            appbase_ok(json!({ "apiKeyId": api_key_id, "status": "revoked" }))
+        }
+        Ok(_) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_api_key_not_found",
+            "api key not found",
+        ),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_api_key_revoke_failed",
+            &error,
+        ),
     }
 }
 
@@ -4953,7 +5874,9 @@ async fn create_api_key(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5050,10 +5973,8 @@ async fn create_api_key(
     // `appId` is the installation's deploy application anchor: the key is stored
     // and looked up under that identity, so an IAM runtime app id is rejected
     // here instead of producing a key the anchor gate can never resolve.
-    if let Err(error) = sdkwork_iam_web_adapter::validate_enabled_tenant_runtime_app(
-        pg, &tenant_id, &app_id,
-    )
-    .await
+    if let Err(error) =
+        sdkwork_iam_web_adapter::validate_enabled_tenant_runtime_app(pg, &tenant_id, &app_id).await
     {
         return appbase_error(StatusCode::BAD_REQUEST, "iam_api_key_app_invalid", &error);
     }
@@ -5082,9 +6003,10 @@ async fn create_api_key(
         }
     }
 
-    let environment = read_string_field(&body, &["environment"]).unwrap_or_else(|| "prod".to_string());
-    let deployment_mode =
-        read_string_field(&body, &["deploymentMode", "deployment_mode"]).unwrap_or_else(|| "saas".to_string());
+    let environment =
+        read_string_field(&body, &["environment"]).unwrap_or_else(|| "prod".to_string());
+    let deployment_mode = read_string_field(&body, &["deploymentMode", "deployment_mode"])
+        .unwrap_or_else(|| "saas".to_string());
     let expires_at = body
         .get("expiresAt")
         .or_else(|| body.get("expires_at"))
@@ -5151,7 +6073,9 @@ async fn rotate_api_key(
     Path(api_key_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5294,13 +6218,17 @@ async fn list_groups(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -5311,7 +6239,7 @@ async fn list_groups(
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4) \
          ORDER BY code, id \
          LIMIT $2 OFFSET $3"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
@@ -5330,7 +6258,9 @@ async fn create_group(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5409,14 +6339,20 @@ async fn retrieve_group(
     Path(group_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     match fetch_group_row(pg, &tenant_id, &group_id).await {
         Ok(Some(row)) => appbase_ok(group_row_to_json(&row)),
-        Ok(None) => appbase_error(StatusCode::NOT_FOUND, "iam_group_not_found", "group not found"),
+        Ok(None) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_group_not_found",
+            "group not found",
+        ),
         Err(error) => internal_handler_error("iam_group_retrieve_failed", error),
     }
 }
@@ -5428,7 +6364,9 @@ async fn update_group(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5437,10 +6375,17 @@ async fn update_group(
         .await
         .unwrap_or(group_id);
     let mut assignments = patch_fields(&body);
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     match patch_directory_row(pg, &ctx, &tenant_id, "iam_group", &group_id, &assignments).await {
         Ok(true) => retrieve_group(State(state), ctx, Path(group_id)).await,
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_group_not_found", "group not found"),
+        Ok(false) => appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_group_not_found",
+            "group not found",
+        ),
         Err(error) => internal_handler_error("iam_group_update_failed", error),
     }
 }
@@ -5451,7 +6396,9 @@ async fn delete_group(
     Path(group_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5477,16 +6424,24 @@ async fn list_group_members(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Some(group_id) = resolve_group_id(pg, &tenant_id, &group_id).await else {
-        return appbase_error(StatusCode::NOT_FOUND, "iam_group_not_found", "group not found");
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_group_not_found",
+            "group not found",
+        );
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -5497,7 +6452,7 @@ async fn list_group_members(
            AND ($5::text IS NULL OR LOWER(principal_id) LIKE $5) \
          ORDER BY joined_at, id \
          LIMIT $3 OFFSET $4"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(&group_id)
     .bind(params.page_size)
@@ -5518,13 +6473,19 @@ async fn create_group_member(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Some(group_id) = resolve_group_id(pg, &tenant_id, &group_id).await else {
-        return appbase_error(StatusCode::NOT_FOUND, "iam_group_not_found", "group not found");
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_group_not_found",
+            "group not found",
+        );
     };
     let principal_kind =
         read_string_field(&body, &["principalKind", "principal_kind"]).unwrap_or_default();
@@ -5573,8 +6534,8 @@ async fn create_group_member(
             .bind(principal_id_insert)
             .bind(now)
             .execute(&mut **tx)
-            .await
-            .map(|_| ())
+            .await?;
+            Ok(())
         }),
     )
     .await
@@ -5609,13 +6570,19 @@ async fn delete_group_member(
     Path((group_id, member_id)): Path<(String, String)>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Some(group_id) = resolve_group_id(pg, &tenant_id, &group_id).await else {
-        return appbase_error(StatusCode::NOT_FOUND, "iam_group_not_found", "group not found");
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_group_not_found",
+            "group not found",
+        );
     };
     let now = Utc::now().to_rfc3339();
     let tenant_id_update = tenant_id.clone();
@@ -5628,19 +6595,21 @@ async fn delete_group_member(
         "iam_group_member",
         member_id.clone(),
         json!({ "groupId": group_id }),
-        |tx| Box::pin(async move {
-            sqlx::query(
-                "UPDATE iam_group_member SET status = 'disabled', updated_at = $4 \
+        |tx| {
+            Box::pin(async move {
+                let result = sqlx::query(
+                    "UPDATE iam_group_member SET status = 'disabled', updated_at = $4 \
                  WHERE tenant_id = $1 AND group_id = $2 AND id = $3 AND status <> 'disabled'",
-            )
-            .bind(tenant_id_update)
-            .bind(group_id_update)
-            .bind(member_id_update)
-            .bind(now)
-            .execute(&mut **tx)
-            .await
-            .map(|result| result.rows_affected())
-        }),
+                )
+                .bind(tenant_id_update)
+                .bind(group_id_update)
+                .bind(member_id_update)
+                .bind(now)
+                .execute(&mut **tx)
+                .await?;
+                Ok::<u64, sqlx::Error>(result.rows_affected())
+            })
+        },
         |rows_affected| *rows_affected > 0,
     )
     .await
@@ -5651,7 +6620,11 @@ async fn delete_group_member(
             "iam_group_member_not_found",
             "group member not found",
         ),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_group_member_delete_failed", &error),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_group_member_delete_failed",
+            &error,
+        ),
     }
 }
 
@@ -5661,13 +6634,17 @@ async fn list_service_accounts(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     match sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -5678,7 +6655,7 @@ async fn list_service_accounts(
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4) \
          ORDER BY code, id \
          LIMIT $2 OFFSET $3"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
@@ -5686,7 +6663,11 @@ async fn list_service_accounts(
     .fetch_all(pg)
     .await
     {
-        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, service_account_row_to_json)),
+        Ok(rows) => appbase_ok(page_json_from_rows(
+            rows,
+            &params,
+            service_account_row_to_json,
+        )),
         Err(error) => internal_handler_error("iam_service_accounts_list_failed", error),
     }
 }
@@ -5697,7 +6678,9 @@ async fn create_service_account(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5776,7 +6759,9 @@ async fn retrieve_service_account(
     Path(service_account_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5799,7 +6784,9 @@ async fn update_service_account(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5811,7 +6798,10 @@ async fn update_service_account(
         .map(|row| row.get::<String, _>(0))
         .unwrap_or(service_account_id);
     let mut assignments = patch_fields(&body);
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
+    assignments.push((
+        "updated_at".to_owned(),
+        PatchValue::Text(Utc::now().to_rfc3339()),
+    ));
     match patch_directory_row(
         pg,
         &ctx,
@@ -5838,7 +6828,9 @@ async fn delete_service_account(
     Path(service_account_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -5858,6 +6850,111 @@ async fn delete_service_account(
         "iam_service_account_delete_failed",
     )
     .await
+}
+
+#[cfg(test)]
+mod membership_roster_scope_tests {
+    #[test]
+    fn roster_binds_the_requested_organization_to_live_authorization() {
+        let source = include_str!("directory_crud.impl.rs");
+        let roster = source
+            .split_once("async fn organization_membership_roster")
+            .expect("membership roster")
+            .1
+            .split_once("async fn update_organization_membership")
+            .expect("next handler")
+            .0;
+        assert!(roster.contains(".filter(|value| !value.is_empty() && value != \"0\")"));
+        assert!(roster.contains("context_organization_id != organization_id"));
+        assert!(roster.contains("\"iam.memberships.read\",\n        &organization_id,"));
+        assert!(roster.contains("b.organization_id = $3"));
+        assert!(roster.contains("b.scope_kind = 'department'"));
+        assert!(!roster.contains("b.scope_id = $3"));
+    }
+}
+
+#[cfg(test)]
+mod role_crud_error_tests {
+    use super::{role_crud_error_response, RoleCrudError};
+    use axum::http::StatusCode;
+    use http_body_util::BodyExt;
+
+    #[tokio::test]
+    async fn database_diagnostics_are_redacted_from_role_crud_failures() {
+        let diagnostic = "password=secret-host-value database=iam_production";
+        for failure_code in [
+            "iam_role_create_failed",
+            "iam_role_update_failed",
+            "iam_role_delete_failed",
+        ] {
+            let response = role_crud_error_response(
+                RoleCrudError::Database(sqlx::Error::Protocol(diagnostic.into())),
+                failure_code,
+            );
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+            let body = BodyExt::collect(response.into_body())
+                .await
+                .expect("collect error response")
+                .to_bytes();
+            let payload: serde_json::Value =
+                serde_json::from_slice(&body).expect("valid problem JSON");
+            assert_eq!(payload["detail"], "An internal error occurred");
+            assert!(!String::from_utf8_lossy(&body).contains(diagnostic));
+            assert!(!String::from_utf8_lossy(&body).contains("secret-host-value"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod role_permission_error_tests {
+    use super::{
+        role_permission_mutation_error_response, RolePermissionMutationError,
+        ROLE_PERMISSION_PERMISSION_LOCK_SQL,
+    };
+    use axum::http::StatusCode;
+    use http_body_util::BodyExt;
+
+    #[test]
+    fn role_permission_mutations_use_locked_canonical_ids_and_tenant_scope() {
+        let source = include_str!("directory_crud.impl.rs");
+        assert!(!ROLE_PERMISSION_PERMISSION_LOCK_SQL.contains("tenant_id"));
+        assert!(source.contains("mutate(&mut tx, locked_role_id.clone()).await?"));
+        let create = source
+            .split_once("async fn create_role_permission")
+            .expect("role permission create")
+            .1
+            .split_once("async fn delete_role_permission")
+            .expect("role permission delete")
+            .0;
+        let delete = source
+            .split_once("async fn delete_role_permission")
+            .expect("role permission delete")
+            .1
+            .split_once("async fn list_policies")
+            .expect("next handler")
+            .0;
+        assert!(create.contains(".bind(locked_role_id)"));
+        assert!(delete.contains(".bind(locked_role_id)"));
+    }
+
+    #[tokio::test]
+    async fn database_diagnostics_are_redacted_from_permission_mutation_failures() {
+        let diagnostic = "password=secret-host-value database=iam_production";
+        let response = role_permission_mutation_error_response(
+            RolePermissionMutationError::Database(sqlx::Error::Protocol(diagnostic.into())),
+            "iam_role_permission_create_failed",
+        );
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        let body = BodyExt::collect(response.into_body())
+            .await
+            .expect("collect error response")
+            .to_bytes();
+        let payload: serde_json::Value = serde_json::from_slice(&body).expect("valid problem JSON");
+        assert_eq!(payload["detail"], "An internal error occurred");
+        assert!(!String::from_utf8_lossy(&body).contains(diagnostic));
+    }
 }
 
 #[cfg(test)]

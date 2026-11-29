@@ -118,6 +118,10 @@ export function SdkworkIamH5AuthLoginScreen({
 
   const scanContext = useMemo(() => controller.resolveScanLoginContext(), [controller]);
   const [wechatRedirecting, setWechatRedirecting] = useState(false);
+  // The application binding owns the official-account scope. `base` logs a
+  // follower in silently; `userinfo` shows WeChat's consent page. The default
+  // stays the historical silent flow when no binding exists.
+  const [wechatLoginScope, setWechatLoginScope] = useState<"base" | "userinfo">("base");
 
   const registerChannel = resolveH5RegisterChannel(account, registerMethods);
   const registerVerificationRequired = mode === "register"
@@ -206,8 +210,14 @@ export function SdkworkIamH5AuthLoginScreen({
         if (cancelled) {
           return;
         }
-        if (providers.some((provider) => provider.providerCode === WECHAT_PROVIDER)) {
-          void redirectToWechatAuthorization("silent");
+        const wechat = providers.find((provider) => provider.providerCode === WECHAT_PROVIDER);
+        if (wechat) {
+          setWechatLoginScope(wechat.loginScope === "userinfo" ? "userinfo" : "base");
+          if (wechat.loginScope === "userinfo") {
+            void redirectToWechatAuthorization("explicit");
+          } else {
+            void redirectToWechatAuthorization("silent");
+          }
         }
       })
       .catch(() => {
@@ -293,6 +303,10 @@ export function SdkworkIamH5AuthLoginScreen({
           requireContextSelection(result.challenge);
           return;
         }
+        if (result.kind !== "session") {
+          showError(messages.toasts.operationFailed);
+          return;
+        }
         await handleAuthenticated(result.session);
       } else if (mode === "login-code") {
         if (!codeLoginChannelEnabled) {
@@ -306,6 +320,10 @@ export function SdkworkIamH5AuthLoginScreen({
         const result = await controller.loginWithCode({ code, target: account });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
+          return;
+        }
+        if (result.kind !== "session") {
+          showError(messages.toasts.operationFailed);
           return;
         }
         await handleAuthenticated(result.session);
@@ -338,6 +356,10 @@ export function SdkworkIamH5AuthLoginScreen({
         });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
+          return;
+        }
+        if (result.kind !== "session") {
+          showError(messages.toasts.operationFailed);
           return;
         }
         await handleAuthenticated(result.session);
@@ -398,13 +420,13 @@ export function SdkworkIamH5AuthLoginScreen({
         showError(messages.oauth.wechatBrowserRequired);
         return;
       }
-      // Host did not take over the entry: start the explicit WeChat consent
-      // flow (`snsapi_userinfo`, 点击授权) so the icon stays functional.
-      void redirectToWechatAuthorization("explicit");
+      // Host did not take over the entry. Respect the application's configured
+      // scope: `userinfo` opens WeChat's consent page, `base` stays silent.
+      void redirectToWechatAuthorization(wechatLoginScope === "userinfo" ? "explicit" : "silent");
       return;
     }
     showError(`${platform}${messages.thirdParty.unavailableHint}`);
-  }, [agreed, messages, onThirdPartyLogin, redirectToWechatAuthorization, showError]);
+  }, [agreed, messages, onThirdPartyLogin, redirectToWechatAuthorization, showError, wechatLoginScope]);
 
   const changeMode = useCallback((nextMode: SdkworkIamH5AuthMode) => {
     setMode(nextMode);

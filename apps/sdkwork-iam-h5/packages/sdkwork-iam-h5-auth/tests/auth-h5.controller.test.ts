@@ -109,13 +109,13 @@ describe("@sdkwork/iam-h5-auth", () => {
     await expect(controller.loginWithMiniProgram({
       jsCode: "wx-code",
       surfaceCode: "consumer-mini",
-    })).resolves.toMatchObject({ authToken: "mini-auth" });
+    })).resolves.toMatchObject({ kind: "session", session: { authToken: "mini-auth" } });
     await expect(controller.loginWithOAuth({
       code: "oauth-code",
       provider: "wechat",
       redirectUri: "https://example.com/auth/callback",
       state: "oauth-state",
-    })).resolves.toMatchObject({ authToken: "oauth-auth" });
+    })).resolves.toMatchObject({ kind: "session", session: { authToken: "oauth-auth" } });
     await expect(controller.createOAuthAuthorizationUrl({
       provider: "wechat",
       redirectUri: "https://example.com/auth/callback",
@@ -124,6 +124,87 @@ describe("@sdkwork/iam-h5-auth", () => {
     expect(service.oauth.miniProgramSessions.create).toHaveBeenCalledWith({
       jsCode: "wx-code",
       surfaceCode: "consumer-mini",
+    });
+  });
+
+  it("returns an email ownership-proof challenge and completes it through the contact-binding API", async () => {
+    const service = {
+      oauth: {
+        sessions: {
+          create: vi.fn().mockResolvedValue({
+            challengeType: "OAUTH_EMAIL_BINDING_REQUIRED",
+            channel: "email",
+            continuationToken: "ticket-1",
+            contactAssociation: {
+              maskedEmail: "us***@example.com",
+              reason: "existing_account",
+              verificationCodeScene: "OAUTH_EMAIL_BINDING",
+            },
+          }),
+        },
+        phoneBindingSessions: {
+          create: vi.fn().mockResolvedValue({
+            accessToken: "linked-access",
+            authToken: "linked-auth",
+          }),
+          verificationCodeRequests: {
+            create: vi.fn().mockResolvedValue({ accepted: true }),
+          },
+        },
+      },
+    };
+    const verificationCodeClient = { send: vi.fn().mockResolvedValue(undefined) };
+    const controller = createSdkworkIamH5AuthController({
+      service: service as never,
+      verificationCodeClient,
+    });
+
+    const challenged = await controller.loginWithOAuth({
+      code: "oauth-code",
+      provider: "wechat",
+      redirectUri: "https://example.com/oauth/callback",
+      state: "oauth-state",
+    });
+    expect(challenged.kind).toBe("oauthContactBindingRequired");
+    if (challenged.kind !== "oauthContactBindingRequired") {
+      return;
+    }
+    expect(challenged.challenge.channel).toBe("email");
+    expect(challenged.challenge.maskedEmail).toBe("us***@example.com");
+    expect(controller.getState().status).toBe("oauthContactBindingRequired");
+
+    await controller.requestOAuthContactBindingCode({
+      channel: "email",
+      continuationToken: "ticket-1",
+      target: "user@example.com",
+    });
+    expect(service.oauth.phoneBindingSessions.verificationCodeRequests.create)
+      .toHaveBeenCalledWith({
+        channel: "email",
+        continuationToken: "ticket-1",
+        email: "user@example.com",
+      });
+    expect(verificationCodeClient.send).toHaveBeenCalledWith({
+      scene: "OAUTH_EMAIL_BINDING",
+      target: "user@example.com",
+      verifyType: "EMAIL",
+    });
+
+    const completed = await controller.completeOAuthContactBinding({
+      channel: "email",
+      code: "123456",
+      continuationToken: "ticket-1",
+      target: "user@example.com",
+    });
+    expect(completed).toMatchObject({
+      kind: "session",
+      session: { authToken: "linked-auth" },
+    });
+    expect(service.oauth.phoneBindingSessions.create).toHaveBeenCalledWith({
+      channel: "email",
+      continuationToken: "ticket-1",
+      email: "user@example.com",
+      verificationCode: "123456",
     });
   });
 

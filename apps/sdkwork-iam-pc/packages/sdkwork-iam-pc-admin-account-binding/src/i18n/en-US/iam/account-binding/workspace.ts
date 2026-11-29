@@ -33,14 +33,19 @@ export const sdkworkIamAccountBindingAdminMessages: SdkworkIamAccountBindingAdmi
     allowedProvidersPlaceholder: "wechat, google, twitter (empty = all configured providers)",
     description: "OAuth login exposes third-party sign-in buttons on the auth page. Providers must also be configured in IAM OAuth integrations or local OAuth env.",
     enableOauthLogin: "Enable OAuth login",
-    phoneAssociation: {
-      autoLinkVerifiedPhone:
-        "Link and sign in directly when the provider-verified phone owns an existing account (off requires proving the phone first)",
+    enableWechatOfficialAccountLogin: "Enable official-account (WeChat) login",
+    accountAssociation: {
+      autoLinkVerifiedContact:
+        "Link and sign in directly when the provider-verified contact owns an existing account (off requires proving ownership first)",
+      channelEmail: "Email verification",
+      channelLabel: "Association verification",
+      channelPhone: "Phone verification",
       description:
-        "When enabled, a phone number carried by a mini program, official account, or other OAuth sign-in associates that identity with the account registered on the PC, so every surface shares one user record. When disabled the provider phone is never used for association, and a phone that already belongs to another account downgrades to an ownership proof.",
-      enablePhoneAssociation: "Associate existing accounts by phone number",
-      requirePhoneBinding: "Require phone binding for OAuth sign-ins without a trusted phone",
-      title: "Phone association",
+        "When enabled, an official-account, mini-program, or other OAuth identity can associate with an existing account so every surface shares one user record. A provider may assert a verified phone; an email must be proven with a verification code. The App Center can override these tenant defaults per application.",
+      enableAssociation: "Associate existing accounts",
+      requireContactBinding:
+        "Require ownership verification when no trusted contact is provided",
+      title: "Account association",
     },
     title: "OAuth login",
   },

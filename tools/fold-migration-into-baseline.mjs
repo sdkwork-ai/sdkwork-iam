@@ -27,11 +27,14 @@ const baselinePath = `${moduleRoot}/${baselineRelative}`;
 
 /** Statements only: provenance header, BEGIN and COMMIT stripped. */
 function migrationBody(relativePath) {
-  const sql = readFileSync(`${moduleRoot}/database/${relativePath}`, 'utf8');
+  const sql = readFileSync(`${moduleRoot}/database/${relativePath}`, 'utf8').replace(/\r\n/g, '\n');
   const begin = sql.indexOf('BEGIN;');
   const commit = sql.lastIndexOf('COMMIT;');
+  if (begin < 0 && commit < 0) {
+    return `${sql.replace(/[\s\r\n]+$/, '')}\n`;
+  }
   if (begin < 0 || commit < 0 || commit < begin) {
-    throw new Error(`${relativePath} is not wrapped in BEGIN/COMMIT`);
+    throw new Error(`${relativePath} has an incomplete BEGIN/COMMIT wrapper`);
   }
   const body = sql.slice(begin + 'BEGIN;'.length, commit).replace(/^\s+/, '');
   return `${body.replace(/[\s\r\n]+$/, '')}\n`;

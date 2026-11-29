@@ -731,7 +731,7 @@ async fn list_role_bindings(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = organization_id_from_context(&ctx);
+    let organization_id = role_binding_organization_id(&ctx);
 
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
@@ -742,6 +742,7 @@ async fn list_role_bindings(
     let filter_values = role_binding_list_filter_values(&query);
     let rows = if let Some(organization_id) = organization_id.as_deref() {
         let filter_sql = role_binding_list_filter_sql(&query, 6);
+        let visibility_sql = role_binding_visibility_sql();
         let mut statement = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT b.id, b.tenant_id, b.organization_id, b.role_id, r.code AS role_code, \
                     b.principal_kind, b.principal_id, b.scope_kind, b.scope_id, b.effect, b.status, \
@@ -757,8 +758,7 @@ async fn list_role_bindings(
              LEFT JOIN iam_user u ON u.tenant_id = b.tenant_id \
               AND ((b.principal_kind = 'organization_membership' AND u.id = om.user_id) \
                 OR (b.principal_kind = 'user' AND u.id = b.principal_id)) \
-             WHERE b.tenant_id = $1 AND b.status = 'active' \
-               AND (b.scope_kind = 'tenant' OR (b.scope_kind = 'organization' AND b.scope_id = $2)) \
+             WHERE b.tenant_id = $1 AND b.status = 'active' {visibility_sql} \
                AND ($5::text IS NULL OR LOWER(r.code) LIKE $5 OR LOWER(b.principal_id) LIKE $5) \
                {filter_sql} \
              ORDER BY r.code, b.id \
@@ -874,15 +874,8 @@ async fn create_role_binding(
     // scope) for callers that do not send the field.
     let data_scope_kind = read_string_field(&body, &["dataScopeKind", "data_scope_kind"])
         .unwrap_or_else(|| "scope".to_owned());
-    if !matches!(
-        data_scope_kind.as_str(),
-        "scope" | "self" | "department" | "department_and_children" | "organization" | "tenant"
-    ) {
-        return appbase_error(
-            StatusCode::BAD_REQUEST,
-            "iam_role_binding_invalid_data_scope",
-            "dataScopeKind must be scope, self, department, department_and_children, organization, or tenant",
-        );
+    if let Err(error) = validate_role_binding_data_scope(&scope_kind, &data_scope_kind) {
+        return role_binding_error_response("create", error);
     }
     let effective_from = read_string_field(&body, &["effectiveFrom", "effective_from"]);
     let effective_to = read_string_field(&body, &["effectiveTo", "effective_to"]);
@@ -891,21 +884,7 @@ async fn create_role_binding(
             Ok(window) => window,
             Err(error) => return role_binding_error_response("create", error),
         };
-    let organization_id = organization_id_from_context(&ctx);
-    if let Err(error) = validate_role_binding_target_scope(
-        pg,
-        &tenant_id,
-        organization_id.as_deref(),
-        &scope_kind,
-        &scope_id,
-    )
-    .await
-    {
-        return role_binding_error_response("create", error);
-    }
-
-    let binding_organization_id = organization_id.as_deref().unwrap_or("0").to_owned();
-    let now = Utc::now().to_rfc3339();
+    let organization_id = role_binding_organization_id(&ctx);
     let result: Result<Option<RoleBindingRecord>, RoleBindingMutationError> =
         retry_role_binding_transaction(|| async {
             let mut tx = begin_role_binding_transaction(pg).await?;
@@ -918,12 +897,20 @@ async fn create_role_binding(
                 &scope_id,
             )
             .await?;
-            lock_active_organization_membership(
+            let binding_organization_id = resolve_role_binding_target_scope(
+                &mut *tx,
+                &tenant_id,
+                organization_id.as_deref(),
+                &scope_kind,
+                &scope_id,
+            )
+            .await?;
+            lock_active_role_binding_principal(
                 &mut tx,
                 &tenant_id,
                 &principal_kind,
                 &principal_id,
-                organization_id.as_deref(),
+                &binding_organization_id,
             )
             .await?;
             let role_row = sqlx::query(
@@ -981,6 +968,7 @@ async fn create_role_binding(
             })?;
         }
 
+        let now = Utc::now().to_rfc3339();
         let existing_revoked_id = sqlx::query_scalar::<_, String>(
             "SELECT id FROM iam_role_binding \
              WHERE tenant_id = $1 AND organization_id = $2 AND role_id = $3 \
@@ -1084,7 +1072,7 @@ async fn update_role_binding(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = organization_id_from_context(&ctx);
+    let organization_id = role_binding_organization_id(&ctx);
     let patch = match parse_role_binding_patch(&body) {
         Ok(patch) => patch,
         Err(error) => return role_binding_error_response("update", error),
@@ -1422,6 +1410,48 @@ fn validate_role_binding_effective_window(
     Ok((effective_from, effective_to))
 }
 
+fn validate_role_binding_data_scope(
+    scope_kind: &str,
+    data_scope_kind: &str,
+) -> Result<(), RoleBindingMutationError> {
+    let binding_rank = match scope_kind {
+        "tenant" => 4,
+        "organization" => 3,
+        "department" => 2,
+        _ => {
+            return Err(RoleBindingMutationError::new(
+                RoleBindingErrorKind::InvalidDataScope,
+                "dataScopeKind must not be wider than the binding scope",
+            ));
+        }
+    };
+    let data_rank = match data_scope_kind {
+        "scope" | "" => binding_rank,
+        "self" => 0,
+        "department" => 1,
+        "department_and_children" => 2,
+        "organization" => 3,
+        "tenant" => 4,
+        _ => {
+            return Err(RoleBindingMutationError::new(
+                RoleBindingErrorKind::InvalidDataScope,
+                "dataScopeKind must be scope, self, department, department_and_children, organization, or tenant",
+            ));
+        }
+    };
+    if data_rank > binding_rank {
+        return Err(RoleBindingMutationError::new(
+            RoleBindingErrorKind::InvalidDataScope,
+            "dataScopeKind must not be wider than the binding scope",
+        ));
+    }
+    Ok(())
+}
+
+fn role_binding_organization_id(ctx: &WebRequestContext) -> Option<String> {
+    organization_id_from_context(ctx).filter(|value| !value.is_empty() && value != "0")
+}
+
 fn role_binding_visibility_sql() -> &'static str {
     "AND (($2::text IS NULL AND b.scope_kind = 'tenant') \
           OR ($2::text IS NOT NULL AND (b.scope_kind = 'tenant' \
@@ -1432,20 +1462,30 @@ fn role_binding_visibility_sql() -> &'static str {
                     AND d.status = 'active' AND d.organization_id = $2)))))"
 }
 
-async fn validate_role_binding_target_scope<'e, E>(
+fn role_binding_mutation_scope_sql() -> &'static str {
+    "AND (($2::text IS NULL AND b.scope_kind = 'tenant') \
+          OR ($2::text IS NOT NULL AND b.organization_id = $2 \
+              AND ((b.scope_kind = 'organization' AND b.scope_id = $2) \
+                   OR (b.scope_kind = 'department' AND EXISTS ( \
+                       SELECT 1 FROM iam_department d \
+                       WHERE d.tenant_id = b.tenant_id AND d.id = b.scope_id \
+                         AND d.status = 'active' AND d.organization_id = $2)))))"
+}
+
+async fn resolve_role_binding_target_scope<'e, E>(
     executor: E,
     tenant_id: &str,
     organization_id: Option<&str>,
     scope_kind: &str,
     scope_id: &str,
-) -> Result<(), RoleBindingMutationError>
+) -> Result<String, RoleBindingMutationError>
 where
     E: Executor<'e, Database = Postgres>,
 {
     match scope_kind {
         "tenant" => {
             validate_tenant_role_binding_scope(organization_id, scope_id)?;
-            Ok(())
+            Ok("0".to_owned())
         }
         "organization" => {
             if organization_id != Some(scope_id) {
@@ -1453,7 +1493,7 @@ where
             }
             let exists: Option<i32> = sqlx::query_scalar(
                 "SELECT 1 FROM iam_organization \
-                 WHERE tenant_id = $1 AND id = $2 AND status = 'active'",
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'active' FOR UPDATE",
             )
             .bind(tenant_id)
             .bind(scope_id)
@@ -1463,13 +1503,15 @@ where
             if exists.is_none() {
                 return Err(invalid_role_binding_scope());
             }
-            Ok(())
+            Ok(scope_id.to_owned())
         }
         "department" => {
-            let exists: Option<i32> = sqlx::query_scalar(
-                "SELECT 1 FROM iam_department \
-                 WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
-                   AND ($3::text IS NOT NULL AND organization_id = $3)",
+            let resolved_organization_id: Option<String> = sqlx::query_scalar(
+                "SELECT d.organization_id FROM iam_department d \
+                 JOIN iam_organization o ON o.tenant_id = d.tenant_id AND o.id = d.organization_id \
+                 WHERE d.tenant_id = $1 AND d.id = $2 AND d.status = 'active' \
+                   AND o.status = 'active' AND d.organization_id = $3 \
+                 FOR UPDATE OF d, o",
             )
             .bind(tenant_id)
             .bind(scope_id)
@@ -1477,10 +1519,7 @@ where
             .fetch_optional(executor)
             .await
             .map_err(RoleBindingMutationError::database)?;
-            if exists.is_none() {
-                return Err(invalid_role_binding_scope());
-            }
-            Ok(())
+            resolved_organization_id.ok_or_else(invalid_role_binding_scope)
         }
         _ => Err(invalid_role_binding_scope()),
     }
@@ -1531,43 +1570,106 @@ async fn lock_role_binding_assignment(
     .await
 }
 
-async fn lock_active_organization_membership(
+async fn lock_active_role_binding_principal(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: &str,
     principal_kind: &str,
     principal_id: &str,
-    organization_id: Option<&str>,
+    target_organization_id: &str,
 ) -> Result<(), RoleBindingMutationError> {
-    if principal_kind != "organization_membership" {
-        return Ok(());
-    }
-    let membership: Option<(String, String)> = sqlx::query_as(
-        "SELECT organization_id, status FROM iam_organization_membership \
-         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
-    )
-    .bind(tenant_id)
-    .bind(principal_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(RoleBindingMutationError::database)?;
-    let Some((membership_organization_id, status)) = membership else {
-        return Err(RoleBindingMutationError::new(
-            RoleBindingErrorKind::Conflict,
-            "organization membership must exist and be active before assigning bindings",
-        ));
-    };
-    if status != "active" {
-        return Err(RoleBindingMutationError::new(
-            RoleBindingErrorKind::Conflict,
-            "organization membership must be active before assigning bindings",
-        ));
-    }
-    if organization_id.is_some_and(|organization_id| organization_id != membership_organization_id)
-    {
-        return Err(RoleBindingMutationError::new(
-            RoleBindingErrorKind::InvalidScope,
-            "organization membership must belong to the active organization",
-        ));
+    match principal_kind {
+        "user" => {
+            let active_user: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM iam_user \
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
+                   AND COALESCE(is_deleted, 0) = 0 FOR UPDATE",
+            )
+            .bind(tenant_id)
+            .bind(principal_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(RoleBindingMutationError::database)?;
+            if active_user.is_none() {
+                return Err(invalid_role_binding_principal());
+            }
+            if target_organization_id != "0" {
+                let active_membership: Option<i32> = sqlx::query_scalar(
+                    "SELECT 1 FROM iam_organization_membership \
+                     WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 \
+                       AND status = 'active' FOR UPDATE",
+                )
+                .bind(tenant_id)
+                .bind(target_organization_id)
+                .bind(principal_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(RoleBindingMutationError::database)?;
+                if active_membership.is_none() {
+                    return Err(role_binding_principal_outside_organization());
+                }
+            }
+        }
+        "organization_membership" => {
+            let membership: Option<(String, String)> = sqlx::query_as(
+                "SELECT m.organization_id, m.status FROM iam_organization_membership m \
+                 JOIN iam_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id \
+                 WHERE m.tenant_id = $1 AND m.id = $2 \
+                   AND u.status = 'active' AND COALESCE(u.is_deleted, 0) = 0 \
+                 FOR UPDATE OF m, u",
+            )
+            .bind(tenant_id)
+            .bind(principal_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(RoleBindingMutationError::database)?;
+            let Some((membership_organization_id, status)) = membership else {
+                return Err(invalid_role_binding_principal());
+            };
+            if status != "active" {
+                return Err(invalid_role_binding_principal());
+            }
+            validate_role_binding_principal_organization(
+                target_organization_id,
+                &membership_organization_id,
+            )?;
+        }
+        "group" => {
+            let group: Option<(String, String)> = sqlx::query_as(
+                "SELECT organization_id, status FROM iam_group \
+                 WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(tenant_id)
+            .bind(principal_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(RoleBindingMutationError::database)?;
+            let Some((organization_id, status)) = group else {
+                return Err(invalid_role_binding_principal());
+            };
+            if status != "active" {
+                return Err(invalid_role_binding_principal());
+            }
+            validate_role_binding_principal_organization(target_organization_id, &organization_id)?;
+        }
+        "service_account" => {
+            let account: Option<(String, String)> = sqlx::query_as(
+                "SELECT organization_id, status FROM iam_service_account \
+                 WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(tenant_id)
+            .bind(principal_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(RoleBindingMutationError::database)?;
+            let Some((organization_id, status)) = account else {
+                return Err(invalid_role_binding_principal());
+            };
+            if status != "active" {
+                return Err(invalid_role_binding_principal());
+            }
+            validate_role_binding_principal_organization(target_organization_id, &organization_id)?;
+        }
+        _ => return Err(invalid_role_binding_principal()),
     }
     Ok(())
 }
@@ -1576,10 +1678,34 @@ fn validate_tenant_role_binding_scope(
     organization_id: Option<&str>,
     scope_id: &str,
 ) -> Result<(), RoleBindingMutationError> {
-    if scope_id != "0" || organization_id.is_some() {
+    if scope_id != "0" || !matches!(organization_id, None | Some("0")) {
         return Err(invalid_role_binding_scope());
     }
     Ok(())
+}
+
+fn invalid_role_binding_principal() -> RoleBindingMutationError {
+    RoleBindingMutationError::new(
+        RoleBindingErrorKind::Conflict,
+        "role binding principal must exist and be active before assigning bindings",
+    )
+}
+
+fn validate_role_binding_principal_organization(
+    target_organization_id: &str,
+    principal_organization_id: &str,
+) -> Result<(), RoleBindingMutationError> {
+    if target_organization_id != "0" && principal_organization_id != target_organization_id {
+        return Err(role_binding_principal_outside_organization());
+    }
+    Ok(())
+}
+
+fn role_binding_principal_outside_organization() -> RoleBindingMutationError {
+    RoleBindingMutationError::new(
+        RoleBindingErrorKind::InvalidScope,
+        "role binding principal must belong to the active organization",
+    )
 }
 
 fn invalid_role_binding_scope() -> RoleBindingMutationError {
@@ -1627,15 +1753,7 @@ fn apply_role_binding_patch(
             "principalKind must be user, organization_membership, group, or service_account",
         ));
     }
-    if !matches!(
-        data_scope_kind.as_str(),
-        "scope" | "self" | "department" | "department_and_children" | "organization" | "tenant"
-    ) {
-        return Err(RoleBindingMutationError::new(
-            RoleBindingErrorKind::InvalidDataScope,
-            "dataScopeKind must be scope, self, department, department_and_children, organization, or tenant",
-        ));
-    }
+    validate_role_binding_data_scope(&scope_kind, &data_scope_kind)?;
     let (effective_from, effective_to) = validate_role_binding_effective_window(
         role_binding_patch_nullable(&patch.effective_from, &current.effective_from),
         role_binding_patch_nullable(&patch.effective_to, &current.effective_to),
@@ -1700,7 +1818,7 @@ async fn update_role_binding_record(
              FROM iam_role_binding b \
              JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
              WHERE b.tenant_id = $1 AND b.id = $3 AND b.status = 'active' {}",
-            role_binding_visibility_sql()
+            role_binding_mutation_scope_sql()
         )))
         .bind(tenant_id)
         .bind(organization_id)
@@ -1716,12 +1834,20 @@ async fn update_role_binding_record(
         for key in role_binding_assignment_keys(&snapshot, &target) {
             lock_role_binding_assignment_key(&mut tx, key).await?;
         }
-        lock_active_organization_membership(
+        let binding_organization_id = resolve_role_binding_target_scope(
+            &mut *tx,
+            tenant_id,
+            organization_id,
+            &target.scope_kind,
+            &target.scope_id,
+        )
+        .await?;
+        lock_active_role_binding_principal(
             &mut tx,
             tenant_id,
             &target.principal_kind,
             &target.principal_id,
-            organization_id,
+            &binding_organization_id,
         )
         .await?;
 
@@ -1733,7 +1859,7 @@ async fn update_role_binding_record(
              JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
              WHERE b.tenant_id = $1 AND b.id = $3 AND b.status = 'active' {} \
              FOR UPDATE OF b",
-            role_binding_visibility_sql()
+            role_binding_mutation_scope_sql()
         )))
         .bind(tenant_id)
         .bind(organization_id)
@@ -1755,12 +1881,20 @@ async fn update_role_binding_record(
             ));
         }
         let updated = apply_role_binding_patch(&current, &patch)?;
-        validate_role_binding_target_scope(
+        let binding_organization_id = resolve_role_binding_target_scope(
             &mut *tx,
             tenant_id,
             organization_id,
             &updated.scope_kind,
             &updated.scope_id,
+        )
+        .await?;
+        lock_active_role_binding_principal(
+            &mut tx,
+            tenant_id,
+            &updated.principal_kind,
+            &updated.principal_id,
+            &binding_organization_id,
         )
         .await?;
 
@@ -1799,11 +1933,11 @@ async fn update_role_binding_record(
         let now = Utc::now().to_rfc3339();
         let rows_affected = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE iam_role_binding \
-             SET effect = $4, principal_kind = $5, principal_id = $6, \
+             SET organization_id = $13, effect = $4, principal_kind = $5, principal_id = $6, \
                  scope_kind = $7, scope_id = $8, data_scope_kind = $9, \
                  effective_from = $10, effective_to = $11, updated_at = $12 \
              WHERE tenant_id = $1 AND id = $3 AND status = 'active' {}",
-            role_binding_visibility_sql()
+            role_binding_mutation_scope_sql()
         )))
         .bind(tenant_id)
         .bind(organization_id)
@@ -1817,6 +1951,7 @@ async fn update_role_binding_record(
         .bind(&updated.effective_from)
         .bind(&updated.effective_to)
         .bind(now)
+        .bind(&binding_organization_id)
         .execute(&mut *tx)
         .await
         .map_err(|error| {
@@ -1836,6 +1971,10 @@ async fn update_role_binding_record(
                 "role binding not found",
             ));
         }
+        let updated = RoleBindingRecord {
+            organization_id: binding_organization_id,
+            ..updated
+        };
         record_backend_mutation_audit_tx(
             &mut *tx,
             ctx,
@@ -1928,7 +2067,7 @@ async fn delete_role_binding(
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
 
-    let organization_id = organization_id_from_context(&ctx);
+    let organization_id = role_binding_organization_id(&ctx);
     let result: Result<u64, RoleBindingMutationError> = retry_role_binding_transaction(|| async {
         let mut tx = begin_role_binding_transaction(pg).await?;
         let snapshot = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1938,7 +2077,7 @@ async fn delete_role_binding(
              FROM iam_role_binding b \
              JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
              WHERE b.tenant_id = $1 AND b.id = $3 AND b.status = 'active' {}",
-            role_binding_visibility_sql()
+            role_binding_mutation_scope_sql()
         )))
         .bind(&tenant_id)
         .bind(organization_id.as_deref())
@@ -1949,7 +2088,8 @@ async fn delete_role_binding(
         let Some(snapshot) = snapshot else {
             return Ok(0);
         };
-        let current = RoleBindingRecord::from_row(&snapshot);
+        let snapshot = RoleBindingRecord::from_row(&snapshot);
+        let current = snapshot.clone();
         lock_role_binding_assignment(
             &mut tx,
             &current.tenant_id,
@@ -1959,11 +2099,40 @@ async fn delete_role_binding(
             &current.scope_id,
         )
         .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT b.id, b.tenant_id, b.organization_id, b.role_id, r.code AS role_code, \
+                    b.principal_kind, b.principal_id, b.scope_kind, b.scope_id, b.effect, b.status, \
+                    b.data_scope_kind, b.effective_from, b.effective_to \
+             FROM iam_role_binding b \
+             JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
+             WHERE b.tenant_id = $1 AND b.id = $3 AND b.status = 'active' {} \
+             FOR UPDATE OF b",
+            role_binding_mutation_scope_sql()
+        )))
+        .bind(&tenant_id)
+        .bind(organization_id.as_deref())
+        .bind(&role_binding_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(RoleBindingMutationError::database)?;
+        let Some(row) = row else {
+            return Ok(0);
+        };
+        let current = RoleBindingRecord::from_row(&row);
+        if current.principal_kind != snapshot.principal_kind
+            || current.principal_id != snapshot.principal_id
+            || current.scope_kind != snapshot.scope_kind
+            || current.scope_id != snapshot.scope_id
+        {
+            return Err(RoleBindingMutationError::retryable(
+                "role binding assignment changed before the row lock was acquired",
+            ));
+        }
         let rows_affected = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE iam_role_binding \
              SET status = 'revoked', updated_at = $3 \
              WHERE tenant_id = $1 AND id = $4 AND status = 'active' {}",
-            role_binding_visibility_sql()
+            role_binding_mutation_scope_sql()
         )))
         .bind(&tenant_id)
         .bind(organization_id.as_deref())
@@ -2529,14 +2698,6 @@ async fn fetch_role_row<'e>(
     .await
 }
 
-async fn resolve_role_row(
-    pg: &PgPool,
-    tenant_id: &str,
-    role_ref: &str,
-) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
-    fetch_role_row(pg, tenant_id, role_ref).await
-}
-
 fn role_permission_mutation_denial(
     status: &str,
     standard: i32,
@@ -2851,6 +3012,16 @@ fn service_account_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     })
 }
 
+const AUTHZ_EPOCH_ADVANCE_SQL: &str =
+    "UPDATE iam_authz_epoch SET epoch = epoch + 1, updated_at = CURRENT_TIMESTAMP WHERE id = 1";
+
+async fn bump_authz_epoch_tx(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    sqlx::query(AUTHZ_EPOCH_ADVANCE_SQL)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn patch_directory_row(
     pg: &PgPool,
     ctx: &WebRequestContext,
@@ -2862,6 +3033,9 @@ async fn patch_directory_row(
     let mut tx = pg.begin().await?;
     let updated = patch_tenant_row_tx(&mut *tx, tenant_id, table, id, assignments).await?;
     if updated {
+        if table == "iam_group" {
+            bump_authz_epoch_tx(&mut tx).await?;
+        }
         let audit_detail = json!({
             "updatedFields": assignments
                 .iter()
@@ -2892,14 +3066,75 @@ include!("directory_crud.impl.rs");
 #[cfg(test)]
 mod tests {
     use super::{
-        media_delivery_url, nest_tree, organization_patch_fields, parse_role_binding_patch,
-        retry_role_binding_transaction, role_binding_assignment_key, role_binding_assignment_keys,
-        role_binding_list_filter_sql, role_binding_visibility_sql, role_permission_mutation_denial,
-        tenant_patch_fields, validate_role_binding_effective_window,
-        validate_tenant_role_binding_scope, PatchValue, RoleBindingErrorKind,
-        RoleBindingMutationError, RoleBindingRecord, ROLE_BINDING_MAX_RETRIES,
+        apply_role_binding_patch, media_delivery_url, nest_tree, organization_patch_fields,
+        parse_role_binding_patch, retry_role_binding_transaction, role_binding_assignment_key,
+        role_binding_assignment_keys, role_binding_list_filter_sql,
+        role_binding_mutation_scope_sql, role_binding_visibility_sql, role_patch_disables_role,
+        role_permission_mutation_denial, tenant_patch_fields, validate_locked_role_permission,
+        validate_role_binding_data_scope, validate_role_binding_effective_window,
+        validate_role_binding_principal_organization, validate_tenant_role_binding_scope,
+        PatchValue, RoleBindingErrorKind, RoleBindingMutationError, RoleBindingPatch,
+        RoleBindingRecord, RolePermissionMutationError, AUTHZ_EPOCH_ADVANCE_SQL,
+        ROLE_BINDING_MAX_RETRIES, ROLE_PERMISSION_PERMISSION_LOCK_SQL,
+        ROLE_PERMISSION_ROLE_LOCK_SQL,
     };
     use serde_json::json;
+
+    #[test]
+    fn role_binding_principal_organization_must_match_non_tenant_scope() {
+        assert!(validate_role_binding_principal_organization("org-1", "org-1").is_ok());
+        assert!(validate_role_binding_principal_organization("0", "org-2").is_ok());
+
+        let error = validate_role_binding_principal_organization("org-1", "org-2")
+            .expect_err("a principal from another organization must be rejected");
+        assert!(matches!(error.kind, RoleBindingErrorKind::InvalidScope));
+    }
+
+    #[test]
+    fn role_permission_create_locks_both_authorities_before_insert() {
+        assert!(ROLE_PERMISSION_ROLE_LOCK_SQL.contains("FOR UPDATE"));
+        assert!(ROLE_PERMISSION_ROLE_LOCK_SQL.contains("status, standard"));
+        assert!(!ROLE_PERMISSION_PERMISSION_LOCK_SQL.contains("tenant_id"));
+        assert!(ROLE_PERMISSION_PERMISSION_LOCK_SQL.contains("FOR UPDATE"));
+        assert!(ROLE_PERMISSION_PERMISSION_LOCK_SQL.contains("id, code"));
+        assert!(ROLE_PERMISSION_PERMISSION_LOCK_SQL.contains("COALESCE(status, 'active')"));
+    }
+
+    #[test]
+    fn locked_permission_status_and_current_code_are_revalidated() {
+        let scope = vec!["iam.users.read".to_owned()];
+        assert!(validate_locked_role_permission("active", "iam.users.read", &scope).is_ok());
+        assert!(matches!(
+            validate_locked_role_permission("retired", "iam.users.read", &scope),
+            Err(RolePermissionMutationError::PermissionRetired)
+        ));
+        assert!(matches!(
+            validate_locked_role_permission("active", "iam.users.write", &scope),
+            Err(RolePermissionMutationError::AssignerForbidden(_))
+        ));
+    }
+
+    #[test]
+    fn group_authorization_epoch_advance_is_transactional_sql() {
+        assert!(AUTHZ_EPOCH_ADVANCE_SQL.contains("epoch = epoch + 1"));
+        assert!(AUTHZ_EPOCH_ADVANCE_SQL.contains("WHERE id = 1"));
+    }
+
+    #[test]
+    fn only_explicit_disabled_status_revokes_role_bindings() {
+        assert!(role_patch_disables_role(&[(
+            "status".to_owned(),
+            PatchValue::Text("disabled".to_owned()),
+        )]));
+        assert!(!role_patch_disables_role(&[(
+            "status".to_owned(),
+            PatchValue::Text("active".to_owned()),
+        )]));
+        assert!(!role_patch_disables_role(&[(
+            "name".to_owned(),
+            PatchValue::Text("disabled".to_owned()),
+        )]));
+    }
 
     #[test]
     fn role_permission_mutations_require_an_active_custom_role() {
@@ -3062,6 +3297,7 @@ mod tests {
     #[test]
     fn tenant_role_binding_scope_requires_a_tenant_context() {
         assert!(validate_tenant_role_binding_scope(None, "0").is_ok());
+        assert!(validate_tenant_role_binding_scope(Some("0"), "0").is_ok());
         for (organization_id, scope_id) in [(Some("iamorg-1"), "0"), (None, "iamorg-1")] {
             let error = validate_tenant_role_binding_scope(organization_id, scope_id)
                 .expect_err("tenant scope must not be organization-scoped");
@@ -3095,12 +3331,108 @@ mod tests {
     }
 
     #[test]
+    fn role_binding_data_scope_cannot_widen_any_binding_scope() {
+        let scopes = [
+            "scope",
+            "self",
+            "department",
+            "department_and_children",
+            "organization",
+            "tenant",
+        ];
+        let allowed = |binding: &str, data: &str| {
+            let binding_rank = match binding {
+                "tenant" => 4,
+                "organization" => 3,
+                "department" => 2,
+                _ => unreachable!(),
+            };
+            let data_rank = match data {
+                "scope" => binding_rank,
+                "self" => 0,
+                "department" => 1,
+                "department_and_children" => 2,
+                "organization" => 3,
+                "tenant" => 4,
+                _ => unreachable!(),
+            };
+            data_rank <= binding_rank
+        };
+        for binding in ["tenant", "organization", "department"] {
+            for data in scopes {
+                assert_eq!(
+                    validate_role_binding_data_scope(binding, data).is_ok(),
+                    allowed(binding, data),
+                    "{binding} binding with {data} data scope"
+                );
+            }
+        }
+        for invalid in [("department", "unknown"), ("unknown", "scope")] {
+            assert!(validate_role_binding_data_scope(invalid.0, invalid.1).is_err());
+        }
+    }
+
+    #[test]
+    fn role_binding_update_applies_the_same_data_scope_width_rule() {
+        let current = RoleBindingRecord {
+            id: "binding-1".to_owned(),
+            tenant_id: "tenant-1".to_owned(),
+            organization_id: "org-1".to_owned(),
+            role_id: "role-1".to_owned(),
+            role_code: "custom".to_owned(),
+            principal_kind: "user".to_owned(),
+            principal_id: "user-1".to_owned(),
+            scope_kind: "department".to_owned(),
+            scope_id: "dept-1".to_owned(),
+            effect: "allow".to_owned(),
+            status: "active".to_owned(),
+            data_scope_kind: "department".to_owned(),
+            effective_from: None,
+            effective_to: None,
+        };
+        for data in [
+            "self",
+            "department",
+            "department_and_children",
+            "scope",
+        ] {
+            let patch = RoleBindingPatch {
+                data_scope_kind: Some(PatchValue::Text(data.to_owned())),
+                ..RoleBindingPatch::default()
+            };
+            assert!(apply_role_binding_patch(&current, &patch).is_ok());
+        }
+        for data in ["organization", "tenant"] {
+            let patch = RoleBindingPatch {
+                data_scope_kind: Some(PatchValue::Text(data.to_owned())),
+                ..RoleBindingPatch::default()
+            };
+            assert!(matches!(
+                apply_role_binding_patch(&current, &patch),
+                Err(error) if matches!(error.kind, RoleBindingErrorKind::InvalidDataScope)
+            ));
+        }
+    }
+
+    #[test]
     fn role_binding_visibility_scopes_organization_and_department_targets() {
         let sql = role_binding_visibility_sql();
         assert!(sql.contains("b.scope_kind = 'tenant'"));
         assert!(sql.contains("b.scope_kind = 'organization' AND b.scope_id = $2"));
         assert!(sql.contains("d.tenant_id = b.tenant_id"));
         assert!(sql.contains("d.organization_id = $2"));
+    }
+
+    #[test]
+    fn role_binding_mutation_scope_is_narrower_than_list_visibility() {
+        let read = role_binding_visibility_sql();
+        let write = role_binding_mutation_scope_sql();
+        assert!(read.contains("($2::text IS NOT NULL AND (b.scope_kind = 'tenant'"));
+        assert!(!write.contains("b.scope_kind = 'tenant' OR"));
+        assert!(write.contains("b.organization_id = $2"));
+        assert!(write.contains("b.scope_kind = 'organization' AND b.scope_id = $2"));
+        assert!(write.contains("d.organization_id = $2"));
+        assert!(write.contains("$2::text IS NULL AND b.scope_kind = 'tenant'"));
     }
 
     #[test]

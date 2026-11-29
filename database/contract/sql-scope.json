@@ -392,6 +392,15 @@
       "reason": "RBAC principal bindings and seat organization resolution aggregate the active memberships of one tenant user."
     },
     {
+      "file": "crates/sdkwork-iam-web-adapter/src/active_enterprise_seat.rs",
+      "table": "iam_application_enterprise_order",
+      "verbs": [
+        "SELECT"
+      ],
+      "contains": "o.enterprise_tenant_id = $1",
+      "reason": "enterprise plane: the read-only seat lookup addresses the order by enterprise_tenant_id (the grantee); tenant_id on this table is the publisher, so binding it would select the wrong side of the contract"
+    },
+    {
       "file": "crates/sdkwork-iam-web-adapter/src/application_enterprise_seat_admin.rs",
       "table": "iam_department_assignment",
       "verbs": [

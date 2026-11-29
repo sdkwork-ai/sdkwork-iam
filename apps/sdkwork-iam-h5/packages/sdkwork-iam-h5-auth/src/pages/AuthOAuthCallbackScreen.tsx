@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useSdkworkIamH5AuthMessages } from "../i18n";
 import type {
+  IamLoginContextSelectionChallenge,
+} from "@sdkwork/iam-contracts";
+
+import type {
   SdkworkIamH5AuthOAuthCallbackScreenProps,
+  SdkworkIamH5AuthSession,
+  SdkworkIamH5OAuthContactChallenge,
   SdkworkIamH5OAuthFlowMode,
 } from "../types/auth-h5-types";
 import { IAM_H5_AUTH_ROUTES } from "../types/auth-h5-types";
@@ -16,6 +22,8 @@ import {
   readScanLoginProviderFromOAuthState,
   readScanLoginSessionKeyFromOAuthState,
 } from "../services/auth-h5-controller";
+import { SdkworkIamH5AuthOAuthContactBindingScreen } from "./AuthOAuthContactBindingScreen";
+import { SdkworkIamH5AuthLoginContextSelectionScreen } from "./AuthLoginContextSelectionScreen";
 
 /**
  * WeChat web-authorization callback screen.
@@ -44,6 +52,12 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
   const [error, setError] = useState<string | undefined>();
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [completedScan, setCompletedScan] = useState(false);
+  const [contactChallenge, setContactChallenge] = useState<
+    SdkworkIamH5OAuthContactChallenge | undefined
+  >();
+  const [contextChallenge, setContextChallenge] = useState<
+    IamLoginContextSelectionChallenge | undefined
+  >();
 
   const flowContext = useMemo(() => readOAuthFlowContext(), []);
   const flowMode: SdkworkIamH5OAuthFlowMode | undefined = flowContext?.mode;
@@ -83,6 +97,38 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
     setStatus("error");
   }, []);
 
+  const finishSession = useCallback(async (session: SdkworkIamH5AuthSession) => {
+    // The scan-login session key and poll secret come from the provider mode
+    // `p:<provider>:<key>:<secret>` state, or from the H5 login page context
+    // (sessionStorage) for the URL-mode WeChat flow.
+    const scanContext = controller.resolveScanLoginContext();
+    const sessionKey =
+      readScanLoginSessionKeyFromOAuthState(oauthParams?.state) || scanContext?.sessionKey;
+    if (sessionKey) {
+      const pollSecret =
+        readScanLoginPollSecretFromOAuthState(oauthParams?.state) || scanContext?.pollSecret;
+      if (pollSecret) {
+        await controller.completeScanLogin({ pollSecret, sessionKey });
+        clearScanLoginUrlContext();
+        clearOAuthFlowContext();
+        clearWechatAutoAuthorizationBlock();
+        completedRef.current = true;
+        setCompletedScan(true);
+        onScanLoginCompleted?.();
+        return;
+      }
+      failExchange(
+        "Scan login poll secret is missing; please re-scan from the desktop login page",
+      );
+      return;
+    }
+    clearOAuthFlowContext();
+    clearWechatAutoAuthorizationBlock();
+    completedRef.current = true;
+    onAuthenticated?.(session);
+    setStatus("ready");
+  }, [controller, failExchange, oauthParams, onAuthenticated, onScanLoginCompleted]);
+
   const exchangeAndFinish = useCallback(async () => {
     if (typeof window === "undefined" || !oauthParams || exchangeAttemptedRef.current) {
       return;
@@ -99,48 +145,29 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
     const redirectUri = `${window.location.origin}${resolvedOAuthCallbackPath}`;
     try {
       const provider = readScanLoginProviderFromOAuthState(oauthParams.state) || "wechat";
-      const session = await controller.loginWithOAuth({
+      const result = await controller.loginWithOAuth({
         code: oauthParams.code,
         provider,
         redirectUri,
         state: oauthParams.state || "",
       });
-      // The scan-login session key and poll secret come from the provider
-      // mode `p:<provider>:<key>:<secret>` state, or from the H5 login page
-      // context (sessionStorage) for the URL-mode WeChat flow.
-      const scanContext = controller.resolveScanLoginContext();
-      const sessionKey =
-        readScanLoginSessionKeyFromOAuthState(oauthParams.state) || scanContext?.sessionKey;
-      if (sessionKey) {
-        const pollSecret =
-          readScanLoginPollSecretFromOAuthState(oauthParams.state) || scanContext?.pollSecret;
-        if (pollSecret) {
-          await controller.completeScanLogin({
-            pollSecret,
-            sessionKey,
-          });
-          clearScanLoginUrlContext();
-          clearOAuthFlowContext();
-          clearWechatAutoAuthorizationBlock();
-          completedRef.current = true;
-          setCompletedScan(true);
-          onScanLoginCompleted?.();
-          return;
-        }
-        failExchange(
-          "Scan login poll secret is missing; please re-scan from the desktop login page",
-        );
+      if (result.kind === "oauthContactBindingRequired") {
+        // No session exists yet; the ownership-proof screen completes the
+        // exchange without a second authorization round trip.
+        setContactChallenge(result.challenge);
+        setStatus("ready");
         return;
       }
-      clearOAuthFlowContext();
-      clearWechatAutoAuthorizationBlock();
-      completedRef.current = true;
-      onAuthenticated?.(session);
-      setStatus("ready");
+      if (result.kind === "loginContextSelectionRequired") {
+        setContextChallenge(result.challenge);
+        setStatus("ready");
+        return;
+      }
+      await finishSession(result.session);
     } catch (loginError) {
       failExchange(loginError instanceof Error ? loginError.message : "OAuth login failed");
     }
-  }, [controller, failExchange, oauthParams, onAuthenticated, onScanLoginCompleted, resolvedOAuthCallbackPath]);
+  }, [controller, failExchange, finishSession, oauthParams, resolvedOAuthCallbackPath]);
 
   useEffect(() => {
     void exchangeAndFinish();
@@ -182,7 +209,48 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
     if (typeof window !== "undefined") {
       window.location.assign(`${window.location.origin}${IAM_H5_AUTH_ROUTES.loginPath}`);
     }
-  }, []);  if (completedScan) {
+  }, []);
+
+  if (contactChallenge) {
+    return (
+      <SdkworkIamH5AuthOAuthContactBindingScreen
+        challenge={contactChallenge}
+        controller={controller}
+        onBack={backToLogin}
+        onResolved={(result) => {
+          if (result.kind === "session") {
+            setContactChallenge(undefined);
+            void finishSession(result.session);
+            return;
+          }
+          if (result.kind === "loginContextSelectionRequired") {
+            setContactChallenge(undefined);
+            setContextChallenge(result.challenge);
+          }
+        }}
+      />
+    );
+  }
+
+  if (contextChallenge) {
+    return (
+      <SdkworkIamH5AuthLoginContextSelectionScreen
+        challenge={contextChallenge}
+        controller={controller}
+        errorMessage={error}
+        onAuthenticated={(session) => {
+          setContextChallenge(undefined);
+          void finishSession(session);
+        }}
+        onCancel={() => {
+          setContextChallenge(undefined);
+          backToLogin();
+        }}
+      />
+    );
+  }
+
+  if (completedScan) {
     return (
       <section className="mx-auto flex w-full max-w-md flex-col items-center gap-4 p-4 text-center">
         <h1 className="text-lg font-semibold">Login successful</h1>

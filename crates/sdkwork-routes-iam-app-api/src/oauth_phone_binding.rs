@@ -33,11 +33,13 @@ use crate::{
 use sdkwork_iam_web_adapter::{
     messaging_verification_enabled, verify_and_consume_messaging_challenge,
     AccountBindingPolicyDocument, LocalOAuthProviderProfile, MessagingVerificationRequest,
-    MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
+    OauthAssociationChannel,
 };
 
 /// Wire challenge type returned while a phone-binding step is outstanding.
 pub(crate) const OAUTH_PHONE_BINDING_CHALLENGE_TYPE: &str = "OAUTH_PHONE_BINDING_REQUIRED";
+/// Wire challenge type returned while an email-binding step is outstanding.
+pub(crate) const OAUTH_EMAIL_BINDING_CHALLENGE_TYPE: &str = "OAUTH_EMAIL_BINDING_REQUIRED";
 
 /// The persisted pending association.
 #[derive(Clone)]
@@ -54,13 +56,18 @@ pub(crate) struct PendingOAuthPhoneBinding {
     /// `missing_phone` or `existing_account`; echoed to the client so the
     /// binding screen can explain why the extra step appeared.
     pub reason: String,
+    /// Channel whose ownership must be proven.
+    pub channel: OauthAssociationChannel,
     pub masked_phone: Option<String>,
+    pub masked_email: Option<String>,
     pub expire_time_millis: u128,
     /// Development-only verification code staged by the code-request call.
     pub dev_code: Option<String>,
     /// Phone the code-request call sent the code to. Completion must bind the
     /// same number, so a code minted for one number cannot claim another.
     pub requested_phone: Option<String>,
+    /// Email the code-request call sent the code to.
+    pub requested_email: Option<String>,
 }
 
 impl PendingOAuthPhoneBinding {
@@ -70,7 +77,9 @@ impl PendingOAuthPhoneBinding {
         profile: &LocalOAuthProviderProfile,
         integration_id: &str,
         reason: &str,
+        channel: OauthAssociationChannel,
         masked_phone: Option<String>,
+        masked_email: Option<String>,
         ttl_millis: u128,
         device_id: Option<&str>,
     ) -> Self {
@@ -85,21 +94,27 @@ impl PendingOAuthPhoneBinding {
             integration_id: integration_id.to_owned(),
             profile: profile.clone(),
             reason: reason.to_owned(),
+            channel,
             masked_phone,
+            masked_email,
             expire_time_millis: current_millis() + ttl_millis,
             dev_code: None,
             requested_phone: None,
+            requested_email: None,
         }
     }
 
     fn to_payload(&self) -> Value {
         json!({
+            "channel": self.channel.as_str(),
             "expireTimeMs": self.expire_time_millis as u64,
             "integrationId": self.integration_id,
+            "maskedEmail": self.masked_email,
             "maskedPhone": self.masked_phone,
             "profile": self.profile,
             "provider": self.provider,
             "reason": self.reason,
+            "requestedEmail": self.requested_email,
             "requestedPhone": self.requested_phone,
             "runtimeAppId": self.runtime_app_id,
             "tenantId": self.tenant_id,
@@ -131,8 +146,21 @@ impl PendingOAuthPhoneBinding {
                 .and_then(Value::as_str)
                 .unwrap_or("missing_phone")
                 .to_string(),
+            channel: payload
+                .get("channel")
+                .and_then(Value::as_str)
+                .and_then(|value| match value {
+                    "email" => Some(OauthAssociationChannel::Email),
+                    "phone" => Some(OauthAssociationChannel::Phone),
+                    _ => None,
+                })
+                .unwrap_or(OauthAssociationChannel::Phone),
             masked_phone: payload
                 .get("maskedPhone")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            masked_email: payload
+                .get("maskedEmail")
                 .and_then(Value::as_str)
                 .map(str::to_string),
             expire_time_millis,
@@ -142,6 +170,10 @@ impl PendingOAuthPhoneBinding {
                 .map(str::to_string),
             requested_phone: payload
                 .get("requestedPhone")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            requested_email: payload
+                .get("requestedEmail")
                 .and_then(Value::as_str)
                 .map(str::to_string),
         })
@@ -155,6 +187,8 @@ pub(crate) enum OAuthPhoneBindingError {
     TicketInvalid,
     /// The submitted phone number is not a usable phone.
     PhoneInvalid(String),
+    /// The submitted email address is not a usable email.
+    EmailInvalid(String),
     /// The submitted verification code is wrong, expired, or replayed.
     CodeInvalid,
     /// No verification-code store is configured on this deployment.
@@ -189,39 +223,62 @@ pub(crate) async fn issue_ticket(
 
 /// Returns the challenge body emitted instead of a session.
 pub(crate) fn challenge_json(token: &str, binding: &PendingOAuthPhoneBinding) -> Value {
+    let challenge_type = match binding.channel {
+        OauthAssociationChannel::Phone => OAUTH_PHONE_BINDING_CHALLENGE_TYPE,
+        OauthAssociationChannel::Email => OAUTH_EMAIL_BINDING_CHALLENGE_TYPE,
+    };
     json!({
         "accessToken": Value::Null,
         "authToken": Value::Null,
         "refreshToken": Value::Null,
-        "challengeType": OAUTH_PHONE_BINDING_CHALLENGE_TYPE,
+        "challengeType": challenge_type,
+        "channel": binding.channel.as_str(),
         "continuationToken": token,
         "expiresAt": binding.expire_time_millis as u64,
+        "contactAssociation": {
+            "reason": binding.reason,
+            "channel": binding.channel.as_str(),
+            "maskedPhone": binding.masked_phone,
+            "maskedEmail": binding.masked_email,
+            "provider": binding.provider,
+            "verificationCodeScene": binding.channel.verification_scene(),
+        },
+        // Compatibility for clients built before the channel-general field.
         "phoneAssociation": {
             "reason": binding.reason,
             "maskedPhone": binding.masked_phone,
             "provider": binding.provider,
-            "verificationCodeScene": MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
+            "verificationCodeScene": binding.channel.verification_scene(),
         }
     })
 }
 
-/// Requests the ownership-proof code for the phone the client wants to bind.
+/// Requests the ownership-proof code for the contact the client wants to bind.
 ///
-/// Returns the development code when the deployment runs the local fixed-code
-/// mode, mirroring `auth/verification_code_requests`.
+/// `target` is a phone number or an email address, interpreted according to
+/// `channel`. Returns the development code when the deployment runs the local
+/// fixed-code mode, mirroring `auth/verification_code_requests`.
 pub(crate) async fn request_code(
     pg: &PgPool,
     config: &LocalIamConfig,
     expected_tenant_id: &str,
     token: &str,
-    phone: &str,
+    target: &str,
+    channel: OauthAssociationChannel,
 ) -> Result<Option<String>, OAuthPhoneBindingError> {
-    let phone = normalize_contact_target(ContactBindingKind::Phone, phone)
-        .map_err(OAuthPhoneBindingError::PhoneInvalid)?;
+    let normalized = normalize_contact_target(contact_kind(channel), target).map_err(|error| {
+        match channel {
+            OauthAssociationChannel::Phone => OAuthPhoneBindingError::PhoneInvalid(error),
+            OauthAssociationChannel::Email => OAuthPhoneBindingError::EmailInvalid(error),
+        }
+    })?;
     let Some(mut binding) = load_ticket(pg, token).await? else {
         return Err(OAuthPhoneBindingError::TicketInvalid);
     };
     if !ticket_belongs_to_tenant(&binding, expected_tenant_id) {
+        return Err(OAuthPhoneBindingError::TicketInvalid);
+    }
+    if binding.channel != channel {
         return Err(OAuthPhoneBindingError::TicketInvalid);
     }
 
@@ -239,9 +296,18 @@ pub(crate) async fn request_code(
         dev_code = Some(code);
     }
 
-    // Record the target phone on the ticket so the completion call cannot be
-    // steered onto a different number than the one the code was sent to.
-    binding.requested_phone = Some(phone);
+    // Record the target on the ticket so the completion call cannot be steered
+    // onto a different number/address than the one the code was sent to.
+    match channel {
+        OauthAssociationChannel::Phone => {
+            binding.requested_phone = Some(normalized);
+            binding.requested_email = None;
+        }
+        OauthAssociationChannel::Email => {
+            binding.requested_email = Some(normalized);
+            binding.requested_phone = None;
+        }
+    }
     crate::ephemeral::upsert_oauth_phone_binding(
         pg,
         LOCAL_BINDING_SCOPE,
@@ -253,6 +319,13 @@ pub(crate) async fn request_code(
     .map_err(OAuthPhoneBindingError::Storage)?;
 
     Ok(dev_code)
+}
+
+fn contact_kind(channel: OauthAssociationChannel) -> ContactBindingKind {
+    match channel {
+        OauthAssociationChannel::Phone => ContactBindingKind::Phone,
+        OauthAssociationChannel::Email => ContactBindingKind::Email,
+    }
 }
 
 /// A completed phone-binding association.
@@ -271,11 +344,16 @@ pub(crate) async fn complete(
     policy: &AccountBindingPolicyDocument,
     expected_tenant_id: &str,
     token: &str,
-    phone: &str,
+    target: &str,
+    channel: OauthAssociationChannel,
     code: &str,
 ) -> Result<CompletedOAuthPhoneBinding, OAuthPhoneBindingError> {
-    let phone = normalize_contact_target(ContactBindingKind::Phone, phone)
-        .map_err(OAuthPhoneBindingError::PhoneInvalid)?;
+    let normalized = normalize_contact_target(contact_kind(channel), target).map_err(|error| {
+        match channel {
+            OauthAssociationChannel::Phone => OAuthPhoneBindingError::PhoneInvalid(error),
+            OauthAssociationChannel::Email => OAuthPhoneBindingError::EmailInvalid(error),
+        }
+    })?;
     let code = code.trim();
     if code.is_empty() {
         return Err(OAuthPhoneBindingError::CodeInvalid);
@@ -289,12 +367,19 @@ pub(crate) async fn complete(
     if !ticket_belongs_to_tenant(&binding, expected_tenant_id) {
         return Err(OAuthPhoneBindingError::TicketInvalid);
     }
+    if binding.channel != channel {
+        return Err(OAuthPhoneBindingError::TicketInvalid);
+    }
 
-    verify_binding_code(pg, config, &binding, &phone, code).await?;
+    verify_binding_code(pg, config, &binding, &normalized, channel, code).await?;
 
-    // A code minted for one number must not be replayed to claim another.
-    if let Some(requested) = binding.requested_phone.as_deref() {
-        if requested != phone {
+    // A code minted for one contact must not be replayed to claim another.
+    let requested = match channel {
+        OauthAssociationChannel::Phone => binding.requested_phone.as_deref(),
+        OauthAssociationChannel::Email => binding.requested_email.as_deref(),
+    };
+    if let Some(requested) = requested {
+        if requested != normalized {
             return Err(OAuthPhoneBindingError::CodeInvalid);
         }
     }
@@ -324,7 +409,10 @@ pub(crate) async fn complete(
                 &user,
                 &binding.profile,
                 &binding.integration_id,
-                "phone_binding",
+                match channel {
+                    OauthAssociationChannel::Phone => "phone_binding",
+                    OauthAssociationChannel::Email => "email_binding",
+                },
             )
             .await
             .map_err(OAuthPhoneBindingError::Resolution)?;
@@ -333,36 +421,64 @@ pub(crate) async fn complete(
     }
 
     let mut proven_profile = binding.profile.clone();
-    proven_profile.phone = Some(phone.clone());
-    proven_profile.phone_verified = true;
+    let (owner_status, existing_user_id, link_source) = match channel {
+        OauthAssociationChannel::Phone => {
+            proven_profile.phone = Some(normalized.clone());
+            proven_profile.phone_verified = true;
+            (
+                crate::oauth_login::phone_owner_status(pg, &binding.tenant_id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?,
+                find_user_id_by_phone(pg, &binding.tenant_id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?,
+                "phone_association",
+            )
+        }
+        OauthAssociationChannel::Email => {
+            proven_profile.email = Some(normalized.clone());
+            (
+                crate::oauth_login::email_owner_status(pg, &binding.tenant_id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?,
+                crate::oauth_login::find_user_id_by_email(pg, &binding.tenant_id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?,
+                "email_association",
+            )
+        }
+    };
 
-    // A phone owned by a disabled or suspended account must not be reused: the
-    // unique phone index would fight the insert, and creating a second account
-    // would resurrect an identity the operator took out of service.
-    if let Some(status) = crate::oauth_login::phone_owner_status(pg, &binding.tenant_id, &phone)
-        .await
-        .map_err(OAuthPhoneBindingError::Resolution)?
-    {
+    // A contact owned by a disabled or suspended account must not be reused: the
+    // unique index would fight the insert, and creating a second account would
+    // resurrect an identity the operator took out of service.
+    if let Some(status) = owner_status {
         if status != "active" {
             return Err(OAuthPhoneBindingError::AccountUnavailable);
         }
     }
 
-    if let Some(user_id) = find_user_id_by_phone(pg, &binding.tenant_id, &phone)
-        .await
-        .map_err(OAuthPhoneBindingError::Resolution)?
-    {
+    if let Some(user_id) = existing_user_id {
         let user = crate::contacts::load_user_by_id(pg, &binding.tenant_id, &user_id)
             .await
             .map_err(OAuthPhoneBindingError::Resolution)?
             .ok_or_else(|| {
                 OAuthPhoneBindingError::Resolution(
-                    "phone association target account is unavailable".to_string(),
+                    "contact association target account is unavailable".to_string(),
                 )
             })?;
-        crate::contacts::mark_phone_verified(pg, &binding.tenant_id, &user.id, &phone)
-            .await
-            .map_err(OAuthPhoneBindingError::Resolution)?;
+        match channel {
+            OauthAssociationChannel::Phone => {
+                crate::contacts::mark_phone_verified(pg, &binding.tenant_id, &user.id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?;
+            }
+            OauthAssociationChannel::Email => {
+                crate::contacts::mark_email_verified(pg, &binding.tenant_id, &user.id, &normalized)
+                    .await
+                    .map_err(OAuthPhoneBindingError::Resolution)?;
+            }
+        }
         link_oauth_identity(pg, &user, &proven_profile)
             .await
             .map_err(OAuthPhoneBindingError::Resolution)?;
@@ -371,7 +487,7 @@ pub(crate) async fn complete(
             &user,
             &proven_profile,
             &binding.integration_id,
-            "phone_association",
+            link_source,
         )
         .await
         .map_err(OAuthPhoneBindingError::Resolution)?;
@@ -398,7 +514,7 @@ pub(crate) async fn complete(
         &user,
         &proven_profile,
         &binding.integration_id,
-        "phone_binding",
+        link_source,
     )
     .await
     .map_err(OAuthPhoneBindingError::Resolution)?;
@@ -428,7 +544,8 @@ async fn verify_binding_code(
     pg: &PgPool,
     config: &LocalIamConfig,
     binding: &PendingOAuthPhoneBinding,
-    phone: &str,
+    target: &str,
+    channel: OauthAssociationChannel,
     code: &str,
 ) -> Result<(), OAuthPhoneBindingError> {
     if messaging_verification_enabled() {
@@ -437,9 +554,12 @@ async fn verify_binding_code(
             &MessagingVerificationRequest {
                 tenant_id: &binding.tenant_id,
                 organization_id: "0",
-                scene_code: MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
-                channel: "sms",
-                target: phone,
+                scene_code: channel.verification_scene(),
+                channel: match channel {
+                    OauthAssociationChannel::Phone => "sms",
+                    OauthAssociationChannel::Email => "email",
+                },
+                target,
                 code,
             },
         )
@@ -560,6 +680,8 @@ mod tests {
             &profile(),
             "integration-1",
             "missing_phone",
+            OauthAssociationChannel::Phone,
+            None,
             None,
             60_000,
             Some("web.pc-1"),
@@ -586,7 +708,9 @@ mod tests {
             &profile(),
             "integration-1",
             "existing_account",
+            OauthAssociationChannel::Phone,
             Some("138****8000".to_string()),
+            None,
             60_000,
             None,
         );
@@ -607,6 +731,41 @@ mod tests {
             body["phoneAssociation"]["reason"],
             json!("existing_account")
         );
+    }
+
+    #[test]
+    fn an_email_challenge_uses_the_email_contract_and_never_carries_a_session() {
+        let binding = PendingOAuthPhoneBinding::new(
+            "1001",
+            "app-1",
+            &profile(),
+            "integration-1",
+            "missing_phone",
+            OauthAssociationChannel::Email,
+            None,
+            Some("us***@example.com".to_string()),
+            60_000,
+            None,
+        );
+        let body = challenge_json("ticket-email", &binding);
+        assert_eq!(
+            body["challengeType"],
+            json!(OAUTH_EMAIL_BINDING_CHALLENGE_TYPE)
+        );
+        assert_eq!(body["channel"], json!("email"));
+        assert_eq!(
+            body["contactAssociation"]["maskedEmail"],
+            json!("us***@example.com")
+        );
+        assert_eq!(
+            body["contactAssociation"]["verificationCodeScene"],
+            json!("OAUTH_EMAIL_BINDING")
+        );
+        assert!(body["accessToken"].is_null());
+        let decoded = PendingOAuthPhoneBinding::from_payload(&binding.to_payload())
+            .expect("email payload round trip");
+        assert_eq!(decoded.channel, OauthAssociationChannel::Email);
+        assert_eq!(decoded.masked_email.as_deref(), Some("us***@example.com"));
     }
 
     #[test]

@@ -11537,29 +11537,44 @@
         "additionalProperties": false,
         "required": [
           "continuationToken",
-          "phone",
           "verificationCode"
         ],
-        "description": "Completes a pending OAuth account association after the person proved ownership of the phone. Answered with the standard session payload, or with the `LOGIN_CONTEXT_SELECTION` challenge for an account that belongs to several organizations.",
+        "description": "Completes a pending OAuth account association after the person proved ownership of the contact the application's policy configured (phone or email). Answered with the standard session payload, or with the `LOGIN_CONTEXT_SELECTION` challenge for an account that belongs to several organizations. The endpoint name retains `phone_binding_sessions` for wire compatibility; `channel` selects the configured contact channel.",
         "properties": {
           "continuationToken": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "One-time `continuationToken` returned by the `OAUTH_PHONE_BINDING_REQUIRED` challenge of an OAuth, mini-program, or official-account session exchange."
+            "description": "One-time `continuationToken` returned by the `OAUTH_PHONE_BINDING_REQUIRED` or `OAUTH_EMAIL_BINDING_REQUIRED` challenge of an OAuth, mini-program, or official-account session exchange."
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "default": "phone",
+            "description": "Contact channel whose ownership was proven. Must match the channel configured on the application binding; omitted means `phone` for compatibility."
           },
           "phone": {
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "Phone number that owns the target IAM account. When no account owns it yet, a new account is registered for the OAuth identity if the tenant allows OAuth auto-registration."
+            "description": "Phone number that owns the target IAM account. Required when `channel` is `phone`. When no account owns it yet, a new account is registered for the OAuth identity if the application allows OAuth auto-registration."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Email address that owns the target IAM account. Required when `channel` is `email`."
           },
           "verificationCode": {
             "type": "string",
             "minLength": 4,
             "maxLength": 12,
             "writeOnly": true,
-            "description": "One-time SMS verification code requested for this phone."
+            "description": "One-time verification code requested for this phone or email."
           },
           "surfaceCode": {
             "type": "string",
@@ -11580,22 +11595,37 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "continuationToken",
-          "phone"
+          "continuationToken"
         ],
-        "description": "Requests the ownership-proof SMS code for a pending OAuth account association. Unlike `auth/verification_code_requests` the caller is not yet authenticated; the pending-binding ticket is the authorization.",
+        "description": "Requests the ownership-proof verification code for a pending OAuth account association. Unlike `auth/verification_code_requests` the caller is not yet authenticated; the pending-binding ticket is the authorization. `channel` selects the configured contact channel; the endpoint name retains `phone_binding_sessions` for wire compatibility.",
         "properties": {
           "continuationToken": {
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "One-time `continuationToken` returned by the `OAUTH_PHONE_BINDING_REQUIRED` challenge."
+            "description": "One-time `continuationToken` returned by the `OAUTH_PHONE_BINDING_REQUIRED` or `OAUTH_EMAIL_BINDING_REQUIRED` challenge."
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "email"
+            ],
+            "default": "phone",
+            "description": "Contact channel to prove ownership of. Omitted means `phone` for compatibility."
           },
           "phone": {
             "type": "string",
             "minLength": 6,
             "maxLength": 32,
-            "description": "Phone number to prove ownership of."
+            "description": "Phone number to prove ownership of. Required when `channel` is `phone`."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Email address to prove ownership of. Required when `channel` is `email`."
           }
         }
       },

@@ -51,9 +51,11 @@ test("IAM database contract check runs framework validation and table alignment"
     pathToFileURL(path.join(iamRoot, "scripts/run-database-contract-check.mjs")).href
   );
   const plan = module.createDatabaseContractCheckPlan({ cwd: iamRoot });
-  assert.equal(plan.length, 2);
+  assert.equal(plan.length, 4);
   assert.match(plan[0].args.join(" "), /check-database-framework-standard\.mjs/u);
   assert.match(plan[1].args[0], /iam-database-contract-alignment\.test\.mjs/u);
+  assert.match(plan[2].args.join(" "), /check-sql-tenant-scope\.mjs/u);
+  assert.match(plan[3].args[0], /sql-scope\.contract\.test\.mjs/u);
 });
 
 test("IAM database host integrates sdkwork-database lifecycle orchestrator", () => {
@@ -456,7 +458,7 @@ test("IAM component spec declares DATABASE_FRAMEWORK_SPEC and database verificat
  * index declarations. Restore it only with a deliberate review, not by copying
  * the old bytes back.
  *
- * The ordered block list is pinned on purpose. Ten blocks are dangling (their
+ * The ordered block list is pinned on purpose. Eight blocks are dangling (their
  * source migrations were deleted while the folded blocks stayed), which
  * `tools/fold-migration-into-baseline.mjs` reports as `[missing-source]` and
  * calls a lifecycle defect to repair. Repairing it is a reviewed change that
@@ -477,12 +479,24 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0017_iam_provider_account_scopes.up.sql",
   "migrations/postgres/0018_iam_provider_account_organization_scope_and_identity_kind.up.sql",
   "migrations/postgres/0024_iam_user_official_account.up.sql",
+  "migrations/postgres/0030_iam_authz_epoch.up.sql",
+  "migrations/postgres/0026_iam_tenant_application_oauth_client_id_unique.up.sql",
   "migrations/postgres/0031_iam_user_official_account_domains.up.sql",
   "migrations/postgres/0032_iam_role_catalog_localization.up.sql",
   "migrations/postgres/0033_official_account_unification.up.sql",
   "migrations/postgres/0034_drop_iam_user_official_account.up.sql",
   "migrations/postgres/0035_official_account_orphan_client_cleanup.up.sql",
   "migrations/postgres/0036_iam_oauth_resource_account_access_mode_canonical.up.sql",
+  "migrations/postgres/0039_application_installation_environment_and_credential.up.sql",
+  "migrations/postgres/0040_installation_deploy_link_and_provisioning_state.up.sql",
+  "migrations/postgres/0041_retire_tenant_application_template_columns.up.sql",
+  "migrations/postgres/0042_drop_application_template_tables.up.sql",
+  "migrations/postgres/0043_rename_tenant_application_to_application_installation.up.sql",
+  "migrations/postgres/0044_application_installation_ownership_scope.up.sql",
+  "migrations/postgres/0045_application_factory_safety_guards.up.sql",
+  "migrations/postgres/0021_iam_user_persona.up.sql",
+  "migrations/postgres/0046_wechat_component_operator_platform.up.sql",
+  "migrations/postgres/0048_iam_login_follow_qr.up.sql",
   "migrations/postgres/0049_iam_department_ordering_and_member_scope.up.sql",
   "migrations/postgres/0050_iam_department_version.up.sql",
   "migrations/postgres/0051_iam_personnel_roster_indexes.up.sql",
@@ -491,6 +505,7 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0054_iam_application_enterprise_order.up.sql",
   "migrations/postgres/0055_iam_installation_credential_policy.up.sql",
   "migrations/postgres/0056_iam_enterprise_seat_management.up.sql",
+  "migrations/postgres/0059_iam_role_principal_integrity.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
@@ -535,7 +550,9 @@ test("enterprise seat migration is folded and reverses only without 0056 data", 
   const body = migration
     .slice(migration.indexOf("BEGIN;") + "BEGIN;".length, migration.lastIndexOf("COMMIT;"))
     .trim();
-  assert.equal(baseline.slice(baseline.indexOf(marker) + marker.length).trim(), body);
+  const foldedBody = foldedBlocks().find((block) => block.path === marker.slice("-- folded migration: ".length));
+  assert.ok(foldedBody, "0056 must have exactly one folded block");
+  assert.equal(foldedBody.body.trim(), body);
   assert.match(down, /^-- reversible: true$/mu);
   assert.match(down, /^-- rollback: down-migration/mu);
   assert.match(down, /RAISE EXCEPTION/u);
@@ -552,6 +569,30 @@ test("enterprise seat migration is folded and reverses only without 0056 data", 
   ]) {
     assert.match(migration, new RegExp(`CREATE TRIGGER ${trigger}`, "u"));
   }
+});
+
+test("role principal integrity is forward-folded without rewriting 0057", () => {
+  const migration = readText(
+    "database/migrations/postgres/0059_iam_role_principal_integrity.up.sql",
+  ).replace(/\r+\n/g, "\n");
+  const down = readText(
+    "database/migrations/postgres/0059_iam_role_principal_integrity.down.sql",
+  ).replace(/\r+\n/g, "\n");
+  const historical = readText(
+    "database/migrations/postgres/0057_iam_role_relation_integrity.up.sql",
+  ).replace(/\r+\n/g, "\n");
+  const marker = "-- folded migration: migrations/postgres/0059_iam_role_principal_integrity.up.sql";
+  const foldedBody = foldedBlocks().find((block) => block.path === marker.slice("-- folded migration: ".length));
+  const body = migration
+    .slice(migration.indexOf("BEGIN;") + "BEGIN;".length, migration.lastIndexOf("COMMIT;"))
+    .trim();
+  assert.ok(foldedBody, "0059 must have exactly one folded block");
+  assert.equal(foldedBody.body.trim(), body);
+  assert.doesNotMatch(historical, /sdkwork_iam_role_binding_principal_reference_valid|fk_iam_role_exclusion_role/u);
+  assert.match(migration, /CREATE TRIGGER trg_iam_role_binding_principal_integrity/u);
+  assert.match(down, /DROP TRIGGER IF EXISTS trg_iam_role_binding_principal_integrity/u);
+  assert.match(down, /DROP CONSTRAINT IF EXISTS fk_iam_role_exclusion_role/u);
+  assert.match(down, /DROP CONSTRAINT IF EXISTS fk_iam_role_exclusion_excludes_role/u);
 });
 
 test("baseline carries no legacy application residue", () => {

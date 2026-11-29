@@ -1335,11 +1335,10 @@ async fn credential_entry_routes_reject_contaminating_headers() {
             "/app/v3/api/auth/sessions/organization_selection",
             r#"{"continuationToken":"continuation-token","organizationId":"org_configured"}"#,
         ),
-        (
-            Method::POST,
-            "/app/v3/api/oauth/sessions",
-            r#"{"provider":"github","code":"oauth-code","state":"oauth-state"}"#,
-        ),
+        // `/app/v3/api/oauth/sessions` deliberately accepts a signed-in
+        // browser's credential headers: the OAuth state authorizes the
+        // exchange, and the client uses the credential only to keep its
+        // current session when the provider account belongs to another user.
     ];
 
     let router = build_postgres_integration_router().await;

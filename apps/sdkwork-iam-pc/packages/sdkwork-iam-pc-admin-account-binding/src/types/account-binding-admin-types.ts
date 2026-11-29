@@ -24,11 +24,23 @@ export interface SdkworkIamOauthLoginPhoneAssociationPolicy {
   requirePhoneBinding: boolean;
 }
 
+/** Phone/email ownership-proof policy for inbound OAuth account association. */
+export interface SdkworkIamOauthLoginAccountAssociationPolicy {
+  enabled: boolean;
+  channel: "email" | "phone";
+  autoLinkVerifiedContact: boolean;
+  requireContactBinding: boolean;
+}
+
 export interface SdkworkIamOauthLoginPolicy {
   allowedProviders: readonly string[];
   autoRegistrationEnabled: boolean;
   enabled: boolean;
+  /** Tenant-level switch for WeChat official-account web authorization. */
+  wechatOfficialAccountEnabled: boolean;
+  /** @deprecated Compatibility mirror; new writes use `accountAssociation`. */
   phoneAssociation: SdkworkIamOauthLoginPhoneAssociationPolicy;
+  accountAssociation: SdkworkIamOauthLoginAccountAssociationPolicy;
 }
 
 export interface SdkworkIamOauthBindingPolicy {
@@ -82,10 +94,17 @@ export const DEFAULT_ACCOUNT_BINDING_POLICY: SdkworkIamAccountBindingPolicy = {
     allowedProviders: [],
     autoRegistrationEnabled: true,
     enabled: false,
+    wechatOfficialAccountEnabled: true,
     phoneAssociation: {
       enabled: false,
       autoLinkVerifiedPhone: true,
       requirePhoneBinding: false,
+    },
+    accountAssociation: {
+      enabled: false,
+      channel: "phone",
+      autoLinkVerifiedContact: true,
+      requireContactBinding: false,
     },
   },
   oauthBinding: {
