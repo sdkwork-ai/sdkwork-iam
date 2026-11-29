@@ -647,6 +647,7 @@ describe("SDKWork IAM service", () => {
         },
         organizationMemberships: {
           create: vi.fn().mockResolvedValue({ data: "organization-membership-created" }),
+          delete: vi.fn().mockResolvedValue({ data: "organization-membership-deleted" }),
           update: vi.fn().mockResolvedValue({ data: "organization-membership-updated" }),
         },
         departments: {
@@ -773,6 +774,7 @@ describe("SDKWork IAM service", () => {
     await expect(service.iam.organizations.tree.retrieve({ q: "Org" })).resolves.toEqual(["organization-tree"]);
     await expect(service.iam.organizations.update("o1", { name: "Updated Org" })).resolves.toBe("organization-updated");
     await expect(service.iam.organizationMemberships.create({ organizationId: "o1", userId: "u1" })).resolves.toBe("organization-membership-created");
+    await expect(service.iam.organizationMemberships.delete("m1")).resolves.toBe("organization-membership-deleted");
     await expect(service.iam.organizationMemberships.list({ organizationId: "o1" })).resolves.toEqual(["organization-membership"]);
     await expect(service.iam.organizationMemberships.update("m1", { status: "active" })).resolves.toBe("organization-membership-updated");
     await expect(service.iam.departments.create({ organizationId: "o1", name: "Product" })).resolves.toBe("department-created");
@@ -842,6 +844,7 @@ describe("SDKWork IAM service", () => {
     expect(backendClient.iam.organizations.retrieve).toHaveBeenCalledWith("o1");
     expect(backendClient.iam.organizations.update).toHaveBeenCalledWith("o1", { name: "Updated Org" });
     expect(backendClient.iam.organizationMemberships.create).toHaveBeenCalledWith({ organizationId: "o1", userId: "u1" });
+    expect(backendClient.iam.organizationMemberships.delete).toHaveBeenCalledWith("m1");
     expect(backendClient.iam.organizationMemberships.update).toHaveBeenCalledWith("m1", { status: "active" });
     expect(backendClient.iam.departments.create).toHaveBeenCalledWith({ organizationId: "o1", name: "Product" });
     expect(backendClient.iam.departments.delete).toHaveBeenCalledWith("d1");

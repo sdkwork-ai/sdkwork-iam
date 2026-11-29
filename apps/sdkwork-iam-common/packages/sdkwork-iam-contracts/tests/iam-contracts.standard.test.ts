@@ -143,6 +143,7 @@ describe("SDKWork IAM standard contracts", () => {
     expect(operationIds).toContain("organizations.tree.retrieve");
     expect(operationIds).toContain("organizationMemberships.list");
     expect(operationIds).toContain("organizationMemberships.create");
+    expect(operationIds).toContain("organizationMemberships.delete");
     expect(operationIds).toContain("organizationMemberships.update");
     expect(operationIds).not.toContain("organizations.members.create");
     expect(operationIds).not.toContain("organizations.members.delete");

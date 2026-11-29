@@ -126,6 +126,12 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "organizationMemberships.update",
     ),
     HttpRoute::dual_token(
+        HttpMethod::Delete,
+        "/backend/v3/api/iam/organization_memberships/{membershipId}",
+        "iam",
+        "organizationMemberships.delete",
+    ),
+    HttpRoute::dual_token(
         HttpMethod::Get,
         "/backend/v3/api/iam/organization_memberships/roster",
         "iam",

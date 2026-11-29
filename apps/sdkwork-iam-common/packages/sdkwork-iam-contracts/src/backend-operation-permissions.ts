@@ -227,7 +227,7 @@ function permissionCode(resource: IamResource, action: IamAction): string {
     case "organizations":
       return `iam.organizations.${action === "read" ? "read" : action}`;
     case "memberships":
-      return action === "deactivate" ? "iam.memberships.deactivate" : `iam.memberships.${action}`;
+      return action === "delete" || action === "deactivate" ? "iam.memberships.deactivate" : `iam.memberships.${action}`;
     case "departments":
       return `iam.departments.${action === "read" ? "read" : action}`;
     case "assignments":

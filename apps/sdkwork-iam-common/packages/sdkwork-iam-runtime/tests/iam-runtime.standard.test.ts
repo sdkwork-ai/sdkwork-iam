@@ -953,6 +953,7 @@ function createStandardBackendIamClient() {
     },
     organizationMemberships: {
       create: vi.fn(),
+      delete: vi.fn(),
       update: vi.fn(),
     },
     departments: {

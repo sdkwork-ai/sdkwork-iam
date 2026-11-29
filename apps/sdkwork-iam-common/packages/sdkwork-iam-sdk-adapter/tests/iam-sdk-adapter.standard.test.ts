@@ -608,6 +608,7 @@ describe("SDKWork IAM generated SDK adapters", () => {
         },
         organizationMemberships: {
           create: vi.fn().mockResolvedValue({ data: { id: "membership-1" } }),
+          delete: vi.fn().mockResolvedValue({ data: null }),
           update: vi.fn().mockResolvedValue({ data: { id: "membership-1" } }),
         },
         departments: {
@@ -756,6 +757,7 @@ describe("SDKWork IAM generated SDK adapters", () => {
     await backendClient.iam?.organizations?.retrieve?.("o1");
     await backendClient.iam?.organizations?.update?.("o1", { name: "Org 2" });
     await backendClient.iam?.organizationMemberships?.create?.({ organizationId: "o1", userId: "u1" });
+    await backendClient.iam?.organizationMemberships?.delete?.("membership-1");
     await backendClient.iam?.organizationMemberships?.update?.("membership-1", { status: "active" });
     await backendClient.iam?.departments?.create?.({ organizationId: "o1", name: "Product" });
     await backendClient.iam?.departments?.delete?.("department-1");
@@ -819,6 +821,7 @@ describe("SDKWork IAM generated SDK adapters", () => {
     expect(generatedBackendClient.iam.organizations.retrieve).toHaveBeenCalledWith("o1");
     expect(generatedBackendClient.iam.organizations.update).toHaveBeenCalledWith("o1", { name: "Org 2" });
     expect(generatedBackendClient.iam.organizationMemberships.create).toHaveBeenCalledWith({ organizationId: "o1", userId: "u1" });
+    expect(generatedBackendClient.iam.organizationMemberships.delete).toHaveBeenCalledWith("membership-1");
     expect(generatedBackendClient.iam.organizationMemberships.update).toHaveBeenCalledWith("membership-1", { status: "active" });
     expect(generatedBackendClient.iam.departments.create).toHaveBeenCalledWith({ organizationId: "o1", name: "Product" });
     expect(generatedBackendClient.iam.departments.delete).toHaveBeenCalledWith("department-1");
@@ -1111,6 +1114,7 @@ function createGeneratedBackendClient(overrides: AnyRecord = {}): AnyRecord {
       },
       organizationMemberships: {
         create: vi.fn().mockResolvedValue({ data: null }),
+        delete: vi.fn().mockResolvedValue({ data: null }),
         update: vi.fn().mockResolvedValue({ data: null }),
       },
       departments: {

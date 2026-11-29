@@ -204,6 +204,7 @@ export interface IamBackendIamResourceClient {
   };
   organizationMemberships?: {
     create?: IamSdkMethod;
+    delete?: IamSdkMethod;
     update?: IamSdkMethod;
     departments?: {
       update?: IamSdkMethod;

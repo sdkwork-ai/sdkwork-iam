@@ -11,7 +11,7 @@ use sdkwork_web_core::{
     ServerRequestId, WebApiSurface, WebAuthMode, WebLoginScope, WebRequestContext,
     WebRequestPrincipal, WebTransportFacts,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use tower::ServiceExt;
@@ -277,7 +277,34 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
         .to_owned();
 
     let membership_id = format!("iamom_owner_{owner_id}");
+    let inactive_user_id = format!("iamu_inactive_binding_{}", Uuid::now_v7());
+    let inactive_membership_id = format!("iamom_inactive_binding_{}", Uuid::now_v7());
     let role_id = standard_role_id(DEFAULT_IAM_TENANT_ID, "org_admin");
+    let now = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO iam_user (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Inactive Membership Binding Fixture', 'active', 0, $3, $3)",
+    )
+    .bind(&inactive_user_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert inactive membership binding user fixture");
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+            (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+             joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'member', 0, 'inactive', $5, $5, $5)",
+    )
+    .bind(&inactive_membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&inactive_user_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert inactive membership binding fixture");
     let create_body = serde_json::json!({
         "roleId": role_id,
         "principalKind": "organization_membership",
@@ -331,6 +358,30 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
         .to_owned();
     assert_eq!(payload["data"]["item"]["roleId"], role_id);
     assert!(payload["data"].get("items").is_none());
+
+    let inactive_binding_body = serde_json::json!({
+        "roleId": role_id,
+        "principalKind": "organization_membership",
+        "principalId": inactive_membership_id,
+        "scopeKind": "organization",
+        "scopeId": INTEGRATION_ORGANIZATION_ID,
+        "effect": "deny"
+    })
+    .to_string();
+    let (status, text, _, _) = authenticated_backend_request(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/role_bindings",
+        &auth_token,
+        &access_token,
+        Some(&inactive_binding_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "inactive memberships must not receive new role bindings: {text}"
+    );
 
     let (status, text, _, _) = authenticated_backend_request(
         router.clone(),
@@ -390,6 +441,30 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
     assert!(payload["data"]["item"]["effectiveFrom"].is_null());
     assert!(payload["data"]["item"]["effectiveTo"].is_null());
     assert_eq!(payload["data"]["item"]["roleId"], role_id);
+
+    let (status, text, _, _) = authenticated_backend_request(
+        router.clone(),
+        Method::PATCH,
+        &format!("/backend/v3/api/iam/role_bindings/{binding_id}"),
+        &auth_token,
+        &access_token,
+        Some(&serde_json::json!({ "principalId": inactive_membership_id }).to_string()),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "active bindings must not be reassigned to inactive memberships: {text}"
+    );
+    let unchanged_principal: String = sqlx::query_scalar(
+        "SELECT principal_id FROM iam_role_binding WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&binding_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read binding after rejected inactive membership assignment");
+    assert_eq!(unchanged_principal, membership_id);
 
     let (status, text, _, _) = authenticated_backend_request(
         router.clone(),
@@ -664,6 +739,18 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
             .await
             .expect("remove role binding integration fixture");
     }
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&inactive_membership_id)
+        .execute(&pg)
+        .await
+        .expect("remove inactive membership binding fixture");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&inactive_user_id)
+        .execute(&pg)
+        .await
+        .expect("remove inactive membership binding user fixture");
     sqlx::query("DELETE FROM iam_role_permission WHERE tenant_id = $1 AND role_id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&custom_role_id)
@@ -1725,6 +1812,914 @@ async fn backend_postgres_disabled_role_cannot_receive_active_bindings() {
         .execute(&pg)
         .await
         .expect("clean disabled-binding role fixture");
+}
+
+#[tokio::test]
+async fn backend_postgres_membership_delete_deactivates_only_the_organization_relationship() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_membership_delete_deactivates_only_the_organization_relationship: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    let owner_id = seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let target_user_id = format!("iamu_membership_delete_{unique}");
+    let target_membership_id = format!("iamom_membership_delete_{unique}");
+    let report_user_id = format!("iamu_membership_report_{unique}");
+    let report_membership_id = format!("iamom_membership_report_{unique}");
+    let foreign_user_id = format!("iamu_membership_foreign_{unique}");
+    let foreign_membership_id = format!("iamom_membership_foreign_{unique}");
+    let foreign_organization_id = format!("iamo_membership_foreign_{unique}");
+    let other_tenant_id = format!("iamt_membership_other_{unique}");
+    let other_tenant_user_id = format!("iamu_membership_other_{unique}");
+    let other_tenant_membership_id = format!("iamom_membership_other_{unique}");
+    let other_tenant_organization_id = format!("iamo_membership_other_{unique}");
+    let department_id = format!("iamd_membership_delete_{unique}");
+    let assignment_id = format!("iamda_membership_delete_{unique}");
+    let position_id = format!("iamp_membership_delete_{unique}");
+    let position_assignment_id = format!("iampa_membership_delete_{unique}");
+    let organization_session_id = format!("iams_membership_delete_org_{unique}");
+    let tenant_session_id = format!("iams_membership_delete_tenant_{unique}");
+    let report_session_id = format!("iams_membership_delete_report_{unique}");
+    let role_id = format!("iamr_membership_delete_{unique}");
+    let membership_binding_id = format!("iamrb_membership_delete_{unique}");
+    let membership_tenant_binding_id = format!("iamrb_membership_tenant_delete_{unique}");
+    let membership_foreign_binding_id = format!("iamrb_membership_foreign_delete_{unique}");
+    let user_binding_id = format!("iamrb_user_delete_{unique}");
+    let group_binding_id = format!("iamrb_group_delete_{unique}");
+    let foreign_binding_id = format!("iamrb_foreign_delete_{unique}");
+    let now = chrono::Utc::now().to_rfc3339();
+
+    let manager_membership_id: String = sqlx::query_scalar(
+        "SELECT id FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'active' \
+         ORDER BY is_primary DESC LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&owner_id)
+    .fetch_one(&pg)
+    .await
+    .expect("find integration owner membership");
+
+    for (user_id, username) in [
+        (&target_user_id, format!("membership_delete_{unique}")),
+        (&report_user_id, format!("membership_report_{unique}")),
+        (&foreign_user_id, format!("membership_foreign_{unique}")),
+        (&other_tenant_user_id, format!("membership_other_{unique}")),
+    ] {
+        let tenant_id = if user_id == &other_tenant_user_id {
+            &other_tenant_id
+        } else {
+            DEFAULT_IAM_TENANT_ID
+        };
+        sqlx::query(
+            "INSERT INTO iam_user \
+                (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'active', 0, $5, $5)",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .bind(&username)
+        .bind(format!("Membership Delete Fixture {username}"))
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert membership delete user fixture");
+    }
+
+    for (organization_id, tenant_id) in [
+        (&foreign_organization_id, DEFAULT_IAM_TENANT_ID),
+        (&other_tenant_organization_id, &other_tenant_id),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_organization \
+                (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+                 data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+             VALUES ($1, $2, $1, 'Membership Delete Foreign Organization', 'enterprise', 'tenant', \
+                     'organization', 'verified', $1, 'active', $3, $3)",
+        )
+        .bind(organization_id)
+        .bind(tenant_id)
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert membership delete organization fixture");
+    }
+
+    for (membership_id, user_id, organization_id, tenant_id, manager_id) in [
+        (
+            &target_membership_id,
+            &target_user_id,
+            INTEGRATION_ORGANIZATION_ID,
+            DEFAULT_IAM_TENANT_ID,
+            Some(&manager_membership_id),
+        ),
+        (
+            &report_membership_id,
+            &report_user_id,
+            INTEGRATION_ORGANIZATION_ID,
+            DEFAULT_IAM_TENANT_ID,
+            Some(&target_membership_id),
+        ),
+        (
+            &foreign_membership_id,
+            &foreign_user_id,
+            foreign_organization_id.as_str(),
+            DEFAULT_IAM_TENANT_ID,
+            None,
+        ),
+        (
+            &other_tenant_membership_id,
+            &other_tenant_user_id,
+            other_tenant_organization_id.as_str(),
+            other_tenant_id.as_str(),
+            None,
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_organization_membership \
+                (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+                 joined_at, reports_to_membership_id, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'member', $5, 'active', $6, $7, $6, $6)",
+        )
+        .bind(membership_id)
+        .bind(tenant_id)
+        .bind(organization_id)
+        .bind(user_id)
+        .bind(i32::from(membership_id == &target_membership_id))
+        .bind(&now)
+        .bind(manager_id)
+        .execute(&pg)
+        .await
+        .expect("insert membership delete relationship fixture");
+    }
+
+    let session_expires_at = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    for (session_id, session_organization_id, login_scope, session_user_id) in [
+        (
+            &organization_session_id,
+            INTEGRATION_ORGANIZATION_ID,
+            "ORGANIZATION",
+            &target_user_id,
+        ),
+        (&tenant_session_id, "0", "TENANT", &target_user_id),
+        (
+            &report_session_id,
+            INTEGRATION_ORGANIZATION_ID,
+            "ORGANIZATION",
+            &report_user_id,
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_session \
+                (id, tenant_id, organization_id, login_scope, user_id, app_id, environment, \
+                 deployment_mode, auth_level, auth_token_hash, auth_token_kid, access_token_hash, \
+                 access_token_kid, sharding_key, sharding_strategy, data_scope_json, \
+                 permission_scope_json, scope_kind, expires_at, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'dev', 'standalone', 'password', $7, 'test-kid', \
+                     $8, 'test-kid', $2, 'tenant', '{}', '{}', \
+                     CASE WHEN $3 = '0' THEN 'TENANT' ELSE 'ORGANIZATION' END, $9, $10, $10)",
+        )
+        .bind(session_id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(session_organization_id)
+        .bind(login_scope)
+        .bind(session_user_id)
+        .bind(backend_postgres_bootstrap::INTEGRATION_DEPLOY_APPLICATION_ID)
+        .bind(format!("auth-{session_id}"))
+        .bind(format!("access-{session_id}"))
+        .bind(&session_expires_at)
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert membership delete session fixture");
+    }
+
+    sqlx::query(
+        "INSERT INTO iam_department \
+            (id, tenant_id, organization_id, code, name, department_kind, path, \
+             manager_membership_id, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $1, 'Membership Delete Department', 'department', $1, $4, \
+                 'active', $5, $5)",
+    )
+    .bind(&department_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&target_membership_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete department fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_department_assignment \
+            (id, tenant_id, organization_id, organization_membership_id, department_id, user_id, \
+             assignment_kind, is_primary, effective_from, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'standard', 1, $7, 'active', $7, $7)",
+    )
+    .bind(&assignment_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&target_membership_id)
+    .bind(&department_id)
+    .bind(&target_user_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete department assignment fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_position \
+            (id, tenant_id, organization_id, department_id, code, name, position_kind, status, \
+             created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $1, 'Membership Delete Position', 'staff', 'active', $5, $5)",
+    )
+    .bind(&position_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&department_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete position fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_position_assignment \
+            (id, tenant_id, organization_id, department_assignment_id, position_id, user_id, \
+             is_primary, effective_from, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, 'active', $7, $7)",
+    )
+    .bind(&position_assignment_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&assignment_id)
+    .bind(&position_id)
+    .bind(&target_user_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete position assignment fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Membership Delete Role', 'active', $3, $3)",
+    )
+    .bind(&role_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete role fixture");
+
+    for (binding_id, principal_kind, principal_id, organization_id, scope_kind, scope_id) in [
+        (
+            &membership_binding_id,
+            "organization_membership",
+            target_membership_id.as_str(),
+            INTEGRATION_ORGANIZATION_ID,
+            "organization",
+            INTEGRATION_ORGANIZATION_ID,
+        ),
+        (
+            &membership_tenant_binding_id,
+            "organization_membership",
+            target_membership_id.as_str(),
+            "0",
+            "tenant",
+            "0",
+        ),
+        (
+            &membership_foreign_binding_id,
+            "organization_membership",
+            target_membership_id.as_str(),
+            foreign_organization_id.as_str(),
+            "organization",
+            foreign_organization_id.as_str(),
+        ),
+        (
+            &user_binding_id,
+            "user",
+            target_user_id.as_str(),
+            INTEGRATION_ORGANIZATION_ID,
+            "organization",
+            INTEGRATION_ORGANIZATION_ID,
+        ),
+        (
+            &group_binding_id,
+            "group",
+            "membership-delete-group",
+            INTEGRATION_ORGANIZATION_ID,
+            "organization",
+            INTEGRATION_ORGANIZATION_ID,
+        ),
+        (
+            &foreign_binding_id,
+            "organization_membership",
+            foreign_membership_id.as_str(),
+            foreign_organization_id.as_str(),
+            "organization",
+            foreign_organization_id.as_str(),
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_role_binding \
+                (id, tenant_id, organization_id, role_id, principal_kind, principal_id, \
+                 scope_kind, scope_id, effect, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $8, $9, 'allow', 'active', $7, $7)",
+        )
+        .bind(binding_id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(organization_id)
+        .bind(&role_id)
+        .bind(principal_kind)
+        .bind(principal_id)
+        .bind(&now)
+        .bind(scope_kind)
+        .bind(scope_id)
+        .execute(&pg)
+        .await
+        .expect("insert membership delete role binding fixture");
+    }
+
+    let router = build_backend_integration_business_router().await;
+    let target_path =
+        format!("/backend/v3/api/iam/organization_memberships/{target_membership_id}");
+    let membership_path =
+        format!("/backend/v3/api/iam/organization_memberships/{target_membership_id}");
+
+    for (manager_id, expected_status, error_code) in [
+        (
+            target_membership_id.as_str(),
+            StatusCode::BAD_REQUEST,
+            "iam_membership_reports_to_cycle",
+        ),
+        (
+            report_membership_id.as_str(),
+            StatusCode::BAD_REQUEST,
+            "iam_membership_reports_to_cycle",
+        ),
+        (
+            foreign_membership_id.as_str(),
+            StatusCode::BAD_REQUEST,
+            "iam_membership_reports_to_organization_mismatch",
+        ),
+        (
+            "missing-manager",
+            StatusCode::BAD_REQUEST,
+            "iam_membership_reports_to_not_found",
+        ),
+    ] {
+        let body = json!({ "reportsToMembershipId": manager_id }).to_string();
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::PATCH,
+            &membership_path,
+            Some(INTEGRATION_ORGANIZATION_ID),
+            Some(&body),
+        )
+        .await;
+        assert_eq!(status, expected_status, "{text}");
+        assert!(text.contains(error_code), "{text}");
+    }
+
+    let body = json!({ "organizationId": foreign_organization_id }).to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::PATCH,
+        &membership_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
+    assert!(text.contains("iam_membership_update_invalid"), "{text}");
+
+    for (body, error_code) in [
+        (
+            json!({
+                "organizationId": INTEGRATION_ORGANIZATION_ID,
+                "userId": &report_user_id,
+                "departmentId": &department_id,
+                "organizationMembershipId": &target_membership_id,
+            }),
+            "iam_assignment_user_mismatch",
+        ),
+        (
+            json!({
+                "organizationId": &foreign_organization_id,
+                "userId": &target_user_id,
+                "departmentId": &department_id,
+                "organizationMembershipId": &target_membership_id,
+            }),
+            "iam_assignment_organization_mismatch",
+        ),
+    ] {
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::POST,
+            "/backend/v3/api/iam/department_assignments",
+            Some(INTEGRATION_ORGANIZATION_ID),
+            Some(&body.to_string()),
+        )
+        .await;
+        assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
+        assert!(text.contains(error_code), "{text}");
+    }
+
+    let body = json!({
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "departmentAssignmentId": &assignment_id,
+        "positionId": &position_id,
+        "userId": &report_user_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/position_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
+    assert!(text.contains("iam_assignment_user_mismatch"), "{text}");
+
+    let (status, text, _, _) =
+        backend_request_with_context(router.clone(), Method::DELETE, &target_path, None, None)
+            .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{text}");
+
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &format!("/backend/v3/api/iam/organization_memberships/{foreign_membership_id}"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{text}");
+
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &format!("/backend/v3/api/iam/organization_memberships/{other_tenant_membership_id}"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{text}");
+
+    let denied_audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_audit_event \
+         WHERE tenant_id = $1 AND action = 'iam_organization_membership.delete' \
+           AND resource_id IN ($2, $3, $4)",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .bind(&foreign_membership_id)
+    .bind(&other_tenant_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count denied membership delete audit events");
+    assert_eq!(denied_audit_count, 0);
+
+    let (status, text, _, content_type) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &target_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NO_CONTENT, status, "{text}");
+    assert!(
+        text.is_empty(),
+        "membership DELETE must return an empty body: {text}"
+    );
+    assert!(
+        content_type.is_none(),
+        "membership DELETE must not return JSON: {content_type:?}"
+    );
+
+    let membership = sqlx::query(
+        "SELECT status, left_at, is_primary, reports_to_membership_id \
+         FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read deactivated membership");
+    assert_eq!(membership.get::<String, _>("status"), "inactive");
+    assert!(membership.get::<Option<String>, _>("left_at").is_some());
+    assert_eq!(membership.get::<i32, _>("is_primary"), 0);
+    assert_eq!(
+        membership.get::<Option<String>, _>("reports_to_membership_id"),
+        None
+    );
+
+    for (session_id, should_be_revoked) in [
+        (&organization_session_id, true),
+        (&tenant_session_id, false),
+        (&report_session_id, false),
+    ] {
+        let revoked_at: Option<String> = sqlx::query_scalar(
+            "SELECT revoked_at FROM iam_session WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(session_id)
+        .fetch_one(&pg)
+        .await
+        .expect("read session after membership removal");
+        assert_eq!(
+            revoked_at.is_some(),
+            should_be_revoked,
+            "session {session_id}"
+        );
+    }
+
+    let assignment = sqlx::query(
+        "SELECT status, is_primary, effective_to FROM iam_department_assignment \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&assignment_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read deactivated department assignment");
+    assert_eq!(assignment.get::<String, _>("status"), "inactive");
+    assert_eq!(assignment.get::<i32, _>("is_primary"), 0);
+    assert!(assignment
+        .get::<Option<String>, _>("effective_to")
+        .is_some());
+
+    let position_assignment = sqlx::query(
+        "SELECT status, is_primary, effective_to FROM iam_position_assignment \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&position_assignment_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read deactivated position assignment");
+    assert_eq!(position_assignment.get::<String, _>("status"), "inactive");
+    assert_eq!(position_assignment.get::<i32, _>("is_primary"), 0);
+    assert!(position_assignment
+        .get::<Option<String>, _>("effective_to")
+        .is_some());
+
+    for binding_id in [
+        &membership_binding_id,
+        &membership_tenant_binding_id,
+        &membership_foreign_binding_id,
+        &user_binding_id,
+        &group_binding_id,
+        &foreign_binding_id,
+    ] {
+        let binding_status: String = sqlx::query_scalar(
+            "SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(binding_id)
+        .fetch_one(&pg)
+        .await
+        .expect("read role binding after membership removal");
+        let expected = if [
+            &membership_binding_id,
+            &membership_tenant_binding_id,
+            &membership_foreign_binding_id,
+        ]
+        .contains(&binding_id)
+        {
+            "revoked"
+        } else {
+            "active"
+        };
+        assert_eq!(binding_status, expected, "binding {binding_id}");
+    }
+
+    let manager_reference: Option<String> = sqlx::query_scalar(
+        "SELECT manager_membership_id FROM iam_department WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read department manager reference");
+    assert_eq!(manager_reference, None);
+
+    let report_reference: Option<String> = sqlx::query_scalar(
+        "SELECT reports_to_membership_id FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&report_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read direct report reference");
+    assert_eq!(report_reference, None);
+
+    let user =
+        sqlx::query("SELECT status, is_deleted FROM iam_user WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&target_user_id)
+            .fetch_one(&pg)
+            .await
+            .expect("read global user after membership removal");
+    assert_eq!(user.get::<String, _>("status"), "active");
+    assert_eq!(user.get::<i32, _>("is_deleted"), 0);
+
+    for (membership_id, tenant_id) in [
+        (&foreign_membership_id, DEFAULT_IAM_TENANT_ID),
+        (&other_tenant_membership_id, other_tenant_id.as_str()),
+    ] {
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant_id)
+        .bind(membership_id)
+        .fetch_one(&pg)
+        .await
+        .expect("read out-of-scope membership after denied removal");
+        assert_eq!(status, "active");
+    }
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_audit_event \
+         WHERE tenant_id = $1 AND action = 'iam_organization_membership.delete' AND resource_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count membership delete audit events");
+    assert_eq!(audit_count, 1);
+
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &target_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{text}");
+    let repeated_audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_audit_event \
+         WHERE tenant_id = $1 AND action = 'iam_organization_membership.delete' AND resource_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count membership delete audit events after retry");
+    assert_eq!(repeated_audit_count, 1);
+
+    let body = json!({ "status": "active" }).to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::PATCH,
+        &membership_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::NOT_FOUND, status, "{text}");
+    assert!(text.contains("iam_membership_not_found"), "{text}");
+
+    for (path, body, error_code) in [
+        (
+            format!("/backend/v3/api/iam/department_assignments/{assignment_id}"),
+            json!({ "status": "active" }),
+            "iam_organization_membership_inactive",
+        ),
+        (
+            format!("/backend/v3/api/iam/position_assignments/{position_assignment_id}"),
+            json!({ "status": "active" }),
+            "iam_organization_membership_inactive",
+        ),
+    ] {
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::PATCH,
+            &path,
+            Some(INTEGRATION_ORGANIZATION_ID),
+            Some(&body.to_string()),
+        )
+        .await;
+        assert_eq!(StatusCode::CONFLICT, status, "{text}");
+        assert!(text.contains(error_code), "{text}");
+    }
+
+    let body = json!({
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "userId": &target_user_id,
+        "departmentId": &department_id,
+        "organizationMembershipId": &target_membership_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{text}");
+    assert!(
+        text.contains("iam_organization_membership_inactive"),
+        "{text}"
+    );
+
+    let body = json!({
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "departmentAssignmentId": &assignment_id,
+        "positionId": &position_id,
+        "userId": &target_user_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/position_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "{text}");
+    assert!(
+        text.contains("iam_organization_membership_inactive"),
+        "{text}"
+    );
+
+    let report_membership_path =
+        format!("/backend/v3/api/iam/organization_memberships/{report_membership_id}");
+    let body = json!({ "status": "inactive", "membershipKind": "member" }).to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::PATCH,
+        &report_membership_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    let report_membership: (String, Option<String>) = sqlx::query_as(
+        "SELECT status, left_at FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&report_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read membership deactivated through update");
+    assert_eq!(report_membership.0, "inactive");
+    assert!(report_membership.1.is_some());
+    let report_session_revoked_at: Option<String> =
+        sqlx::query_scalar("SELECT revoked_at FROM iam_session WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&report_session_id)
+            .fetch_one(&pg)
+            .await
+            .expect("read session after membership update deactivation");
+    assert!(report_session_revoked_at.is_some());
+    let update_audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_audit_event \
+         WHERE tenant_id = $1 AND action = 'iam_organization_membership.update' \
+           AND resource_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&report_membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count membership update deactivation audit events");
+    assert_eq!(update_audit_count, 1);
+
+    sqlx::query("DELETE FROM iam_position_assignment WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&position_assignment_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete position assignment fixture");
+    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&assignment_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete department assignment fixture");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete department fixture");
+    sqlx::query("DELETE FROM iam_position WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&position_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete position fixture");
+    sqlx::query(
+        "DELETE FROM iam_role_binding WHERE tenant_id = $1 AND id IN ($2, $3, $4, $5, $6, $7)",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&membership_binding_id)
+    .bind(&membership_tenant_binding_id)
+    .bind(&membership_foreign_binding_id)
+    .bind(&user_binding_id)
+    .bind(&group_binding_id)
+    .bind(&foreign_binding_id)
+    .execute(&pg)
+    .await
+    .expect("clean membership delete role binding fixtures");
+    sqlx::query(
+        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id IN ($2, $3, $4)",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .bind(&report_membership_id)
+    .bind(&foreign_membership_id)
+    .execute(&pg)
+    .await
+    .expect("clean membership delete relationship fixtures");
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(&other_tenant_id)
+        .bind(&other_tenant_membership_id)
+        .execute(&pg)
+        .await
+        .expect("clean foreign-tenant membership delete fixture");
+    sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&role_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete role fixture");
+    sqlx::query("DELETE FROM iam_session WHERE tenant_id = $1 AND id IN ($2, $3, $4)")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&organization_session_id)
+        .bind(&tenant_session_id)
+        .bind(&report_session_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete session fixtures");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id IN ($2, $3, $4)")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&target_user_id)
+        .bind(&report_user_id)
+        .bind(&foreign_user_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete user fixtures");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(&other_tenant_id)
+        .bind(&other_tenant_user_id)
+        .execute(&pg)
+        .await
+        .expect("clean foreign-tenant membership delete user fixture");
+    sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id IN ($2, $3)")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&foreign_organization_id)
+        .bind(&other_tenant_organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete organization fixtures");
+    sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
+        .bind(&other_tenant_id)
+        .bind(&other_tenant_organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean foreign-tenant membership delete organization fixture");
+    sqlx::query(
+        "DELETE FROM iam_audit_event WHERE tenant_id = $1 \
+         AND action = 'iam_organization_membership.delete' AND resource_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&target_membership_id)
+    .execute(&pg)
+    .await
+    .expect("clean membership delete audit fixture");
+    sqlx::query(
+        "DELETE FROM iam_audit_event WHERE tenant_id = $1 \
+         AND action = 'iam_organization_membership.update' AND resource_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&report_membership_id)
+    .execute(&pg)
+    .await
+    .expect("clean membership update audit fixture");
 }
 
 async fn backend_request_with_context(

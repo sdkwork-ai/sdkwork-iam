@@ -62,6 +62,7 @@ describe("SDKWork IAM SDK port contracts", () => {
         "iam.organizations.create",
         "iam.organizations.retrieve",
         "iam.organizationMemberships.create",
+        "iam.organizationMemberships.delete",
         "iam.organizationMemberships.update",
         "iam.departments.create",
         "iam.departments.retrieve",
@@ -731,6 +732,7 @@ function createBackendIamManagementResources(options?: { usersRoles?: boolean })
       },
       organizationMemberships: {
         create: vi.fn(),
+        delete: vi.fn(),
         update: vi.fn(),
       },
       departments: {

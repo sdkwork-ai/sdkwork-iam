@@ -1617,6 +1617,134 @@ async fn authenticated_app_directory_routes_read_registered_local_store() {
     }
 }
 
+#[tokio::test]
+async fn organization_session_stops_resolving_after_membership_deactivation() {
+    let (_guard, _snapshot) = set_real_local_iam_runtime_env();
+    if !postgres_integration_ready(
+        "organization_session_stops_resolving_after_membership_deactivation",
+    )
+    .await
+    {
+        return;
+    }
+    reset_iam_tenants_for_open_registration().await;
+    let router = build_postgres_integration_router().await;
+    let unique = format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos()
+    );
+    let username = format!("organization-session-user-{unique}");
+    let registration_body = format!(
+        r#"{{"confirmPassword":"dev123456","email":"{username}@sdkwork-iam.local","password":"dev123456","username":"{username}"}}"#
+    );
+    let (registration_status, registration_body, registration) = request_app_route(
+        router.clone(),
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Some(registration_body.as_str()),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        registration_status,
+        "registration should create a user eligible for organization login: {registration_body}"
+    );
+    assert_eq!(registration["code"].as_i64(), Some(0));
+    let session_data = resolve_session_data_after_auth_response(
+        router.clone(),
+        registration["data"].clone(),
+        "ORGANIZATION",
+        None,
+    )
+    .await;
+    let auth_token = session_data["authToken"]
+        .as_str()
+        .expect("organization login should return auth token");
+    let access_token = session_data["accessToken"]
+        .as_str()
+        .expect("organization login should return access token");
+    let user_id = session_data["user"]["id"]
+        .as_str()
+        .expect("organization login should return user id");
+    let organization_id = session_data["organization"]["id"]
+        .as_str()
+        .expect("organization login should return organization id");
+    let pg = unified_database_env::postgres_pool_for_integration_tests().await;
+
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_dual_tokens(
+            &pg,
+            auth_token,
+            access_token,
+        )
+        .await
+        .is_some(),
+        "active organization membership should resolve a real dual-token session"
+    );
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_auth_token(&pg, auth_token)
+            .await
+            .is_some(),
+        "active organization membership should resolve a real auth token"
+    );
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_access_token(&pg, access_token)
+            .await
+            .is_some(),
+        "active organization membership should resolve a real access token"
+    );
+
+    sqlx::query(
+        "UPDATE iam_organization_membership \
+         SET status = 'inactive', left_at = NOW(), updated_at = NOW() \
+         WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'active'",
+    )
+    .bind(session_data["tenantId"].as_str().expect("tenant id"))
+    .bind(organization_id)
+    .bind(user_id)
+    .execute(&pg)
+    .await
+    .expect("deactivate registered organization membership");
+    assert_eq!(
+        1,
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM iam_organization_membership \
+             WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'inactive'",
+        )
+        .bind(session_data["tenantId"].as_str().expect("tenant id"))
+        .bind(organization_id)
+        .bind(user_id)
+        .fetch_one(&pg)
+        .await
+        .expect("verify organization membership deactivation")
+    );
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_dual_tokens(
+            &pg,
+            auth_token,
+            access_token,
+        )
+        .await
+        .is_none(),
+        "inactive organization membership must invalidate real dual-token resolution"
+    );
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_auth_token(&pg, auth_token)
+            .await
+            .is_none(),
+        "inactive organization membership must invalidate real auth-token resolution"
+    );
+    assert!(
+        sdkwork_iam_web_adapter::resolve_iam_app_context_from_access_token(&pg, access_token)
+            .await
+            .is_none(),
+        "inactive organization membership must invalidate real access-token resolution"
+    );
+}
+
 async fn resolve_session_data_after_auth_response(
     router: axum::Router,
     mut data: Value,

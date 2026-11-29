@@ -43,6 +43,9 @@ describe("SDKWork permission standard contracts", () => {
 
   it("maps backend operations to permission codes", () => {
     expect(resolveIamBackendOperationPermission("users.list")).toBe("iam.users.read");
+    expect(resolveIamBackendOperationPermission("organizationMemberships.delete")).toBe(
+      "iam.memberships.deactivate",
+    );
     // Tenant-owned OAuth account maintenance is open to every signed-in member.
     expect(resolveIamBackendOperationPermission("iam.oauth.resourceAccounts.list")).toBeUndefined();
     expect(resolveIamBackendOperationPermission("iam.oauth.integrations.create")).toBeUndefined();

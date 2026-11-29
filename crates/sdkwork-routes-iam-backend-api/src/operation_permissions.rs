@@ -368,6 +368,14 @@ mod tests {
             iam_backend_permission_for_operation("roleBindings.list"),
             Some("iam.role_bindings.read")
         );
+        assert_eq!(
+            iam_backend_permission_for_operation("organizationMemberships.delete"),
+            Some("iam.memberships.deactivate")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("organizationMemberships.deactivate"),
+            Some("iam.memberships.deactivate")
+        );
     }
 
     #[test]

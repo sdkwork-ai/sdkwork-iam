@@ -13,29 +13,41 @@ use crate::handlers::{
 
 type TxMutationFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, sqlx::Error>> + Send + 'a>>;
 
-/// Runs a mutation and its audit record in one transaction without erasing the
-/// database error category. Callers that distinguish constraint conflicts from
-/// infrastructure failures must use this variant rather than the legacy string
-/// error helpers.
-pub(crate) async fn execute_mutation_with_audit_typed<T, F>(
-    pg: &PgPool,
-    ctx: &WebRequestContext,
-    action: &str,
-    resource_type: &str,
-    resource_id: String,
-    detail: Value,
-    mutate: F,
-) -> Result<T, sqlx::Error>
+pub(crate) async fn retry_postgres_transaction<T, F, Fut>(operation: F) -> Result<T, sqlx::Error>
 where
-    F: for<'a> FnOnce(&'a mut Transaction<'_, Postgres>) -> TxMutationFuture<'a, T>,
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, sqlx::Error>>,
 {
-    let mut tx = pg.begin().await?;
-    let outcome = mutate(&mut tx).await?;
-    record_backend_mutation_audit_tx(&mut *tx, ctx, action, resource_type, &resource_id, detail)
-        .await
-        .map_err(sqlx::Error::Protocol)?;
-    tx.commit().await?;
-    Ok(outcome)
+    retry_postgres_transaction_result(operation, is_retryable_postgres_error).await
+}
+
+pub(crate) async fn retry_postgres_transaction_result<T, E, F, Fut>(
+    mut operation: F,
+    retryable: impl Fn(&E) -> bool,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+{
+    let mut backoff_ms = 10_u64;
+    for attempt in 0..=3 {
+        match operation().await {
+            Ok(value) => return Ok(value),
+            Err(error) if retryable(&error) && attempt < 3 => {
+                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+                backoff_ms *= 2;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("transaction retry loop returns on success or the final error")
+}
+
+fn is_retryable_postgres_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .is_some_and(|code| matches!(code.as_ref(), "40001" | "40P01"))
 }
 
 pub(crate) async fn execute_conditional_mutation_with_audit_typed<T, F>(

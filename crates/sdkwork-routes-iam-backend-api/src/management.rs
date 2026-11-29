@@ -21,7 +21,8 @@ use uuid::Uuid;
 use crate::backend_audit::{
     directory_create_with_audit, execute_conditional_mutation_with_audit,
     execute_conditional_mutation_with_audit_typed, execute_mutation_with_audit,
-    record_backend_mutation_audit_tx,
+    record_backend_mutation_audit_tx, retry_postgres_transaction,
+    retry_postgres_transaction_result,
 };
 use crate::backend_sql::{
     cursor_page_json, encode_timeline_keyset_cursor, internal_handler_error,
@@ -110,7 +111,7 @@ pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<Backen
         )
         .route(
             "/backend/v3/api/iam/organization_memberships/{membershipId}",
-            patch(update_organization_membership),
+            patch(update_organization_membership).delete(delete_organization_membership),
         )
         .route(
             "/backend/v3/api/iam/organization_memberships/roster",
@@ -903,7 +904,7 @@ async fn create_role_binding(
         return role_binding_error_response("create", error);
     }
 
-    let organization_id = organization_id.unwrap_or_else(|| "0".to_owned());
+    let binding_organization_id = organization_id.as_deref().unwrap_or("0").to_owned();
     let now = Utc::now().to_rfc3339();
     let result: Result<Option<RoleBindingRecord>, RoleBindingMutationError> =
         retry_role_binding_transaction(|| async {
@@ -915,6 +916,14 @@ async fn create_role_binding(
                 &principal_id,
                 &scope_kind,
                 &scope_id,
+            )
+            .await?;
+            lock_active_organization_membership(
+                &mut tx,
+                &tenant_id,
+                &principal_kind,
+                &principal_id,
+                organization_id.as_deref(),
             )
             .await?;
             let role_row = sqlx::query(
@@ -979,7 +988,7 @@ async fn create_role_binding(
                AND status = 'revoked'",
         )
         .bind(&tenant_id)
-        .bind(&organization_id)
+        .bind(&binding_organization_id)
         .bind(&role_id)
         .bind(&principal_kind)
         .bind(&principal_id)
@@ -1003,7 +1012,7 @@ async fn create_role_binding(
         )
         .bind(&binding_id)
         .bind(&tenant_id)
-        .bind(&organization_id)
+        .bind(&binding_organization_id)
         .bind(&role_id)
         .bind(&principal_kind)
         .bind(&principal_id)
@@ -1522,6 +1531,47 @@ async fn lock_role_binding_assignment(
     .await
 }
 
+async fn lock_active_organization_membership(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    principal_kind: &str,
+    principal_id: &str,
+    organization_id: Option<&str>,
+) -> Result<(), RoleBindingMutationError> {
+    if principal_kind != "organization_membership" {
+        return Ok(());
+    }
+    let membership: Option<(String, String)> = sqlx::query_as(
+        "SELECT organization_id, status FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(principal_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(RoleBindingMutationError::database)?;
+    let Some((membership_organization_id, status)) = membership else {
+        return Err(RoleBindingMutationError::new(
+            RoleBindingErrorKind::Conflict,
+            "organization membership must exist and be active before assigning bindings",
+        ));
+    };
+    if status != "active" {
+        return Err(RoleBindingMutationError::new(
+            RoleBindingErrorKind::Conflict,
+            "organization membership must be active before assigning bindings",
+        ));
+    }
+    if organization_id.is_some_and(|organization_id| organization_id != membership_organization_id)
+    {
+        return Err(RoleBindingMutationError::new(
+            RoleBindingErrorKind::InvalidScope,
+            "organization membership must belong to the active organization",
+        ));
+    }
+    Ok(())
+}
+
 fn validate_tenant_role_binding_scope(
     organization_id: Option<&str>,
     scope_id: &str,
@@ -1666,6 +1716,14 @@ async fn update_role_binding_record(
         for key in role_binding_assignment_keys(&snapshot, &target) {
             lock_role_binding_assignment_key(&mut tx, key).await?;
         }
+        lock_active_organization_membership(
+            &mut tx,
+            tenant_id,
+            &target.principal_kind,
+            &target.principal_id,
+            organization_id,
+        )
+        .await?;
 
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT b.id, b.tenant_id, b.organization_id, b.role_id, r.code AS role_code, \

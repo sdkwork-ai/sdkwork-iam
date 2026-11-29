@@ -42,11 +42,18 @@ const IAM_SESSION_CONTEXT_JOINS: &str =
        AND sa.id = s.principal_id AND sa.tenant_id = s.tenant_id \
      LEFT JOIN iam_service_account_credential sac ON sac.id = s.credential_id";
 
-const IAM_SESSION_PRINCIPAL_ACTIVE: &str =
-    "((s.principal_kind = 'user' AND u.status = 'active' AND u.is_deleted = 0) \
-      OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
-          AND sac.status = 'active' \
-          AND (sac.expires_at IS NULL OR sac.expires_at > $3::timestamptz)))";
+fn iam_session_principal_active(timestamp_param: &str) -> String {
+    format!(
+        "((s.principal_kind = 'user' AND u.status = 'active' AND u.is_deleted = 0 \
+          AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
+            SELECT 1 FROM iam_organization_membership m \
+            WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
+              AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active'))) \
+          OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
+              AND sac.status = 'active' \
+              AND (sac.expires_at IS NULL OR sac.expires_at > {timestamp_param}::timestamptz)))"
+    )
+}
 
 /// Liveness predicate shared by the two auth-token session queries.
 ///
@@ -242,7 +249,11 @@ fn sqlite_session_context_query(token_predicate: &str, allow_no_expiry: bool) ->
          FROM iam_session s \
          JOIN iam_user u ON u.id = s.user_id AND u.tenant_id = s.tenant_id \
          WHERE {token_predicate} AND s.revoked_at IS NULL AND {expiry_predicate} \
-           AND u.status = 'active' AND u.is_deleted = 0 LIMIT 1"
+           AND u.status = 'active' AND u.is_deleted = 0 \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
+             SELECT 1 FROM iam_organization_membership m \
+             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
+               AND m.user_id = s.user_id AND m.status = 'active')) LIMIT 1"
     )
 }
 
@@ -315,13 +326,14 @@ async fn find_iam_context_from_dual_tokens(
     let auth_hash = hash_token(auth_token);
     let access_hash = hash_token(access_token);
     let expiry_predicate = auth_token_expiry_predicate("$3");
+    let principal_active = iam_session_principal_active("$3");
 
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {IAM_SESSION_CONTEXT_SELECT} \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
          WHERE s.auth_token_hash = $1 AND s.access_token_hash = $2 \
            AND s.revoked_at IS NULL AND {expiry_predicate} \
-           AND {IAM_SESSION_PRINCIPAL_ACTIVE} \
+           AND {principal_active} \
          LIMIT 1"
     )))
     .bind(&auth_hash)
@@ -423,15 +435,13 @@ async fn find_iam_context_from_auth_token(pg: &PgPool, auth_token: &str) -> Opti
     }
     let auth_hash = hash_token(auth_token);
     let expiry_predicate = auth_token_expiry_predicate("$2");
+    let principal_active = iam_session_principal_active("$2");
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {IAM_SESSION_CONTEXT_SELECT} \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
          WHERE s.auth_token_hash = $1 \
            AND s.revoked_at IS NULL AND {expiry_predicate} \
-           AND ((s.principal_kind = 'user' AND u.status = 'active' AND u.is_deleted = 0) \
-             OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
-               AND sac.status = 'active' \
-               AND (sac.expires_at IS NULL OR sac.expires_at > $2::timestamptz))) \
+           AND {principal_active} \
          LIMIT 1"
     )))
     .bind(&auth_hash)
@@ -467,6 +477,7 @@ async fn find_iam_context_from_access_token(
         return None;
     }
     let access_hash = hash_token(access_token);
+    let principal_active = iam_session_principal_active("$2");
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {IAM_SESSION_CONTEXT_SELECT} \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
@@ -474,10 +485,7 @@ async fn find_iam_context_from_access_token(
            AND s.revoked_at IS NULL \
            AND (s.expires_at::timestamptz <= 'epoch'::timestamptz \
              OR s.expires_at::timestamptz > $2::timestamptz) \
-           AND ((s.principal_kind = 'user' AND u.status = 'active' AND u.is_deleted = 0) \
-             OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
-               AND sac.status = 'active' \
-               AND (sac.expires_at IS NULL OR sac.expires_at > $2::timestamptz))) \
+           AND {principal_active} \
          LIMIT 1"
     )))
     .bind(&access_hash)
@@ -669,7 +677,11 @@ const IAM_SESSION_AUTHORIZATION_SCOPE_SELECT: &str =
        AND (s.principal_kind = 'service_account' OR EXISTS ( \
          SELECT 1 FROM iam_user u \
          WHERE u.id = COALESCE(s.principal_id, s.user_id) AND u.tenant_id = s.tenant_id \
-           AND u.status = 'active' AND u.is_deleted = 0)) \
+           AND u.status = 'active' AND u.is_deleted = 0 \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
+             SELECT 1 FROM iam_organization_membership m \
+             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
+               AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active')))) \
      LIMIT 1";
 
 fn iam_context_from_token_claims(claims: &Value) -> Option<IamAppContext> {
@@ -1233,6 +1245,28 @@ mod tests {
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("s.authz_epoch"));
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("current_authz_epoch"));
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("iam_authz_epoch"));
+    }
+
+    #[test]
+    fn organization_session_resolution_requires_an_active_matching_membership() {
+        for timestamp_param in ["$2", "$3"] {
+            let predicate = iam_session_principal_active(timestamp_param);
+            assert!(predicate.contains("s.login_scope <> 'ORGANIZATION'"));
+            assert!(predicate.contains("m.tenant_id = s.tenant_id"));
+            assert!(predicate.contains("m.organization_id = s.organization_id"));
+            assert!(predicate.contains("m.user_id = COALESCE(s.principal_id, s.user_id)"));
+            assert!(predicate.contains("m.status = 'active'"));
+            assert!(predicate.contains(&format!("sac.expires_at > {timestamp_param}::timestamptz")));
+        }
+        assert!(IAM_SESSION_AUTHORIZATION_SCOPE_SELECT.contains("m.status = 'active'"));
+        #[cfg(feature = "sqlite")]
+        {
+            let query = sqlite_session_context_query("s.access_token_hash = ?", true);
+            assert!(query.contains("s.login_scope <> 'ORGANIZATION'"));
+            assert!(query.contains("m.organization_id = s.organization_id"));
+            assert!(query.contains("m.user_id = s.user_id"));
+            assert!(query.contains("m.status = 'active'"));
+        }
     }
 
     /// The packaged portal's bootstrap credential is issued with `ttl = 0`

@@ -608,6 +608,7 @@ fn backend_route_manifest_matches_the_standard_management_operation_surface() {
             "installations.summary.retrieve",
             "installations.update",
             "organizationMemberships.create",
+            "organizationMemberships.delete",
             "organizationMemberships.departments.update",
             "organizationMemberships.list",
             "organizationMemberships.roster.list",

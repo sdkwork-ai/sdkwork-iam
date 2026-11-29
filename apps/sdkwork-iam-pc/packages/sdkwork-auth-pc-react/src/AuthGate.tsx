@@ -68,10 +68,9 @@ export function SdkworkAuthGate({
     currentPath: location.pathname,
     expiresAt: authState.session?.expiresAt,
     homePath: redirectTarget,
+    // Auth-page configuration requests also set isBusy; only bootstrap may hide the route.
     isAuthenticating:
       bootstrapping
-      || authState.isBusy
-      || authState.status === "authenticating"
       || !authState.isBootstrapped,
     protectedPrefixes: [...protectedPrefixes],
     routes,

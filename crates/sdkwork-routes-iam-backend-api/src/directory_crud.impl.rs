@@ -2119,7 +2119,7 @@ async fn organization_membership_roster(
                AND ((b.principal_kind = 'user' AND b.principal_id = $2) \
                     OR (b.principal_kind = 'organization_membership' AND b.principal_id IN ( \
                           SELECT id FROM iam_organization_membership \
-                           WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'))) \
+                           WHERE tenant_id = $1 AND organization_id = $3 AND user_id = $2 AND status = 'active'))) \
                AND (b.effective_from IS NULL OR b.effective_from = '' \
                     OR b.effective_from::timestamptz <= now()) \
                AND (b.effective_to IS NULL OR b.effective_to = '' \
@@ -2127,6 +2127,7 @@ async fn organization_membership_roster(
         )
         .bind(&tenant_id)
         .bind(&caller_user_id)
+        .bind(&organization_id)
         .fetch_all(pg)
         .await;
         match rows {
@@ -2536,106 +2537,485 @@ async fn replace_organization_membership_departments(
     }))
 }
 
-async fn update_organization_membership(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(membership_id): Path<String>, Json(body): Json<Value>) -> Response {
-    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
-    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let mut assignments = patch_fields(&body);
-    if let Some(reports_to) = read_string_field(&body, &["reportsToMembershipId", "reports_to_membership_id"]) {
-        if reports_to == membership_id {
-            return appbase_error(
-                StatusCode::BAD_REQUEST,
-                "iam_membership_reports_to_cycle",
-                "a membership cannot report to itself",
-            );
-        }
-        let current: Option<String> = match sqlx::query_scalar(
-            "SELECT organization_id FROM iam_organization_membership \
-             WHERE tenant_id = $1 AND id = $2 AND status = 'active'",
-        )
-        .bind(&tenant_id)
-        .bind(&membership_id)
-        .fetch_optional(pg)
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return internal_handler_error("iam_membership_update_failed", error),
-        };
-        let Some(organization_id) = current else {
-            return appbase_error(
+enum OrganizationMembershipUpdateError {
+    NotFound,
+    ReportsToNotFound,
+    OrganizationMismatch,
+    Cycle,
+    Database(sqlx::Error),
+}
+
+impl OrganizationMembershipUpdateError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::NotFound => appbase_error(
                 StatusCode::NOT_FOUND,
                 "iam_membership_not_found",
                 "organization membership not found",
-            );
-        };
-        let target: Option<String> = match sqlx::query_scalar(
-            "SELECT organization_id FROM iam_organization_membership \
-             WHERE tenant_id = $1 AND id = $2 AND status = 'active'",
-        )
-        .bind(&tenant_id)
-        .bind(&reports_to)
-        .fetch_optional(pg)
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return internal_handler_error("iam_membership_update_failed", error),
-        };
-        match target {
-            None => {
-                return appbase_error(
-                    StatusCode::BAD_REQUEST,
-                    "iam_membership_reports_to_not_found",
-                    "reportsToMembershipId does not reference an active membership in this tenant",
-                )
-            }
-            Some(target_organization_id) if target_organization_id != organization_id => {
-                return appbase_error(
-                    StatusCode::BAD_REQUEST,
-                    "iam_membership_reports_to_organization_mismatch",
-                    "the manager must belong to the same organization",
-                )
-            }
-            Some(_) => {}
-        }
-        // Walk the manager chain from the proposed manager. If it reaches this
-        // membership, the edit would create a reporting cycle.
-        let cycle: Option<i32> = match sqlx::query_scalar(
-            "WITH RECURSIVE chain(id, depth) AS ( \
-                 SELECT $2::text, 0 \
-                 UNION ALL \
-                 SELECT parent.reports_to_membership_id, chain.depth + 1 \
-                   FROM iam_organization_membership parent \
-                   JOIN chain ON parent.id = chain.id \
-                  WHERE parent.tenant_id = $1 \
-                    AND parent.reports_to_membership_id IS NOT NULL \
-                    AND chain.depth < 64 \
-             ) SELECT 1 FROM chain WHERE id = $3 LIMIT 1",
-        )
-        .bind(&tenant_id)
-        .bind(&reports_to)
-        .bind(&membership_id)
-        .fetch_optional(pg)
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => return internal_handler_error("iam_membership_update_failed", error),
-        };
-        if cycle.is_some() {
-            return appbase_error(
+            ),
+            Self::ReportsToNotFound => appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_membership_reports_to_not_found",
+                "reportsToMembershipId does not reference an active membership in this tenant",
+            ),
+            Self::OrganizationMismatch => appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_membership_reports_to_organization_mismatch",
+                "the manager must belong to the same organization",
+            ),
+            Self::Cycle => appbase_error(
                 StatusCode::BAD_REQUEST,
                 "iam_membership_reports_to_cycle",
                 "the reporting line would create a cycle",
+            ),
+            Self::Database(error) => internal_handler_error("iam_membership_update_failed", error),
+        }
+    }
+}
+
+fn retryable_membership_update_error(error: &OrganizationMembershipUpdateError) -> bool {
+    match error {
+        OrganizationMembershipUpdateError::Database(error) => error
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::code)
+            .is_some_and(|code| matches!(code.as_ref(), "40001" | "40P01")),
+        _ => false,
+    }
+}
+
+async fn update_organization_membership(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(membership_id): Path<String>, Json(body): Json<Value>) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
+    let assignments = patch_fields(&body);
+    let requested_status = read_string_field(&body, &["status"]);
+    let reports_to = read_string_field(&body, &["reportsToMembershipId", "reports_to_membership_id"]);
+    if reports_to.as_deref() == Some(&membership_id) {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_reports_to_cycle",
+            "a membership cannot report to itself",
+        );
+    }
+    if requested_status
+        .as_deref()
+        .is_some_and(|status| status != "active" && status != "inactive")
+    {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_update_invalid",
+            "membership status must be active or inactive",
+        );
+    }
+    if assignments.iter().any(|(column, _)| {
+        !matches!(column.as_str(), "status" | "membership_kind" | "is_primary")
+    }) {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_update_invalid",
+            "membership identity and organization fields cannot be changed through update",
+        );
+    }
+    if requested_status.as_deref() == Some("inactive") {
+        if reports_to.is_some()
+            || assignments
+                .iter()
+                .any(|(column, _)| !matches!(column.as_str(), "status" | "membership_kind"))
+        {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_membership_update_invalid",
+                "membership deactivation cannot change reporting or primary assignment fields",
             );
         }
-        assignments.push((
-            "reports_to_membership_id".to_owned(),
-            PatchValue::Text(reports_to),
-        ));
+        let Some(organization_id) = organization_id_from_context(&ctx)
+            .filter(|organization_id| !organization_id.is_empty() && organization_id != "0")
+        else {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_membership_organization_scope_required",
+                "an active organization context is required",
+            );
+        };
+        let additional_assignments = assignments
+            .iter()
+            .filter(|(column, _)| column == "membership_kind")
+            .cloned()
+            .collect::<Vec<_>>();
+        let detail = json!({
+            "deactivated": true,
+            "updatedFields": assignments
+                .iter()
+                .map(|(column, _)| column.as_str())
+                .collect::<Vec<_>>()
+        });
+        return match deactivate_organization_membership(
+            &pg,
+            &ctx,
+            &tenant_id,
+            &organization_id,
+            &membership_id,
+            "iam_organization_membership.update",
+            detail,
+            &additional_assignments,
+        )
+        .await
+        {
+            Ok(OrganizationMembershipRemoval::Removed) => {
+                appbase_ok(json!({ "membershipId": membership_id }))
+            }
+            Ok(OrganizationMembershipRemoval::NotFound | OrganizationMembershipRemoval::OrganizationMismatch) => {
+                OrganizationMembershipUpdateError::NotFound.into_response()
+            }
+            Err(error) => internal_handler_error("iam_membership_update_failed", error),
+        };
     }
-    assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    match patch_directory_row(pg, &ctx, &tenant_id, "iam_organization_membership", &membership_id, &assignments).await {
+
+    let result = retry_postgres_transaction_result(
+        || async {
+            let mut tx = pg.begin().await.map_err(OrganizationMembershipUpdateError::Database)?;
+            let mut attempt_assignments = assignments.clone();
+            if let Some(reports_to) = reports_to.as_deref() {
+                let locked: Vec<(String, String, String)> = sqlx::query_as(
+                    "SELECT id, organization_id, status FROM iam_organization_membership \
+                     WHERE tenant_id = $1 AND id IN ($2, $3) ORDER BY id FOR UPDATE",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id)
+                .bind(reports_to)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(OrganizationMembershipUpdateError::Database)?;
+                let current = locked
+                    .iter()
+                    .find(|(id, _, _)| id == &membership_id)
+                    .ok_or(OrganizationMembershipUpdateError::NotFound)?;
+                if current.2 != "active" {
+                    return Err(OrganizationMembershipUpdateError::NotFound);
+                }
+                let target = locked
+                    .iter()
+                    .find(|(id, _, _)| id == reports_to)
+                    .ok_or(OrganizationMembershipUpdateError::ReportsToNotFound)?;
+                if target.2 != "active" {
+                    return Err(OrganizationMembershipUpdateError::ReportsToNotFound);
+                }
+                if target.1 != current.1 {
+                    return Err(OrganizationMembershipUpdateError::OrganizationMismatch);
+                }
+                let cycle: Option<i32> = sqlx::query_scalar(
+                    "WITH RECURSIVE chain(id, depth) AS ( \
+                         SELECT $2::text, 0 \
+                         UNION ALL \
+                         SELECT parent.reports_to_membership_id, chain.depth + 1 \
+                           FROM iam_organization_membership parent \
+                           JOIN chain ON parent.id = chain.id \
+                          WHERE parent.tenant_id = $1 \
+                            AND parent.organization_id = $4 \
+                            AND parent.reports_to_membership_id IS NOT NULL \
+                            AND chain.depth < 64 \
+                     ) SELECT 1 FROM chain WHERE id = $3 LIMIT 1",
+                )
+                .bind(&tenant_id)
+                .bind(reports_to)
+                .bind(&membership_id)
+                .bind(&current.1)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(OrganizationMembershipUpdateError::Database)?;
+                if cycle.is_some() {
+                    return Err(OrganizationMembershipUpdateError::Cycle);
+                }
+                attempt_assignments.push((
+                    "reports_to_membership_id".to_owned(),
+                    PatchValue::Text(reports_to.to_owned()),
+                ));
+            } else {
+                let current: Option<(String, String)> = sqlx::query_as(
+                    "SELECT organization_id, status FROM iam_organization_membership \
+                     WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(OrganizationMembershipUpdateError::Database)?;
+                match current {
+                    Some((_, status)) if status == "active" => {}
+                    _ => return Err(OrganizationMembershipUpdateError::NotFound),
+                }
+            }
+            attempt_assignments.push((
+                "updated_at".to_owned(),
+                PatchValue::Text(Utc::now().to_rfc3339()),
+            ));
+            let updated = patch_tenant_row_tx(
+                &mut *tx,
+                &tenant_id,
+                "iam_organization_membership",
+                &membership_id,
+                &attempt_assignments,
+            )
+            .await
+            .map_err(OrganizationMembershipUpdateError::Database)?;
+            if updated {
+                let audit_detail = json!({
+                    "updatedFields": attempt_assignments
+                        .iter()
+                        .map(|(column, _)| column.as_str())
+                        .filter(|column| *column != "updated_at")
+                        .collect::<Vec<_>>()
+                });
+                record_backend_mutation_audit_tx(
+                    &mut *tx,
+                    &ctx,
+                    "iam_organization_membership.update",
+                    "iam_organization_membership",
+                    &membership_id,
+                    audit_detail,
+                )
+                .await
+                .map_err(|error| OrganizationMembershipUpdateError::Database(sqlx::Error::Protocol(error)))?;
+            }
+            tx.commit()
+                .await
+                .map_err(OrganizationMembershipUpdateError::Database)?;
+            Ok(updated)
+        },
+        retryable_membership_update_error,
+    )
+    .await;
+
+    match result {
         Ok(true) => appbase_ok(json!({ "membershipId": membership_id })),
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_membership_not_found", "membership not found"),
-        Err(error) => internal_handler_error("iam_membership_update_failed", error),
+        Ok(false) => OrganizationMembershipUpdateError::NotFound.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+enum OrganizationMembershipRemoval {
+    NotFound,
+    OrganizationMismatch,
+    Removed,
+}
+
+async fn deactivate_organization_membership(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    tenant_id: &str,
+    organization_id: &str,
+    membership_id: &str,
+    action: &str,
+    detail: Value,
+    additional_assignments: &[(String, PatchValue)],
+) -> Result<OrganizationMembershipRemoval, sqlx::Error> {
+    let membership_id_owned = membership_id.to_owned();
+    retry_postgres_transaction(|| {
+        let tenant_id = tenant_id.to_owned();
+        let membership_id_owned = membership_id_owned.clone();
+        let organization_id = organization_id.to_owned();
+        let additional_assignments = additional_assignments.to_vec();
+        execute_conditional_mutation_with_audit_typed(
+            pg,
+            ctx,
+            action,
+            "iam_organization_membership",
+            membership_id_owned.clone(),
+            detail.clone(),
+            move |tx| {
+                Box::pin(async move {
+                let locked_memberships: Vec<(String, String, String, String)> = sqlx::query_as(
+                    "SELECT id, organization_id, user_id, status \
+                     FROM iam_organization_membership \
+                     WHERE tenant_id = $1 AND (id = $2 OR reports_to_membership_id = $2) \
+                     ORDER BY id FOR UPDATE",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id_owned)
+                .fetch_all(&mut **tx)
+                .await?;
+                let Some(current) = locked_memberships
+                    .iter()
+                    .find(|(id, _, _, _)| id == &membership_id_owned)
+                else {
+                    return Ok(OrganizationMembershipRemoval::NotFound);
+                };
+                if current.1 != organization_id {
+                    return Ok(OrganizationMembershipRemoval::OrganizationMismatch);
+                }
+                if current.3 != "active" {
+                    return Ok(OrganizationMembershipRemoval::NotFound);
+                }
+                let user_id = current.2.clone();
+
+                let now = Utc::now().to_rfc3339();
+                sqlx::query(
+                    "UPDATE iam_session \
+                     SET revoked_at = $4, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 AND user_id = $2 \
+                       AND revoked_at IS NULL",
+                )
+                .bind(&tenant_id)
+                .bind(&user_id)
+                .bind(&organization_id)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE iam_position_assignment \
+                     SET status = 'inactive', is_primary = 0, effective_to = $4, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 AND status = 'active' \
+                       AND department_assignment_id IN (\
+                           SELECT id FROM iam_department_assignment \
+                           WHERE tenant_id = $1 AND organization_id = $3 \
+                             AND organization_membership_id = $2\
+                       )",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id_owned)
+                .bind(&organization_id)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_department_assignment \
+                     SET status = 'inactive', is_primary = 0, effective_to = $4, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 \
+                       AND organization_membership_id = $2 AND status = 'active'",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id_owned)
+                .bind(&organization_id)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_department \
+                     SET manager_membership_id = NULL, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 \
+                       AND manager_membership_id = $2",
+                )
+                .bind(&tenant_id)
+                .bind(&organization_id)
+                .bind(&membership_id_owned)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_organization_membership \
+                     SET reports_to_membership_id = NULL, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 \
+                       AND reports_to_membership_id = $2",
+                )
+                .bind(&tenant_id)
+                .bind(&organization_id)
+                .bind(&membership_id_owned)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+
+                sqlx::query(
+                    "UPDATE iam_role_binding \
+                     SET status = 'revoked', updated_at = $3 \
+                     WHERE tenant_id = $1 AND status = 'active' \
+                       AND principal_kind = 'organization_membership' AND principal_id = $2",
+                )
+                .bind(&tenant_id)
+                .bind(&membership_id_owned)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+
+                let removed = sqlx::query(
+                    "UPDATE iam_organization_membership \
+                     SET status = 'inactive', left_at = $4, is_primary = 0, \
+                         reports_to_membership_id = NULL, updated_at = $4 \
+                     WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
+                       AND status = 'active'",
+                )
+                .bind(&tenant_id)
+                .bind(&organization_id)
+                .bind(&membership_id_owned)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+                if removed.rows_affected() == 0 {
+                    return Err(sqlx::Error::RowNotFound);
+                }
+                if !additional_assignments.is_empty() {
+                    let mut attempt_assignments = additional_assignments;
+                    attempt_assignments.push((
+                        "updated_at".to_owned(),
+                        PatchValue::Text(now.clone()),
+                    ));
+                    let updated = patch_tenant_row_tx(
+                        &mut **tx,
+                        &tenant_id,
+                        "iam_organization_membership",
+                        &membership_id_owned,
+                        &attempt_assignments,
+                    )
+                    .await?;
+                    if !updated {
+                        return Err(sqlx::Error::RowNotFound);
+                    }
+                }
+                Ok(OrganizationMembershipRemoval::Removed)
+            })
+        },
+        |outcome| matches!(outcome, OrganizationMembershipRemoval::Removed),
+        )
+    })
+    .await
+}
+
+async fn delete_organization_membership(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(membership_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx)
+            .err()
+            .expect("error response");
+    };
+    let Some(organization_id) = organization_id_from_context(&ctx)
+        .filter(|organization_id| !organization_id.is_empty() && organization_id != "0")
+    else {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_membership_organization_scope_required",
+            "an active organization context is required",
+        );
+    };
+    match deactivate_organization_membership(
+        &pg,
+        &ctx,
+        &tenant_id,
+        &organization_id,
+        &membership_id,
+        "iam_organization_membership.delete",
+        json!({ "deactivated": true }),
+        &[],
+    )
+    .await
+    {
+        Ok(OrganizationMembershipRemoval::Removed) => StatusCode::NO_CONTENT.into_response(),
+        Ok(OrganizationMembershipRemoval::NotFound | OrganizationMembershipRemoval::OrganizationMismatch) => {
+            appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_membership_not_found",
+                "organization membership not found",
+            )
+        }
+        Err(error) => internal_handler_error("iam_membership_delete_failed", error),
     }
 }
 
@@ -3250,10 +3630,11 @@ async fn delete_department(State(state): State<BackendIamState>, ctx: WebRequest
     }
     let has_assignments: Option<i32> = match sqlx::query_scalar(
         "SELECT 1 FROM iam_department_assignment \
-         WHERE tenant_id = $1 AND department_id = $2 AND status = 'active' LIMIT 1",
+         WHERE tenant_id = $1 AND organization_id = $3 AND department_id = $2 AND status = 'active' LIMIT 1",
     )
     .bind(&tenant_id)
     .bind(&department_id)
+    .bind(&organization_id)
     .fetch_optional(pg)
     .await
     {
@@ -3319,6 +3700,257 @@ async fn list_department_assignments(State(state): State<BackendIamState>, ctx: 
     }
 }
 
+enum AssignmentMutationError {
+    NotFound(&'static str),
+    Invalid(&'static str, &'static str),
+    Conflict(&'static str, &'static str),
+    Database(sqlx::Error),
+}
+
+impl AssignmentMutationError {
+    fn into_response(self, failure_code: &str) -> Response {
+        match self {
+            Self::NotFound(code) => {
+                appbase_error(StatusCode::NOT_FOUND, code, "referenced record not found")
+            }
+            Self::Invalid(code, message) => appbase_error(StatusCode::BAD_REQUEST, code, message),
+            Self::Conflict(code, message) => appbase_error(StatusCode::CONFLICT, code, message),
+            Self::Database(error) => internal_handler_error(failure_code, error),
+        }
+    }
+}
+
+fn retryable_assignment_error(error: &AssignmentMutationError) -> bool {
+    match error {
+        AssignmentMutationError::Database(error) => error
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::code)
+            .is_some_and(|code| matches!(code.as_ref(), "40001" | "40P01")),
+        _ => false,
+    }
+}
+
+struct AssignmentMembership {
+    organization_id: String,
+    user_id: String,
+}
+
+async fn lock_assignment_membership(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    membership_id: &str,
+    require_active: bool,
+) -> Result<AssignmentMembership, AssignmentMutationError> {
+    let membership: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT organization_id, user_id, status FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(membership_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AssignmentMutationError::Database)?;
+    let Some((organization_id, user_id, status)) = membership else {
+        return Err(AssignmentMutationError::NotFound(
+            "iam_organization_membership_not_found",
+        ));
+    };
+    if require_active && status != "active" {
+        return Err(AssignmentMutationError::Conflict(
+            "iam_organization_membership_inactive",
+            "organization membership must be active before assigning or reactivating records",
+        ));
+    }
+    Ok(AssignmentMembership {
+        organization_id,
+        user_id,
+    })
+}
+
+fn validate_assignment_membership(
+    membership: &AssignmentMembership,
+    organization_id: &str,
+    user_id: &str,
+) -> Result<(), AssignmentMutationError> {
+    if membership.organization_id != organization_id {
+        return Err(AssignmentMutationError::Invalid(
+            "iam_assignment_organization_mismatch",
+            "assignment organization must match the organization membership",
+        ));
+    }
+    if membership.user_id != user_id {
+        return Err(AssignmentMutationError::Invalid(
+            "iam_assignment_user_mismatch",
+            "assignment user must match the organization membership",
+        ));
+    }
+    Ok(())
+}
+
+async fn lock_assignment_department(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    department_id: &str,
+    organization_id: &str,
+    require_active: bool,
+) -> Result<(), AssignmentMutationError> {
+    let department: Option<(String, String)> = sqlx::query_as(
+        "SELECT organization_id, status FROM iam_department \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(department_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AssignmentMutationError::Database)?;
+    let Some((department_organization_id, status)) = department else {
+        return Err(AssignmentMutationError::NotFound("iam_department_not_found"));
+    };
+    if department_organization_id != organization_id {
+        return Err(AssignmentMutationError::Invalid(
+            "iam_assignment_department_organization_mismatch",
+            "department must belong to the assignment organization",
+        ));
+    }
+    if require_active && status != "active" {
+        return Err(AssignmentMutationError::Conflict(
+            "iam_department_inactive",
+            "department must be active before assigning or reactivating records",
+        ));
+    }
+    Ok(())
+}
+
+async fn lock_assignment_position(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    position_id: &str,
+    organization_id: &str,
+    require_active: bool,
+) -> Result<Option<i32>, AssignmentMutationError> {
+    let position: Option<(String, String, Option<i32>)> = sqlx::query_as(
+        "SELECT organization_id, status, headcount FROM iam_position \
+         WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(position_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AssignmentMutationError::Database)?;
+    let Some((position_organization_id, status, headcount)) = position else {
+        return Err(AssignmentMutationError::NotFound("iam_position_not_found"));
+    };
+    if position_organization_id != organization_id {
+        return Err(AssignmentMutationError::Invalid(
+            "iam_assignment_position_organization_mismatch",
+            "position must belong to the assignment organization",
+        ));
+    }
+    if require_active && status != "active" {
+        return Err(AssignmentMutationError::Conflict(
+            "iam_position_inactive",
+            "position must be active before assigning or reactivating records",
+        ));
+    }
+    Ok(headcount)
+}
+
+struct AssignmentDepartmentRecord {
+    organization_membership_id: String,
+}
+
+async fn lock_assignment_department_record(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    department_assignment_id: &str,
+    membership: &AssignmentMembership,
+    require_active: bool,
+) -> Result<AssignmentDepartmentRecord, AssignmentMutationError> {
+    let record: Option<(String, String, String, String)> = sqlx::query_as(
+        "SELECT organization_membership_id, organization_id, user_id, status \
+         FROM iam_department_assignment WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(department_assignment_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AssignmentMutationError::Database)?;
+    let Some((organization_membership_id, organization_id, user_id, status)) = record else {
+        return Err(AssignmentMutationError::NotFound(
+            "iam_department_assignment_not_found",
+        ));
+    };
+    validate_assignment_membership(membership, &organization_id, &user_id)?;
+    if require_active && status != "active" {
+        return Err(AssignmentMutationError::Conflict(
+            "iam_department_assignment_inactive",
+            "department assignment must be active before assigning or reactivating records",
+        ));
+    }
+    Ok(AssignmentDepartmentRecord {
+        organization_membership_id,
+    })
+}
+
+type AssignmentMutationFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, AssignmentMutationError>> + Send + 'a>>;
+
+async fn execute_assignment_mutation<T, F>(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    action: &str,
+    table: &str,
+    resource_id: String,
+    detail: impl Fn() -> Value,
+    mut operation: F,
+    should_audit: impl Fn(&T) -> bool,
+) -> Result<T, AssignmentMutationError>
+where
+    F: for<'a> FnMut(&'a mut Transaction<'_, Postgres>) -> AssignmentMutationFuture<'a, T>,
+{
+    let mut backoff_ms = 10_u64;
+    for attempt in 0..=3 {
+        let mut tx = pg.begin().await.map_err(AssignmentMutationError::Database)?;
+        let result = async {
+            let outcome = operation(&mut tx).await?;
+            if should_audit(&outcome) {
+                record_backend_mutation_audit_tx(
+                    &mut *tx,
+                    ctx,
+                    action,
+                    table,
+                    &resource_id,
+                    detail(),
+                )
+                .await
+                .map_err(|error| AssignmentMutationError::Database(sqlx::Error::Protocol(error)))?;
+            }
+            tx.commit().await.map_err(AssignmentMutationError::Database)?;
+            Ok(outcome)
+        }
+        .await;
+        match result {
+            Ok(value) => return Ok(value),
+            Err(error) if retryable_assignment_error(&error) && attempt < 3 => {
+                tokio::time::sleep(std::time::Duration::from_millis(backoff_ms)).await;
+                backoff_ms *= 2;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("assignment retry loop returns on success or the final error")
+}
+
+fn assignment_audit_detail(assignments: &[(String, PatchValue)]) -> Value {
+    json!({
+        "updatedFields": assignments
+            .iter()
+            .map(|(column, _)| column.as_str())
+            .filter(|column| *column != "updated_at")
+            .collect::<Vec<_>>()
+    })
+}
+
 async fn create_department_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Json(body): Json<Value>) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
@@ -3330,54 +3962,169 @@ async fn create_department_assignment(State(state): State<BackendIamState>, ctx:
         return appbase_error(StatusCode::BAD_REQUEST, "iam_department_assignment_invalid", "organizationId, userId, departmentId, and organizationMembershipId are required");
     }
     let id = format!("iamda-{}", Uuid::new_v4());
-    let now = Utc::now().to_rfc3339();
     let organization_id = organization_id.expect("validated");
     let membership_id = membership_id.expect("validated");
     let department_id = department_id.expect("validated");
     let user_id = user_id.expect("validated");
     let assignment_kind = read_string_field(&body, &["assignmentKind", "assignment_kind"])
         .unwrap_or_else(|| "primary".to_owned());
-    let id_insert = id.clone();
-    let tenant_id_insert = tenant_id.clone();
-    let organization_id_insert = organization_id.clone();
-    let membership_id_insert = membership_id.clone();
-    let department_id_insert = department_id.clone();
-    let user_id_insert = user_id.clone();
-    let assignment_kind_insert = assignment_kind.clone();
-    match directory_create_with_audit(
+    match execute_assignment_mutation(
         pg,
         &ctx,
+        "iam_department_assignment.create",
         "iam_department_assignment",
         id.clone(),
-        json!({ "organizationId": organization_id, "departmentId": department_id, "userId": user_id }),
-        |tx| Box::pin(async move {
-            sqlx::query("INSERT INTO iam_department_assignment (id, tenant_id, organization_id, organization_membership_id, department_id, user_id, assignment_kind, is_primary, effective_from, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,'active',$8,$8)")
-                .bind(id_insert)
-                .bind(tenant_id_insert)
-                .bind(organization_id_insert)
-                .bind(membership_id_insert)
-                .bind(department_id_insert)
-                .bind(user_id_insert)
-                .bind(assignment_kind_insert)
-                .bind(now)
-                .execute(&mut **tx)
-                .await
-                .map(|_| ())
-        }),
-    ).await {
+        || json!({ "organizationId": organization_id, "departmentId": department_id, "userId": user_id }),
+        |tx| {
+            let id = id.clone();
+            let tenant_id = tenant_id.clone();
+            let organization_id = organization_id.clone();
+            let membership_id = membership_id.clone();
+            let department_id = department_id.clone();
+            let user_id = user_id.clone();
+            let assignment_kind = assignment_kind.clone();
+            Box::pin(async move {
+                let membership = lock_assignment_membership(
+                    &mut *tx,
+                    &tenant_id,
+                    &membership_id,
+                    true,
+                )
+                .await?;
+                validate_assignment_membership(&membership, &organization_id, &user_id)?;
+                lock_assignment_department(
+                    &mut *tx,
+                    &tenant_id,
+                    &department_id,
+                    &organization_id,
+                    true,
+                )
+                .await?;
+                let now = Utc::now().to_rfc3339();
+                sqlx::query("INSERT INTO iam_department_assignment (id, tenant_id, organization_id, organization_membership_id, department_id, user_id, assignment_kind, is_primary, effective_from, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,0,$8,'active',$8,$8)")
+                    .bind(id)
+                    .bind(tenant_id)
+                    .bind(organization_id)
+                    .bind(membership_id)
+                    .bind(department_id)
+                    .bind(user_id)
+                    .bind(assignment_kind)
+                    .bind(now)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(AssignmentMutationError::Database)?;
+                Ok(())
+            })
+        },
+        |_| true,
+    )
+    .await
+    {
         Ok(()) => appbase_ok(json!({ "assignmentId": id })),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_department_assignment_create_failed", &error),
+        Err(error) => error.into_response("iam_department_assignment_create_failed"),
     }
 }
 
 async fn update_department_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(assignment_id): Path<String>, Json(body): Json<Value>) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let mut assignments = patch_fields(&body); assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    match patch_directory_row(pg, &ctx, &tenant_id, "iam_department_assignment", &assignment_id, &assignments).await {
+    let assignments = patch_fields(&body);
+    let requested_organization_id = read_string_field(&body, &["organizationId", "organization_id"]);
+    let requested_status = read_string_field(&body, &["status"]);
+    let current: Option<(String, String, String, String, String)> = match sqlx::query_as(
+        "SELECT organization_membership_id, status, organization_id, user_id, department_id \
+         FROM iam_department_assignment WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(&tenant_id)
+    .bind(&assignment_id)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return internal_handler_error("iam_department_assignment_update_failed", error),
+    };
+    let Some((membership_id, current_status, _, _, _)) = current else {
+        return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
+            .into_response("iam_department_assignment_update_failed");
+    };
+    let require_active = requested_status.as_deref().unwrap_or(&current_status) == "active";
+    match execute_assignment_mutation(
+        pg,
+        &ctx,
+        "iam_department_assignment.update",
+        "iam_department_assignment",
+        assignment_id.clone(),
+        || assignment_audit_detail(&assignments),
+        |tx| {
+            let tenant_id = tenant_id.clone();
+            let assignment_id = assignment_id.clone();
+            let membership_id = membership_id.clone();
+            let assignments = assignments.clone();
+            let requested_organization_id = requested_organization_id.clone();
+            Box::pin(async move {
+                let membership = lock_assignment_membership(
+                    &mut *tx,
+                    &tenant_id,
+                    &membership_id,
+                    require_active,
+                )
+                .await?;
+                let locked: Option<(String, String, String, String, String)> = sqlx::query_as(
+                    "SELECT organization_membership_id, status, organization_id, user_id, department_id \
+                     FROM iam_department_assignment WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+                )
+                .bind(&tenant_id)
+                .bind(&assignment_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(AssignmentMutationError::Database)?;
+                let Some((locked_membership_id, _, organization_id, user_id, department_id)) = locked else {
+                    return Ok(false);
+                };
+                if locked_membership_id != membership_id {
+                    return Err(AssignmentMutationError::Conflict(
+                        "iam_department_assignment_changed",
+                        "department assignment membership changed before the row lock was acquired",
+                    ));
+                }
+                let effective_organization_id = requested_organization_id
+                    .as_deref()
+                    .unwrap_or(&organization_id)
+                    .to_owned();
+                validate_assignment_membership(&membership, &effective_organization_id, &user_id)?;
+                lock_assignment_department(
+                    &mut *tx,
+                    &tenant_id,
+                    &department_id,
+                    &effective_organization_id,
+                    require_active,
+                )
+                .await?;
+                let mut attempt_assignments = assignments;
+                attempt_assignments.push((
+                    "updated_at".to_owned(),
+                    PatchValue::Text(Utc::now().to_rfc3339()),
+                ));
+                let updated = patch_tenant_row_tx(
+                    &mut **tx,
+                    &tenant_id,
+                    "iam_department_assignment",
+                    &assignment_id,
+                    &attempt_assignments,
+                )
+                .await
+                .map_err(AssignmentMutationError::Database)?;
+                Ok(updated)
+            })
+        },
+        |updated| *updated,
+    )
+    .await
+    {
         Ok(true) => appbase_ok(json!({ "assignmentId": assignment_id })),
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_department_assignment_not_found", "assignment not found"),
-        Err(error) => internal_handler_error("iam_department_assignment_update_failed", error),
+        Ok(false) => AssignmentMutationError::NotFound("iam_department_assignment_not_found")
+            .into_response("iam_department_assignment_update_failed"),
+        Err(error) => error.into_response("iam_department_assignment_update_failed"),
     }
 }
 
@@ -3495,99 +4242,248 @@ async fn create_position_assignment(State(state): State<BackendIamState>, ctx: W
         return appbase_error(StatusCode::BAD_REQUEST, "iam_position_assignment_invalid", "organizationId, departmentAssignmentId, positionId, and userId are required");
     }
     let id = format!("iampa-{}", Uuid::new_v4());
-    let now = Utc::now().to_rfc3339();
     let organization_id = organization_id.expect("validated");
     let department_assignment_id = department_assignment_id.expect("validated");
     let position_id = position_id.expect("validated");
     let user_id = user_id.expect("validated");
-    // Headcount guard (migration 0052): an approved opening caps active holders.
-    // NULL or 0 means the position is not headcount-limited.
-    let position_headcount: Option<i32> = match sqlx::query_scalar(
-        "SELECT headcount FROM iam_position \
-         WHERE tenant_id = $1 AND organization_id = $2 AND id = $3",
+    let membership_id: Option<String> = match sqlx::query_scalar(
+        "SELECT organization_membership_id FROM iam_department_assignment \
+         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2",
     )
     .bind(&tenant_id)
+    .bind(&department_assignment_id)
     .bind(&organization_id)
-    .bind(&position_id)
     .fetch_optional(pg)
     .await
     {
-        Ok(Some(value)) => value,
-        Ok(None) => {
-            return appbase_error(
-                StatusCode::NOT_FOUND,
-                "iam_position_not_found",
-                "position not found",
-            )
-        }
+        Ok(value) => value,
         Err(error) => return internal_handler_error("iam_position_assignment_create_failed", error),
     };
-    if let Some(headcount) = position_headcount {
-        if headcount > 0 {
-            let active: i64 = match sqlx::query_scalar(
-                "SELECT COUNT(*) FROM iam_position_assignment \
-                 WHERE tenant_id = $1 AND organization_id = $2 AND position_id = $3 \
-                   AND status = 'active'",
-            )
-            .bind(&tenant_id)
-            .bind(&organization_id)
-            .bind(&position_id)
-            .fetch_one(pg)
-            .await
-            {
-                Ok(value) => value,
-                Err(error) => {
-                    return internal_handler_error("iam_position_assignment_create_failed", error)
-                }
-            };
-            if active >= i64::from(headcount) {
-                return appbase_error(
-                    StatusCode::CONFLICT,
-                    "iam_position_headcount_exceeded",
-                    "the position has no remaining headcount",
-                );
-            }
-        }
-    }
-    let id_insert = id.clone();
-    let tenant_id_insert = tenant_id.clone();
-    let organization_id_insert = organization_id.clone();
-    let department_assignment_id_insert = department_assignment_id.clone();
-    let position_id_insert = position_id.clone();
-    let user_id_insert = user_id.clone();
-    match directory_create_with_audit(
+    let Some(membership_id) = membership_id else {
+        return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
+            .into_response("iam_position_assignment_create_failed");
+    };
+    match execute_assignment_mutation(
         pg,
         &ctx,
+        "iam_position_assignment.create",
         "iam_position_assignment",
         id.clone(),
-        json!({ "organizationId": organization_id, "positionId": position_id, "userId": user_id }),
-        |tx| Box::pin(async move {
-            sqlx::query("INSERT INTO iam_position_assignment (id, tenant_id, organization_id, department_assignment_id, position_id, user_id, is_primary, effective_from, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,0,$7,'active',$7,$7)")
-                .bind(id_insert)
-                .bind(tenant_id_insert)
-                .bind(organization_id_insert)
-                .bind(department_assignment_id_insert)
-                .bind(position_id_insert)
-                .bind(user_id_insert)
-                .bind(now)
-                .execute(&mut **tx)
-                .await
-                .map(|_| ())
-        }),
-    ).await {
+        || json!({ "organizationId": organization_id, "positionId": position_id, "userId": user_id }),
+        |tx| {
+            let id = id.clone();
+            let tenant_id = tenant_id.clone();
+            let organization_id = organization_id.clone();
+            let department_assignment_id = department_assignment_id.clone();
+            let position_id = position_id.clone();
+            let user_id = user_id.clone();
+            let membership_id = membership_id.clone();
+            Box::pin(async move {
+                let membership = lock_assignment_membership(
+                    &mut *tx,
+                    &tenant_id,
+                    &membership_id,
+                    true,
+                )
+                .await?;
+                validate_assignment_membership(&membership, &organization_id, &user_id)?;
+                let department_assignment = lock_assignment_department_record(
+                    &mut *tx,
+                    &tenant_id,
+                    &department_assignment_id,
+                    &membership,
+                    true,
+                )
+                .await?;
+                if department_assignment.organization_membership_id != membership_id {
+                    return Err(AssignmentMutationError::Conflict(
+                        "iam_department_assignment_changed",
+                        "department assignment membership changed before the row lock was acquired",
+                    ));
+                }
+                let headcount = lock_assignment_position(
+                    &mut *tx,
+                    &tenant_id,
+                    &position_id,
+                    &organization_id,
+                    true,
+                )
+                .await?;
+                if let Some(headcount) = headcount.filter(|headcount| *headcount > 0) {
+                    let active: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM iam_position_assignment \
+                         WHERE tenant_id = $1 AND organization_id = $2 AND position_id = $3 \
+                           AND status = 'active'",
+                    )
+                    .bind(&tenant_id)
+                    .bind(&organization_id)
+                    .bind(&position_id)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(AssignmentMutationError::Database)?;
+                    if active >= i64::from(headcount) {
+                        return Err(AssignmentMutationError::Conflict(
+                            "iam_position_headcount_exceeded",
+                            "the position has no remaining headcount",
+                        ));
+                    }
+                }
+                let now = Utc::now().to_rfc3339();
+                sqlx::query("INSERT INTO iam_position_assignment (id, tenant_id, organization_id, department_assignment_id, position_id, user_id, is_primary, effective_from, status, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,0,$7,'active',$7,$7)")
+                    .bind(id)
+                    .bind(tenant_id)
+                    .bind(organization_id)
+                    .bind(department_assignment_id)
+                    .bind(position_id)
+                    .bind(user_id)
+                    .bind(now)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(AssignmentMutationError::Database)?;
+                Ok(())
+            })
+        },
+        |_| true,
+    )
+    .await
+    {
         Ok(()) => appbase_ok(json!({ "assignmentId": id })),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_position_assignment_create_failed", &error),
+        Err(error) => error.into_response("iam_position_assignment_create_failed"),
     }
 }
 
 async fn update_position_assignment(State(state): State<BackendIamState>, ctx: WebRequestContext, Path(assignment_id): Path<String>, Json(body): Json<Value>) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else { return postgres_pool_or_error(&state).err().expect("error response"); };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else { return tenant_id_from_context(&ctx).err().expect("error response"); };
-    let mut assignments = patch_fields(&body); assignments.push(("updated_at".to_owned(), PatchValue::Text(Utc::now().to_rfc3339())));
-    match patch_directory_row(pg, &ctx, &tenant_id, "iam_position_assignment", &assignment_id, &assignments).await {
+    let assignments = patch_fields(&body);
+    let requested_organization_id = read_string_field(&body, &["organizationId", "organization_id"]);
+    let requested_status = read_string_field(&body, &["status"]);
+    let current: Option<(String, String, String, String, String)> = match sqlx::query_as(
+        "SELECT department_assignment_id, status, organization_id, user_id, position_id \
+         FROM iam_position_assignment WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(&tenant_id)
+    .bind(&assignment_id)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return internal_handler_error("iam_position_assignment_update_failed", error),
+    };
+    let Some((department_assignment_id, current_status, current_organization_id, _, _)) = current else {
+        return AssignmentMutationError::NotFound("iam_position_assignment_not_found")
+            .into_response("iam_position_assignment_update_failed");
+    };
+    let require_active = requested_status.as_deref().unwrap_or(&current_status) == "active";
+    let membership_id: Option<String> = match sqlx::query_scalar(
+        "SELECT organization_membership_id FROM iam_department_assignment \
+         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2",
+    )
+    .bind(&tenant_id)
+    .bind(&department_assignment_id)
+    .bind(&current_organization_id)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return internal_handler_error("iam_position_assignment_update_failed", error),
+    };
+    let Some(membership_id) = membership_id else {
+        return AssignmentMutationError::NotFound("iam_department_assignment_not_found")
+            .into_response("iam_position_assignment_update_failed");
+    };
+    match execute_assignment_mutation(
+        pg,
+        &ctx,
+        "iam_position_assignment.update",
+        "iam_position_assignment",
+        assignment_id.clone(),
+        || assignment_audit_detail(&assignments),
+        |tx| {
+            let tenant_id = tenant_id.clone();
+            let assignment_id = assignment_id.clone();
+            let department_assignment_id = department_assignment_id.clone();
+            let membership_id = membership_id.clone();
+            let assignments = assignments.clone();
+            let requested_organization_id = requested_organization_id.clone();
+            Box::pin(async move {
+                let membership = lock_assignment_membership(
+                    &mut *tx,
+                    &tenant_id,
+                    &membership_id,
+                    require_active,
+                )
+                .await?;
+                let department_assignment = lock_assignment_department_record(
+                    &mut *tx,
+                    &tenant_id,
+                    &department_assignment_id,
+                    &membership,
+                    require_active,
+                )
+                .await?;
+                if department_assignment.organization_membership_id != membership_id {
+                    return Err(AssignmentMutationError::Conflict(
+                        "iam_department_assignment_changed",
+                        "department assignment membership changed before the row lock was acquired",
+                    ));
+                }
+                let locked: Option<(String, String, String, String, String)> = sqlx::query_as(
+                    "SELECT department_assignment_id, status, organization_id, user_id, position_id \
+                     FROM iam_position_assignment WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+                )
+                .bind(&tenant_id)
+                .bind(&assignment_id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(AssignmentMutationError::Database)?;
+                let Some((locked_department_assignment_id, _, organization_id, user_id, position_id)) = locked else {
+                    return Ok(false);
+                };
+                if locked_department_assignment_id != department_assignment_id {
+                    return Err(AssignmentMutationError::Conflict(
+                        "iam_position_assignment_changed",
+                        "position assignment department changed before the row lock was acquired",
+                    ));
+                }
+                let effective_organization_id = requested_organization_id
+                    .as_deref()
+                    .unwrap_or(&organization_id)
+                    .to_owned();
+                validate_assignment_membership(&membership, &effective_organization_id, &user_id)?;
+                lock_assignment_position(
+                    &mut *tx,
+                    &tenant_id,
+                    &position_id,
+                    &effective_organization_id,
+                    require_active,
+                )
+                .await?;
+                let mut attempt_assignments = assignments;
+                attempt_assignments.push((
+                    "updated_at".to_owned(),
+                    PatchValue::Text(Utc::now().to_rfc3339()),
+                ));
+                let updated = patch_tenant_row_tx(
+                    &mut **tx,
+                    &tenant_id,
+                    "iam_position_assignment",
+                    &assignment_id,
+                    &attempt_assignments,
+                )
+                .await
+                .map_err(AssignmentMutationError::Database)?;
+                Ok(updated)
+            })
+        },
+        |updated| *updated,
+    )
+    .await
+    {
         Ok(true) => appbase_ok(json!({ "assignmentId": assignment_id })),
-        Ok(false) => appbase_error(StatusCode::NOT_FOUND, "iam_position_assignment_not_found", "assignment not found"),
-        Err(error) => internal_handler_error("iam_position_assignment_update_failed", error),
+        Ok(false) => AssignmentMutationError::NotFound("iam_position_assignment_not_found")
+            .into_response("iam_position_assignment_update_failed"),
+        Err(error) => error.into_response("iam_position_assignment_update_failed"),
     }
 }
 

@@ -354,6 +354,7 @@ export function createIamBackendSdkAdapter(client: unknown): IamBackendSdkClient
       },
       organizationMemberships: {
         create: standardResourceMethod(iamOrganizationMemberships, "create", "appbaseBackend.iam.organizationMemberships.create"),
+        delete: standardResourceMethod(iamOrganizationMemberships, "delete", "appbaseBackend.iam.organizationMemberships.delete"),
         update: standardResourceMethod(iamOrganizationMemberships, "update", "appbaseBackend.iam.organizationMemberships.update"),
       },
       departments: {

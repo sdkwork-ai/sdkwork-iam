@@ -691,6 +691,7 @@ export const SDKWORK_IAM_API_ROUTES = {
     },
     organizationMemberships: {
       create: operation("POST", `${backend}/iam/organization_memberships`, "iam", "organizationMemberships.create", "dualToken"),
+      delete: operation("DELETE", `${backend}/iam/organization_memberships/{membershipId}`, "iam", "organizationMemberships.delete", "dualToken"),
       list: operation("GET", `${app}/iam/organization_memberships`, "iam", "organizationMemberships.list", "dualToken"),
       update: operation("PATCH", `${backend}/iam/organization_memberships/{membershipId}`, "iam", "organizationMemberships.update", "dualToken"),
     },
@@ -987,6 +988,7 @@ export const SDKWORK_IAM_CAPABILITIES = [
       "organizations.delete",
       "organizations.list",
       "organizationMemberships.create",
+      "organizationMemberships.delete",
       "organizationMemberships.list",
       "organizationMemberships.update",
       "organizations.retrieve",

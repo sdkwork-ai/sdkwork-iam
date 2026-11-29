@@ -242,6 +242,7 @@ export interface SdkworkIamService {
     };
     organizationMemberships: {
       create(body: Record<string, unknown>): Promise<unknown>;
+      delete(membershipId: string): Promise<unknown>;
       list(params?: Record<string, unknown>): Promise<unknown>;
       update(membershipId: string, body: Record<string, unknown>): Promise<unknown>;
       /** Personnel management: replace the member's department set atomically. */
@@ -701,6 +702,7 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
       organizationMemberships: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "create", "iam.organizationMemberships.create", body),
+        delete: (membershipId) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "delete", "iam.organizationMemberships.delete", membershipId),
         list: (params) => callRaw(appIam?.organizationMemberships, "list", "appbaseAppClient.iam.organizationMemberships.list", iamListQuery(params)),
         update: (membershipId, body) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "update", "iam.organizationMemberships.update", membershipId, body),
         departments: {
