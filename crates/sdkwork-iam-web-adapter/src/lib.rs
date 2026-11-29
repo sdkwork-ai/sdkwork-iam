@@ -99,16 +99,20 @@ pub use application_access_token::{
 };
 pub use application_enterprise_order::{
     assign_enterprise_seat, authorize_enterprise_order, cancel_enterprise_order,
-    classify_enterprise_order_error, confirm_enterprise_order_termination, create_enterprise_order,
+    cancel_enterprise_order_with_command, classify_enterprise_order_error,
+    confirm_enterprise_order_termination, create_enterprise_order,
     ensure_enterprise_order_scope, ensure_user_enterprise_authorization,
     ensure_user_enterprise_authorization_on_login, enterprise_order_error_detail,
     enterprise_order_to_json, enterprise_order_with_link_to_json, expire_due_enterprise_orders,
-    list_enterprise_order_events, list_enterprise_orders, list_enterprise_orders_for_enterprise,
-    list_enterprise_seats, load_enterprise_order_for_scope, parse_enterprise_order_create_command,
-    parse_enterprise_order_terminate_command, parse_enterprise_seat_assign_command,
-    release_enterprise_seat, request_enterprise_order_termination,
-    resolve_enterprise_management_scope, retrieve_enterprise_order, EnterpriseManagementScope,
-    EnterpriseOrder, EnterpriseOrderErrorKind, EnterpriseOrderUpdateCommand,
+    list_enterprise_order_events, list_enterprise_orders,
+    list_enterprise_orders_for_enterprise, list_enterprise_seats, load_enterprise_order_for_scope,
+    normalize_enterprise_order_cancel_reason, parse_enterprise_order_cancel_command,
+    parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
+    parse_enterprise_seat_assign_command, release_enterprise_seat,
+    request_enterprise_order_termination, resolve_enterprise_management_scope,
+    retrieve_enterprise_order, EnterpriseManagementScope, EnterpriseOrder,
+    EnterpriseOrderCancelCommand, EnterpriseOrderErrorKind, EnterpriseOrderUpdateCommand,
+    MAX_CANCEL_REASON_CHARS,
 };
 pub use application_enterprise_seat_admin::{
     bulk_release_enterprise_seats, create_enterprise_seat_blacklist, create_enterprise_seat_policy,

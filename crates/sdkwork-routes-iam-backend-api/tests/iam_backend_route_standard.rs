@@ -648,6 +648,7 @@ fn backend_route_manifest_matches_the_standard_management_operation_surface() {
             "providerAccounts.retrieve",
             "providerAccounts.update",
             "providerCredentials.revoke",
+            "publisherEnterpriseOrders.list",
             "publisherEnterpriseOrders.retrieve",
             "roleBindings.create",
             "roleBindings.delete",

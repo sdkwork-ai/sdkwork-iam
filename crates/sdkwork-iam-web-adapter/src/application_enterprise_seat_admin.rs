@@ -135,7 +135,8 @@ async fn lock_order(
         "SELECT id, order_no, tenant_id, organization_id, application_id, enterprise_tenant_id, \
          enterprise_organization_id, enterprise_name, authorization_mode, seat_count, seat_name, \
          duration_months, order_status, contact_name, contact_phone, authorized_at, expires_at, \
-         terminated_at, termination_reason, termination_note, created_at, updated_at, version \
+         terminated_at, termination_reason, termination_note, cancellation_reason, created_at, \
+         updated_at, version \
          FROM iam_application_enterprise_order WHERE enterprise_tenant_id = $1 AND id = $2 \
            AND deleted_at IS NULL FOR UPDATE"
     )))
@@ -180,6 +181,10 @@ async fn lock_order(
             .map(|v| v.to_rfc3339()),
         termination_reason: row.get("termination_reason"),
         termination_note: row.get("termination_note"),
+        cancellation_reason: row
+            .try_get::<Option<String>, _>("cancellation_reason")
+            .ok()
+            .flatten(),
         created_at: row
             .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("created_at")
             .ok()

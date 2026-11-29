@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { AppbaseAccessCredentialCreateCommand, AppbaseInstallationEnableCommand, AppbaseInstallationProvisionCommand, AppbaseInstallationUpdateCommand, AppbaseOperationCommand, IamEnterpriseOrder, IamEnterpriseOrderCreateCommand, IamEnterpriseOrderEvent, IamEnterpriseOrderLinkConfirmCommand, IamEnterpriseOrderSeat, IamEnterpriseOrderTerminateCommand, IamEnterpriseOrderUpdateCommand, IamEnterpriseOrderWithLink, IamEnterpriseSeatAssignCommand, IamEnterpriseSeatBlacklistCommand, IamEnterpriseSeatBlacklistEntry, IamEnterpriseSeatBulkReleaseCommand, IamEnterpriseSeatExportCommand, IamEnterpriseSeatPolicy, IamEnterpriseSeatPolicyCommand, IamEnterpriseSeatPolicyUpdateCommand, IamInstallationCredential, IamInstallationCredentialCreateCommand, IamInstallationCredentialPolicyUpdateCommand, IamInstallationCredentialRotateCommand, IamInstallationCredentialWithSecret, IamInstallationEnvironment, IamInstallationEnvironmentUpsertCommand, IamInstallationManagementProvisionCommand, IamInstallationManagementUpdateCommand, IamInstallationStatusCommand, IamOrganizationMembership, IamPermissionResource, IamRoleBinding, IamRoleBindingUpdateCommand, PageInfo, SdkWorkCommandData, SdkWorkPageData, ServiceAccountCredentialCreateCommand, ServiceAccountCredentialRevokeCommand, ServiceAccountTokenExchangeCommand } from '../types';
+import type { AppbaseAccessCredentialCreateCommand, AppbaseInstallationEnableCommand, AppbaseInstallationProvisionCommand, AppbaseInstallationUpdateCommand, AppbaseOperationCommand, IamEnterpriseOrder, IamEnterpriseOrderCancelCommand, IamEnterpriseOrderCreateCommand, IamEnterpriseOrderEvent, IamEnterpriseOrderLinkConfirmCommand, IamEnterpriseOrderSeat, IamEnterpriseOrderTerminateCommand, IamEnterpriseOrderUpdateCommand, IamEnterpriseOrderWithLink, IamEnterpriseSeatAssignCommand, IamEnterpriseSeatBlacklistCommand, IamEnterpriseSeatBlacklistEntry, IamEnterpriseSeatBulkReleaseCommand, IamEnterpriseSeatExportCommand, IamEnterpriseSeatPolicy, IamEnterpriseSeatPolicyCommand, IamEnterpriseSeatPolicyUpdateCommand, IamInstallationCredential, IamInstallationCredentialCreateCommand, IamInstallationCredentialPolicyUpdateCommand, IamInstallationCredentialRotateCommand, IamInstallationCredentialWithSecret, IamInstallationEnvironment, IamInstallationEnvironmentUpsertCommand, IamInstallationManagementProvisionCommand, IamInstallationManagementUpdateCommand, IamInstallationStatusCommand, IamOrganizationMembership, IamPermissionResource, IamRoleBinding, IamRoleBindingUpdateCommand, PageInfo, SdkWorkCommandData, SdkWorkPageData, ServiceAccountCredentialCreateCommand, ServiceAccountCredentialRevokeCommand, ServiceAccountTokenExchangeCommand } from '../types';
 
 
 export interface IamUsersListParams {
@@ -270,6 +270,16 @@ export class IamEnterpriseOrderAuthorizationsApi {
   }
 }
 
+export interface IamPublisherEnterpriseOrdersListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  sort?: string;
+  q?: string;
+  applicationId?: string;
+  status?: 'pending_authorization' | 'active' | 'pending_termination' | 'terminated' | 'cancelled';
+}
+
 export class IamPublisherEnterpriseOrdersApi {
   private client: HttpClient;
 
@@ -281,6 +291,20 @@ export class IamPublisherEnterpriseOrdersApi {
 /** Publisher Enterprise Orders retrieve. */
   async retrieve(tenantId: string, applicationId: string, orderId: string, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
     return this.client.request<IamEnterpriseOrder>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/applications/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/enterprise_orders/${serializePathParameter(orderId, { name: 'orderId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** Publisher Enterprise Orders list. */
+  async list(tenantId: string, params?: IamPublisherEnterpriseOrdersListParams, requestOptions?: ApiRequestOptions): Promise<{ items: IamEnterpriseOrder[]; pageInfo: PageInfo; }> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'application_id', value: params?.applicationId, style: 'form', explode: true, allowReserved: false },
+      { name: 'status', value: params?.status, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<{ items: IamEnterpriseOrder[]; pageInfo: PageInfo; }>(appendQueryString(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/publisher_enterprise_orders`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
 }
 
@@ -349,7 +373,7 @@ export class IamEnterpriseOrdersApi {
   }
 
 /** Enterprise Orders cancel. */
-  async cancel(tenantId: string, applicationId: string, orderId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
+  async cancel(tenantId: string, applicationId: string, orderId: string, body: IamEnterpriseOrderCancelCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
     return this.client.request<IamEnterpriseOrder>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/applications/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/enterprise_orders/${serializePathParameter(orderId, { name: 'orderId', style: 'simple', explode: false })}/cancel`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 

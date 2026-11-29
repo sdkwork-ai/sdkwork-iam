@@ -45,6 +45,7 @@ export type { IamEnterpriseSeatExportResponse } from './iam-enterprise-seat-expo
 export type { IamEnterpriseOrderUpdateCommand } from './iam-enterprise-order-update-command';
 export type { IamEnterpriseOrderCreateCommand } from './iam-enterprise-order-create-command';
 export type { IamEnterpriseOrderTerminateCommand } from './iam-enterprise-order-terminate-command';
+export type { IamEnterpriseOrderCancelCommand } from './iam-enterprise-order-cancel-command';
 export type { IamEnterpriseOrderLinkConfirmCommand } from './iam-enterprise-order-link-confirm-command';
 export type { IamEnterpriseSeatAssignCommand } from './iam-enterprise-seat-assign-command';
 export type { IamInstallationCredentialPolicyUpdateCommand } from './iam-installation-credential-policy-update-command';

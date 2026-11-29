@@ -1288,6 +1288,16 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "enterpriseOrders.list",
     ),
+    // Tenant-wide publisher collection. The application id is an optional
+    // filter here, so an authenticated administrator can list the orders this
+    // tenant published without naming one application first; the app-scoped
+    // operation above stays published for existing callers.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/tenants/{tenantId}/publisher_enterprise_orders",
+        "iam",
+        "publisherEnterpriseOrders.list",
+    ),
     HttpRoute::dual_token(
         HttpMethod::Post,
         "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders",

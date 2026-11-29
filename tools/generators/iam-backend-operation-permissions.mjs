@@ -96,6 +96,7 @@ function explicitBootstrapPermission(operationId) {
     // separated like every other resource family.
     case 'enterpriseOrders.list':
     case 'enterpriseOrders.retrieve':
+    case 'publisherEnterpriseOrders.list':
     case 'publisherEnterpriseOrders.retrieve':
     case 'enterpriseOrders.events.list':
     case 'enterpriseGrants.list':

@@ -851,6 +851,30 @@ function buildOperation(surface, route) {
     );
   }
 
+  // Tenant-wide publisher collection: the application id is an optional filter,
+  // never a required selector, so an authenticated administrator can list every
+  // published order and narrow by application only when the console shows one.
+  if (route.operationId === 'publisherEnterpriseOrders.list') {
+    operation.parameters.push(
+      queryParameter('application_id', {
+        type: 'string',
+        description:
+          'Exact publisher application id filter. Omitted lists the orders of every application the tenant published.',
+      }),
+      queryParameter('status', {
+        type: 'string',
+        enum: [
+          'pending_authorization',
+          'active',
+          'pending_termination',
+          'terminated',
+          'cancelled',
+        ],
+        description: 'Exact order lifecycle status filter.',
+      }),
+    );
+  }
+
   if (route.operationId === 'organizations.members.list') {
     operation.parameters.push(
       queryParameter('role', {
@@ -1113,6 +1137,9 @@ function requestBodySchemaRef(route) {
   if (operationId === 'enterpriseOrders.terminate') {
     return '#/components/schemas/IamEnterpriseOrderTerminateCommand';
   }
+  if (operationId === 'enterpriseOrders.cancel') {
+    return '#/components/schemas/IamEnterpriseOrderCancelCommand';
+  }
   if (
     operationId === 'enterpriseOrderAuthorizations.create'
     || operationId === 'enterpriseOrderTerminations.create'
@@ -1246,6 +1273,7 @@ function typedListSuccessSchemaRef(route) {
     case 'installations.credentials.list':
       return '#/components/schemas/IamInstallationCredentialListResponse';
     case 'enterpriseOrders.list':
+    case 'publisherEnterpriseOrders.list':
     case 'enterpriseGrants.list':
       return '#/components/schemas/IamEnterpriseOrderListResponse';
     case 'enterpriseOrders.events.list':
@@ -1774,6 +1802,12 @@ function buildSchemas() {
         terminatedAt: { type: ['string', 'null'], format: 'date-time' },
         terminationReason: { type: ['string', 'null'] },
         terminationNote: { type: ['string', 'null'] },
+        cancellationReason: {
+          type: ['string', 'null'],
+          maxLength: 200,
+          description:
+            'Reason recorded when the publisher cancelled a pending_authorization order. Null when the order was cancelled without one or is not cancelled.',
+        },
         createdAt: { type: 'string', format: 'date-time' },
         updatedAt: { type: 'string', format: 'date-time' },
         version: { type: 'string', pattern: '^[0-9]+$', 'x-sdkwork-int64-string': true },
@@ -2130,6 +2164,23 @@ function buildSchemas() {
       properties: {
         reason: { type: 'string', maxLength: 200 },
         note: { type: 'string', maxLength: 2000 },
+      },
+    },
+    // Cancelling a not-yet-authorized order is a one-click administrative act,
+    // so the reason is optional; when supplied it is trimmed, bounded to the
+    // same 1..=200 characters as the termination reason, and recorded on the
+    // order (`cancellationReason`) and in the lifecycle ledger payload.
+    IamEnterpriseOrderCancelCommand: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        reason: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Optional justification persisted on the cancelled order and recorded in the cancelled lifecycle event payload.',
+        },
       },
     },
     IamEnterpriseOrderLinkConfirmCommand: {

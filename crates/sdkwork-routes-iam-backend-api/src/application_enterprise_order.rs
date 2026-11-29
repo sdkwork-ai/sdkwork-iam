@@ -24,19 +24,20 @@ use axum::{
 };
 use sdkwork_iam_web_adapter::{
     assign_enterprise_seat, authorize_enterprise_order, bulk_release_enterprise_seats,
-    cancel_enterprise_order, classify_enterprise_order_error, confirm_enterprise_order_termination,
-    create_enterprise_order, create_enterprise_seat_blacklist, create_enterprise_seat_policy,
+    cancel_enterprise_order_with_command, classify_enterprise_order_error,
+    confirm_enterprise_order_termination, create_enterprise_order,
+    create_enterprise_seat_blacklist, create_enterprise_seat_policy,
     delete_enterprise_seat_blacklist, delete_enterprise_seat_policy, ensure_enterprise_order_scope,
     enterprise_order_error_detail, enterprise_order_to_json, enterprise_order_with_link_to_json,
     export_enterprise_seats, list_enterprise_order_events, list_enterprise_orders,
     list_enterprise_orders_for_enterprise, list_enterprise_seat_blacklist,
-    list_enterprise_seat_policies, list_enterprise_seats, parse_enterprise_order_create_command,
-    parse_enterprise_order_terminate_command, parse_enterprise_seat_assign_command,
-    release_enterprise_seat, request_enterprise_order_termination,
-    resolve_enterprise_management_scope, retrieve_enterprise_order,
-    retrieve_enterprise_seat_policy, update_enterprise_order, update_enterprise_seat_policy,
-    EnterpriseManagementScope, EnterpriseOrder, EnterpriseOrderErrorKind,
-    EnterpriseSeatPolicyDisposition,
+    list_enterprise_seat_policies, list_enterprise_seats, parse_enterprise_order_cancel_command,
+    parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
+    parse_enterprise_seat_assign_command, release_enterprise_seat,
+    request_enterprise_order_termination, resolve_enterprise_management_scope,
+    retrieve_enterprise_order, retrieve_enterprise_seat_policy, update_enterprise_order,
+    update_enterprise_seat_policy, EnterpriseManagementScope, EnterpriseOrder,
+    EnterpriseOrderErrorKind, EnterpriseSeatPolicyDisposition,
 };
 use sdkwork_utils_rust::{offset_list_page_data, sdkwork_resource_json};
 use sdkwork_web_core::WebRequestContext;
@@ -49,6 +50,12 @@ use crate::handlers::{
 
 const PUBLISHER_ORDERS: &str =
     "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders";
+/// Tenant-wide publisher collection: every order this tenant published,
+/// independent of one application. The application is an optional filter here,
+/// so an authenticated enterprise administrator can list orders without first
+/// naming the publisher application id.
+const PUBLISHER_ENTERPRISE_ORDERS: &str =
+    "/backend/v3/api/iam/tenants/{tenantId}/publisher_enterprise_orders";
 const PUBLISHER_ORDER: &str =
     "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}";
 const PUBLISHER_ORDER_CANCEL: &str = "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/cancel";
@@ -86,6 +93,10 @@ pub(crate) fn apply_application_enterprise_order_routes(
             get(list_publisher_orders_handler).post(create_order_handler),
         )
         .route(PUBLISHER_ORDER, get(retrieve_order_handler))
+        .route(
+            PUBLISHER_ENTERPRISE_ORDERS,
+            get(list_tenant_publisher_orders_handler),
+        )
         .route(PUBLISHER_ORDER_CANCEL, post(cancel_order_handler))
         .route(PUBLISHER_ORDER_TERMINATE, post(request_termination_handler))
         .route(PUBLISHER_ORDER_EVENTS, get(list_events_handler))
@@ -238,6 +249,53 @@ async fn list_publisher_orders_handler(
     }
 }
 
+async fn list_tenant_publisher_orders_handler(
+    State(state): State<BackendIamState>,
+    context: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let pg = match postgres_pool_or_error(&state) {
+        Ok(pg) => pg,
+        Err(response) => return response,
+    };
+    if let Err(response) = ensure_target_tenant_access(&context, &tenant_id) {
+        return response;
+    }
+    let params = match list_page_params_or_error(&query) {
+        Ok(params) => params,
+        Err(response) => return response,
+    };
+    // The publisher application id is an optional filter here, never a required
+    // selector: an authenticated administrator may list every order this tenant
+    // published and narrow by application when the console shows one.
+    let application_id = query
+        .get("application_id")
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let status = query.get("status").map(String::as_str);
+    match list_enterprise_orders(
+        pg,
+        &tenant_id,
+        application_id,
+        status,
+        i64::from(params.page_size),
+        params.offset,
+    )
+    .await
+    {
+        Ok((orders, total)) => {
+            let items = orders
+                .iter()
+                .map(enterprise_order_to_json)
+                .collect::<Vec<_>>();
+            appbase_ok(list_page_json(items, total, params))
+        }
+        Err(message) => order_error(message, "iam_enterprise_order_list_failed"),
+    }
+}
+
 async fn create_order_handler(
     State(state): State<BackendIamState>,
     context: WebRequestContext,
@@ -294,6 +352,9 @@ async fn cancel_order_handler(
     State(state): State<BackendIamState>,
     context: WebRequestContext,
     Path((tenant_id, _application_id, order_id)): Path<(String, String, String)>,
+    // `Option` keeps the pre-reason wire call working: an authenticated caller
+    // that sends no body still cancels, while a body may carry a reason.
+    body: Option<Json<Value>>,
 ) -> Response {
     let pg = match postgres_pool_or_error(&state) {
         Ok(pg) => pg,
@@ -302,11 +363,16 @@ async fn cancel_order_handler(
     if let Err(response) = ensure_target_tenant_access(&context, &tenant_id) {
         return response;
     }
+    let command = match parse_enterprise_order_cancel_command(body.as_ref().map(|json| &json.0)) {
+        Ok(command) => command,
+        Err(message) => return order_error(message, "iam_enterprise_order_cancel_failed"),
+    };
     let actor_id = context
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
-    match cancel_enterprise_order(pg, &tenant_id, &actor_id, &order_id).await {
+    match cancel_enterprise_order_with_command(pg, &tenant_id, &actor_id, &order_id, &command).await
+    {
         Ok(order) => appbase_ok(sdkwork_resource_json(enterprise_order_to_json(&order))),
         Err(message) => order_error(message, "iam_enterprise_order_cancel_failed"),
     }

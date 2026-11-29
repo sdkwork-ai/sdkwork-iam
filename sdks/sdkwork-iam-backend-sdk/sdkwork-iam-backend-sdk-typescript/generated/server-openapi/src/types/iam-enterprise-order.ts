@@ -22,6 +22,8 @@ export interface IamEnterpriseOrder {
   terminatedAt?: string | null;
   terminationReason?: string | null;
   terminationNote?: string | null;
+  /** Reason recorded when the publisher cancelled a pending_authorization order. Null when the order was cancelled without one or is not cancelled. */
+  cancellationReason?: string | null;
   createdAt?: string;
   updatedAt?: string;
   version?: string;

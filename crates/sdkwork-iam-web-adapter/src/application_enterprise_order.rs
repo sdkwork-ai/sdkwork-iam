@@ -396,6 +396,19 @@ pub struct EnterpriseOrderTerminateCommand {
     pub note: Option<String>,
 }
 
+/// Cancellation command.
+///
+/// Cancelling a not-yet-authorized order is a one-click administrative act, so
+/// the reason is optional; when the caller supplies one it is trimmed, bounded
+/// and recorded on the order and in the lifecycle ledger exactly like a
+/// termination reason (audit-level validation, no silent truncation).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EnterpriseOrderCancelCommand {
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 /// Seat-pool resize command.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -444,6 +457,8 @@ pub struct EnterpriseOrder {
     pub terminated_at: Option<String>,
     pub termination_reason: Option<String>,
     pub termination_note: Option<String>,
+    /// Recorded only when the publisher cancelled a pending order with a reason.
+    pub cancellation_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     #[serde(serialize_with = "serialize_int64_as_string")]
@@ -709,6 +724,12 @@ fn order_from_row(row: &sqlx::postgres::PgRow) -> EnterpriseOrder {
         terminated_at: read_ts("terminated_at"),
         termination_reason: row.get("termination_reason"),
         termination_note: row.get("termination_note"),
+        // A defensive `try_get`: focused fixtures and pre-0058 rows may not
+        // carry the column yet, and a missing audit note must never fail a read.
+        cancellation_reason: row
+            .try_get::<Option<String>, _>("cancellation_reason")
+            .ok()
+            .flatten(),
         created_at: read_ts("created_at").unwrap_or_default(),
         updated_at: read_ts("updated_at").unwrap_or_default(),
         version: row.get("version"),
@@ -718,13 +739,14 @@ fn order_from_row(row: &sqlx::postgres::PgRow) -> EnterpriseOrder {
 const ORDER_COLUMNS: &str = "id, order_no, tenant_id, organization_id, application_id, \
      enterprise_tenant_id, enterprise_organization_id, enterprise_name, authorization_mode, \
      seat_count, seat_name, duration_months, order_status, contact_name, contact_phone, authorized_at, \
-     expires_at, terminated_at, termination_reason, termination_note, created_at, updated_at, \
-     version";
+     expires_at, terminated_at, termination_reason, termination_note, cancellation_reason, \
+     created_at, updated_at, version";
 
 const GRANTED_ORDER_COLUMNS: &str = "id, order_no, tenant_id, organization_id, application_id, \
      enterprise_tenant_id, enterprise_organization_id, enterprise_name, authorization_mode, \
      seat_count, seat_name, duration_months, order_status, contact_name, contact_phone, authorized_at, \
-     expires_at, terminated_at, termination_reason, termination_note, created_at, updated_at, \
+     expires_at, terminated_at, termination_reason, termination_note, cancellation_reason, \
+     created_at, updated_at, \
      version, (SELECT COUNT(*) FROM iam_application_enterprise_seat gs \
                WHERE gs.order_id = o.id AND gs.seat_status = 'active') AS active_seat_count";
 
@@ -1035,6 +1057,36 @@ pub async fn retrieve_enterprise_order(
     load_order(pg, tenant_id, order_id).await
 }
 
+/// Maximum accepted length of a cancellation reason, in characters.
+///
+/// Mirrors the termination reason bound (`API_SPEC.md` section 14.1.3 request
+/// input limits) so an operator cannot smuggle unbounded audit text into the
+/// lifecycle ledger through the cancel command.
+pub const MAX_CANCEL_REASON_CHARS: usize = 200;
+
+/// Normalizes and validates an optional cancellation reason.
+///
+/// - absent reason → `Ok(None)` (cancelling needs no justification);
+/// - whitespace-only reason → `Err` (a supplied reason must mean something);
+/// - more than [`MAX_CANCEL_REASON_CHARS`] characters → `Err` (never truncated);
+/// - otherwise the trimmed reason, which is what gets persisted and audited.
+pub fn normalize_enterprise_order_cancel_reason(
+    reason: Option<&str>,
+) -> Result<Option<String>, String> {
+    match reason {
+        None => Ok(None),
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.chars().count() > MAX_CANCEL_REASON_CHARS {
+                return Err(invalid(format!(
+                    "reason must be 1..={MAX_CANCEL_REASON_CHARS} characters"
+                )));
+            }
+            Ok(Some(trimmed.to_owned()))
+        }
+    }
+}
+
 /// Cancels an order that the enterprise has not authorized yet.
 pub async fn cancel_enterprise_order(
     pg: &PgPool,
@@ -1042,6 +1094,27 @@ pub async fn cancel_enterprise_order(
     actor_id: &str,
     order_id: &str,
 ) -> Result<EnterpriseOrder, String> {
+    cancel_enterprise_order_with_command(
+        pg,
+        tenant_id,
+        actor_id,
+        order_id,
+        &EnterpriseOrderCancelCommand::default(),
+    )
+    .await
+}
+
+/// Cancels a pending order, persisting and auditing an optional reason.
+pub async fn cancel_enterprise_order_with_command(
+    pg: &PgPool,
+    tenant_id: &str,
+    actor_id: &str,
+    order_id: &str,
+    command: &EnterpriseOrderCancelCommand,
+) -> Result<EnterpriseOrder, String> {
+    // Validate before opening the transaction: an over-long or blank reason is
+    // a client contract violation, not a state conflict.
+    let reason = normalize_enterprise_order_cancel_reason(command.reason.as_deref())?;
     let mut transaction = pg
         .begin()
         .await
@@ -1066,12 +1139,14 @@ pub async fn cancel_enterprise_order(
     }
     sqlx::query(
         "UPDATE iam_application_enterprise_order \
-         SET order_status = 'cancelled', updated_by = $3, updated_at = NOW(), version = version + 1 \
+         SET order_status = 'cancelled', cancellation_reason = COALESCE($4, cancellation_reason), \
+             updated_by = $3, updated_at = NOW(), version = version + 1 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)
     .bind(order_id)
     .bind(actor_id)
+    .bind(reason.as_deref())
     .execute(&mut *transaction)
     .await
     .map_err(|error| internal("cancel enterprise order failed", error))?;
@@ -1085,6 +1160,12 @@ pub async fn cancel_enterprise_order(
     .execute(&mut *transaction)
     .await
     .map_err(|error| internal("revoke enterprise order links failed", error))?;
+    // The lifecycle ledger always records the event; the reason travels in the
+    // payload only when one was supplied, so a bare cancel stays a bare event.
+    let payload = match reason.as_deref() {
+        Some(reason) => json!({ "reason": reason }),
+        None => json!({}),
+    };
     insert_event(
         &mut transaction,
         tenant_id,
@@ -1092,7 +1173,7 @@ pub async fn cancel_enterprise_order(
         "cancelled",
         "publisher",
         Some(actor_id),
-        json!({}),
+        payload,
     )
     .await?;
     transaction
@@ -2003,6 +2084,19 @@ pub fn parse_enterprise_order_terminate_command(
     serde_json::from_value(body.clone()).map_err(|error| invalid(format!("invalid body: {error}")))
 }
 
+/// Parses an `EnterpriseOrderCancelCommand` from the request body.
+///
+/// An absent body is the backward-compatible "cancel without a reason" call.
+pub fn parse_enterprise_order_cancel_command(
+    body: Option<&Value>,
+) -> Result<EnterpriseOrderCancelCommand, String> {
+    match body {
+        None => Ok(EnterpriseOrderCancelCommand::default()),
+        Some(body) => serde_json::from_value(body.clone())
+            .map_err(|error| invalid(format!("invalid body: {error}"))),
+    }
+}
+
 /// Parses a `EnterpriseSeatAssignCommand` from the request body.
 pub fn parse_enterprise_seat_assign_command(
     body: &Value,
@@ -2076,6 +2170,86 @@ mod tests {
         let hash = token_hash(&token);
         assert_eq!(hash.len(), 64);
         assert!(!hash.contains(&token));
+    }
+
+    #[test]
+    fn a_cancel_reason_is_optional_and_trimmed_when_supplied() {
+        assert_eq!(
+            normalize_enterprise_order_cancel_reason(None).expect("absent reason"),
+            None
+        );
+        assert_eq!(
+            normalize_enterprise_order_cancel_reason(Some("  duplicate purchase  ")).expect("reason"),
+            Some("duplicate purchase".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_cancel_reason_is_bounded_and_never_blank() {
+        let blank = normalize_enterprise_order_cancel_reason(Some("   ")).expect_err("blank");
+        assert!(blank.starts_with(INVALID_PREFIX));
+        let too_long =
+            normalize_enterprise_order_cancel_reason(Some(&"x".repeat(MAX_CANCEL_REASON_CHARS + 1)))
+                .expect_err("too long");
+        assert!(too_long.starts_with(INVALID_PREFIX));
+        // Exactly the bound (counted in characters, not bytes) is accepted.
+        let boundary = normalize_enterprise_order_cancel_reason(Some(&"理".repeat(MAX_CANCEL_REASON_CHARS)))
+            .expect("boundary");
+        assert_eq!(
+            boundary.map(|value| value.chars().count()),
+            Some(MAX_CANCEL_REASON_CHARS)
+        );
+    }
+
+    #[test]
+    fn the_cancel_command_parses_with_and_without_a_reason() {
+        let without = parse_enterprise_order_cancel_command(None).expect("absent body");
+        assert_eq!(without.reason, None);
+        let empty = parse_enterprise_order_cancel_command(Some(&json!({}))).expect("empty body");
+        assert_eq!(empty.reason, None);
+        let with_reason = parse_enterprise_order_cancel_command(Some(&json!({ "reason": "  refunded " })))
+            .expect("reason body");
+        assert_eq!(
+            normalize_enterprise_order_cancel_reason(with_reason.reason.as_deref()).expect("valid"),
+            Some("refunded".to_owned())
+        );
+        assert!(parse_enterprise_order_cancel_command(Some(&json!({ "reason": 7 }))).is_err());
+        assert!(parse_enterprise_order_cancel_command(Some(&json!({ "unexpected": true }))).is_err());
+    }
+
+    #[test]
+    fn the_cancel_reason_is_exposed_on_the_order_wire_contract() {
+        let order = EnterpriseOrder {
+            id: "iaeord_demo".to_owned(),
+            order_no: "EO-DEMO".to_owned(),
+            tenant_id: "tenant_demo".to_owned(),
+            organization_id: "0".to_owned(),
+            application_id: "app_demo".to_owned(),
+            enterprise_tenant_id: "enterprise_demo".to_owned(),
+            enterprise_organization_id: "0".to_owned(),
+            enterprise_name: "Demo".to_owned(),
+            authorization_mode: MODE_ALL_MEMBERS.to_owned(),
+            seat_count: None,
+            seat_name: None,
+            active_seat_count: None,
+            management_scope: None,
+            duration_months: 12,
+            order_status: ORDER_STATUS_CANCELLED.to_owned(),
+            contact_name: "Ada".to_owned(),
+            contact_phone: "13800138000".to_owned(),
+            authorized_at: None,
+            expires_at: None,
+            terminated_at: None,
+            termination_reason: None,
+            termination_note: None,
+            cancellation_reason: Some("duplicate purchase".to_owned()),
+            created_at: "2026-11-29T00:00:00Z".to_owned(),
+            updated_at: "2026-11-29T00:00:00Z".to_owned(),
+            version: 1,
+        };
+        let value = serde_json::to_value(&order).expect("order JSON");
+        assert_eq!(value["cancellationReason"], json!("duplicate purchase"));
+        assert_eq!(value["version"], json!("1"));
     }
 
     fn seat_command(organization_id: Option<&str>) -> EnterpriseSeatAssignCommand {

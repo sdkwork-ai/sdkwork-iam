@@ -152,6 +152,7 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         // separates them.
         "enterpriseOrders.list"
         | "enterpriseOrders.retrieve"
+        | "publisherEnterpriseOrders.list"
         | "publisherEnterpriseOrders.retrieve"
         | "enterpriseOrders.events.list"
         | "enterpriseGrants.list"
@@ -494,6 +495,26 @@ mod tests {
             iam_backend_permission_for_operation("applications.register"),
             None,
             "the retired application-template register operation must not resolve a permission"
+        );
+    }
+
+    #[test]
+    fn maps_enterprise_order_reads_to_the_read_boundary() {
+        for operation_id in [
+            "enterpriseOrders.list",
+            "publisherEnterpriseOrders.list",
+            "publisherEnterpriseOrders.retrieve",
+            "enterpriseGrants.list",
+        ] {
+            assert_eq!(
+                iam_backend_permission_for_operation(operation_id),
+                Some("iam.enterprise_orders.read"),
+                "{operation_id} must read the enterprise-order boundary"
+            );
+        }
+        assert_eq!(
+            iam_backend_permission_for_operation("enterpriseOrders.cancel"),
+            Some("iam.enterprise_orders.manage")
         );
     }
 
