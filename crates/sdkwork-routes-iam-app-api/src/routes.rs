@@ -5,7 +5,7 @@ use sdkwork_database_sqlx::DatabasePool;
 
 use crate::{
     directory::SdkworkIamLocalIamDirectory, handlers,
-    password_session_bridge::PasswordSessionBridge, state::LocalIamState,
+    password_session_bridge::PasswordSessionBridge, state::LocalIamState, state::SessionTtlPolicy,
 };
 
 pub async fn build_sdkwork_iam_app_api_router() -> Result<Router, String> {
@@ -37,6 +37,23 @@ pub async fn build_sdkwork_iam_app_api_router_with_initialized_pool(
     pool: sdkwork_database_sqlx::DatabasePool,
 ) -> Result<Router, String> {
     handlers::build_sdkwork_iam_app_api_router_with_initialized_pool(pool).await
+}
+
+/// Builds the IAM App API router with a product-supplied, per-tenant
+/// login-credential lifetime policy.
+///
+/// The policy decides the lifetime of every newly issued login session (login,
+/// refresh, organization switch, and QR/desktop completions) without changing
+/// the platform default for products that do not supply one.
+pub async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_ttl_policy(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Arc<dyn SessionTtlPolicy>,
+) -> Result<Router, String> {
+    handlers::build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_ttl_policy(
+        pool,
+        session_ttl_policy,
+    )
+    .await
 }
 
 /// Builds the IAM App API business router without Web Framework or infrastructure layers.

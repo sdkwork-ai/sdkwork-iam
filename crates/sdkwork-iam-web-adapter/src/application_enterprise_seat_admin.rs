@@ -849,8 +849,19 @@ async fn ensure_seat_visible(
             return Err(forbidden("seat is outside the caller's organization scope"))
         }
         "department" | "department_and_children" => {
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_department_assignment da WHERE da.tenant_id = $1 AND da.user_id = $2 AND da.status = 'active' AND da.department_id = ANY($3::text[]))")
-                .bind(tenant_id).bind(&user_id).bind(&scope.department_ids).fetch_one(&mut **tx).await.map_err(|e| internal("check bulk seat scope failed", e))?;
+            let filter = scope.department_seat_filter_sql(4, 3);
+            let visible: bool = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s \
+                 WHERE s.id = $5 AND {filter})"
+            )))
+            .bind(tenant_id)
+            .bind(&user_id)
+            .bind(&scope.department_ids)
+            .bind(&organization_id)
+            .bind(seat_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| internal("check bulk seat scope failed", e))?;
             if !visible {
                 return Err(forbidden("seat is outside the caller's department scope"));
             }

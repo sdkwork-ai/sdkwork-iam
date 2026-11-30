@@ -10,9 +10,9 @@ use sdkwork_iam_context_service::{AuthLevel, DeploymentMode, Environment, IamApp
 use sdkwork_iam_web_adapter::{
     build_userinfo_claims, complete_authorization_state, create_pending_authorization_state,
     ensure_platform_tenant_application_with_deploy_application, exchange_authorization_code,
-    load_oauth_bearer_scopes, oauth_login_base_url, parse_relying_party_config,
-    resolve_relying_party_client, revoke_oauth_token, seed_builtin_oauth_provider_catalog,
-    validate_authorize_request, AuthorizeRequest,
+    exchange_refresh_token, load_oauth_bearer_scopes, oauth_login_base_url,
+    parse_relying_party_config, resolve_relying_party_client, revoke_oauth_token,
+    seed_builtin_oauth_provider_catalog, validate_authorize_request, AuthorizeRequest,
 };
 use sdkwork_web_core::bootstrap_access_token_jwt;
 use serde_json::{json, Value};
@@ -308,6 +308,71 @@ fn pkce_pair(verifier: &str) -> (String, String) {
     (verifier.to_string(), challenge)
 }
 
+fn sha256_hex(value: &str) -> String {
+    use std::fmt::Write;
+    Sha256::digest(value.as_bytes())
+        .iter()
+        .fold(String::new(), |mut output, byte| {
+            write!(&mut output, "{byte:02x}").expect("write hash byte");
+            output
+        })
+}
+
+async fn authorize_and_exchange(
+    pg: &PgPool,
+    session: &IamAppContext,
+    verifier: &str,
+) -> (Value, String) {
+    let client =
+        resolve_relying_party_client(pg, OAUTH_E2E_CLIENT_APP_ID, Some(OAUTH_E2E_TENANT_ID))
+            .await
+            .expect("resolve oauth relying party client");
+    let (code_verifier, code_challenge) = pkce_pair(verifier);
+    let request = AuthorizeRequest {
+        client_id: OAUTH_E2E_CLIENT_APP_ID.to_string(),
+        redirect_uri: OAUTH_E2E_REDIRECT_URI.to_string(),
+        response_type: "code".to_string(),
+        scope: "openid profile".to_string(),
+        state: Some("oauth-session-binding".to_string()),
+        code_challenge: Some(code_challenge),
+        code_challenge_method: Some("S256".to_string()),
+        tenant_id: Some(OAUTH_E2E_TENANT_ID.to_string()),
+    };
+    let scopes = validate_authorize_request(&request, &client).expect("authorize request");
+    let (state_id, _) = create_pending_authorization_state(pg, &client, &request, &scopes)
+        .await
+        .expect("create pending authorization state");
+    let completion = complete_authorization_state(pg, &state_id, session)
+        .await
+        .expect("complete authorization state");
+    let tokens = exchange_authorization_code(
+        pg,
+        &client,
+        &completion.authorization_code,
+        OAUTH_E2E_REDIRECT_URI,
+        Some(code_verifier.as_str()),
+        None,
+    )
+    .await
+    .expect("exchange authorization code");
+    let grant_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM iam_oauth_grant WHERE access_token_hash = $1",
+    )
+    .bind(sha256_hex(
+        tokens["access_token"].as_str().expect("access token"),
+    ))
+    .fetch_one(pg)
+    .await
+    .expect("load exchanged grant");
+    (tokens, grant_id)
+}
+
+fn jwt_payload(token: &str) -> Value {
+    let payload = token.split('.').nth(1).expect("JWT payload");
+    let decoded = URL_SAFE_NO_PAD.decode(payload).expect("decode JWT payload");
+    serde_json::from_slice(&decoded).expect("JWT payload JSON")
+}
+
 async fn read_json(response: axum::response::Response) -> Value {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&body).expect("json response")
@@ -466,6 +531,146 @@ async fn oauth_authorization_code_pkce_exchange_userinfo_and_revocation() {
         reused.is_err(),
         "authorization code must be one-time consumable"
     );
+}
+
+#[tokio::test]
+async fn oauth_code_and_refresh_use_the_authorizing_session_and_current_authorization() {
+    let _guard = lock_local_iam_env();
+    configure_integration_signing_env();
+    seed_oauth_e2e_fixtures().await;
+    let app = build_oauth_integration_app().await;
+    let authorizing_session = iam_context_from_login_data(&login_oauth_e2e_session(&app).await);
+    let newer_session = iam_context_from_login_data(&login_oauth_e2e_session(&app).await);
+    let pg = postgres_pool_for_tests().await;
+    sqlx::query(
+        "UPDATE iam_session SET updated_at = CURRENT_TIMESTAMP + interval '1 hour' WHERE id = $1",
+    )
+    .bind(&newer_session.session_id)
+    .execute(&pg)
+    .await
+    .expect("make newer session unambiguous");
+    let client =
+        resolve_relying_party_client(&pg, OAUTH_E2E_CLIENT_APP_ID, Some(OAUTH_E2E_TENANT_ID))
+            .await
+            .expect("resolve oauth relying party client");
+    let (code_verifier, code_challenge) =
+        pkce_pair("oauth-exact-session-verifier-with-sufficient-length");
+    let request = AuthorizeRequest {
+        client_id: OAUTH_E2E_CLIENT_APP_ID.to_string(),
+        redirect_uri: OAUTH_E2E_REDIRECT_URI.to_string(),
+        response_type: "code".to_string(),
+        scope: "openid profile".to_string(),
+        state: Some("oauth-exact-session".to_string()),
+        code_challenge: Some(code_challenge),
+        code_challenge_method: Some("S256".to_string()),
+        tenant_id: Some(OAUTH_E2E_TENANT_ID.to_string()),
+    };
+    let scopes = validate_authorize_request(&request, &client).expect("authorize request");
+    let (state_id, _) = create_pending_authorization_state(&pg, &client, &request, &scopes)
+        .await
+        .expect("create pending authorization state");
+    let completion = complete_authorization_state(&pg, &state_id, &authorizing_session)
+        .await
+        .expect("complete authorization state");
+    let bound_session = sqlx::query_scalar::<_, String>(
+        "SELECT g.authorization_session_id FROM iam_oauth_grant g \
+         JOIN iam_oauth_authorization_state a ON g.id = split_part(a.return_path, 'grant:', 2) \
+         WHERE a.id = $1",
+    )
+    .bind(&state_id)
+    .fetch_one(&pg)
+    .await
+    .expect("load authorizing session binding");
+    assert_eq!(bound_session, authorizing_session.session_id);
+    assert_ne!(bound_session, newer_session.session_id);
+
+    let tokens = exchange_authorization_code(
+        &pg,
+        &client,
+        &completion.authorization_code,
+        OAUTH_E2E_REDIRECT_URI,
+        Some(code_verifier.as_str()),
+        None,
+    )
+    .await
+    .expect("exchange authorization code");
+    assert_eq!(
+        jwt_payload(tokens["access_token"].as_str().expect("access token"))["session_id"],
+        authorizing_session.session_id
+    );
+    let refresh_token = tokens["refresh_token"].as_str().expect("refresh token");
+    exchange_refresh_token(&pg, &client, refresh_token, None)
+        .await
+        .expect("refresh with current authorizing session");
+
+    sqlx::query("UPDATE iam_authz_epoch SET epoch = epoch + 1 WHERE id = 1")
+        .execute(&pg)
+        .await
+        .expect("advance authorization epoch");
+    let error = exchange_refresh_token(&pg, &client, refresh_token, None)
+        .await
+        .expect_err("stale authorization epoch must fail closed");
+    assert!(error.contains("authorization"), "{error}");
+}
+
+#[tokio::test]
+async fn oauth_refresh_reuse_revokes_only_the_reused_grant() {
+    let _guard = lock_local_iam_env();
+    configure_integration_signing_env();
+    seed_oauth_e2e_fixtures().await;
+    let app = build_oauth_integration_app().await;
+    let session = iam_context_from_login_data(&login_oauth_e2e_session(&app).await);
+    let pg = postgres_pool_for_tests().await;
+    let client =
+        resolve_relying_party_client(&pg, OAUTH_E2E_CLIENT_APP_ID, Some(OAUTH_E2E_TENANT_ID))
+            .await
+            .expect("resolve oauth relying party client");
+    let (first_tokens, first_grant_id) = authorize_and_exchange(
+        &pg,
+        &session,
+        "oauth-first-grant-verifier-with-sufficient-length",
+    )
+    .await;
+    let (second_tokens, second_grant_id) = authorize_and_exchange(
+        &pg,
+        &session,
+        "oauth-second-grant-verifier-with-sufficient-length",
+    )
+    .await;
+    let reused_refresh = first_tokens["refresh_token"]
+        .as_str()
+        .expect("refresh token");
+    exchange_refresh_token(&pg, &client, reused_refresh, None)
+        .await
+        .expect("rotate first grant");
+    let error = exchange_refresh_token(&pg, &client, reused_refresh, None)
+        .await
+        .expect_err("reused refresh token must fail");
+    assert!(error.contains("reuse"), "{error}");
+    let first_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM iam_oauth_grant WHERE id = $1")
+            .bind(&first_grant_id)
+            .fetch_one(&pg)
+            .await
+            .expect("load first grant status");
+    let second_status =
+        sqlx::query_scalar::<_, String>("SELECT status FROM iam_oauth_grant WHERE id = $1")
+            .bind(&second_grant_id)
+            .fetch_one(&pg)
+            .await
+            .expect("load second grant status");
+    assert_eq!(first_status, "revoked");
+    assert_eq!(second_status, "active");
+    exchange_refresh_token(
+        &pg,
+        &client,
+        second_tokens["refresh_token"]
+            .as_str()
+            .expect("refresh token"),
+        None,
+    )
+    .await
+    .expect("unrelated grant remains refreshable");
 }
 
 #[tokio::test]

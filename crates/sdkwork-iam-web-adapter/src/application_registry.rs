@@ -391,12 +391,12 @@ pub async fn ensure_platform_tenant_application_with_deploy_application(
         "DELETE FROM iam_application_installation \
          WHERE (id = $1 OR app_id = $2) AND tenant_id = $3",
     )
-        .bind(&tenant_application_id)
-        .bind(&runtime_app_id)
-        .bind(tenant_id)
-        .execute(pg)
-        .await
-        .map_err(|error| format!("reset platform tenant application rows failed: {error}"))?;
+    .bind(&tenant_application_id)
+    .bind(&runtime_app_id)
+    .bind(tenant_id)
+    .execute(pg)
+    .await
+    .map_err(|error| format!("reset platform tenant application rows failed: {error}"))?;
     invalidate_installation_scope(tenant_id, &deploy_application_id);
     let primary_domain = resolve_tenant_application_primary_domain(
         pg,

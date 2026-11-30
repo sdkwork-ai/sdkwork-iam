@@ -2484,9 +2484,23 @@ async fn organization_membership_roster(
             "SELECT DISTINCT b.scope_id FROM iam_role_binding b \
              JOIN iam_role_permission rp ON rp.tenant_id = b.tenant_id AND rp.role_id = b.role_id \
              JOIN iam_permission p ON p.id = rp.permission_id \
-             WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
-               AND b.organization_id = $3 AND b.scope_kind = 'department' \
-               AND p.code = 'iam.memberships.read' \
+              WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
+              AND b.organization_id = $3 AND b.scope_kind = 'department' \
+              AND EXISTS ( \
+                SELECT 1 FROM iam_department_assignment da \
+                JOIN iam_department d ON d.tenant_id = da.tenant_id \
+                  AND d.organization_id = da.organization_id AND d.id = da.department_id \
+                  AND d.status = 'active' \
+                WHERE da.tenant_id = $1 AND da.organization_id = $3 \
+                  AND da.user_id = $2 AND da.department_id = b.scope_id \
+                  AND da.status = 'active' \
+                  AND EXISTS ( \
+                    SELECT 1 FROM iam_organization_membership dm \
+                    WHERE dm.tenant_id = da.tenant_id \
+                      AND dm.id = da.organization_membership_id \
+                      AND dm.organization_id = $3 AND dm.user_id = $2 \
+                      AND dm.status = 'active')) \
+              AND p.code = 'iam.memberships.read' \
                AND ((b.principal_kind = 'user' AND b.principal_id = $2 \
                     AND EXISTS ( \
                       SELECT 1 FROM iam_organization_membership m \
@@ -6869,6 +6883,15 @@ mod membership_roster_scope_tests {
         assert!(roster.contains("\"iam.memberships.read\",\n        &organization_id,"));
         assert!(roster.contains("b.organization_id = $3"));
         assert!(roster.contains("b.scope_kind = 'department'"));
+        assert!(roster.contains("da.organization_id = $3"));
+        assert!(roster.contains("da.user_id = $2"));
+        assert!(roster.contains("da.department_id = b.scope_id"));
+        assert!(roster.contains("da.status = 'active'"));
+        assert!(roster.contains("d.status = 'active'"));
+        assert!(roster.contains("dm.id = da.organization_membership_id"));
+        assert!(roster.contains("dm.organization_id = $3"));
+        assert!(roster.contains("dm.user_id = $2"));
+        assert!(roster.contains("dm.status = 'active'"));
         assert!(!roster.contains("b.scope_id = $3"));
     }
 }

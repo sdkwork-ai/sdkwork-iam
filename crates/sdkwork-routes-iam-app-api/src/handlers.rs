@@ -22,6 +22,7 @@ use sdkwork_web_core::{WebEnvironment, WebRequestContext};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::{
     contacts::*,
@@ -84,6 +85,17 @@ pub(crate) async fn build_sdkwork_iam_app_api_router_with_initialized_pool(
     pool: sdkwork_database_sqlx::DatabasePool,
 ) -> Result<Router, String> {
     LocalIamState::from_initialized_pool(pool)
+        .await
+        .map(build_sdkwork_iam_app_api_router_with_state)
+}
+
+/// Builds the IAM App API router from an initialized pool with the product's
+/// per-tenant login-credential lifetime policy.
+pub(crate) async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_ttl_policy(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Arc<dyn SessionTtlPolicy>,
+) -> Result<Router, String> {
+    LocalIamState::from_initialized_pool_with_session_ttl_policy(pool, Some(session_ttl_policy))
         .await
         .map(build_sdkwork_iam_app_api_router_with_state)
 }
@@ -596,6 +608,7 @@ async fn create_password_login_session(
         {
             return response;
         }
+        let session_ttl_seconds = state.session_ttl_seconds(tenant_id).await;
         return match crate::sqlite_sessions::authenticate_password_and_create_session(
             sqlite,
             &state.config,
@@ -603,6 +616,7 @@ async fn create_password_login_session(
             runtime_app_id,
             &username,
             &password,
+            session_ttl_seconds,
         )
         .await
         {
@@ -734,6 +748,7 @@ async fn create_code_login_session(
         {
             return response;
         }
+        let session_ttl_seconds = state.session_ttl_seconds(tenant_id).await;
         return match crate::sqlite_sessions::authenticate_code_and_create_session(
             sqlite,
             &state.config,
@@ -742,6 +757,7 @@ async fn create_code_login_session(
             &account,
             &code,
             &grant_type,
+            session_ttl_seconds,
         )
         .await
         {
@@ -1134,6 +1150,9 @@ async fn issue_login_continuation_session(
     continuation: LocalLoginContinuation,
     organization_id: Option<String>,
 ) -> Response {
+    let session_ttl_seconds = state
+        .session_ttl_seconds(&continuation.user.tenant_id)
+        .await;
     let session = match create_session_record_with_device(
         pg,
         &state.config,
@@ -1141,6 +1160,7 @@ async fn issue_login_continuation_session(
         organization_id,
         continuation.runtime_app_id.as_str(),
         continuation.device_id.as_deref(),
+        session_ttl_seconds,
     )
     .await
     {
@@ -1258,6 +1278,8 @@ async fn update_current_session(
             .as_deref()
             .is_some_and(is_platform_organization_id);
 
+    let session_ttl_seconds = state.session_ttl_seconds(&session.user.tenant_id).await;
+
     if wants_personal_login {
         if session.context.login_scope == LoginScope::Tenant {
             return appbase_ok(session_to_json(&session));
@@ -1267,6 +1289,7 @@ async fn update_current_session(
             &state.config,
             &session,
             SessionContextSwitch::Personal,
+            session_ttl_seconds,
         )
         .await
         {
@@ -1323,6 +1346,7 @@ async fn update_current_session(
         &state.config,
         &session,
         SessionContextSwitch::Organization(target_organization_id),
+        session_ttl_seconds,
     )
     .await
     {
@@ -1549,6 +1573,9 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
             // application per device" invariant is enforced by revoking sessions
             // that carry the same device id, so dropping it here would let a
             // rotated session survive the next sign-in on that device.
+            let session_ttl_seconds = state
+                .session_ttl_seconds(&existing_session.user.tenant_id)
+                .await;
             match create_session_record_with_device(
                 pg,
                 &state.config,
@@ -1556,6 +1583,7 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
                 existing_session.context.organization_id.clone(),
                 existing_session.context.app_id.as_str(),
                 existing_session.device_id.as_deref(),
+                session_ttl_seconds,
             )
             .await
             {
@@ -2211,7 +2239,9 @@ async fn list_oauth_providers(
         Ok(pg) => {
             let resolved_tenant = match request_tenant {
                 Some(tenant_id) => Some(tenant_id.to_owned()),
-                None => crate::directory::resolve_open_registration_tenant_id(pg).await.ok(),
+                None => crate::directory::resolve_open_registration_tenant_id(pg)
+                    .await
+                    .ok(),
             };
             let policy = match effective_public_account_binding_policy_for_runtime_app(
                 &state,
@@ -4239,6 +4269,7 @@ async fn create_desktop_session(
         } else {
             Some(redeemed.organization_id.clone())
         };
+    let session_ttl_seconds = state.session_ttl_seconds(&user.tenant_id).await;
     let session = match create_session_record_with_device(
         &pg,
         &state.config,
@@ -4246,6 +4277,7 @@ async fn create_desktop_session(
         organization_id,
         &redeemed.app_id,
         device_id.as_deref(),
+        session_ttl_seconds,
     )
     .await
     {
@@ -6145,6 +6177,7 @@ async fn create_authenticated_session_or_challenge(
             }
         };
     let eligible_memberships = login_eligible_organization_memberships(memberships);
+    let session_ttl_seconds = state.session_ttl_seconds(&user.tenant_id).await;
     match eligible_memberships.len() {
         0 => {
             match create_session_record_with_device(
@@ -6154,6 +6187,7 @@ async fn create_authenticated_session_or_challenge(
                 None,
                 runtime_app_id,
                 device_id,
+                session_ttl_seconds,
             )
             .await
             {

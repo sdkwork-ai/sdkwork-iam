@@ -266,12 +266,11 @@ pub(crate) async fn request_code(
     target: &str,
     channel: OauthAssociationChannel,
 ) -> Result<Option<String>, OAuthPhoneBindingError> {
-    let normalized = normalize_contact_target(contact_kind(channel), target).map_err(|error| {
-        match channel {
+    let normalized =
+        normalize_contact_target(contact_kind(channel), target).map_err(|error| match channel {
             OauthAssociationChannel::Phone => OAuthPhoneBindingError::PhoneInvalid(error),
             OauthAssociationChannel::Email => OAuthPhoneBindingError::EmailInvalid(error),
-        }
-    })?;
+        })?;
     let Some(mut binding) = load_ticket(pg, token).await? else {
         return Err(OAuthPhoneBindingError::TicketInvalid);
     };
@@ -348,12 +347,11 @@ pub(crate) async fn complete(
     channel: OauthAssociationChannel,
     code: &str,
 ) -> Result<CompletedOAuthPhoneBinding, OAuthPhoneBindingError> {
-    let normalized = normalize_contact_target(contact_kind(channel), target).map_err(|error| {
-        match channel {
+    let normalized =
+        normalize_contact_target(contact_kind(channel), target).map_err(|error| match channel {
             OauthAssociationChannel::Phone => OAuthPhoneBindingError::PhoneInvalid(error),
             OauthAssociationChannel::Email => OAuthPhoneBindingError::EmailInvalid(error),
-        }
-    })?;
+        })?;
     let code = code.trim();
     if code.is_empty() {
         return Err(OAuthPhoneBindingError::CodeInvalid);

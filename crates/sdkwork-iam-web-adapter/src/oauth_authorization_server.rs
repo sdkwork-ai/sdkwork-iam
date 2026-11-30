@@ -12,7 +12,7 @@ use sdkwork_web_core::stamp_token_version;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -579,15 +579,34 @@ pub async fn complete_authorization_state(
     authorization_state_id: &str,
     session: &IamAppContext,
 ) -> Result<AuthorizationCompletion, String> {
+    // Resolve before taking locks. This rechecks that the client registration,
+    // installation, and deploy anchor are still enabled at completion time.
+    let client = sqlx::query_scalar::<_, String>(
+        "SELECT app_id FROM iam_oauth_authorization_state WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(authorization_state_id)
+    .bind(&session.tenant_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load oauth authorization client failed: {error}"))?
+    .ok_or_else(|| "OAuth authorization state was not found".to_string())?;
+    let client = resolve_relying_party_client(pg, &client, Some(&session.tenant_id)).await?;
+
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin oauth authorization completion failed: {error}"))?;
+    // The row lock serializes concurrent completions before grant insertion, so
+    // the losing request rolls back instead of creating an orphan grant.
     let row = sqlx::query(
         "SELECT tenant_id, app_id, redirect_uri, requested_scopes_json, pkce_challenge, \
                 pkce_challenge_method, status, return_path, expires_at::timestamptz \
          FROM iam_oauth_authorization_state \
          WHERE id = $1 \
-         LIMIT 1",
+         FOR UPDATE",
     )
     .bind(authorization_state_id)
-    .fetch_optional(pg)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|error| format!("load oauth authorization state failed: {error}"))?
     .ok_or_else(|| "OAuth authorization state was not found".to_string())?;
@@ -605,31 +624,65 @@ pub async fn complete_authorization_state(
     if expires_at <= chrono::Utc::now() {
         return Err("OAuth authorization state has expired".to_string());
     }
-    if tenant_id != session.tenant_id {
+    if tenant_id != session.tenant_id || client_app_id != client.client_id {
         return Err(
-            "OAuth authorization tenant does not match the authenticated session".to_string(),
+            "OAuth authorization tenant or client does not match the authenticated session"
+                .to_string(),
         );
     }
+    let scopes_json: String = row.get(3);
+    let scopes = parse_scope_json(&scopes_json);
+    if scopes.is_empty()
+        || !scopes.iter().any(|scope| scope == "openid")
+        || scopes
+            .iter()
+            .any(|scope| !scope_allowed(&client.config.allowed_scopes, scope))
+    {
+        return Err("OAuth authorization scopes are no longer allowed for this client".to_string());
+    }
+    let organization_id = session
+        .organization_id
+        .clone()
+        .unwrap_or_else(|| "0".to_string());
+    let session_row = load_authorizing_session(
+        &mut *tx,
+        &client,
+        &tenant_id,
+        &organization_id,
+        &session.user_id,
+        &session.session_id,
+        None,
+        None,
+    )
+    .await?
+    .ok_or_else(|| "OAuth authorization requires the same active IAM session".to_string())?;
+    refresh_authorizing_session_authorization(pg, &mut tx, &session_row).await?;
+    let context = iam_context_from_session_row(&session_row)?;
+    let authorization_authz_epoch = session_row
+        .try_get::<i64, _>("current_authz_epoch")
+        .map_err(|error| format!("read oauth session authorization epoch failed: {error}"))?;
+    let authorization_app_id = context.app_id.clone();
+    let authorization_environment = environment_to_string(&context.environment).to_string();
 
     let authorization_code = generate_opaque_token("oauth_code");
     let code_hash = hash_value(&authorization_code);
     let now = chrono::Utc::now();
-    let scopes_json: String = row.get(3);
-
     let grant_id = generate_opaque_token("oauth_grant");
     sqlx::query(
         "INSERT INTO iam_oauth_grant (\
             id, uuid, tenant_id, organization_id, grant_owner_kind, user_id, provider_code, \
             integration_id, oauth_client_id, surface_id, flow_kind, authorized_scopes_json, \
+            authorization_session_id, authorization_app_id, authorization_environment, \
+            authorization_authz_epoch, \
             access_token_hash, refresh_token_hash, token_expires_at, refresh_token_expires_at, \
             issued_at, status, created_at, updated_at\
          ) VALUES ($1, $2, $3, $4, 'user', $5, $6, $7, $8, NULL, 'authorization_code', $9, \
-                   NULL, NULL, NULL, NULL, $10, 'pending', $10, $10)",
+                   $10, $11, $12, $13, NULL, NULL, NULL, NULL, $14, 'pending', $14, $14)",
     )
     .bind(&grant_id)
     .bind(uuid::Uuid::now_v7().to_string())
     .bind(&tenant_id)
-    .bind(session.organization_id.as_deref().unwrap_or("0"))
+    .bind(&organization_id)
     .bind(&session.user_id)
     .bind(SDKWORK_OAUTH_PROVIDER_CODE)
     .bind(format!(
@@ -638,8 +691,12 @@ pub async fn complete_authorization_state(
     ))
     .bind(&client_app_id)
     .bind(&scopes_json)
+    .bind(&session.session_id)
+    .bind(&authorization_app_id)
+    .bind(&authorization_environment)
+    .bind(authorization_authz_epoch)
     .bind(now.to_rfc3339())
-    .execute(pg)
+    .execute(&mut *tx)
     .await
     .map_err(|error| format!("create oauth grant failed: {error}"))?;
 
@@ -651,18 +708,15 @@ pub async fn complete_authorization_state(
     .bind(authorization_state_id)
     .bind(&code_hash)
     .bind(compose_grant_return_path(&return_path, &grant_id))
-    .execute(pg)
+    .execute(&mut *tx)
     .await
     .map_err(|error| format!("approve oauth authorization state failed: {error}"))?;
-    if approved.rows_affected() == 0 {
-        // A concurrent completion already approved this state; do not leak an
-        // orphan grant or hand back a code that was never persisted.
-        let _ = sqlx::query("DELETE FROM iam_oauth_grant WHERE id = $1")
-            .bind(&grant_id)
-            .execute(pg)
-            .await;
+    if approved.rows_affected() != 1 {
         return Err("OAuth authorization state is no longer pending".to_string());
     }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit oauth authorization completion failed: {error}"))?;
 
     let code_separator = if redirect_uri.contains('?') { '&' } else { '?' };
     let mut redirect_url = format!(
@@ -689,34 +743,46 @@ pub struct ApprovedAuthorizationCode {
     pub tenant_id: String,
     pub organization_id: String,
     pub user_id: String,
+    pub session_id: String,
+    pub app_id: String,
+    pub environment: String,
+    pub authz_epoch: i64,
     pub scopes_json: String,
 }
 
-async fn load_approved_authorization_code(
-    pg: &PgPool,
+async fn load_approved_authorization_code<'e, E>(
+    executor: E,
     client: &ResolvedRelyingParty,
     code: &str,
     redirect_uri: &str,
     code_verifier: Option<&str>,
     client_secret: Option<&str>,
-) -> Result<ApprovedAuthorizationCode, String> {
+) -> Result<ApprovedAuthorizationCode, String>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
     if client.config.confidential {
         verify_client_secret(client, client_secret)?;
     }
 
     let code_hash = hash_value(code);
     let row = sqlx::query(
-        "SELECT id, tenant_id, redirect_uri, pkce_challenge, pkce_challenge_method, \
-                requested_scopes_json, return_path \
-         FROM iam_oauth_authorization_state \
-         WHERE nonce_hash = $1 AND provider_code = $2 AND status = 'approved' \
-           AND expires_at::timestamptz > $3::timestamptz \
-         LIMIT 1",
+        "SELECT a.id, a.tenant_id, a.redirect_uri, a.pkce_challenge, a.pkce_challenge_method, \
+                a.requested_scopes_json, a.return_path, g.id, g.user_id, g.organization_id, \
+                g.authorization_session_id, g.authorization_app_id, g.authorization_environment, \
+                g.authorization_authz_epoch \
+         FROM iam_oauth_authorization_state a \
+         JOIN iam_oauth_grant g ON g.id = split_part(a.return_path, 'grant:', 2) \
+           AND g.tenant_id = a.tenant_id AND g.oauth_client_id = a.app_id \
+           AND g.provider_code = a.provider_code \
+         WHERE a.nonce_hash = $1 AND a.provider_code = $2 AND a.status = 'approved' \
+           AND g.status = 'pending' AND a.expires_at::timestamptz > $3::timestamptz \
+         FOR UPDATE OF a, g",
     )
     .bind(&code_hash)
     .bind(SDKWORK_OAUTH_PROVIDER_CODE)
     .bind(chrono::Utc::now())
-    .fetch_optional(pg)
+    .fetch_optional(executor)
     .await
     .map_err(|error| format!("load oauth authorization code failed: {error}"))?
     .ok_or_else(|| "OAuth authorization code is invalid or expired".to_string())?;
@@ -727,20 +793,27 @@ async fn load_approved_authorization_code(
     let pkce_challenge: String = row.get(3);
     let pkce_method: String = row.get(4);
     let scopes_json: String = row.get(5);
+    let scopes = normalized_grant_scopes(&scopes_json);
+    if scopes.is_empty()
+        || !scopes.iter().any(|scope| scope == "openid")
+        || scopes
+            .iter()
+            .any(|scope| !scope_allowed(&client.config.allowed_scopes, scope))
+    {
+        return Err("OAuth authorization scopes are no longer allowed for this client".to_string());
+    }
     let return_path: String = row.get(6);
-    let grant_id = parse_grant_id_from_return_path(&return_path)
+    let grant_id: String = row.get(7);
+    let user_id: String = row.get(8);
+    let organization_id: String = row.get(9);
+    let session_id: String = row.get(10);
+    let app_id: String = row.get(11);
+    let environment: String = row.get(12);
+    let authz_epoch: i64 = row.get(13);
+    let expected_grant_id = parse_grant_id_from_return_path(&return_path)
         .ok_or_else(|| "OAuth authorization grant reference is missing".to_string())?;
-    let grant_row =
-        sqlx::query("SELECT user_id, organization_id FROM iam_oauth_grant WHERE id = $1 LIMIT 1")
-            .bind(&grant_id)
-            .fetch_optional(pg)
-            .await
-            .map_err(|error| format!("load oauth grant owner failed: {error}"))?
-            .ok_or_else(|| "OAuth authorization grant was not found".to_string())?;
-    let user_id: String = grant_row.get(0);
-    let organization_id: String = grant_row.get(1);
 
-    if stored_redirect_uri != redirect_uri {
+    if stored_redirect_uri != redirect_uri || expected_grant_id != grant_id {
         return Err("OAuth redirect_uri does not match the authorization request".to_string());
     }
     if !client.config.confidential {
@@ -756,11 +829,137 @@ async fn load_approved_authorization_code(
         tenant_id,
         organization_id,
         user_id,
+        session_id,
+        app_id,
+        environment,
+        authz_epoch,
         scopes_json,
     })
 }
 
-async fn consume_authorization_code_state(pg: &PgPool, state_id: &str) -> Result<(), String> {
+/// Loads only the IAM session that approved the grant. Application, environment,
+/// organization and authorization epoch must still match that snapshot, and all
+/// tenant/user/session liveness checks run again on every exchange and refresh.
+async fn load_authorizing_session<'e, E>(
+    executor: E,
+    client: &ResolvedRelyingParty,
+    tenant_id: &str,
+    organization_id: &str,
+    user_id: &str,
+    session_id: &str,
+    app_id: Option<&str>,
+    environment: Option<&str>,
+) -> Result<Option<sqlx::postgres::PgRow>, String>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
+    client.deploy_application_id.as_deref().ok_or_else(|| {
+        "OAuth client installation is not bound to a deploy application".to_string()
+    })?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {IAM_SESSION_CONTEXT_SELECT} \
+         FROM iam_session s \
+         JOIN iam_user u ON u.id = s.user_id AND u.tenant_id = s.tenant_id \
+         JOIN iam_tenant t ON t.id = s.tenant_id AND t.status = 'active' \
+         JOIN iam_authz_epoch e ON e.id = 1 \
+         WHERE s.id = $1 AND s.tenant_id = $2 AND s.user_id = $3 \
+           AND s.organization_id = $4 AND s.principal_kind = 'user' \
+           AND s.revoked_at IS NULL \
+           AND (s.expires_at::timestamptz <= 'epoch'::timestamptz \
+                OR s.expires_at::timestamptz > $5::timestamptz) \
+           AND u.status = 'active' AND u.is_deleted = 0 \
+           AND s.app_id = COALESCE($6, s.app_id) AND s.environment = COALESCE($7, s.environment) \
+           AND ($4 = '0' OR EXISTS ( \
+             SELECT 1 FROM iam_organization o \
+             JOIN iam_organization_membership m \
+               ON m.tenant_id = o.tenant_id AND m.organization_id = o.id \
+             WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id \
+               AND o.status = 'active' AND o.is_deleted = 0 \
+               AND m.user_id = s.user_id AND m.status = 'active' AND m.is_deleted = 0)) \
+         FOR UPDATE OF s, e"
+    )))
+    .bind(session_id)
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(organization_id)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .bind(app_id)
+    .bind(environment)
+    .fetch_optional(executor)
+    .await
+    .map_err(|error| format!("load oauth authorizing session failed: {error}"))
+}
+
+/// Completion may observe a legacy/null or stale user-session snapshot (new
+/// sessions historically inserted no epoch). Resolve authoritative scopes and
+/// advance that exact session under its existing row lock before anchoring the
+/// grant. Exchange/refresh never widen authority this way; they fail closed.
+async fn refresh_authorizing_session_authorization(
+    pg: &PgPool,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    row: &sqlx::postgres::PgRow,
+) -> Result<(), String> {
+    let session_epoch = row
+        .try_get::<Option<i64>, _>("session_authz_epoch")
+        .map_err(|error| format!("read oauth session authorization epoch failed: {error}"))?;
+    let current_epoch = row
+        .try_get::<i64, _>("current_authz_epoch")
+        .map_err(|error| format!("read current authorization epoch failed: {error}"))?;
+    if session_epoch == Some(current_epoch) {
+        return Ok(());
+    }
+    let tenant_id: String = row.get(1);
+    let organization_id: Option<String> = row.get(2);
+    let user_id: String = row.get(4);
+    let session_id: String = row.get(0);
+    let (data_scope, permission_scope) = sdkwork_iam_bootstrap::resolve_session_scopes(
+        pg,
+        &tenant_id,
+        &user_id,
+        organization_id.as_deref(),
+    )
+    .await
+    .map_err(|error| format!("resolve oauth session authorization failed: {error}"))?;
+    let refreshed = sqlx::query(
+        "UPDATE iam_session \
+         SET data_scope_json = $2, permission_scope_json = $3, authz_epoch = $4, \
+             updated_at = CURRENT_TIMESTAMP \
+         WHERE id = $1 AND authz_epoch IS NOT DISTINCT FROM $5",
+    )
+    .bind(&session_id)
+    .bind(sqlx::types::Json(&data_scope))
+    .bind(sqlx::types::Json(&permission_scope))
+    .bind(current_epoch)
+    .bind(session_epoch)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("refresh oauth session authorization failed: {error}"))?;
+    if refreshed.rows_affected() != 1 {
+        return Err("OAuth session authorization changed during completion".to_string());
+    }
+    Ok(())
+}
+
+fn ensure_authorizing_session_authorization_current(
+    row: &sqlx::postgres::PgRow,
+    granted_epoch: i64,
+) -> Result<(), String> {
+    let session_epoch = row
+        .try_get::<Option<i64>, _>("session_authz_epoch")
+        .map_err(|error| format!("read oauth session authorization epoch failed: {error}"))?;
+    let current_epoch = row
+        .try_get::<i64, _>("current_authz_epoch")
+        .map_err(|error| format!("read current authorization epoch failed: {error}"))?;
+    if session_epoch != Some(granted_epoch) || session_epoch != Some(current_epoch) {
+        return Err("OAuth session authorization is no longer current".to_string());
+    }
+    Ok(())
+}
+
+async fn consume_authorization_code_state<'e, E>(executor: E, state_id: &str) -> Result<(), String>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
     let consumed = sqlx::query(
         "UPDATE iam_oauth_authorization_state \
          SET status = 'consumed', consumed_at = $2 \
@@ -768,10 +967,10 @@ async fn consume_authorization_code_state(pg: &PgPool, state_id: &str) -> Result
     )
     .bind(state_id)
     .bind(chrono::Utc::now().to_rfc3339())
-    .execute(pg)
+    .execute(executor)
     .await
     .map_err(|error| format!("finalize oauth authorization code failed: {error}"))?;
-    if consumed.rows_affected() == 0 {
+    if consumed.rows_affected() != 1 {
         return Err("OAuth authorization code was already used".to_string());
     }
     Ok(())
@@ -818,8 +1017,12 @@ pub async fn redeem_authorization_code_session_context(
          issuing a session"
             .to_string()
     })?;
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin oauth code redemption failed: {error}"))?;
     let approved = load_approved_authorization_code(
-        pg,
+        &mut *tx,
         client,
         code,
         redirect_uri,
@@ -827,33 +1030,42 @@ pub async fn redeem_authorization_code_session_context(
         client_secret,
     )
     .await?;
-
-    let active_user: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM iam_user \
-         WHERE id = $1 AND tenant_id = $2 AND status = 'active' AND is_deleted = 0 \
-         LIMIT 1",
+    let session_row = load_authorizing_session(
+        &mut *tx,
+        client,
+        &approved.tenant_id,
+        &approved.organization_id,
+        &approved.user_id,
+        &approved.session_id,
+        Some(&approved.app_id),
+        Some(&approved.environment),
     )
-    .bind(&approved.user_id)
-    .bind(&approved.tenant_id)
-    .fetch_optional(pg)
-    .await
-    .map_err(|error| format!("load oauth grant owner failed: {error}"))?;
-    if active_user.is_none() {
-        return Err("OAuth authorization code owner is not an active user".to_string());
-    }
+    .await?
+    .ok_or_else(|| "OAuth authorization session is no longer active or current".to_string())?;
+    ensure_authorizing_session_authorization_current(&session_row, approved.authz_epoch)?;
+    iam_context_from_session_row(&session_row)?;
 
-    consume_authorization_code_state(pg, &approved.state_id).await?;
+    // Code consumption and grant activation commit together. The subsequent
+    // IAM session mint is outside this adapter; a crash there can still consume
+    // a desktop code, but cannot burn a code without persisting its grant state.
+    consume_authorization_code_state(&mut *tx, &approved.state_id).await?;
     let issued_at = chrono::Utc::now().to_rfc3339();
-    sqlx::query(
+    let activated = sqlx::query(
         "UPDATE iam_oauth_grant \
          SET status = 'active', issued_at = $2, updated_at = $2 \
          WHERE id = $1 AND status = 'pending'",
     )
     .bind(&approved.grant_id)
     .bind(issued_at)
-    .execute(pg)
+    .execute(&mut *tx)
     .await
     .map_err(|error| format!("activate oauth grant failed: {error}"))?;
+    if activated.rows_affected() != 1 {
+        return Err("OAuth authorization grant is no longer pending".to_string());
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit oauth code redemption failed: {error}"))?;
 
     Ok(RedeemedAuthorizationContext {
         tenant_id: approved.tenant_id,
@@ -872,8 +1084,12 @@ pub async fn exchange_authorization_code(
     code_verifier: Option<&str>,
     client_secret: Option<&str>,
 ) -> Result<Value, String> {
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin oauth code exchange failed: {error}"))?;
     let approved = load_approved_authorization_code(
-        pg,
+        &mut *tx,
         client,
         code,
         redirect_uri,
@@ -881,43 +1097,27 @@ pub async fn exchange_authorization_code(
         client_secret,
     )
     .await?;
-    let state_id = approved.state_id.clone();
     let grant_id = approved.grant_id.clone();
-    let tenant_id = approved.tenant_id.clone();
-    let user_id = approved.user_id.clone();
     let scopes_json = approved.scopes_json.clone();
+    let session_row = load_authorizing_session(
+        &mut *tx,
+        client,
+        &approved.tenant_id,
+        &approved.organization_id,
+        &approved.user_id,
+        &approved.session_id,
+        Some(&approved.app_id),
+        Some(&approved.environment),
+    )
+    .await?
+    .ok_or_else(|| {
+        "OAuth authorization code cannot be exchanged without its active IAM session".to_string()
+    })?;
+    ensure_authorizing_session_authorization_current(&session_row, approved.authz_epoch)?;
+    let context = iam_context_from_session_row(&session_row)?;
 
-    let session_row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {IAM_SESSION_CONTEXT_SELECT} \
-         FROM iam_session s \
-         JOIN iam_user u ON u.id = s.user_id AND u.tenant_id = s.tenant_id \
-         WHERE s.tenant_id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL \
-           AND s.expires_at::timestamptz > $3::timestamptz \
-           AND u.status = 'active' AND u.is_deleted = 0 \
-         ORDER BY s.updated_at DESC \
-         LIMIT 1"
-    )))
-    .bind(&tenant_id)
-    .bind(&user_id)
-    .bind(chrono::Utc::now().to_rfc3339())
-    .fetch_optional(pg)
-    .await
-    .map_err(|error| format!("load oauth session for token issue failed: {error}"))?;
-
-    let context = if let Some(session_row) = session_row {
-        iam_context_from_session_row(&session_row)?
-    } else {
-        return Err(
-            "OAuth authorization code cannot be exchanged without an active IAM session"
-                .to_string(),
-        );
-    };
-
-    // Consume before issuing tokens: the conditional update is the single
-    // atomic gate for concurrent redemptions of the same code.
-    consume_authorization_code_state(pg, &state_id).await?;
-
-    let access_token = sign_oauth_access_token(pg, &context, &client.client_id).await?;
+    let access_token =
+        sign_oauth_access_token(pg, &context, &client.client_id, &scopes_json).await?;
     let refresh_token = generate_opaque_token("oauth_refresh");
     let refresh_hash = hash_value(&refresh_token);
     let access_hash = hash_value(&access_token);
@@ -925,11 +1125,14 @@ pub async fn exchange_authorization_code(
     let access_expires = now + chrono::Duration::seconds(OAUTH_ACCESS_TOKEN_TTL_SECONDS);
     let refresh_expires = now + chrono::Duration::seconds(OAUTH_REFRESH_TOKEN_TTL_SECONDS);
 
-    sqlx::query(
+    // Consumption and token persistence are one transaction. A signing or
+    // persistence failure rolls the code back to approved for a safe retry.
+    consume_authorization_code_state(&mut *tx, &approved.state_id).await?;
+    let updated = sqlx::query(
         "UPDATE iam_oauth_grant \
          SET access_token_hash = $2, refresh_token_hash = $3, token_expires_at = $4, \
              refresh_token_expires_at = $5, issued_at = $6, status = 'active', updated_at = $6 \
-         WHERE id = $1 AND status IN ('pending', 'active')",
+         WHERE id = $1 AND status = 'pending'",
     )
     .bind(&grant_id)
     .bind(&access_hash)
@@ -937,9 +1140,15 @@ pub async fn exchange_authorization_code(
     .bind(access_expires.to_rfc3339())
     .bind(refresh_expires.to_rfc3339())
     .bind(now.to_rfc3339())
-    .execute(pg)
+    .execute(&mut *tx)
     .await
     .map_err(|error| format!("update oauth grant tokens failed: {error}"))?;
+    if updated.rows_affected() != 1 {
+        return Err("OAuth authorization grant is no longer pending".to_string());
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit oauth code exchange failed: {error}"))?;
 
     Ok(json!({
         "access_token": access_token,
@@ -971,7 +1180,8 @@ pub async fn exchange_refresh_token(
 
     let row = sqlx::query(
         "SELECT id, tenant_id, organization_id, user_id, oauth_client_id, authorized_scopes_json, \
-                refresh_token_expires_at, status \
+                refresh_token_expires_at, status, authorization_session_id, authorization_app_id, \
+                authorization_environment, authorization_authz_epoch \
          FROM iam_oauth_grant \
          WHERE refresh_token_hash = $1 AND provider_code = $2 \
          FOR UPDATE \
@@ -992,18 +1202,19 @@ pub async fn exchange_refresh_token(
 
     let grant_id: String = row.get(0);
     let tenant_id: String = row.get(1);
-    let _organization_id: String = row.get(2);
+    let organization_id: String = row.get(2);
     let user_id: String = row.get(3);
     let oauth_client_id: String = row.get(4);
     let scopes_json: String = row.get(5);
     let refresh_expires_at: Option<String> = row.get(6);
     let status: String = row.get(7);
+    let session_id: String = row.get(8);
+    let app_id: String = row.get(9);
+    let environment: String = row.get(10);
+    let authz_epoch: Option<i64> = row.get(11);
 
     if status != "active" {
-        tx.rollback()
-            .await
-            .map_err(|error| format!("rollback revoked oauth refresh grant failed: {error}"))?;
-        revoke_oauth_grants_for_user(pg, &tenant_id, &user_id).await;
+        revoke_refresh_reuse_grant(tx, &grant_id, &tenant_id, &user_id, &oauth_client_id).await?;
         return Err("OAuth refresh token reuse detected".to_string());
     }
     if oauth_client_id != client.client_id {
@@ -1011,6 +1222,18 @@ pub async fn exchange_refresh_token(
             .await
             .map_err(|error| format!("rollback oauth refresh client mismatch failed: {error}"))?;
         return Err("OAuth refresh token client mismatch".to_string());
+    }
+    let scopes = normalized_grant_scopes(&scopes_json);
+    if scopes.is_empty()
+        || !scopes.iter().any(|scope| scope == "openid")
+        || scopes
+            .iter()
+            .any(|scope| !scope_allowed(&client.config.allowed_scopes, scope))
+    {
+        tx.rollback()
+            .await
+            .map_err(|error| format!("rollback oauth refresh scope mismatch failed: {error}"))?;
+        return Err("OAuth refresh scopes are no longer allowed for this client".to_string());
     }
     if refresh_expires_at
         .as_ref()
@@ -1023,28 +1246,28 @@ pub async fn exchange_refresh_token(
         return Err("OAuth refresh token has expired".to_string());
     }
 
-    let session_row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {IAM_SESSION_CONTEXT_SELECT} \
-         FROM iam_session s \
-         JOIN iam_user u ON u.id = s.user_id AND u.tenant_id = s.tenant_id \
-         WHERE s.tenant_id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL \
-           AND s.expires_at::timestamptz > $3::timestamptz \
-           AND u.status = 'active' AND u.is_deleted = 0 \
-         ORDER BY s.updated_at DESC \
-         LIMIT 1"
-    )))
-    .bind(&tenant_id)
-    .bind(&user_id)
-    .bind(&now_rfc3339)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| format!("load oauth session for refresh failed: {error}"))?
+    let session_row = load_authorizing_session(
+        &mut *tx,
+        client,
+        &tenant_id,
+        &organization_id,
+        &user_id,
+        &session_id,
+        Some(&app_id),
+        Some(&environment),
+    )
+    .await?
     .ok_or_else(|| {
-        "OAuth refresh token cannot be exchanged without an active IAM session".to_string()
+        "OAuth refresh token cannot be exchanged without its active IAM session".to_string()
     })?;
+    ensure_authorizing_session_authorization_current(
+        &session_row,
+        authz_epoch.ok_or_else(|| "OAuth grant has no authorization epoch".to_string())?,
+    )?;
 
     let context = iam_context_from_session_row(&session_row)?;
-    let access_token = sign_oauth_access_token(pg, &context, &client.client_id).await?;
+    let access_token =
+        sign_oauth_access_token(pg, &context, &client.client_id, &scopes_json).await?;
     let next_refresh_token = generate_opaque_token("oauth_refresh");
     let access_hash = hash_value(&access_token);
     let next_refresh_hash = hash_value(&next_refresh_token);
@@ -1067,11 +1290,8 @@ pub async fn exchange_refresh_token(
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("rotate oauth refresh token failed: {error}"))?;
-    if rotated.rows_affected() == 0 {
-        tx.rollback()
-            .await
-            .map_err(|error| format!("rollback oauth refresh race failed: {error}"))?;
-        revoke_oauth_grants_for_user(pg, &tenant_id, &user_id).await;
+    if rotated.rows_affected() != 1 {
+        revoke_refresh_reuse_grant(tx, &grant_id, &tenant_id, &user_id, &oauth_client_id).await?;
         return Err("OAuth refresh token reuse detected".to_string());
     }
 
@@ -1151,18 +1371,34 @@ pub fn build_oauth_jwks_document_empty() -> Value {
     json!({ "keys": [] })
 }
 
-async fn revoke_oauth_grants_for_user(pg: &PgPool, tenant_id: &str, user_id: &str) {
+/// Revokes only the grant whose refresh token was reused. Other clients' and
+/// other sessions' grants remain valid; reuse is not proof of user-wide theft.
+async fn revoke_refresh_reuse_grant(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    grant_id: &str,
+    tenant_id: &str,
+    user_id: &str,
+    oauth_client_id: &str,
+) -> Result<(), String> {
     let now = chrono::Utc::now().to_rfc3339();
-    let _ = sqlx::query(
+    sqlx::query(
         "UPDATE iam_oauth_grant \
-         SET status = 'revoked', updated_at = $3 \
-         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+         SET status = 'revoked', revoked_at = $2, updated_at = $2 \
+         WHERE id = $1 AND tenant_id = $3 AND user_id = $4 AND oauth_client_id = $5 \
+           AND provider_code = $6 AND status <> 'revoked'",
     )
+    .bind(grant_id)
+    .bind(&now)
     .bind(tenant_id)
     .bind(user_id)
-    .bind(&now)
-    .execute(pg)
-    .await;
+    .bind(oauth_client_id)
+    .bind(SDKWORK_OAUTH_PROVIDER_CODE)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("revoke reused oauth refresh grant failed: {error}"))?;
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit reused oauth refresh grant revocation failed: {error}"))
 }
 
 pub async fn revoke_oauth_token(
@@ -1488,8 +1724,9 @@ async fn sign_oauth_access_token(
     pg: &PgPool,
     context: &IamAppContext,
     client_id: &str,
+    scopes_json: &str,
 ) -> Result<String, String> {
-    let token = sign_oauth_access_token_payload(pg, context, client_id).await?;
+    let token = sign_oauth_access_token_payload(pg, context, client_id, scopes_json).await?;
     // IAM_SPEC §5.2 issuer-side assertion: an OAuth access token is also a
     // bearer credential rendered into the entrypoint header block.
     crate::access_token_issue::ensure_entrypoint_token_budget(&token)?;
@@ -1508,9 +1745,11 @@ async fn sign_oauth_access_token(
 fn build_oauth_access_token_payload(
     context: &IamAppContext,
     client_id: &str,
+    scopes_json: &str,
     issued_at: i64,
     expires_at: i64,
 ) -> Value {
+    let scopes = normalized_grant_scopes(scopes_json);
     json!({
         "app_id": context.app_id,
         "aud": client_id,
@@ -1523,7 +1762,7 @@ fn build_oauth_access_token_payload(
         "iss": oauth_issuer_base_url(),
         "login_scope": login_scope_to_string(&context.login_scope),
         "organization_id": context.organization_id.clone().unwrap_or_else(|| "0".to_string()),
-        "scope": "openid profile email",
+        "scope": scopes.join(" "),
         "session_id": context.session_id,
         "sub": context.user_id,
         "tenant_id": context.tenant_id,
@@ -1537,10 +1776,12 @@ async fn sign_oauth_access_token_payload(
     pg: &PgPool,
     context: &IamAppContext,
     client_id: &str,
+    scopes_json: &str,
 ) -> Result<String, String> {
     let issued_at = current_unix_seconds();
     let expires_at = issued_at + OAUTH_ACCESS_TOKEN_TTL_SECONDS;
-    let payload = build_oauth_access_token_payload(context, client_id, issued_at, expires_at);
+    let payload =
+        build_oauth_access_token_payload(context, client_id, scopes_json, issued_at, expires_at);
 
     if let Ok(Some(rs256)) =
         sdkwork_iam_bootstrap::load_postgres_oauth_rs256_signing_key(pg, &context.tenant_id).await
@@ -1691,7 +1932,18 @@ fn parse_deployment_mode(raw: &str) -> DeploymentMode {
 }
 
 fn parse_scope_json(raw: &str) -> Vec<String> {
-    serde_json::from_str::<Vec<String>>(raw).unwrap_or_else(|_| normalize_scopes(raw))
+    normalized_grant_scopes(raw)
+}
+
+fn normalized_grant_scopes(raw: &str) -> Vec<String> {
+    let mut scopes = Vec::new();
+    for scope in serde_json::from_str::<Vec<String>>(raw).unwrap_or_else(|_| normalize_scopes(raw))
+    {
+        if !scopes.contains(&scope) {
+            scopes.push(scope);
+        }
+    }
+    scopes
 }
 
 async fn load_active_access_token_grant(
@@ -2111,6 +2363,7 @@ mod tests {
         let payload = build_oauth_access_token_payload(
             &sample_oauth_token_context(),
             client_id,
+            r#"["openid","profile"]"#,
             issued_at,
             issued_at + OAUTH_ACCESS_TOKEN_TTL_SECONDS,
         );
@@ -2153,6 +2406,120 @@ mod tests {
         assert_eq!(claims["token_type"], "oauth");
         assert_eq!(claims["iss"], oauth_issuer_base_url());
         assert_eq!(claims["tenant_id"], "100001");
+    }
+
+    #[test]
+    fn oauth_access_token_signed_scope_is_narrow_and_normalized() {
+        let claims = rendered_oauth_token_claims("cloudrouter-desktop");
+        assert_eq!(claims["scope"], "openid profile");
+        assert!(claims["scope"]
+            .as_str()
+            .is_some_and(|scope| !scope.contains("email")));
+
+        let issued_at = 1_700_000_000_i64;
+        let payload = build_oauth_access_token_payload(
+            &sample_oauth_token_context(),
+            "cloudrouter-desktop",
+            r#"["openid", "openid", "profile"]"#,
+            issued_at,
+            issued_at + OAUTH_ACCESS_TOKEN_TTL_SECONDS,
+        );
+        let token = sign_jwt(b"test-secret", &json!({"alg":"HS256"}), &payload)
+            .expect("sign narrow OAuth token");
+        assert_eq!(token_claims(&token)["scope"], "openid profile");
+    }
+
+    #[test]
+    fn oauth_grant_reuse_revocation_is_scoped_to_one_grant_and_client() {
+        let source = include_str!("oauth_authorization_server.rs");
+        let production_source = source.split_once("#[cfg(test)]").expect("tests").0;
+        let revoke = production_source
+            .split_once("async fn revoke_refresh_reuse_grant")
+            .expect("reuse revoker")
+            .1
+            .split_once("pub async fn revoke_oauth_token")
+            .expect("token revoker")
+            .0;
+        assert!(revoke.contains("WHERE id = $1 AND tenant_id = $3 AND user_id = $4"));
+        assert!(revoke.contains("AND oauth_client_id = $5"));
+        assert!(!production_source.contains("revoke_oauth_grants_for_user"));
+    }
+
+    #[test]
+    fn oauth_exchange_uses_exact_session_and_atomic_consumption() {
+        let source = include_str!("oauth_authorization_server.rs");
+        let exchange = source
+            .split_once("pub async fn exchange_authorization_code")
+            .expect("exchange")
+            .1
+            .split_once("pub async fn exchange_refresh_token")
+            .expect("refresh")
+            .0;
+        assert!(exchange.contains("load_authorizing_session"));
+        assert!(exchange.contains("ensure_authorizing_session_authorization_current"));
+        assert!(exchange.contains("consume_authorization_code_state(&mut *tx"));
+        assert!(exchange.contains(".execute(&mut *tx)"));
+        assert!(exchange.contains("tx.commit()"));
+        assert!(!exchange.contains("ORDER BY s.updated_at"));
+
+        let refresh = source
+            .split_once("pub async fn exchange_refresh_token")
+            .expect("refresh")
+            .1
+            .split_once("pub async fn load_oauth_bearer_scopes")
+            .expect("bearer scopes")
+            .0;
+        assert!(refresh.contains("load_authorizing_session"));
+        assert!(refresh.contains("ensure_authorizing_session_authorization_current"));
+        assert!(refresh
+            .contains("sign_oauth_access_token(pg, &context, &client.client_id, &scopes_json)"));
+
+        let session_loader = source
+            .split_once("async fn load_authorizing_session")
+            .expect("session loader")
+            .1
+            .split_once("async fn refresh_authorizing_session_authorization")
+            .expect("authorization refresh")
+            .0;
+        for predicate in [
+            "s.id = $1",
+            "s.tenant_id = $2",
+            "s.user_id = $3",
+            "s.organization_id = $4",
+            "s.app_id = COALESCE($6, s.app_id)",
+            "s.environment = COALESCE($7, s.environment)",
+            "JOIN iam_authz_epoch e ON e.id = 1",
+            "FOR UPDATE OF s, e",
+            "t.status = 'active'",
+            "u.status = 'active'",
+            "s.revoked_at IS NULL",
+            "iam_organization_membership",
+        ] {
+            assert!(session_loader.contains(predicate), "missing {predicate}");
+        }
+
+        let completion = source
+            .split_once("pub async fn complete_authorization_state")
+            .expect("completion")
+            .1
+            .split_once("pub struct ApprovedAuthorizationCode")
+            .expect("approved code")
+            .0;
+        assert!(completion.contains("refresh_authorizing_session_authorization"));
+        assert!(completion.contains("authorization_session_id"));
+        assert!(completion.contains("authorization_authz_epoch"));
+        assert!(completion.contains("FOR UPDATE"));
+        assert!(completion.contains("tx.commit()"));
+
+        let current_check = source
+            .split_once("fn ensure_authorizing_session_authorization_current")
+            .expect("current check")
+            .1
+            .split_once("async fn consume_authorization_code_state")
+            .expect("consumer")
+            .0;
+        assert!(current_check.contains("session_epoch != Some(granted_epoch)"));
+        assert!(current_check.contains("session_epoch != Some(current_epoch)"));
     }
 
     /// The `azp` value comes from the registration's declared

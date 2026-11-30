@@ -134,13 +134,32 @@ impl EnterpriseManagementScope {
         match self.kind.as_str() {
             "tenant" => "TRUE".to_owned(),
             "organization" => format!("s.organization_id = ANY(${org_param}::text[])"),
-            "department" | "department_and_children" => format!(
-                "EXISTS (SELECT 1 FROM iam_department_assignment sc_da \
-                 WHERE sc_da.tenant_id = s.tenant_id AND sc_da.user_id = s.user_id \
-                   AND sc_da.status = 'active' AND sc_da.department_id = ANY(${dept_param}::text[]))"
-            ),
+            "department" | "department_and_children" => {
+                self.department_seat_filter_sql(org_param, dept_param)
+            }
             _ => format!("s.user_id = ${actor_param}"),
         }
+    }
+
+    /// Reused by seat list/export filters and per-seat bulk-release validation.
+    /// The seat and assignment must share an organization where the seat user
+    /// still has an active organization membership.
+    pub(crate) fn department_seat_filter_sql(&self, org_param: usize, dept_param: usize) -> String {
+        format!(
+            "EXISTS (SELECT 1 FROM iam_department_assignment sc_da \
+             JOIN iam_department sc_d ON sc_d.tenant_id = sc_da.tenant_id \
+               AND sc_d.organization_id = sc_da.organization_id \
+               AND sc_d.id = sc_da.department_id AND sc_d.status = 'active' \
+             WHERE sc_da.tenant_id = $1 AND sc_da.organization_id = s.organization_id \
+               AND s.organization_id = ${org_param} \
+               AND sc_da.user_id = s.user_id AND sc_da.status = 'active' \
+               AND sc_da.department_id = ANY(${dept_param}::text[]) \
+               AND EXISTS (SELECT 1 FROM iam_organization_membership sc_m \
+                 WHERE sc_m.tenant_id = sc_da.tenant_id \
+                   AND sc_m.id = sc_da.organization_membership_id \
+                   AND sc_m.organization_id = sc_da.organization_id \
+                   AND sc_m.user_id = s.user_id AND sc_m.status = 'active'))"
+        )
     }
 }
 
@@ -2134,6 +2153,25 @@ mod tests {
     }
 
     #[test]
+    fn department_seat_filters_bind_assignment_and_membership_to_the_seat_organization() {
+        let scope = EnterpriseManagementScope {
+            kind: "department".to_owned(),
+            organization_ids: Vec::new(),
+            department_ids: Vec::new(),
+        };
+        let filter = scope.seat_filter_sql(8, 9, 10);
+        assert!(filter.contains("sc_da.organization_id = s.organization_id"));
+        assert!(filter.contains("s.organization_id = $9"));
+        assert!(filter.contains("sc_da.department_id = ANY($10::text[])"));
+        assert!(filter.contains("sc_da.status = 'active'"));
+        assert!(filter.contains("sc_d.status = 'active'"));
+        assert!(filter.contains("sc_m.id = sc_da.organization_membership_id"));
+        assert!(filter.contains("sc_m.organization_id = sc_da.organization_id"));
+        assert!(filter.contains("sc_m.user_id = s.user_id"));
+        assert!(filter.contains("sc_m.status = 'active'"));
+    }
+
+    #[test]
     fn enterprise_expiry_requires_a_valid_past_timestamp() {
         let now = Utc::now();
         assert!(!enterprise_expiry_is_due(None, now));
@@ -2183,7 +2221,8 @@ mod tests {
             None
         );
         assert_eq!(
-            normalize_enterprise_order_cancel_reason(Some("  duplicate purchase  ")).expect("reason"),
+            normalize_enterprise_order_cancel_reason(Some("  duplicate purchase  "))
+                .expect("reason"),
             Some("duplicate purchase".to_owned())
         );
     }
@@ -2192,13 +2231,15 @@ mod tests {
     fn a_cancel_reason_is_bounded_and_never_blank() {
         let blank = normalize_enterprise_order_cancel_reason(Some("   ")).expect_err("blank");
         assert!(blank.starts_with(INVALID_PREFIX));
-        let too_long =
-            normalize_enterprise_order_cancel_reason(Some(&"x".repeat(MAX_CANCEL_REASON_CHARS + 1)))
-                .expect_err("too long");
+        let too_long = normalize_enterprise_order_cancel_reason(Some(
+            &"x".repeat(MAX_CANCEL_REASON_CHARS + 1),
+        ))
+        .expect_err("too long");
         assert!(too_long.starts_with(INVALID_PREFIX));
         // Exactly the bound (counted in characters, not bytes) is accepted.
-        let boundary = normalize_enterprise_order_cancel_reason(Some(&"理".repeat(MAX_CANCEL_REASON_CHARS)))
-            .expect("boundary");
+        let boundary =
+            normalize_enterprise_order_cancel_reason(Some(&"理".repeat(MAX_CANCEL_REASON_CHARS)))
+                .expect("boundary");
         assert_eq!(
             boundary.map(|value| value.chars().count()),
             Some(MAX_CANCEL_REASON_CHARS)
@@ -2211,14 +2252,17 @@ mod tests {
         assert_eq!(without.reason, None);
         let empty = parse_enterprise_order_cancel_command(Some(&json!({}))).expect("empty body");
         assert_eq!(empty.reason, None);
-        let with_reason = parse_enterprise_order_cancel_command(Some(&json!({ "reason": "  refunded " })))
-            .expect("reason body");
+        let with_reason =
+            parse_enterprise_order_cancel_command(Some(&json!({ "reason": "  refunded " })))
+                .expect("reason body");
         assert_eq!(
             normalize_enterprise_order_cancel_reason(with_reason.reason.as_deref()).expect("valid"),
             Some("refunded".to_owned())
         );
         assert!(parse_enterprise_order_cancel_command(Some(&json!({ "reason": 7 }))).is_err());
-        assert!(parse_enterprise_order_cancel_command(Some(&json!({ "unexpected": true }))).is_err());
+        assert!(
+            parse_enterprise_order_cancel_command(Some(&json!({ "unexpected": true }))).is_err()
+        );
     }
 
     #[test]

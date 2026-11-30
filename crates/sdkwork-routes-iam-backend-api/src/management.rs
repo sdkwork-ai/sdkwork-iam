@@ -3390,12 +3390,7 @@ mod tests {
             effective_from: None,
             effective_to: None,
         };
-        for data in [
-            "self",
-            "department",
-            "department_and_children",
-            "scope",
-        ] {
+        for data in ["self", "department", "department_and_children", "scope"] {
             let patch = RoleBindingPatch {
                 data_scope_kind: Some(PatchValue::Text(data.to_owned())),
                 ..RoleBindingPatch::default()

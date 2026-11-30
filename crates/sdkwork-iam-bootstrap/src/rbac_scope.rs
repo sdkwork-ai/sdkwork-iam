@@ -58,12 +58,17 @@ const BINDING_SCOPE_SQL: &str = " \
     $3::text IS NULL \
     OR ($3::text <> '' AND $3::text <> '0' AND b.scope_kind = 'organization' AND b.scope_id = $3) \
     OR b.scope_kind = 'tenant' \
-    OR ($3::text <> '' AND $3::text <> '0' AND b.scope_kind = 'department' AND b.scope_id IN ( \
+    OR ($3::text <> '' AND $3::text <> '0' AND b.scope_kind = 'department' AND b.organization_id = $3 AND b.scope_id IN ( \
       SELECT da.department_id FROM iam_department_assignment da \
-      WHERE da.tenant_id = $1 AND da.status = 'active' \
+      JOIN iam_department d ON d.tenant_id = da.tenant_id AND d.organization_id = da.organization_id \
+        AND d.id = da.department_id AND d.status = 'active' \
+      WHERE da.tenant_id = $1 AND da.organization_id = $3 AND da.user_id = $2 AND da.status = 'active' \
         AND da.organization_membership_id IN ( \
-          SELECT id FROM iam_organization_membership \
-          WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'))) \
+          SELECT m.id FROM iam_organization_membership m \
+          JOIN iam_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id \
+            AND u.status = 'active' AND COALESCE(u.is_deleted, 0) = 0 \
+          WHERE m.tenant_id = $1 AND m.organization_id = $3 \
+            AND m.user_id = $2 AND m.status = 'active'))) \
   ) \
   AND (b.effective_from IS NULL OR b.effective_from = '' \
        OR (b.effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' \
@@ -116,7 +121,21 @@ const PRINCIPAL_DATA_SCOPE_SQL: &str = "SELECT b.scope_kind, b.data_scope_kind \
             AND p.code = $3 \
             AND (b.scope_kind = 'tenant' \
                  OR (b.scope_kind = 'organization' AND b.scope_id = $4) \
-                 OR (b.scope_kind = 'department' AND b.organization_id = $4)) \
+                 OR (b.scope_kind = 'department' AND b.organization_id = $4 \
+                     AND EXISTS ( \
+                       SELECT 1 FROM iam_department_assignment da \
+                       JOIN iam_department d ON d.tenant_id = da.tenant_id \
+                         AND d.organization_id = da.organization_id \
+                         AND d.id = da.department_id AND d.status = 'active' \
+                       WHERE da.tenant_id = $1 AND da.organization_id = $4 \
+                         AND da.user_id = $2 AND da.department_id = b.scope_id \
+                         AND da.status = 'active' \
+                         AND EXISTS ( \
+                           SELECT 1 FROM iam_organization_membership dm \
+                           WHERE dm.tenant_id = da.tenant_id \
+                             AND dm.id = da.organization_membership_id \
+                             AND dm.organization_id = $4 AND dm.user_id = $2 \
+                             AND dm.status = 'active'))))
             AND ((b.principal_kind = 'user' AND b.principal_id = $2 \
                   AND (b.scope_kind = 'tenant' OR EXISTS ( \
                     SELECT 1 FROM iam_organization_membership m \
@@ -224,7 +243,22 @@ pub async fn resolve_principal_data_scope(
 
 #[cfg(test)]
 mod data_scope_tests {
-    use super::{resolve_data_scope, DataScope, PRINCIPAL_DATA_SCOPE_SQL, PRINCIPAL_MATCH_SQL};
+    use super::{
+        resolve_data_scope, DataScope, BINDING_SCOPE_SQL, PRINCIPAL_DATA_SCOPE_SQL,
+        PRINCIPAL_MATCH_SQL,
+    };
+
+    #[test]
+    fn department_bindings_require_assignment_in_the_requested_organization() {
+        assert!(BINDING_SCOPE_SQL.contains("da.organization_id = $3"));
+        assert!(BINDING_SCOPE_SQL.contains("da.user_id = $2"));
+        assert!(BINDING_SCOPE_SQL.contains("da.status = 'active'"));
+        assert!(BINDING_SCOPE_SQL.contains("d.status = 'active'"));
+        assert!(BINDING_SCOPE_SQL.contains("m.organization_id = $3"));
+        assert!(BINDING_SCOPE_SQL.contains("m.status = 'active'"));
+        assert!(BINDING_SCOPE_SQL.contains("u.status = 'active'"));
+        assert!(BINDING_SCOPE_SQL.contains("COALESCE(u.is_deleted, 0) = 0"));
+    }
 
     #[test]
     fn target_organization_scope_never_borrows_another_organizations_bindings() {
@@ -235,6 +269,12 @@ mod data_scope_tests {
         );
         assert!(PRINCIPAL_DATA_SCOPE_SQL
             .contains("b.scope_kind = 'department' AND b.organization_id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("da.organization_id = $4"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("da.department_id = b.scope_id"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("da.status = 'active'"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("d.status = 'active'"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("dm.status = 'active'"));
+        assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("dm.organization_id = $4"));
         assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("m.organization_id = $4"));
         assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("g.organization_id = $4"));
         assert!(PRINCIPAL_DATA_SCOPE_SQL.contains("caller.status = 'active'"));

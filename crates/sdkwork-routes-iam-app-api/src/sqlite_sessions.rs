@@ -14,7 +14,7 @@ use crate::{
     state::{LocalIamConfig, LocalIamUser, LocalSession},
     tokens::{
         generate_opaque_token, hash_token, read_access_token, read_bearer_header,
-        sign_local_session_token, LocalTenantSigningKey, LOCAL_TOKEN_TTL_SECONDS,
+        sign_local_session_token, LocalTenantSigningKey,
     },
     utils::{canonical_identity, current_timestamp_utc, environment_from_config},
 };
@@ -45,6 +45,7 @@ pub(crate) async fn authenticate_code_and_create_session(
     account: &str,
     code: &str,
     grant_type: &str,
+    session_ttl_seconds: u64,
 ) -> SqliteCodeSessionOutcome {
     if !crate::utils::fixed_verification_code_allowed(config) {
         return SqliteCodeSessionOutcome::NotConfigured;
@@ -93,7 +94,16 @@ pub(crate) async fn authenticate_code_and_create_session(
         Ok(value) => value,
         Err(error) => return SqliteCodeSessionOutcome::Failed(error),
     };
-    match create_session(sqlite, config, &user, organization_id, runtime_app_id).await {
+    match create_session(
+        sqlite,
+        config,
+        &user,
+        organization_id,
+        runtime_app_id,
+        session_ttl_seconds,
+    )
+    .await
+    {
         Ok(session) => SqliteCodeSessionOutcome::Authenticated(session),
         Err(error) => SqliteCodeSessionOutcome::Failed(error),
     }
@@ -106,6 +116,7 @@ pub(crate) async fn authenticate_password_and_create_session(
     runtime_app_id: &str,
     account: &str,
     password: &str,
+    session_ttl_seconds: u64,
 ) -> SqlitePasswordSessionOutcome {
     let account_key = canonical_identity(account);
     let row = match sqlx::query(
@@ -169,7 +180,16 @@ pub(crate) async fn authenticate_password_and_create_session(
         Ok(value) => value,
         Err(error) => return SqlitePasswordSessionOutcome::Failed(error),
     };
-    match create_session(sqlite, config, &user, organization_id, runtime_app_id).await {
+    match create_session(
+        sqlite,
+        config,
+        &user,
+        organization_id,
+        runtime_app_id,
+        session_ttl_seconds,
+    )
+    .await
+    {
         Ok(session) => SqlitePasswordSessionOutcome::Authenticated(session),
         Err(error) => SqlitePasswordSessionOutcome::Failed(error),
     }
@@ -228,6 +248,7 @@ async fn create_session(
     user: &LocalIamUser,
     organization_id: Option<String>,
     runtime_app_id: &str,
+    session_ttl_seconds: u64,
 ) -> Result<LocalSession, String> {
     let runtime_app_id = runtime_app_id.trim();
     if runtime_app_id.is_empty() {
@@ -291,10 +312,22 @@ async fn create_session(
         sdkwork_iam_web_adapter::ApplicationOwnershipScope::derive_from_organization_scope(Some(
             organization_id.as_str(),
         ));
-    let access_token = sign_local_session_token(&signing_key, "access", &context, ownership_scope);
-    let auth_token = sign_local_session_token(&signing_key, "auth", &context, ownership_scope);
+    let access_token = sign_local_session_token(
+        &signing_key,
+        "access",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
+    let auth_token = sign_local_session_token(
+        &signing_key,
+        "auth",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
     let refresh_token = generate_opaque_token("refresh");
-    let expires_at = (now + chrono::Duration::seconds(LOCAL_TOKEN_TTL_SECONDS as i64)).to_rfc3339();
+    let expires_at = (now + chrono::Duration::seconds(session_ttl_seconds as i64)).to_rfc3339();
     sqlx::query(
         "INSERT INTO iam_session \
          (id, tenant_id, organization_id, login_scope, user_id, app_id, environment, \

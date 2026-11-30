@@ -821,6 +821,7 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
     let department_id = format!("iamdept_data_{unique}");
     let user_id = format!("iamu_data_{unique}");
     let membership_id = format!("iamom_data_{unique}");
+    let assignment_id = format!("iamda_data_{unique}");
     let role_id = format!("iamr_data_{unique}");
     let permission_id = format!("iamp_data_{unique}");
     let permission_code = format!("iam.memberships.read.data.{unique}");
@@ -946,8 +947,14 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
         .await
         .expect("resolve target data scope")
     }
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Organization);
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::Organization
+    );
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await,
+        DataScope::SelfOnly
+    );
 
     sqlx::query(
         "UPDATE iam_role_binding SET principal_kind = 'user', principal_id = $2 WHERE id = $1",
@@ -957,8 +964,14 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
     .execute(&pg)
     .await
     .expect("switch binding to direct user");
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Organization);
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::Organization
+    );
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await,
+        DataScope::SelfOnly
+    );
 
     sqlx::query(
         "UPDATE iam_role_binding SET scope_kind = 'department', scope_id = $2, data_scope_kind = 'department' WHERE id = $1",
@@ -968,8 +981,35 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
     .execute(&pg)
     .await
     .expect("narrow binding to department");
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Department);
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::SelfOnly,
+        "a department binding without an active assignment must fail closed"
+    );
+    sqlx::query(
+        "INSERT INTO iam_department_assignment \
+            (id, tenant_id, organization_id, organization_membership_id, department_id, \
+             user_id, assignment_kind, is_primary, effective_from, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'primary', 1, $7, 'active', $7, $7)",
+    )
+    .bind(&assignment_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_ids[0])
+    .bind(&membership_id)
+    .bind(&department_id)
+    .bind(&user_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("assign user to bound department");
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::Department
+    );
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await,
+        DataScope::SelfOnly
+    );
 
     sqlx::query(
         "UPDATE iam_role_binding SET data_scope_kind = 'department_and_children' WHERE id = $1",
@@ -983,12 +1023,30 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
         DataScope::DepartmentAndChildren
     );
 
+    sqlx::query("UPDATE iam_department_assignment SET status = 'inactive' WHERE id = $1")
+        .bind(&assignment_id)
+        .execute(&pg)
+        .await
+        .expect("deactivate bound department assignment");
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::SelfOnly
+    );
+    sqlx::query("UPDATE iam_department_assignment SET status = 'active' WHERE id = $1")
+        .bind(&assignment_id)
+        .execute(&pg)
+        .await
+        .expect("reactivate bound department assignment");
+
     sqlx::query("UPDATE iam_role_binding SET data_scope_kind = 'self' WHERE id = $1")
         .bind(&binding_id)
         .execute(&pg)
         .await
         .expect("narrow binding to self");
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::SelfOnly);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::SelfOnly
+    );
 
     sqlx::query(
         "UPDATE iam_role_binding \
@@ -999,7 +1057,10 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
     .execute(&pg)
     .await
     .expect("widen binding to tenant");
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::Tenant);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await,
+        DataScope::Tenant
+    );
 
     sqlx::query(
         "UPDATE iam_role_binding \
@@ -1018,7 +1079,10 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
         .execute(&pg)
         .await
         .expect("disable data scope membership");
-    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::SelfOnly);
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::SelfOnly
+    );
 
     sqlx::query("DELETE FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
@@ -1032,6 +1096,12 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
         .execute(&pg)
         .await
         .expect("clean data scope role permission");
+    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&assignment_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope department assignment");
     sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&membership_id)

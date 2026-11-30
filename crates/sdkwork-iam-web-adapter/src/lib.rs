@@ -82,11 +82,6 @@ pub use account_binding_policy::{
     OauthBindingPolicy, OauthLoginAccountAssociationPolicy, OauthLoginPhoneAssociationPolicy,
     OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
 };
-pub use oauth_application_login::{
-    OfficialAccountLoginConfig, OfficialAccountLoginScope,
-    application_association_channel, apply_official_account_login_config,
-    load_official_account_login_config_for_runtime_app,
-};
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
 pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
 pub use app_manifest::{
@@ -110,11 +105,10 @@ pub use application_access_token::{
 pub use application_enterprise_order::{
     assign_enterprise_seat, authorize_enterprise_order, cancel_enterprise_order,
     cancel_enterprise_order_with_command, classify_enterprise_order_error,
-    confirm_enterprise_order_termination, create_enterprise_order,
-    ensure_enterprise_order_scope, ensure_user_enterprise_authorization,
-    ensure_user_enterprise_authorization_on_login, enterprise_order_error_detail,
-    enterprise_order_to_json, enterprise_order_with_link_to_json, expire_due_enterprise_orders,
-    list_enterprise_order_events, list_enterprise_orders,
+    confirm_enterprise_order_termination, create_enterprise_order, ensure_enterprise_order_scope,
+    ensure_user_enterprise_authorization, ensure_user_enterprise_authorization_on_login,
+    enterprise_order_error_detail, enterprise_order_to_json, enterprise_order_with_link_to_json,
+    expire_due_enterprise_orders, list_enterprise_order_events, list_enterprise_orders,
     list_enterprise_orders_for_enterprise, list_enterprise_seats, load_enterprise_order_for_scope,
     normalize_enterprise_order_cancel_reason, parse_enterprise_order_cancel_command,
     parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
@@ -229,6 +223,11 @@ pub use messaging_verification::{
     MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
     MESSAGING_VERIFICATION_SCENE_LOGIN, MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
     MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
+};
+pub use oauth_application_login::{
+    application_association_channel, apply_official_account_login_config,
+    load_official_account_login_config_for_runtime_app, OfficialAccountLoginConfig,
+    OfficialAccountLoginScope,
 };
 pub use oauth_authorization_server::{
     authorize_error_redirect_target, build_oauth_jwks_document,

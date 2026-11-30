@@ -7,6 +7,29 @@ use serde_json::Value;
 use crate::password_session_bridge::PasswordSessionBridge;
 use crate::utils::*;
 
+/// Default login-credential (`auth token`) lifetime: 30 days.
+pub const DEFAULT_SESSION_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
+/// Longest login-credential lifetime the issuer will sign.
+///
+/// The embedded verifier (`sdkwork_cloudrouter_http::AppSessionConfig`) accepts
+/// at most 30 days, so a longer configured lifetime would mint credentials that
+/// cannot be verified.
+pub const MAX_SESSION_TTL_SECONDS: u64 = DEFAULT_SESSION_TTL_SECONDS;
+/// Shortest login-credential lifetime an operator may configure.
+pub const MIN_SESSION_TTL_SECONDS: u64 = 60 * 60;
+
+/// Per-tenant login-credential lifetime resolver.
+///
+/// Product runtimes embed the IAM App API but own their own auth policy. A
+/// product supplies this policy to make the lifetime it stored in its admin
+/// surface the lifetime of every newly issued login credential, instead of the
+/// hard-coded platform default. Implementations return `None` when they have no
+/// policy for the tenant; the issuer then keeps the platform default.
+#[async_trait::async_trait]
+pub trait SessionTtlPolicy: Send + Sync {
+    async fn session_ttl_seconds(&self, tenant_id: &str) -> Option<u64>;
+}
+
 /// Deployment configuration for the embedded local IAM router.
 #[derive(Clone)]
 pub(crate) struct LocalIamConfig {
@@ -253,6 +276,7 @@ pub(crate) struct LocalIamState {
     pub(crate) config: LocalIamConfig,
     pub(crate) oauth_login: crate::oauth_login::OAuthLoginContext,
     pub(crate) password_session_bridge: Option<Arc<dyn PasswordSessionBridge>>,
+    pub(crate) session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
 }
 
 impl LocalIamState {
@@ -260,6 +284,7 @@ impl LocalIamState {
         pool: DatabasePool,
         config: LocalIamConfig,
         password_session_bridge: Option<Arc<dyn PasswordSessionBridge>>,
+        session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
     ) -> Self {
         let oauth_login = crate::oauth_login::OAuthLoginContext::new();
         Self {
@@ -267,6 +292,7 @@ impl LocalIamState {
             config,
             oauth_login,
             password_session_bridge,
+            session_ttl_policy,
         }
     }
 
@@ -281,10 +307,30 @@ impl LocalIamState {
     }
 
     pub async fn from_initialized_pool(pool: DatabasePool) -> Result<Self, String> {
+        Self::from_initialized_pool_with_session_ttl_policy(pool, None).await
+    }
+
+    pub async fn from_initialized_pool_with_session_ttl_policy(
+        pool: DatabasePool,
+        session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    ) -> Result<Self, String> {
         sdkwork_iam_database_host::ensure_iam_id_generator_initialized(&pool).await?;
         backfill_tenant_members(&pool).await?;
         repair_legacy_opaque_user_ids(&pool).await?;
-        Ok(Self::new(pool, LocalIamConfig::from_env(), None))
+        Ok(Self::new(
+            pool,
+            LocalIamConfig::from_env(),
+            None,
+            session_ttl_policy,
+        ))
+    }
+
+    pub async fn from_env_with_session_ttl_policy(
+        session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    ) -> Result<Self, String> {
+        let host = sdkwork_iam_database_host::bootstrap_iam_database_from_env().await?;
+        Self::from_initialized_pool_with_session_ttl_policy(host.pool().clone(), session_ttl_policy)
+            .await
     }
 
     /// Lightweight IAM state for product runtimes that already installed IAM schema
@@ -302,7 +348,89 @@ impl LocalIamState {
             pool,
             LocalIamConfig::from_env(),
             password_session_bridge,
+            None,
         ))
+    }
+
+    /// Resolves the login-credential lifetime to sign for `tenant_id`.
+    ///
+    /// A missing policy keeps the platform default. A configured value is
+    /// clamped to the nearest supported bound so a short policy can never be
+    /// silently lengthened by invalid or excessive configuration.
+    pub(crate) async fn session_ttl_seconds(&self, tenant_id: &str) -> u64 {
+        let requested = match self.session_ttl_policy.as_ref() {
+            Some(policy) => policy.session_ttl_seconds(tenant_id).await,
+            None => None,
+        };
+        clamp_session_ttl_seconds(requested)
+    }
+}
+
+/// Bounds a policy value to the supported login-credential lifetime window.
+///
+/// A missing value keeps the platform default. Configured values clamp toward
+/// the nearest bound: short values never become longer, and oversized values
+/// never mint credentials the verifier cannot accept.
+pub(crate) fn clamp_session_ttl_seconds(requested: Option<u64>) -> u64 {
+    match requested {
+        Some(seconds) if seconds < MIN_SESSION_TTL_SECONDS => {
+            tracing::warn!(
+                seconds,
+                minimum = MIN_SESSION_TTL_SECONDS,
+                "configured session TTL is below the supported window; clamping to the minimum"
+            );
+            MIN_SESSION_TTL_SECONDS
+        }
+        Some(seconds) if seconds > MAX_SESSION_TTL_SECONDS => {
+            tracing::warn!(
+                seconds,
+                maximum = MAX_SESSION_TTL_SECONDS,
+                "configured session TTL is above the supported window; clamping to the maximum"
+            );
+            MAX_SESSION_TTL_SECONDS
+        }
+        Some(seconds) => seconds,
+        None => DEFAULT_SESSION_TTL_SECONDS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        clamp_session_ttl_seconds, DEFAULT_SESSION_TTL_SECONDS, MAX_SESSION_TTL_SECONDS,
+        MIN_SESSION_TTL_SECONDS,
+    };
+
+    #[test]
+    fn missing_policy_lifetime_uses_thirty_day_default() {
+        assert_eq!(30 * 24 * 60 * 60, DEFAULT_SESSION_TTL_SECONDS);
+        assert_eq!(DEFAULT_SESSION_TTL_SECONDS, clamp_session_ttl_seconds(None));
+    }
+
+    #[test]
+    fn configured_policy_lifetime_within_window_is_kept() {
+        for seconds in [
+            MIN_SESSION_TTL_SECONDS,
+            7 * 24 * 60 * 60,
+            MAX_SESSION_TTL_SECONDS,
+        ] {
+            assert_eq!(seconds, clamp_session_ttl_seconds(Some(seconds)));
+        }
+    }
+
+    #[test]
+    fn out_of_range_policy_lifetime_clamps_in_the_safe_direction() {
+        for seconds in [0, 1, MIN_SESSION_TTL_SECONDS - 1] {
+            let clamped = clamp_session_ttl_seconds(Some(seconds));
+            assert_eq!(MIN_SESSION_TTL_SECONDS, clamped);
+            assert!(clamped < DEFAULT_SESSION_TTL_SECONDS);
+        }
+        for seconds in [MAX_SESSION_TTL_SECONDS + 1, u64::MAX] {
+            assert_eq!(
+                MAX_SESSION_TTL_SECONDS,
+                clamp_session_ttl_seconds(Some(seconds))
+            );
+        }
     }
 }
 

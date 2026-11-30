@@ -13,10 +13,9 @@ use sdkwork_iam_web_adapter::{
     exchange_oauth_authorization_code, exchange_wechat_mini_program_code,
     load_oauth_integration_exchange_context_for_app,
     load_oauth_integration_exchange_context_for_runtime_app, normalize_oauth_provider_code,
-    oauth_login_allowed, provider_catalog_entry_to_json,
-    AccountBindingPolicyDocument, LocalOAuthAuthority, LocalOAuthProviderProfile,
-    OauthAccountAssociationOutcome, OauthAssociationChannel, OauthProviderCatalogEntry,
-    OauthProviderRegionGroup,
+    oauth_login_allowed, provider_catalog_entry_to_json, AccountBindingPolicyDocument,
+    LocalOAuthAuthority, LocalOAuthProviderProfile, OauthAccountAssociationOutcome,
+    OauthAssociationChannel, OauthProviderCatalogEntry, OauthProviderRegionGroup,
 };
 
 #[derive(Clone)]

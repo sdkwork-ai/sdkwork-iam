@@ -14,8 +14,7 @@ use sqlx::{types::Json, PgPool, Row};
 
 use crate::{responses::*, state::*, utils::*};
 
-pub(crate) const DEFAULT_SESSION_TTL_DAYS: u128 = 30;
-pub(crate) const LOCAL_TOKEN_TTL_SECONDS: u128 = DEFAULT_SESSION_TTL_DAYS * 24 * 60 * 60;
+pub(crate) const LOCAL_TOKEN_TTL_SECONDS: u128 = crate::state::DEFAULT_SESSION_TTL_SECONDS as u128;
 pub(crate) const SIGNING_KEY_ROTATION_OVERLAP_SECONDS: i64 = LOCAL_TOKEN_TTL_SECONDS as i64;
 
 pub(crate) const LOGIN_CREATION_FORBIDDEN_HEADERS: &[&str] = &["authorization", "x-api-key"];
@@ -214,6 +213,7 @@ pub(crate) async fn create_session_record_with_device(
     organization_id: Option<String>,
     runtime_app_id: &str,
     device_id: Option<&str>,
+    session_ttl_seconds: u64,
 ) -> Result<LocalSession, String> {
     let device_id = normalize_session_device_id(device_id)?;
     // iam_session.organization_id is NOT NULL DEFAULT '0'; the platform
@@ -295,7 +295,7 @@ pub(crate) async fn create_session_record_with_device(
 
     let session_id = generate_opaque_token("session");
     let now = current_timestamp_utc();
-    let expires_at = now + chrono::Duration::seconds(LOCAL_TOKEN_TTL_SECONDS as i64);
+    let expires_at = now + chrono::Duration::seconds(session_ttl_seconds as i64);
 
     let (data_scope, permission_scope, user_surface, standard_role_codes) =
         crate::authorization::resolve_session_authorization(
@@ -333,8 +333,20 @@ pub(crate) async fn create_session_record_with_device(
 
     // Generate signing key (stored in iam_tenant_signing_key)
     let signing_key = ensure_tenant_signing_key(pg, &user.tenant_id).await?;
-    let access_token = sign_local_session_token(&signing_key, "access", &context, ownership_scope);
-    let auth_token = sign_local_session_token(&signing_key, "auth", &context, ownership_scope);
+    let access_token = sign_local_session_token(
+        &signing_key,
+        "access",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
+    let auth_token = sign_local_session_token(
+        &signing_key,
+        "auth",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
     ensure_entrypoint_token_budget(&access_token)?;
     ensure_entrypoint_token_budget(&auth_token)?;
     let refresh_token = generate_opaque_token("refresh");
@@ -1069,6 +1081,7 @@ pub(crate) async fn rotate_current_session_context(
     config: &LocalIamConfig,
     session: &LocalSession,
     target: crate::state::SessionContextSwitch,
+    session_ttl_seconds: u64,
 ) -> Result<LocalSession, String> {
     let target_organization_id = match target {
         crate::state::SessionContextSwitch::Personal => None,
@@ -1112,8 +1125,20 @@ pub(crate) async fn rotate_current_session_context(
         target_organization_id.as_deref(),
     )
     .await?;
-    let access_token = sign_local_session_token(&signing_key, "access", &context, ownership_scope);
-    let auth_token = sign_local_session_token(&signing_key, "auth", &context, ownership_scope);
+    let access_token = sign_local_session_token(
+        &signing_key,
+        "access",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
+    let auth_token = sign_local_session_token(
+        &signing_key,
+        "auth",
+        &context,
+        ownership_scope,
+        session_ttl_seconds,
+    );
     ensure_entrypoint_token_budget(&access_token)?;
     ensure_entrypoint_token_budget(&auth_token)?;
     let refresh_token = generate_opaque_token("refresh");
@@ -1432,9 +1457,10 @@ pub(crate) fn sign_local_session_token(
     token_type: &str,
     context: &IamAppContext,
     scope: ApplicationOwnershipScope,
+    session_ttl_seconds: u64,
 ) -> String {
     let issued_at = current_millis() / 1000;
-    let expires_at = issued_at + LOCAL_TOKEN_TTL_SECONDS;
+    let expires_at = issued_at + u128::from(session_ttl_seconds);
     let organization_id = context
         .organization_id
         .as_deref()
@@ -1687,7 +1713,58 @@ pub(crate) fn resolve_login_username(body: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_session_device_id, parse_db_timestamp};
+    use super::{
+        decode_jwt_json, normalize_session_device_id, parse_db_timestamp, sign_local_session_token,
+        LocalTenantSigningKey,
+    };
+    use sdkwork_iam_context_service::{AuthLevel, DeploymentMode, IamAppContext};
+    use sdkwork_iam_web_adapter::ApplicationOwnershipScope;
+
+    fn signing_key() -> LocalTenantSigningKey {
+        LocalTenantSigningKey {
+            tenant_id: "100001".to_owned(),
+            kid: "kid-session-ttl".to_owned(),
+            secret: b"0123456789abcdef0123456789abcdef".to_vec(),
+        }
+    }
+
+    fn login_context() -> IamAppContext {
+        IamAppContext::new(
+            "100001",
+            Some("0"),
+            "30",
+            "session-ttl",
+            "sdkwork-cloudrouter",
+            crate::utils::environment_from_config("test"),
+            DeploymentMode::Saas,
+            AuthLevel::Password,
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn session_token_expiry_uses_the_configured_lifetime() {
+        for session_ttl_seconds in [3_600_u64, 7 * 24 * 60 * 60, 30 * 24 * 60 * 60] {
+            let token = sign_local_session_token(
+                &signing_key(),
+                "auth",
+                &login_context(),
+                ApplicationOwnershipScope::Tenant,
+                session_ttl_seconds,
+            );
+            let payload = decode_jwt_json(
+                token
+                    .split('.')
+                    .nth(1)
+                    .expect("signed token must carry a claims payload"),
+            )
+            .expect("claims payload must be JSON");
+            let issued_at = payload["iat"].as_u64().expect("iat claim");
+            let expires_at = payload["exp"].as_u64().expect("exp claim");
+            assert_eq!(session_ttl_seconds, expires_at - issued_at);
+        }
+    }
 
     #[test]
     fn parses_sqlx_and_rfc3339_timestamps() {

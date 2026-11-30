@@ -127,7 +127,15 @@ async fn the_publisher_order_list_works_without_a_required_application_id() {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
-    seed_order(&pg, "app-a-pending", "publisher", "app_a", "pending_authorization", false).await;
+    seed_order(
+        &pg,
+        "app-a-pending",
+        "publisher",
+        "app_a",
+        "pending_authorization",
+        false,
+    )
+    .await;
     seed_order(&pg, "app-b-active", "publisher", "app_b", "active", false).await;
     // Neither another tenant's order nor a soft-deleted row may leak into the
     // list: the tenant predicate and the deleted-at predicate stay required.
@@ -167,20 +175,48 @@ async fn cancel_persists_and_audits_the_optional_reason() {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
-    seed_order(&pg, "with-reason", "publisher", "app_a", "pending_authorization", false).await;
-    seed_order(&pg, "without-reason", "publisher", "app_a", "pending_authorization", false).await;
-    seed_order(&pg, "too-long", "publisher", "app_a", "pending_authorization", false).await;
+    seed_order(
+        &pg,
+        "with-reason",
+        "publisher",
+        "app_a",
+        "pending_authorization",
+        false,
+    )
+    .await;
+    seed_order(
+        &pg,
+        "without-reason",
+        "publisher",
+        "app_a",
+        "pending_authorization",
+        false,
+    )
+    .await;
+    seed_order(
+        &pg,
+        "too-long",
+        "publisher",
+        "app_a",
+        "pending_authorization",
+        false,
+    )
+    .await;
 
     // Reason supplied: trimmed, persisted on the order, mirrored in the ledger
     // payload, and the one-time authorization link is revoked.
     let command = EnterpriseOrderCancelCommand {
         reason: Some("  duplicate purchase  ".to_owned()),
     };
-    let cancelled = cancel_enterprise_order_with_command(&pg, "publisher", "admin-1", "with-reason", &command)
-        .await
-        .expect("cancel with a reason");
+    let cancelled =
+        cancel_enterprise_order_with_command(&pg, "publisher", "admin-1", "with-reason", &command)
+            .await
+            .expect("cancel with a reason");
     assert_eq!(cancelled.order_status, "cancelled");
-    assert_eq!(cancelled.cancellation_reason.as_deref(), Some("duplicate purchase"));
+    assert_eq!(
+        cancelled.cancellation_reason.as_deref(),
+        Some("duplicate purchase")
+    );
     let events = list_enterprise_order_events(&pg, "publisher", "with-reason")
         .await
         .expect("list cancelled events");
@@ -220,9 +256,10 @@ async fn cancel_persists_and_audits_the_optional_reason() {
     let command = EnterpriseOrderCancelCommand {
         reason: Some("x".repeat(201)),
     };
-    let error = cancel_enterprise_order_with_command(&pg, "publisher", "admin-1", "too-long", &command)
-        .await
-        .expect_err("an over-long reason must fail validation");
+    let error =
+        cancel_enterprise_order_with_command(&pg, "publisher", "admin-1", "too-long", &command)
+            .await
+            .expect_err("an over-long reason must fail validation");
     assert!(
         error.starts_with("enterprise_order_invalid:"),
         "validation failures must classify as invalid input, got: {error}"
@@ -233,7 +270,10 @@ async fn cancel_persists_and_audits_the_optional_reason() {
     .fetch_one(&pg)
     .await
     .expect("reload order after failed cancel");
-    assert_eq!(status, "pending_authorization", "a rejected reason must not mutate the order");
+    assert_eq!(
+        status, "pending_authorization",
+        "a rejected reason must not mutate the order"
+    );
     assert!(
         list_enterprise_order_events(&pg, "publisher", "too-long")
             .await
