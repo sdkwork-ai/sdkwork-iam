@@ -852,7 +852,7 @@ async fn ensure_seat_visible(
             let filter = scope.department_seat_filter_sql(4, 3);
             let visible: bool = sqlx::query_scalar(AssertSqlSafe(format!(
                 "SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s \
-                 WHERE s.id = $5 AND {filter})"
+                 WHERE s.tenant_id = $1 AND s.organization_id = $4 AND s.id = $5 AND {filter})"
             )))
             .bind(tenant_id)
             .bind(&user_id)

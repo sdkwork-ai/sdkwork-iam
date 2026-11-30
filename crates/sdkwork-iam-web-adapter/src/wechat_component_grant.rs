@@ -469,7 +469,7 @@ impl AuthorizerGrantStore for PgAuthorizerGrantStore {
                         ELSE jsonb_set(provider_config_json, '{qrcodeUrl}', to_jsonb($5::text), true) END, \
                     updated_at = $6, \
                     version = version + 1 \
-                 WHERE id = $1",
+                 WHERE id = $1 AND tenant_id = $7",
             )
             .bind(&resource_account_id)
             .bind(&grant.provider_account_original_id)
@@ -477,6 +477,7 @@ impl AuthorizerGrantStore for PgAuthorizerGrantStore {
             .bind(&grant.subject_name)
             .bind(&grant.qrcode_url)
             .bind(&now)
+            .bind(&grant.tenant_id)
             .execute(&mut *transaction)
             .await
             .map_err(store_error)?;

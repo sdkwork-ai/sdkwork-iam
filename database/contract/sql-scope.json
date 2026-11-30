@@ -31,6 +31,7 @@
     "iam_oauth_account_link": "tenant",
     "iam_oauth_authorization_state": "tenant",
     "iam_oauth_callback_event": "tenant",
+    "iam_oauth_channel_callback_event": "tenant",
     "iam_oauth_claim_mapping": "tenant",
     "iam_oauth_client": "tenant",
     "iam_oauth_diagnostic_run": "tenant",
@@ -55,6 +56,8 @@
     "iam_organization_membership": "organization",
     "iam_password_history": "tenant",
     "iam_permission": "platform",
+    "iam_persona_interest": "tenant",
+    "iam_persona_role": "tenant",
     "iam_policy": "tenant",
     "iam_position": "organization",
     "iam_position_assignment": "organization",
@@ -74,6 +77,7 @@
     "iam_user": "tenant",
     "iam_user_identity": "tenant",
     "iam_user_official_account": "tenant",
+    "iam_user_persona": "tenant",
     "iam_application_enterprise_seat_policy": "tenant",
     "iam_application_enterprise_seat_blacklist": "tenant"
   },
@@ -382,6 +386,15 @@
         "SELECT"
       ],
       "reason": "Enterprise seat scope and primary-department projection intentionally resolve a tenant user across their organization memberships."
+    },
+    {
+      "file": "crates/sdkwork-iam-web-adapter/src/application_enterprise_order.rs",
+      "table": "iam_department_closure",
+      "verbs": [
+        "SELECT"
+      ],
+      "contains": "FROM unnest($1::text[]) AS bound(department_id)",
+      "reason": "Reviewed cross-organization exception: the department_and_children expansion runs tenant-scoped over the department ids the caller was already authorized for. A tenant-level binding contributes department ids from every organization of the tenant, so binding one organization_id here would silently narrow a legitimate multi-organization department scope."
     },
     {
       "file": "crates/sdkwork-iam-web-adapter/src/application_enterprise_order.rs",

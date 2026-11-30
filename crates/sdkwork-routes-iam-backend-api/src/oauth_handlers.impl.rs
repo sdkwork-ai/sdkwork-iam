@@ -3108,7 +3108,8 @@ async fn create_operator_platform_connectivity_check(
     }
     let secret_kinds: Vec<String> = match sqlx::query_scalar(
         "SELECT secret_kind FROM iam_oauth_secret \
-         WHERE operator_platform_id = $1 AND status = 'active' AND secret_kind = ANY($2)",
+         WHERE operator_platform_id = $1 AND tenant_id = $3 AND status = 'active' \
+           AND secret_kind = ANY($2)",
     )
     .bind(&operator_platform_id)
     .bind(
@@ -3120,6 +3121,7 @@ async fn create_operator_platform_connectivity_check(
         ]
         .as_slice(),
     )
+    .bind(&tenant_id)
     .fetch_all(pg)
     .await
     {
