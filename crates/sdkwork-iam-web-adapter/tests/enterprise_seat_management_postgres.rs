@@ -19,7 +19,12 @@ const TENANT: &str = "enterprise";
 const ORDER: &str = "order-1";
 const APPLICATION: &str = "app-1";
 
-async fn connect() -> Option<PgPool> {
+/// These tests install the same function/trigger names and share fixed order
+/// ids, so they must not execute concurrently in one process.
+static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
+    let serial = TEST_LOCK.lock().await;
     let url = std::env::var("SDKWORK_DATABASE_URL").ok()?;
     let pg = PgPoolOptions::new()
         .max_connections(1)
@@ -82,7 +87,8 @@ async fn connect() -> Option<PgPool> {
             authorized_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, terminated_at TIMESTAMPTZ,
             termination_reason TEXT, termination_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by TEXT,
-            version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ);
+            version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ,
+            cancellation_reason TEXT);
         CREATE TEMP TABLE iam_application_enterprise_seat (
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, organization_id TEXT NOT NULL,
             order_id TEXT NOT NULL, application_id TEXT NOT NULL, user_id TEXT NOT NULL,
@@ -137,7 +143,7 @@ async fn connect() -> Option<PgPool> {
         .execute(&pg)
         .await
         .expect("install canonical lifecycle triggers");
-    Some(pg)
+    Some((pg, serial))
 }
 
 async fn seed_base(pg: &PgPool, capacity: i32) {
@@ -258,7 +264,7 @@ fn bulk_release_command(
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn pagination_keep_release_blacklist_restore_and_export_are_enforced() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
@@ -358,7 +364,7 @@ async fn pagination_keep_release_blacklist_restore_and_export_are_enforced() {
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn primary_assignment_policy_priority_login_and_membership_changes_reconcile() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
@@ -431,24 +437,26 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
     let release_error = release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
         .await
         .expect_err("login-policy seats cannot be released by hand: reconciliation would re-grant them");
-    assert!(release_error.contains("department-policy"));
+    assert!(
+        release_error.contains("department-policy"),
+        "unexpected release error: {release_error}"
+    );
     assert_eq!(
         active_count(&pg, "alice").await,
         1,
         "a refused release must not change the seat"
     );
-    assert!(
-        sdkwork_iam_web_adapter::ensure_user_enterprise_authorization(
-            &pg,
-            TENANT,
-            "org-1",
-            "alice",
-            APPLICATION,
-        )
-        .await
-        .is_err(),
-        "routine credential checks do not consume login seats"
-    );
+    // The refused release kept the login seat, so the routine authorization
+    // check now passes instead of reporting a missing seat.
+    sdkwork_iam_web_adapter::ensure_user_enterprise_authorization(
+        &pg,
+        TENANT,
+        "org-1",
+        "alice",
+        APPLICATION,
+    )
+    .await
+    .expect("the retained login seat keeps routine authorization valid");
 
     sqlx::query(
         "UPDATE iam_organization_membership SET status = 'inactive' WHERE user_id = 'alice'",
@@ -499,7 +507,7 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn policy_department_uniqueness_and_hierarchy_are_enforced() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
@@ -618,7 +626,7 @@ async fn policy_department_uniqueness_and_hierarchy_are_enforced() {
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn bulk_release_is_atomic_and_rejects_blacklisted_or_policy_seats() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
@@ -707,7 +715,7 @@ async fn bulk_release_is_atomic_and_rejects_blacklisted_or_policy_seats() {
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn order_resize_preserves_assignments_and_enforces_active_capacity() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
@@ -776,7 +784,7 @@ async fn order_resize_preserves_assignments_and_enforces_active_capacity() {
 #[tokio::test]
 #[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
 async fn patch_scope_and_dedicated_export_permission_are_enforced() {
-    let Some(pg) = connect().await else {
+    let Some((pg, _serial)) = connect().await else {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };

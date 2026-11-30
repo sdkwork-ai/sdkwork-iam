@@ -36,7 +36,8 @@ async fn connect() -> Option<PgPool> {
     sqlx::query(
         "CREATE TEMP TABLE iam_application_enterprise_seat ( \
            tenant_id TEXT NOT NULL, order_id TEXT NOT NULL, user_id TEXT NOT NULL, \
-           organization_id TEXT NOT NULL, seat_status TEXT NOT NULL)",
+           organization_id TEXT NOT NULL, seat_status TEXT NOT NULL, \
+           allocation_method TEXT NOT NULL DEFAULT 'manual', policy_id TEXT)",
     )
     .execute(&pool)
     .await
@@ -46,10 +47,15 @@ async fn connect() -> Option<PgPool> {
     // The fixture function lives in the schema, not a temp namespace, so a
     // second test in the same database (or a rerun) must replace it instead of
     // failing with `42723 function already exists`.
-    sqlx::query(
-        "CREATE OR REPLACE FUNCTION iam_reconcile_enterprise_seats(TEXT, TEXT, BOOLEAN, TEXT) \
+    // The stub replaces the canonical function in `public`; it must reuse the
+    // canonical parameter names so a sibling suite's definition can be replaced
+    // instead of conflicting over parameter identity.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        "CREATE OR REPLACE FUNCTION public.iam_reconcile_enterprise_seats(\
+             p_tenant_id TEXT, p_user_id TEXT DEFAULT NULL, \
+             p_include_login BOOLEAN DEFAULT FALSE, p_application_id TEXT DEFAULT NULL) \
          RETURNS VOID LANGUAGE sql AS 'SELECT NULL::void'",
-    )
+    ))
     .execute(&pool)
     .await
     .expect("create temporary reconcile function");
