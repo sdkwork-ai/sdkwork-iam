@@ -441,6 +441,18 @@ async fn oauth_authorization_code_pkce_exchange_userinfo_and_revocation() {
     .await
     .expect("revoke oauth access token");
 
+    assert!(load_oauth_bearer_scopes(&pg, &bearer).await.is_empty());
+    let revoked_introspection = sdkwork_iam_web_adapter::introspect_oauth_token(
+        &pg,
+        access_token,
+        Some(OAUTH_E2E_CLIENT_APP_ID),
+        Some(OAUTH_E2E_TENANT_ID),
+        None,
+    )
+    .await
+    .expect("introspect revoked oauth access token");
+    assert_eq!(revoked_introspection["active"], false);
+
     let reused = exchange_authorization_code(
         &pg,
         &client,

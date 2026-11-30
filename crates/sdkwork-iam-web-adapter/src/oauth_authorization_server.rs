@@ -1093,8 +1093,11 @@ pub async fn load_oauth_bearer_scopes(pg: &PgPool, bearer_token: &str) -> Vec<St
     if token.is_empty() {
         return Vec::new();
     }
-    load_grant_scopes_by_access_token_hash(pg, &hash_value(token))
+    load_active_access_token_grant(pg, &hash_value(token))
         .await
+        .ok()
+        .flatten()
+        .map(|(_, scopes)| parse_scope_json(&scopes))
         .unwrap_or_default()
 }
 
@@ -1223,17 +1226,12 @@ pub async fn introspect_oauth_token(
     if let Some(context) =
         crate::iam_session::resolve_iam_app_context_from_oauth_bearer(pg, token).await
     {
-        let token_hash = hash_value(token);
-        let token_grant: Option<(String, String)> = sqlx::query_as(
-            "SELECT oauth_client_id, authorized_scopes_json FROM iam_oauth_grant \
-             WHERE access_token_hash = $1 AND status = 'active' LIMIT 1",
-        )
-        .bind(&token_hash)
-        .fetch_optional(pg)
-        .await
-        .ok()
-        .flatten();
-        let Some((token_client_id, granted_scopes)) = token_grant else {
+        let Some((token_client_id, granted_scopes)) =
+            load_active_access_token_grant(pg, &hash_value(token))
+                .await
+                .ok()
+                .flatten()
+        else {
             return Ok(json!({ "active": false }));
         };
         return Ok(json!({
@@ -1696,43 +1694,20 @@ fn parse_scope_json(raw: &str) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(raw).unwrap_or_else(|_| normalize_scopes(raw))
 }
 
-async fn load_grant_scopes_by_access_token_hash(
+async fn load_active_access_token_grant(
     pg: &PgPool,
     access_token_hash: &str,
-) -> Result<Vec<String>, String> {
-    let scopes_json: Option<String> = sqlx::query_scalar(
-        "SELECT authorized_scopes_json FROM iam_oauth_grant \
+) -> Result<Option<(String, String)>, String> {
+    sqlx::query_as(
+        "SELECT oauth_client_id, authorized_scopes_json FROM iam_oauth_grant \
          WHERE access_token_hash = $1 AND status = 'active' \
+           AND token_expires_at::timestamptz > CURRENT_TIMESTAMP \
          LIMIT 1",
     )
     .bind(access_token_hash)
     .fetch_optional(pg)
     .await
-    .map_err(|error| format!("load oauth grant scopes failed: {error}"))?;
-
-    Ok(scopes_json
-        .map(|value| parse_scope_json(&value))
-        .unwrap_or_default())
-}
-
-fn jwt_scope_claim(token: &str) -> Option<Vec<String>> {
-    let payload = token.split('.').nth(1)?;
-    let bytes = URL_SAFE_NO_PAD.decode(payload).ok()?;
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
-    value
-        .get("scope")
-        .and_then(|scope| {
-            if let Some(raw) = scope.as_str() {
-                return Some(normalize_scopes(raw));
-            }
-            scope.as_array().map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.as_str().map(str::to_string))
-                    .collect()
-            })
-        })
-        .filter(|scopes| !scopes.is_empty())
+    .map_err(|error| format!("load oauth grant scopes failed: {error}"))
 }
 
 fn strip_optional_bearer_prefix(raw_token: &str) -> &str {
@@ -1755,6 +1730,46 @@ fn parse_auth_level(raw: &str) -> AuthLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bearer_scopes_are_loaded_only_from_live_grants() {
+        let source = include_str!("oauth_authorization_server.rs");
+        let loader = source
+            .split_once("pub async fn load_oauth_bearer_scopes")
+            .expect("scope loader")
+            .1
+            .split_once("pub async fn build_userinfo_claims")
+            .expect("userinfo")
+            .0;
+        assert!(loader.contains("load_active_access_token_grant"));
+        assert!(!loader.contains("jwt_scope_claim"));
+        assert!(!loader.contains("\"openid\""));
+
+        let grant = source
+            .split_once("async fn load_active_access_token_grant")
+            .expect("grant loader")
+            .1
+            .split_once("fn strip_optional_bearer_prefix")
+            .expect("next helper")
+            .0;
+        assert!(grant.contains("status = 'active'"));
+        assert!(grant.contains("token_expires_at::timestamptz > CURRENT_TIMESTAMP"));
+    }
+
+    #[test]
+    fn access_token_introspection_reports_grant_scopes_without_defaults() {
+        let source = include_str!("oauth_authorization_server.rs");
+        let introspection = source
+            .split_once("pub async fn introspect_oauth_token")
+            .expect("introspection")
+            .1
+            .split_once("let token_hash = hash_value(token);")
+            .expect("refresh branch")
+            .0;
+        assert!(introspection.contains("load_active_access_token_grant"));
+        assert!(introspection.contains("parse_scope_json(&granted_scopes)"));
+        assert!(!introspection.contains("openid profile email"));
+    }
 
     #[test]
     fn authorize_request_requires_openid_scope() {
