@@ -40,6 +40,7 @@ mod session_scope_cache;
 mod signing_secrets;
 mod super_admin_auth;
 mod tenant_signing_key_store;
+mod viewer_roles;
 mod wechat_component;
 mod wechat_component_api;
 mod wechat_component_authorization;

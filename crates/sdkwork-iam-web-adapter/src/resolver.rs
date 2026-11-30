@@ -221,8 +221,24 @@ impl IamDatabaseWebRequestContextResolver {
     /// Projects a verified IAM context into the framework principal.
     async fn project_context(
         &self,
-        context: sdkwork_iam_context_service::IamAppContext,
+        mut context: sdkwork_iam_context_service::IamAppContext,
     ) -> Result<WebRequestPrincipal, WebFrameworkError> {
+        // The signed session token deliberately carries no authorization
+        // content (`IAM_SPEC.md` §5.2), so a request that later needs the
+        // subject's roles resolves them from the role bindings here. This is
+        // the only place a viewer role list enters the principal: a caller
+        // cannot supply one through a query parameter or header.
+        if context.principal_kind == sdkwork_iam_context_service::IamPrincipalKind::User {
+            if let Some(pg) = self.iam_session_pool() {
+                context.standard_role_codes = crate::viewer_roles::resolve_viewer_role_codes(
+                    pg,
+                    &context.tenant_id,
+                    &context.user_id,
+                    context.organization_id.as_deref(),
+                )
+                .await;
+            }
+        }
         self.authorize_principal(web_request_principal_from_iam(context))
             .await
     }
@@ -566,6 +582,9 @@ pub fn web_request_principal_from_iam(
         })
         .data_scope(context.data_scope)
         .permission_scope(context.permission_scope)
+        .role_codes(crate::viewer_roles::normalize_role_codes(
+            context.standard_role_codes,
+        ))
         .subject_type(subject_type)
         // The display-name snapshot is already resolved by the IAM session
         // lookup (zero extra queries); downstream audit/log projections persist
