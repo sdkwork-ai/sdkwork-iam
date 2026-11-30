@@ -551,6 +551,12 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         action: "manage",
     },
     PermissionSeed {
+        code: "iam.enterprise_seats.export",
+        name: "Export application enterprise seat assignments",
+        resource: "iam.enterprise_seats",
+        action: "export",
+    },
+    PermissionSeed {
         code: "iam.tenant_members.create",
         name: "Create tenant members",
         resource: "iam.tenant_members",

@@ -428,10 +428,15 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
     .fetch_one(&pg)
     .await
     .expect("load login seat");
-    release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
+    let release_error = release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
         .await
-        .expect("release login seat");
-    assert_eq!(active_count(&pg, "alice").await, 0);
+        .expect_err("login-policy seats cannot be released by hand: reconciliation would re-grant them");
+    assert!(release_error.contains("department-policy"));
+    assert_eq!(
+        active_count(&pg, "alice").await,
+        1,
+        "a refused release must not change the seat"
+    );
     assert!(
         sdkwork_iam_web_adapter::ensure_user_enterprise_authorization(
             &pg,
@@ -444,16 +449,6 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
         .is_err(),
         "routine credential checks do not consume login seats"
     );
-    sdkwork_iam_web_adapter::ensure_user_enterprise_authorization_on_login(
-        &pg,
-        TENANT,
-        "org-1",
-        "alice",
-        APPLICATION,
-    )
-    .await
-    .expect("next login restores the released login seat");
-    assert_eq!(active_count(&pg, "alice").await, 1);
 
     sqlx::query(
         "UPDATE iam_organization_membership SET status = 'inactive' WHERE user_id = 'alice'",

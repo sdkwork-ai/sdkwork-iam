@@ -559,6 +559,10 @@ pub async fn update_enterprise_seat_policy(
     if next != existing.allocation_type {
         sqlx::query("UPDATE iam_application_enterprise_seat SET seat_status = 'released', released_by = $3, released_at = NOW(), updated_at = NOW(), version = version + 1 WHERE tenant_id = $1 AND order_id = $2 AND policy_id = $4 AND seat_status = 'active'")
             .bind(tenant_id).bind(order_id).bind(actor_id).bind(policy_id).execute(&mut *tx).await.map_err(|e| internal("release policy seats failed", e))?;
+    }
+    // The department name is a directory snapshot: a rename must persist even
+    // when the allocation type is unchanged.
+    if next != existing.allocation_type || name != existing.department_name {
         sqlx::query("UPDATE iam_application_enterprise_seat_policy SET allocation_type = $3, department_name = $4, updated_at = NOW(), version = version + 1 WHERE tenant_id = $1 AND order_id = $2 AND id = $5")
             .bind(tenant_id).bind(order_id).bind(next).bind(name).bind(policy_id).execute(&mut *tx).await.map_err(|e| internal("update seat policy failed", e))?;
     }

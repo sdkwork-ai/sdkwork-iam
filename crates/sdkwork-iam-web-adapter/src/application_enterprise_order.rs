@@ -1688,10 +1688,40 @@ pub async fn list_enterprise_seats(
     .bind(&scope.organization_ids).bind(&scope.department_ids)
     .fetch_all(pg).await
     .map_err(|error| internal("list enterprise seats failed", error))?;
-    let total = rows
-        .first()
-        .map(|row| row.get::<i64, _>("total"))
-        .unwrap_or(0);
+    // `COUNT(*) OVER()` only counts rows that survive LIMIT/OFFSET, so a page
+    // past the last row reports zero total. Fall back to an exact count with the
+    // same joins and predicate when the window produced no rows.
+    let total = if rows.is_empty() && offset > 0 {
+        let count_filter = scope.seat_filter_sql(5, 6, 7);
+        sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM iam_application_enterprise_seat s \
+             JOIN iam_user u ON u.tenant_id = s.tenant_id AND u.id = s.user_id \
+             LEFT JOIN LATERAL (SELECT subject FROM iam_user_identity ui \
+                WHERE ui.tenant_id = s.tenant_id AND ui.user_id = s.user_id \
+                  AND ui.provider IN ('oneid', 'one_id') ORDER BY ui.created_at, ui.id LIMIT 1) oneid ON TRUE \
+             LEFT JOIN LATERAL (SELECT da.department_id, d.name FROM iam_department_assignment da \
+                JOIN iam_department d ON d.tenant_id = da.tenant_id AND d.organization_id = da.organization_id AND d.id = da.department_id \
+                WHERE da.tenant_id = s.tenant_id AND da.user_id = s.user_id AND da.status = 'active' \
+                ORDER BY da.is_primary DESC, da.created_at, da.id LIMIT 1) d ON TRUE \
+             WHERE s.tenant_id = $1 AND s.order_id = $2 AND ($3 = '' OR s.seat_status = $3) \
+               AND ($4 = '' OR LOWER(COALESCE(u.display_name, '')) LIKE $4 OR LOWER(COALESCE(oneid.subject, '')) LIKE $4 \
+                    OR LOWER(COALESCE(d.name, '')) LIKE $4) AND ({count_filter})"
+        )))
+        .bind(enterprise_tenant_id)
+        .bind(order_id)
+        .bind(status)
+        .bind(&pattern)
+        .bind(actor_id)
+        .bind(&scope.organization_ids)
+        .bind(&scope.department_ids)
+        .fetch_one(pg)
+        .await
+        .map_err(|error| internal("count enterprise seats failed", error))?
+    } else {
+        rows.first()
+            .map(|row| row.get::<i64, _>("total"))
+            .unwrap_or(0)
+    };
     Ok((rows.iter().map(seat_from_row).collect(), total))
 }
 
@@ -1998,9 +2028,14 @@ pub async fn release_enterprise_seat(
     let Some((user_id, method, organization_id)) = target else {
         return Err(not_found("active seat not found"));
     };
-    if method == "department_auto" {
+    // Policy-granted seats cannot be released by hand: the reconciliation
+    // function re-grants them on the next directory or sign-in event, so a
+    // successful release would silently undo itself. Auto seats are reclaimed
+    // through the member blocklist; first-sign-in seats through the department
+    // policy or the blocklist.
+    if method != "manual" {
         return Err(conflict(
-            "department-auto seats must be moved to the blacklist",
+            "department-policy seats must be released through their policy or the member blocklist",
         ));
     }
     match scope.kind.as_str() {
