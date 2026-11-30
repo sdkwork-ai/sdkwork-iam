@@ -370,7 +370,7 @@ pub async fn load_enterprise_order_for_scope(
     order_id: &str,
 ) -> Result<EnterpriseOrder, String> {
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE enterprise_tenant_id = $1 AND id = $2 AND deleted_at IS NULL"
     )))
     .bind(tenant_id)
@@ -390,6 +390,13 @@ pub(crate) fn internal(context: &str, error: impl std::fmt::Display) -> String {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnterpriseOrderCreateCommand {
+    /// Publisher application the order licenses.
+    ///
+    /// Optional on the wire because the create route already names it in the
+    /// path; the handler overwrites this field with the path segment before the
+    /// order is created. The OpenAPI request schema keeps it optional for the
+    /// same reason, so a body may omit it.
+    #[serde(default)]
     pub application_id: String,
     pub enterprise_tenant_id: String,
     #[serde(default)]
@@ -763,15 +770,10 @@ const ORDER_COLUMNS: &str = "id, order_no, tenant_id, organization_id, applicati
      enterprise_tenant_id, enterprise_organization_id, enterprise_name, authorization_mode, \
      seat_count, seat_name, duration_months, order_status, contact_name, contact_phone, authorized_at, \
      expires_at, terminated_at, termination_reason, termination_note, cancellation_reason, \
-     created_at, updated_at, version";
-
-const GRANTED_ORDER_COLUMNS: &str = "id, order_no, tenant_id, organization_id, application_id, \
-     enterprise_tenant_id, enterprise_organization_id, enterprise_name, authorization_mode, \
-     seat_count, seat_name, duration_months, order_status, contact_name, contact_phone, authorized_at, \
-     expires_at, terminated_at, termination_reason, termination_note, cancellation_reason, \
-     created_at, updated_at, \
-     version, (SELECT COUNT(*) FROM iam_application_enterprise_seat gs \
-               WHERE gs.order_id = o.id AND gs.seat_status = 'active') AS active_seat_count";
+     created_at, updated_at, version, \
+     (SELECT COUNT(*) FROM iam_application_enterprise_seat gs \
+       WHERE gs.tenant_id = o.enterprise_tenant_id AND gs.order_id = o.id \
+         AND gs.seat_status = 'active') AS active_seat_count";
 
 pub(crate) async fn insert_event(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -819,6 +821,29 @@ pub async fn create_enterprise_order(
     let order_id = prefixed_id("iaeord");
     let token = random_token();
     let now = Utc::now();
+
+    // Publisher ownership gate: an order may only license an application the
+    // publisher tenant actually installed. `application_id` is the deployment
+    // anchor (`iam_application_installation.deploy_application_id`), so the
+    // installation row proves both that the anchor exists and that this tenant
+    // owns it. Installations are hard-deleted, so presence is existence; `status`
+    // is runtime lifecycle (`pending_config`/`enabled`/`disabled`), not ownership,
+    // and a temporarily disabled application is still contractable.
+    let owned_by_publisher: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM iam_application_installation \
+         WHERE tenant_id = $1 AND deploy_application_id = $2)",
+    )
+    .bind(tenant_id)
+    .bind(command.application_id.trim())
+    .fetch_one(pg)
+    .await
+    .map_err(|error| internal("check publisher application installation failed", error))?;
+    if !owned_by_publisher {
+        return Err(not_found(format!(
+            "application {} is not installed for the publisher tenant",
+            command.application_id.trim()
+        )));
+    }
 
     let mut transaction = pg
         .begin()
@@ -915,7 +940,7 @@ pub async fn create_enterprise_order(
     .await?;
 
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $1 AND id = $2"
     )))
     .bind(tenant_id)
@@ -960,7 +985,7 @@ pub async fn list_enterprise_orders(
     .await
     .map_err(|error| internal("count enterprise orders failed", error))?;
     let rows = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $1 AND deleted_at IS NULL \
            AND ($2 = '' OR application_id = $2) \
            AND ($3 = '' OR order_status = $3) \
@@ -1029,7 +1054,7 @@ pub async fn list_enterprise_orders_for_enterprise(
     .await
     .map_err(|error| internal("count granted enterprise orders failed", error))?;
     let rows = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {GRANTED_ORDER_COLUMNS} FROM iam_application_enterprise_order o \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE o.enterprise_tenant_id = $1 AND o.deleted_at IS NULL \
            AND ($2 = '' OR o.order_status = $2) AND ({visibility}) \
            AND ($9 = '' OR o.authorization_mode = $9) \
@@ -1059,7 +1084,7 @@ async fn load_order(
     order_id: &str,
 ) -> Result<EnterpriseOrder, String> {
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL"
     )))
     .bind(tenant_id)
@@ -1143,7 +1168,7 @@ pub async fn cancel_enterprise_order_with_command(
         .await
         .map_err(|error| internal("begin enterprise order cancel failed", error))?;
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE"
     )))
     .bind(tenant_id)
@@ -1225,7 +1250,7 @@ pub async fn request_enterprise_order_termination(
         .await
         .map_err(|error| internal("begin enterprise order termination failed", error))?;
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE"
     )))
     .bind(tenant_id)
@@ -1396,7 +1421,7 @@ pub async fn authorize_enterprise_order(
     assert_link_usable(&link, LINK_KIND_AUTHORIZE)?;
 
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $2 AND id = $1 FOR UPDATE"
     )))
     .bind(&link.order_id)
@@ -1470,7 +1495,7 @@ pub async fn confirm_enterprise_order_termination(
     let link = lock_link_by_token(&mut transaction, token).await?;
     assert_link_usable(&link, LINK_KIND_TERMINATE)?;
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE tenant_id = $2 AND id = $1 FOR UPDATE"
     )))
     .bind(&link.order_id)
@@ -1762,7 +1787,7 @@ pub async fn assign_enterprise_seat(
         .await
         .map_err(|error| internal("begin enterprise seat assignment failed", error))?;
     let row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE enterprise_tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE"
     )))
     .bind(enterprise_tenant_id)
@@ -1947,7 +1972,7 @@ pub async fn release_enterprise_seat(
         .await
         .map_err(|error| internal("begin enterprise seat release failed", error))?;
     let order_row = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order \
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
          WHERE enterprise_tenant_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE"
     )))
     .bind(enterprise_tenant_id)
@@ -2184,6 +2209,24 @@ mod tests {
     fn an_all_members_order_rejects_a_seat_cap() {
         let error = validate_create(&create_command(None, Some(10))).expect_err("seat cap");
         assert!(error.starts_with(INVALID_PREFIX));
+    }
+
+    #[test]
+    fn a_create_body_without_application_id_deserializes_for_the_path_to_fill() {
+        // The create route names the application in its path and overwrites the
+        // command field, so the body must not be required to repeat it.
+        let body = json!({
+            "enterpriseTenantId": "100002",
+            "enterpriseName": "示例集团",
+            "durationMonths": 12,
+            "contactName": "张三",
+            "contactPhone": "13800138000",
+        });
+        let command =
+            parse_enterprise_order_create_command(&body).expect("body without applicationId");
+        assert_eq!(command.application_id, "");
+        assert_eq!(command.enterprise_tenant_id, "100002");
+        assert_eq!(command.duration_months, 12);
     }
 
     #[test]
