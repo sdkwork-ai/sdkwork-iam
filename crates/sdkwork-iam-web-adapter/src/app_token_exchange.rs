@@ -322,7 +322,7 @@ pub async fn issue_application_access_credential(
         resolve_installation_environment(pg, actor, &installation, request.environment.as_deref())
             .await?;
 
-    crate::application_enterprise_order::expire_due_enterprise_orders(pg, 100)
+    crate::application_enterprise_order::sweep_enterprise_orders(pg)
         .await
         .map_err(AppTokenExchangeError::Internal)?;
     crate::application_enterprise_order::ensure_user_enterprise_authorization_on_login(

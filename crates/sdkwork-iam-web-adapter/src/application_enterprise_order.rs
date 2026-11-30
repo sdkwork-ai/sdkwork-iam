@@ -969,7 +969,7 @@ pub async fn list_enterprise_orders(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<EnterpriseOrder>, i64), String> {
-    expire_due_enterprise_orders(pg, 100).await?;
+    sweep_enterprise_orders(pg).await?;
     let application_id = application_id.unwrap_or_default();
     let status = status.unwrap_or_default();
     let total: i64 = sqlx::query_scalar(
@@ -1014,7 +1014,7 @@ pub async fn list_enterprise_orders_for_enterprise(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<EnterpriseOrder>, i64), String> {
-    expire_due_enterprise_orders(pg, 100).await?;
+    sweep_enterprise_orders(pg).await?;
     let status = status.unwrap_or_default();
     let query = query.unwrap_or_default().trim().to_lowercase();
     let authorization_mode = authorization_mode.unwrap_or_default();
@@ -1639,6 +1639,119 @@ pub async fn expire_due_enterprise_orders(pg: &PgPool, limit: i64) -> Result<u64
     Ok(terminated)
 }
 
+/// Drains every due order in bounded batches.
+///
+/// The list and token-issuance paths used a single 100-row sweep, so a backlog
+/// larger than one batch left expired orders holding their live-order slot and
+/// seats. Each batch commits independently and the predicate only matches
+/// `active`, so a concurrent sweep cannot double-terminate an order.
+pub async fn expire_all_due_enterprise_orders(pg: &PgPool) -> Result<u64, String> {
+    const BATCH: i64 = 100;
+    const MAX_BATCHES: usize = 100;
+    let mut total = 0u64;
+    for _ in 0..MAX_BATCHES {
+        let terminated = expire_due_enterprise_orders(pg, BATCH).await?;
+        total += terminated;
+        if terminated < BATCH as u64 {
+            break;
+        }
+    }
+    Ok(total)
+}
+
+/// Terminates `pending_termination` orders the grantee never confirmed.
+///
+/// A publisher-initiated termination requires the enterprise to confirm. If the
+/// confirmation never arrives, the order stays in a state that already denies
+/// access and permanently occupies the one-live-order index, so the enterprise
+/// can never be re-authorized. After the grace window the order is terminated
+/// with `termination_reason = 'termination_timeout'` and its seats released.
+pub async fn expire_stale_pending_terminations(
+    pg: &PgPool,
+    pending_days: i64,
+    limit: i64,
+) -> Result<u64, String> {
+    let rows = sqlx::query(
+        "SELECT id, tenant_id, enterprise_tenant_id FROM iam_application_enterprise_order \
+         WHERE order_status = 'pending_termination' \
+           AND updated_at <= NOW() - make_interval(days => $1::int) \
+           AND deleted_at IS NULL \
+         ORDER BY updated_at ASC, id ASC LIMIT $2",
+    )
+    .bind(pending_days.clamp(1, 365))
+    .bind(limit)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| internal("select stale pending terminations failed", error))?;
+    let mut terminated = 0u64;
+    for row in rows {
+        let order_id: String = row.get("id");
+        let tenant_id: String = row.get("tenant_id");
+        let enterprise_tenant_id: String = row.get("enterprise_tenant_id");
+        let mut transaction = pg
+            .begin()
+            .await
+            .map_err(|error| internal("begin stale termination sweep failed", error))?;
+        let updated = sqlx::query(
+            "UPDATE iam_application_enterprise_order \
+             SET order_status = 'terminated', \
+                 termination_reason = COALESCE(termination_reason, 'termination_timeout'), \
+                 terminated_at = NOW(), updated_by = 'system', updated_at = NOW(), \
+                 version = version + 1 \
+             WHERE tenant_id = $2 AND id = $1 AND order_status = 'pending_termination'",
+        )
+        .bind(&order_id)
+        .bind(&tenant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| internal("terminate stale pending order failed", error))?;
+        if updated.rows_affected() == 0 {
+            transaction
+                .rollback()
+                .await
+                .map_err(|error| internal("rollback stale termination sweep failed", error))?;
+            continue;
+        }
+        sqlx::query(
+            "UPDATE iam_application_enterprise_seat \
+             SET seat_status = 'released', released_by = 'system', released_at = NOW(), \
+                 updated_at = NOW(), version = version + 1 \
+             WHERE tenant_id = $2 AND order_id = $1 AND seat_status = 'active'",
+        )
+        .bind(&order_id)
+        .bind(&enterprise_tenant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| internal("release seats on stale termination failed", error))?;
+        insert_event(
+            &mut transaction,
+            &tenant_id,
+            &order_id,
+            "termination_confirmed",
+            "system",
+            None,
+            json!({ "reason": "termination_timeout" }),
+        )
+        .await?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| internal("commit stale termination sweep failed", error))?;
+        terminated += 1;
+    }
+    Ok(terminated)
+}
+
+/// Lazy lifecycle sweep shared by list and token-issuance paths.
+///
+/// Deployment schedulers SHOULD still call this periodically: these paths only
+/// run when the enterprise has traffic, and each keeps the work bounded.
+pub async fn sweep_enterprise_orders(pg: &PgPool) -> Result<(), String> {
+    expire_all_due_enterprise_orders(pg).await?;
+    expire_stale_pending_terminations(pg, 30, 100).await?;
+    Ok(())
+}
+
 /// Lists seats of one order in the enterprise plane.
 pub async fn list_enterprise_seats(
     pg: &PgPool,
@@ -1651,7 +1764,7 @@ pub async fn list_enterprise_seats(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<EnterpriseSeat>, i64), String> {
-    expire_due_enterprise_orders(pg, 100).await?;
+    sweep_enterprise_orders(pg).await?;
     let status = status.unwrap_or_default();
     if !status.is_empty() && status != "active" && status != "released" {
         return Err(invalid("status must be `active` or `released`"));
