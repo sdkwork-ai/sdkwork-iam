@@ -1028,6 +1028,9 @@ function buildOperation(surface, route) {
   }
 
   if (route.operationId === 'enterpriseSeats.list') {
+    operation.parameters = operation.parameters.filter(
+      (parameter) => !(parameter.name === 'q' && parameter.in === 'query'),
+    );
     operation.parameters.push(
       queryParameter('q', {
         type: 'string',
@@ -1315,6 +1318,7 @@ function typedResourceSuccessSchemaRef(route) {
     case 'enterpriseOrders.terminate':
       return '#/components/schemas/IamEnterpriseOrderWithLinkResponse';
     case 'enterpriseSeats.create':
+      return '#/components/schemas/IamEnterpriseOrderSeatResponse';
     case 'enterpriseOrders.update':
     case 'enterpriseGrants.update':
       return '#/components/schemas/IamEnterpriseOrderResponse';

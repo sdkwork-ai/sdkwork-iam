@@ -96,8 +96,8 @@ export class IamEnterpriseSeatsApi {
   }
 
 /** Enterprise Seats create. */
-  async create(tenantId: string, orderId: string, body: IamEnterpriseSeatAssignCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
-    return this.client.request<IamEnterpriseOrder>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/enterprise_orders/${serializePathParameter(orderId, { name: 'orderId', style: 'simple', explode: false })}/seats`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  async create(tenantId: string, orderId: string, body: IamEnterpriseSeatAssignCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrderSeat> {
+    return this.client.request<IamEnterpriseOrderSeat>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/enterprise_orders/${serializePathParameter(orderId, { name: 'orderId', style: 'simple', explode: false })}/seats`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 
 /** Enterprise Seats delete. */

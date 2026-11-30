@@ -30436,14 +30436,6 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
               "type": "string",
               "description": "Server-side case-insensitive search over display name, OneID and department."
             }
@@ -30612,7 +30604,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IamEnterpriseOrderResponse"
+                  "$ref": "#/components/schemas/IamEnterpriseOrderSeatResponse"
                 }
               }
             }
@@ -36633,6 +36625,33 @@
                 "properties": {
                   "item": {
                     "$ref": "#/components/schemas/IamEnterpriseOrderWithLink"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "IamEnterpriseOrderSeatResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SdkWorkApiResponse"
+          },
+          {
+            "type": "object",
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item"
+                ],
+                "properties": {
+                  "item": {
+                    "$ref": "#/components/schemas/IamEnterpriseOrderSeat"
                   }
                 }
               }

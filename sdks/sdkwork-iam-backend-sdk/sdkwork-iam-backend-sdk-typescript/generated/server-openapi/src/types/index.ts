@@ -29,6 +29,7 @@ export type { IamEnterpriseOrderSeatListResponse } from './iam-enterprise-order-
 export type { IamEnterpriseOrderEventListResponse } from './iam-enterprise-order-event-list-response';
 export type { IamEnterpriseOrderResponse } from './iam-enterprise-order-response';
 export type { IamEnterpriseOrderWithLinkResponse } from './iam-enterprise-order-with-link-response';
+export type { IamEnterpriseOrderSeatResponse } from './iam-enterprise-order-seat-response';
 export type { IamEnterpriseSeatPolicy } from './iam-enterprise-seat-policy';
 export type { IamEnterpriseSeatPolicyResponse } from './iam-enterprise-seat-policy-response';
 export type { IamEnterpriseSeatPolicyListResponse } from './iam-enterprise-seat-policy-list-response';
