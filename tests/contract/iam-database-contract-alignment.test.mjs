@@ -373,8 +373,13 @@ assert.match(
 );
 assert.match(
   rolePrincipalUp,
-  /CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_department_role_bindings[\s\S]*?path LIKE v_path \|\| '\/%'/u,
-  'department disablement must revoke bindings across its subtree',
+  /CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_department_role_bindings[\s\S]*?strpos\(path, v_path \|\| '\/'\) = 1/u,
+  'department disablement must revoke bindings across its literal path subtree',
+);
+assert.doesNotMatch(
+  rolePrincipalUp,
+  /CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_department_role_bindings[\s\S]*?path LIKE/u,
+  'department paths must not interpret LIKE wildcard characters as subtree syntax',
 );
 for (const functionName of [
   'sdkwork_iam_enforce_role_binding_principal_reference',

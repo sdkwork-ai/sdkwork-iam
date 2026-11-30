@@ -5,6 +5,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
+use sdkwork_iam_bootstrap::rbac_scope::DataScope;
 use sdkwork_iam_bootstrap::DEFAULT_IAM_TENANT_ID;
 use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_router_from_env;
 use sdkwork_web_core::{
@@ -444,9 +445,21 @@ async fn backend_postgres_principal_lifecycle_revokes_active_role_bindings() {
         }
     };
     for (binding_id, update_sql, id) in [
-        (&binding_ids[2], "UPDATE iam_group SET status = 'disabled' WHERE id = $1", &group_id),
-        (&binding_ids[3], "UPDATE iam_service_account SET status = 'disabled' WHERE id = $1", &account_id),
-        (&binding_ids[1], "UPDATE iam_organization_membership SET status = 'disabled' WHERE id = $1", &membership_id),
+        (
+            &binding_ids[2],
+            "UPDATE iam_group SET status = 'disabled' WHERE id = $1",
+            &group_id,
+        ),
+        (
+            &binding_ids[3],
+            "UPDATE iam_service_account SET status = 'disabled' WHERE id = $1",
+            &account_id,
+        ),
+        (
+            &binding_ids[1],
+            "UPDATE iam_organization_membership SET status = 'disabled' WHERE id = $1",
+            &membership_id,
+        ),
     ] {
         sqlx::query(update_sql)
             .bind(id)
@@ -563,7 +576,11 @@ async fn backend_postgres_scope_lifecycle_revokes_bindings_sessions_and_oauth_gr
         .bind(&organization_id)
         .bind(parent_id)
         .bind(code)
-        .bind(if parent_id.is_some() { "/scope/root/child" } else { "/scope/root" })
+        .bind(if parent_id.is_some() {
+            "/scope/root/child"
+        } else {
+            "/scope/root"
+        })
         .bind(&now)
         .execute(&pg)
         .await
@@ -684,14 +701,13 @@ async fn backend_postgres_scope_lifecycle_revokes_bindings_sessions_and_oauth_gr
         .expect("read department binding after disablement");
         assert_eq!(status, "revoked");
     }
-    let organization_binding: String = sqlx::query_scalar(
-        "SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&binding_ids[0])
-    .fetch_one(&pg)
-    .await
-    .expect("read organization binding after department disablement");
+    let organization_binding: String =
+        sqlx::query_scalar("SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&binding_ids[0])
+            .fetch_one(&pg)
+            .await
+            .expect("read organization binding after department disablement");
     assert_eq!(organization_binding, "active");
 
     sqlx::query("UPDATE iam_organization SET status = 'disabled' WHERE tenant_id = $1 AND id = $2")
@@ -700,32 +716,29 @@ async fn backend_postgres_scope_lifecycle_revokes_bindings_sessions_and_oauth_gr
         .execute(&pg)
         .await
         .expect("disable organization");
-    let organization_binding: String = sqlx::query_scalar(
-        "SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&binding_ids[0])
-    .fetch_one(&pg)
-    .await
-    .expect("read organization binding after disablement");
+    let organization_binding: String =
+        sqlx::query_scalar("SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&binding_ids[0])
+            .fetch_one(&pg)
+            .await
+            .expect("read organization binding after disablement");
     assert_eq!(organization_binding, "revoked");
-    let revoked_session: Option<String> = sqlx::query_scalar(
-        "SELECT revoked_at FROM iam_session WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&session_id)
-    .fetch_one(&pg)
-    .await
-    .expect("read session after organization disablement");
+    let revoked_session: Option<String> =
+        sqlx::query_scalar("SELECT revoked_at FROM iam_session WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&session_id)
+            .fetch_one(&pg)
+            .await
+            .expect("read session after organization disablement");
     assert!(revoked_session.is_some());
-    let grant_status: String = sqlx::query_scalar(
-        "SELECT status FROM iam_oauth_grant WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&grant_id)
-    .fetch_one(&pg)
-    .await
-    .expect("read OAuth grant after organization disablement");
+    let grant_status: String =
+        sqlx::query_scalar("SELECT status FROM iam_oauth_grant WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&grant_id)
+            .fetch_one(&pg)
+            .await
+            .expect("read OAuth grant after organization disablement");
     assert_eq!(grant_status, "revoked");
     let epoch_after: i64 = sqlx::query_scalar("SELECT epoch FROM iam_authz_epoch WHERE id = 1")
         .fetch_one(&pg)
@@ -783,6 +796,279 @@ async fn backend_postgres_scope_lifecycle_revokes_bindings_sessions_and_oauth_gr
         .execute(&pg)
         .await
         .expect("clean scope lifecycle role");
+}
+
+#[tokio::test]
+async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated() {
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_target_data_scope_is_tenant_and_organization_isolated: IAM postgres URL not configured"
+        );
+        return;
+    };
+
+    unified_database_env::apply_workspace_postgres_env();
+    let pg = connect_iam_postgres().await;
+    sdkwork_iam_bootstrap::upsert_postgres_default_subject(&pg)
+        .await
+        .expect("seed default IAM subject");
+    let unique = Uuid::now_v7().simple().to_string();
+    let organization_ids = [
+        format!("iamorg_data_a_{unique}"),
+        format!("iamorg_data_b_{unique}"),
+    ];
+    let department_id = format!("iamdept_data_{unique}");
+    let user_id = format!("iamu_data_{unique}");
+    let membership_id = format!("iamom_data_{unique}");
+    let role_id = format!("iamr_data_{unique}");
+    let permission_id = format!("iamp_data_{unique}");
+    let permission_code = format!("iam.memberships.read.data.{unique}");
+    let role_permission_id = format!("iamrp_data_{unique}");
+    let binding_id = format!("iamrb_data_{unique}");
+    let now = chrono::Utc::now().to_rfc3339();
+
+    for organization_id in &organization_ids {
+        sqlx::query(
+            "INSERT INTO iam_organization \
+                (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+                 data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+             VALUES ($1, $2, $1, 'Data scope organization', 'company', 'tenant', \
+                     'organization', 'verified', '/data-scope', 'active', $3, $3)",
+        )
+        .bind(organization_id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert data scope organization");
+    }
+    sqlx::query(
+        "INSERT INTO iam_department \
+            (id, tenant_id, organization_id, parent_department_id, code, name, \
+             department_kind, path, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, NULL, 'root', 'Data scope department', 'standard', \
+                 '/data-scope/root', 'active', $4, $4)",
+    )
+    .bind(&department_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_ids[0])
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope department");
+    sqlx::query(
+        "INSERT INTO iam_user (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Data scope user', 'active', 0, $3, $3)",
+    )
+    .bind(&user_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope user");
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+            (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+             joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'employee', 1, 'active', $5, $5, $5)",
+    )
+    .bind(&membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_ids[0])
+    .bind(&user_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope membership");
+    sqlx::query(
+        "INSERT INTO iam_permission (id, code, name, resource, action, created_at) \
+         VALUES ($1, $2, 'Data scope permission', 'iam.memberships', 'read', $3)",
+    )
+    .bind(&permission_id)
+    .bind(&permission_code)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope permission");
+    sqlx::query(
+        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Data scope role', 'active', $3, $3)",
+    )
+    .bind(&role_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope role");
+    sqlx::query(
+        "INSERT INTO iam_role_permission (id, tenant_id, role_id, permission_id, created_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(&role_permission_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&role_id)
+    .bind(&permission_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope role permission");
+    sqlx::query(
+        "INSERT INTO iam_role_binding \
+            (id, tenant_id, organization_id, role_id, principal_kind, principal_id, \
+             scope_kind, scope_id, effect, data_scope_kind, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'organization_membership', $5, 'organization', $3, \
+                 'allow', 'scope', 'active', $6, $6)",
+    )
+    .bind(&binding_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_ids[0])
+    .bind(&role_id)
+    .bind(&membership_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert data scope binding");
+
+    async fn data_scope_for(
+        pg: &PgPool,
+        user_id: &str,
+        permission_code: &str,
+        target_organization_id: &str,
+    ) -> DataScope {
+        sdkwork_iam_bootstrap::rbac_scope::resolve_principal_data_scope(
+            pg,
+            DEFAULT_IAM_TENANT_ID,
+            user_id,
+            permission_code,
+            target_organization_id,
+        )
+        .await
+        .expect("resolve target data scope")
+    }
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Organization);
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+
+    sqlx::query(
+        "UPDATE iam_role_binding SET principal_kind = 'user', principal_id = $2 WHERE id = $1",
+    )
+    .bind(&binding_id)
+    .bind(&user_id)
+    .execute(&pg)
+    .await
+    .expect("switch binding to direct user");
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Organization);
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+
+    sqlx::query(
+        "UPDATE iam_role_binding SET scope_kind = 'department', scope_id = $2, data_scope_kind = 'department' WHERE id = $1",
+    )
+    .bind(&binding_id)
+    .bind(&department_id)
+    .execute(&pg)
+    .await
+    .expect("narrow binding to department");
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::Department);
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::SelfOnly);
+
+    sqlx::query(
+        "UPDATE iam_role_binding SET data_scope_kind = 'department_and_children' WHERE id = $1",
+    )
+    .bind(&binding_id)
+    .execute(&pg)
+    .await
+    .expect("include department descendants");
+    assert_eq!(
+        data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await,
+        DataScope::DepartmentAndChildren
+    );
+
+    sqlx::query("UPDATE iam_role_binding SET data_scope_kind = 'self' WHERE id = $1")
+        .bind(&binding_id)
+        .execute(&pg)
+        .await
+        .expect("narrow binding to self");
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::SelfOnly);
+
+    sqlx::query(
+        "UPDATE iam_role_binding \
+         SET scope_kind = 'tenant', scope_id = '0', organization_id = '0', data_scope_kind = 'scope' \
+         WHERE id = $1",
+    )
+    .bind(&binding_id)
+    .execute(&pg)
+    .await
+    .expect("widen binding to tenant");
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[1]).await, DataScope::Tenant);
+
+    sqlx::query(
+        "UPDATE iam_role_binding \
+         SET principal_kind = 'organization_membership', principal_id = $2, \
+             organization_id = $3, scope_kind = 'organization', scope_id = $3 \
+         WHERE id = $1",
+    )
+    .bind(&binding_id)
+    .bind(&membership_id)
+    .bind(&organization_ids[0])
+    .execute(&pg)
+    .await
+    .expect("restore organization membership binding");
+    sqlx::query("UPDATE iam_organization_membership SET status = 'disabled' WHERE id = $1")
+        .bind(&membership_id)
+        .execute(&pg)
+        .await
+        .expect("disable data scope membership");
+    assert_eq!(data_scope_for(&pg, &user_id, &permission_code, &organization_ids[0]).await, DataScope::SelfOnly);
+
+    sqlx::query("DELETE FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&binding_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope binding");
+    sqlx::query("DELETE FROM iam_role_permission WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&role_permission_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope role permission");
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&membership_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope membership");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope department");
+    for organization_id in &organization_ids {
+        sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(organization_id)
+            .execute(&pg)
+            .await
+            .expect("clean data scope organization");
+    }
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope user");
+    sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&role_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope role");
+    sqlx::query("DELETE FROM iam_permission WHERE id = $1")
+        .bind(&permission_id)
+        .execute(&pg)
+        .await
+        .expect("clean data scope permission");
 }
 
 #[tokio::test]

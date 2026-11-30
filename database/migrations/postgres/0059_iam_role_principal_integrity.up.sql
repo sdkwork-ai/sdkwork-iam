@@ -279,7 +279,7 @@ BEGIN
       AND scope_id IN (
           SELECT id FROM iam_department
           WHERE tenant_id = p_tenant_id AND organization_id = v_organization_id
-            AND (id = p_department_id OR path LIKE v_path || '/%')
+            AND (id = p_department_id OR strpos(path, v_path || '/') = 1)
       );
 END;
 $$;
