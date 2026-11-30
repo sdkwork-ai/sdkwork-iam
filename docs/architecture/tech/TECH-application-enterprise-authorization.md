@@ -1,7 +1,7 @@
 # 应用企业授权（Application Enterprise Authorization）
 
 > 状态：active ｜ 权威范围：`iam_application_enterprise_order` / `_link` / `_seat` / `_event`
-> ｜ 对应迁移：`0054_iam_application_enterprise_order` ｜ 产品对标：WorkBuddy「企业单管理」
+> ｜ 对应迁移：`0054` / `0055` / `0056` / `0058` ｜ 产品对标：WorkBuddy「企业单管理」
 
 ## 1. 解决什么
 
@@ -76,11 +76,25 @@ PENDING_AUTHORIZATION ──企业管理员确认链接──▶ ACTIVE ──�
 - 用户必须是该企业的活跃成员（`iam_tenant_member.status = 'active'`），否则 `400`。
 - 同一用户在同一订单上只能有一条活跃席位（部分唯一索引）；释放后可重新分配。
 - 订单终止或到期时，所有活跃席位在同一事务里释放，不允许席位比授权活得更久。
+- 席位来源是 `allocation_method`：`manual`（管理员直接分配）、`department_auto`（部门策略自动分配）、
+  `department_login`（部门成员首次登录时分配）。策略席位带 `policy_id`，直接分配席位不带
+  （`ck_..._seat_policy_method`）。
+- 部门策略表 `iam_application_enterprise_seat_policy` 每个订单每个部门一条，父部门与子部门不能同时配置，
+  同一部门只能选择一种分配类型；策略变更、成员/部门/用户状态变化、黑名单变化都会触发
+  `iam_reconcile_enterprise_seats` 在数据库内重建策略席位。
+- 黑名单 `iam_application_enterprise_seat_blacklist` 中的成员不占席位，直接分配和策略分配都不能发席位；
+  加入黑名单会在同一事务里回收其全部活跃席位。
+- 策略席位不能手工释放：释放后下一次对账会重新发放，因此只能通过调整/删除策略或加入黑名单回收，
+  接口以 `409` 明确拒绝。手工席位可以单个或批量（≤200 条，全成或全败）释放。
+- 容量调整只能增大或缩到不低于已分配数，并写 `order_resized` 事件；导出需要独立权限
+  `iam.enterprise_seats.export`，CSV 公式前缀会被转义。
 
 ## 6. 事件台账
 
 `iam_application_enterprise_order_event` 是 append-only：`created / link_issued / authorized /
-termination_requested / termination_confirmed / expired / cancelled / seat_assigned / seat_released`，
+termination_requested / termination_confirmed / expired / cancelled / seat_assigned / seat_released /
+order_resized / seat_policy_created / seat_policy_updated / seat_policy_deleted /
+seat_blacklist_added / seat_blacklist_removed / seats_bulk_released / seats_exported`，
 `actor_kind ∈ publisher | enterprise_admin | system`。没有 UPDATE/DELETE 路径，因此订单终止后仍能回答
 「谁在什么时候确认、谁释放了哪个席位」。
 
@@ -92,17 +106,26 @@ termination_requested / termination_confirmed / expired / cancelled / seat_assig
 | 发布方 | retrieve / cancel / terminate / events | `.../enterprise_orders/{orderId}[/cancel|/terminate|/events]` |
 | 企业 | 我获得授权的订单 | `GET /backend/v3/api/iam/tenants/{tenantId}/enterprise_orders` |
 | 企业 | 席位 list / assign / release | `.../enterprise_orders/{orderId}/seats[/{seatId}]` |
+| 企业 | 席位批量释放 / 导出 | `.../enterprise_orders/{orderId}/seats/bulk_release` / `.../seats/export` |
+| 企业 | 部门策略 list / create / update / delete | `.../enterprise_orders/{orderId}/seat_policies[/{policyId}]` |
+| 企业 | 成员黑名单 list / create / delete | `.../enterprise_orders/{orderId}/seat_blacklist[/{userId}]` |
 | 企业 | 确认授权 / 确认终止 | `POST .../enterprise_order_authorizations` / `.../enterprise_order_terminations` |
 
-权限：读 `iam.enterprise_orders.read`，写 `iam.enterprise_orders.manage`（登记在
+权限：读 `iam.enterprise_orders.read`，写 `iam.enterprise_orders.manage`，导出席位
+`iam.enterprise_seats.export`（登记在
 `iam/modules/iam-kernel/iam.module.manifest.json` 与本仓 permission catalog 种子中）。
 
 ## 8. 到期处理
 
 `expire_due_enterprise_orders(limit)` 把 `active` 且 `expires_at <= now()` 的订单转 `terminated`
 （`termination_reason = 'expired'`、`actor_kind = system`），同事务释放席位并写 `expired` 事件。
-谓词只匹配 `active`，所以重复执行是幂等的。token 签发、发布方/企业订单列表和席位列表会调用该函数
-做 lazy reconciliation；部署调度器仍应周期性调用，避免长时间无流量时台账延迟。
+谓词只匹配 `active`，所以重复执行是幂等的。token 签发、发布方/企业订单列表和席位列表会调用
+`sweep_enterprise_orders`：先按批循环抽干全部到期订单（不再只处理前 100 条），再回收超过 30 天
+仍未获企业确认的 `pending_termination` 订单（`termination_reason = 'termination_timeout'`，
+释放席位并写 system `termination_confirmed` 事件），避免其永久占用「每个应用每个企业仅一条活跃订单」
+的唯一索引。部署调度器仍应周期性调用，避免长时间无流量时台账延迟。
+**注意**：`pending_termination` 在运行时授权判定中已视为不可用，即发布方发起终止后企业立即失去访问，
+不等企业确认；这与「终止需企业确认」的审计语义不同，属于当前产品决策。
 
 运行时授权在用户 token 签发时和每个已验证用户请求的上下文投影时执行：应用没有任何企业订单时
 保持既有行为；一旦存在订单，则必须存在未到期、状态为 `active`、组织范围匹配的订单。`all_members`
