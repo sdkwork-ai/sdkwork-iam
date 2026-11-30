@@ -6,19 +6,19 @@
 -- reversible: true
 -- rollback: down-migration
 -- transactional: true
--- lock: ACCESS EXCLUSIVE on iam_tenant_application
+-- lock: ACCESS EXCLUSIVE on iam_application_installation
 -- lock_timeout: 2s
 -- statement_timeout: 60s
 
 BEGIN;
 
-DROP INDEX IF EXISTS uk_iam_tenant_application_provisioning_key;
-DROP INDEX IF EXISTS uk_iam_tenant_application_deploy;
+DROP INDEX IF EXISTS uk_iam_application_installation_provisioning_key;
+DROP INDEX IF EXISTS uk_iam_application_installation_deploy;
 
-ALTER TABLE iam_tenant_application
-    DROP CONSTRAINT IF EXISTS chk_iam_tenant_application_provisioning_status;
+ALTER TABLE iam_application_installation
+    DROP CONSTRAINT IF EXISTS chk_iam_application_installation_provisioning_status;
 
-ALTER TABLE iam_tenant_application
+ALTER TABLE iam_application_installation
     DROP COLUMN IF EXISTS provisioning_idempotency_key,
     DROP COLUMN IF EXISTS provisioning_status,
     DROP COLUMN IF EXISTS deploy_application_id;

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS iam_application_installation_environment (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
     organization_id TEXT NOT NULL DEFAULT '0',
-    installation_id TEXT NOT NULL REFERENCES iam_tenant_application(id) ON DELETE CASCADE,
+    installation_id TEXT NOT NULL REFERENCES iam_application_installation(id) ON DELETE CASCADE,
     env_key TEXT NOT NULL,
     primary_domain TEXT,
     domain_config_json JSONB NOT NULL DEFAULT '{}',

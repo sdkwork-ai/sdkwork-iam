@@ -159,7 +159,7 @@ integration test aborted while seeding.
 
 Fix: both fixtures upsert with `ON CONFLICT (tenant_id, id)`. (Production code
 was audited: its remaining `ON CONFLICT (id)` clauses target
-`iam_tenant`, `iam_tenant_application`, `iam_application_template`,
+`iam_tenant`, `iam_application_installation`, `iam_application_template`,
 `iam_oauth_account_link`, `iam_module_registry_snapshot` and
 `iam_catalog_materialization`, all of which still have a global `id` key.)
 

@@ -20,6 +20,7 @@ export const IAM_GOVERNANCE_NODE_TEST_FILES = [
   'tests/static/governance/iam-app-permission-surface-alignment.test.mjs',
   'tests/static/governance/iam-bootstrap-subject-workspace-alignment.test.mjs',
   'tests/static/governance/iam-crate-migrations-forbidden.test.mjs',
+  'tests/static/governance/iam-retired-table-identity.test.mjs',
   'tests/static/governance/request-identity-standard-governance.test.mjs',
   'tests/static/governance/run-iam-standard-governance.test.mjs',
   'tests/static/governance/run-iam-standard-contracts.test.mjs',

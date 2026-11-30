@@ -387,9 +387,13 @@ pub async fn ensure_platform_tenant_application_with_deploy_application(
     // silently reclassify a row that a release scope was recorded for; refuse
     // instead of destroying the only record of that level.
     ensure_platform_installation_is_tenant_scoped(pg, tenant_id, &tenant_application_id).await?;
-    sqlx::query("DELETE FROM iam_application_installation WHERE id = $1 OR app_id = $2")
+    sqlx::query(
+        "DELETE FROM iam_application_installation \
+         WHERE (id = $1 OR app_id = $2) AND tenant_id = $3",
+    )
         .bind(&tenant_application_id)
         .bind(&runtime_app_id)
+        .bind(tenant_id)
         .execute(pg)
         .await
         .map_err(|error| format!("reset platform tenant application rows failed: {error}"))?;
@@ -971,7 +975,7 @@ pub async fn provision_tenant_application(
              deploy_application_id = COALESCE($11, deploy_application_id), \
              provisioning_idempotency_key = COALESCE($12, provisioning_idempotency_key), \
              owner_user_id = COALESCE(owner_user_id, $13) \
-             WHERE id = $1",
+             WHERE id = $1 AND tenant_id = $14",
         )
         .bind(&tenant_application_id)
         .bind(&command.organization_id)
@@ -986,6 +990,7 @@ pub async fn provision_tenant_application(
         .bind(command.deploy_application_id.as_deref())
         .bind(command.provisioning_idempotency_key.as_deref())
         .bind(attributes.scope.owner_user_id.as_deref())
+        .bind(command.tenant_id.as_str())
         .execute(pg)
         .await
         .map_err(|error| format!("update tenant application failed: {error}"))?;

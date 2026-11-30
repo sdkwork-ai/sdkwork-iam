@@ -72,8 +72,8 @@ Provisioning (`installations.management.create` and
 
 `organizationId` must agree with the level: `TENANT` and `USER` require `"0"`,
 `ORGANIZATION` requires a positive numeric organization id. A mismatched command is
-rejected as `400 iam_tenant_application_provision_invalid` (operator surface) or
-`400 iam_tenant_application_management_provision_invalid` before any write, and a
+rejected as `400 iam_installation_provision_invalid` (operator surface) or
+`400 iam_installation_management_provision_invalid` before any write, and a
 re-provision that declares a different level is refused as a conflict naming the
 stored one.
 

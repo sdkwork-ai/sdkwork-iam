@@ -1,5 +1,5 @@
 -- sdkwork:migration
--- id: 0026_iam_tenant_application_oauth_client_id_unique
+-- id: 0026_iam_application_installation_oauth_client_id_unique
 -- engine: postgres
 -- module: sdkwork-iam
 -- purpose: Enforce one OAuth relying-party client id per tenant application
@@ -22,8 +22,8 @@
 
 BEGIN;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_oauth_client_id
-  ON iam_tenant_application (
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_oauth_client_id
+  ON iam_application_installation (
     (COALESCE(runtime_config_json #>> '{oauth,relyingParty,clientId}', app_id))
   );
 

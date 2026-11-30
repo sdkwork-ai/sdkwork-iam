@@ -23,9 +23,9 @@ function write(root, relative, contents) {
   writeFileSync(target, contents, 'utf8');
 }
 
-function createFixture({ source, tables, exceptions = [] }) {
+function createFixture({ source, tables, exceptions = [], ddl }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'iam-sql-scope-'));
-  write(root, 'database/ddl/baseline/postgres/0001_iam_baseline.sql', [
+  write(root, 'database/ddl/baseline/postgres/0001_iam_baseline.sql', ddl ?? [
     'CREATE TABLE iam_widget (',
     '  id text PRIMARY KEY,',
     '  tenant_id text NOT NULL,',
@@ -113,6 +113,32 @@ assert.equal(
   })(),
   0,
   'a reviewed exception suppresses exactly the matching statement',
+);
+
+assert.equal(
+  (() => {
+    const root = createFixture({
+      source: 'pub const Q: &str = "SELECT id FROM iam_widget WHERE tenant_id = $1";\n',
+      tables: { iam_widget: 'tenant' },
+      ddl: [
+        'CREATE TABLE iam_widget (',
+        '  id text PRIMARY KEY,',
+        '  tenant_id text NOT NULL,',
+        ');',
+        'ALTER TABLE iam_widget RENAME TO iam_gadget;',
+        '',
+      ].join('\n'),
+    });
+    try {
+      const { violations } = checkSqlTenantScope({ root });
+      assert.equal(violations.length, 1, 'a retired table name must be one violation');
+      return violations[0].missing;
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  })(),
+  'renamed',
+  'runtime SQL naming a table the baseline renamed away must be a violation',
 );
 
 const repository = checkSqlTenantScope({ root: repoRoot });

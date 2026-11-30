@@ -70,8 +70,8 @@ async fn connect() -> Option<PgPool> {
         CREATE TEMP TABLE iam_user_identity (
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
             provider TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL);
-        CREATE TEMP TABLE iam_tenant_application (
-            tenant_id TEXT NOT NULL, deploy_application_id TEXT NOT NULL, deleted_at TEXT);
+        CREATE TEMP TABLE iam_application_installation (
+            tenant_id TEXT NOT NULL, deploy_application_id TEXT NOT NULL);
         CREATE TEMP TABLE iam_application_enterprise_order (
             id TEXT PRIMARY KEY, order_no TEXT NOT NULL, tenant_id TEXT NOT NULL,
             organization_id TEXT NOT NULL, application_id TEXT NOT NULL,
@@ -154,7 +154,7 @@ async fn seed_base(pg: &PgPool, capacity: i32) {
         INSERT INTO iam_role_binding VALUES
             ('enterprise', 'admin-role', 'user', 'admin', 'tenant', '0', 'allow', 'tenant', 'active', NULL, NULL);
         INSERT INTO iam_tenant_member VALUES ('enterprise', 'admin', 'active');
-        INSERT INTO iam_tenant_application VALUES ('enterprise', 'app-1', NULL);
+        INSERT INTO iam_application_installation VALUES ('enterprise', 'app-1');
         "#,
     )
     .execute(pg)

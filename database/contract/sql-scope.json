@@ -9,6 +9,7 @@
     "iam_application_enterprise_order_event": "tenant",
     "iam_application_enterprise_order_link": "tenant",
     "iam_application_enterprise_seat": "tenant",
+    "iam_application_installation": "tenant",
     "iam_application_installation_credential": "tenant",
     "iam_application_installation_environment": "tenant",
     "iam_application_template": "platform",
@@ -68,7 +69,6 @@
     "iam_service_account_credential": "tenant",
     "iam_session": "tenant",
     "iam_tenant": "platform",
-    "iam_tenant_application": "tenant",
     "iam_tenant_member": "tenant",
     "iam_tenant_signing_key": "tenant",
     "iam_user": "tenant",
@@ -407,6 +407,24 @@
         "SELECT"
       ],
       "reason": "Enterprise seat scope and department projection intentionally resolve a tenant user across their organization memberships."
+    },
+    {
+      "file": "crates/sdkwork-iam-web-adapter/src/application_registry.rs",
+      "table": "iam_application_installation",
+      "verbs": [
+        "SELECT"
+      ],
+      "contains": "SELECT runtime_config_json FROM iam_application_installation WHERE id = $1",
+      "reason": "one installation's runtime config, addressed by its globally unique installation id; every caller already resolved that id inside a tenant-scoped provisioning flow"
+    },
+    {
+      "file": "crates/sdkwork-iam-web-adapter/src/application_registry.rs",
+      "table": "iam_application_installation",
+      "verbs": [
+        "SELECT"
+      ],
+      "contains": "SELECT COUNT(*)::BIGINT FROM iam_application_installation",
+      "reason": "OAuth relying-party client ids are unique across tenants by design; scoping the conflict probe to one tenant would let two tenants register the same client id (DB088)"
     }
   ]
 }

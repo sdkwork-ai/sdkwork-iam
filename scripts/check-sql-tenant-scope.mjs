@@ -70,6 +70,27 @@ function walk(dir, files = []) {
 }
 
 /**
+ * Table names the baseline creates and then renames away.
+ *
+ * The baseline is a folded history, so a table can be created under its
+ * original name and renamed later in the same file. Only the final name exists
+ * at runtime: a statement naming the retired one compiles and deploys, then
+ * fails with `relation "..." does not exist` on the first request.
+ * @returns {Map<string, string>} retired name -> current name.
+ */
+function readRenamedTables(root) {
+  const sql = fs.readFileSync(path.join(root, DDL_PATH), 'utf8');
+  const renamed = new Map();
+  const renamePattern =
+    /ALTER TABLE\s+(?:[a-z_]+\.)?([a-z0-9_]+)\s+RENAME TO\s+([a-z0-9_]+)\s*;/giu;
+  let match;
+  while ((match = renamePattern.exec(sql)) !== null) {
+    renamed.set(match[1].toLowerCase(), match[2].toLowerCase());
+  }
+  return renamed;
+}
+
+/**
  * Extract SQL string literals from one Rust source file.
  *
  * Raw strings (`r#"..."#`) and ordinary strings with escaped quotes count; a
@@ -139,6 +160,7 @@ export function checkSqlTenantScope({ root = DEFAULT_ROOT } = {}) {
   const classified = contract.tables ?? {};
   const exceptions = Array.isArray(contract.exceptions) ? contract.exceptions : [];
   const columns = readTableColumns(rootDir);
+  const renamed = readRenamedTables(rootDir);
   const files = walk(path.join(rootDir, SRC_ROOT));
   const violations = [];
   let scanned = 0;
@@ -176,12 +198,27 @@ export function checkSqlTenantScope({ root = DEFAULT_ROOT } = {}) {
     const relative = normalizePath(path.relative(rootDir, file));
     const text = fs.readFileSync(file, 'utf8');
     for (const fragment of sqlFragments(text)) {
+      const verb = verbOf(fragment.sql);
+      const line = lineOf(text, fragment.start);
+      const retired = [...renamed].filter(([from]) =>
+        new RegExp(`\\b${from}\\b`, 'u').test(fragment.sql));
+      if (retired.length > 0) {
+        for (const [from, to] of retired) {
+          violations.push({
+            file: relative,
+            line,
+            table: from,
+            verb,
+            missing: 'renamed',
+            reason: `${from} was renamed to ${to} by ${DDL_PATH}; runtime SQL must use ${to}`,
+          });
+        }
+        continue;
+      }
       const tables = tablesOf(fragment.sql, columns);
       if (tables.size === 0) {
         continue;
       }
-      const verb = verbOf(fragment.sql);
-      const line = lineOf(text, fragment.start);
       for (const table of tables) {
         const declared = classified[table];
         const columnInfo = columns.get(table);

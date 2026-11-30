@@ -1330,7 +1330,7 @@ CREATE INDEX IF NOT EXISTS idx_iam_ephemeral_artifact_tenant_kind
 
 -- source: database/ddl/baseline/postgres/0001_iam_baseline.sql#application-bootstrap
 -- Historical bootstrap anchor: migration 0005 backfills
--- `iam_tenant_application.application_type` from these template rows, so a
+-- `iam_application_installation.application_type` from these template rows, so a
 -- fresh install must declare them before replaying the migration set. The
 -- retirement is applied at the end of that set by 0041 (template columns) and
 -- 0042 (template tables); the active contract does not own them.
@@ -1386,7 +1386,7 @@ CREATE TABLE IF NOT EXISTS iam_application_template_package (
 CREATE INDEX IF NOT EXISTS idx_iam_application_template_package_lookup
   ON iam_application_template_package (template_id, platform, architecture, language, status);
 
-CREATE TABLE IF NOT EXISTS iam_tenant_application (
+CREATE TABLE IF NOT EXISTS iam_application_installation (
   id TEXT PRIMARY KEY,
   app_id TEXT NOT NULL,
   tenant_id TEXT NOT NULL,
@@ -1411,18 +1411,18 @@ CREATE TABLE IF NOT EXISTS iam_tenant_application (
   UNIQUE (tenant_id, instance_key)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_primary_domain
-  ON iam_tenant_application (tenant_id, primary_domain)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_primary_domain
+  ON iam_application_installation (tenant_id, primary_domain)
   WHERE primary_domain IS NOT NULL AND TRIM(primary_domain) <> '';
 
-CREATE INDEX IF NOT EXISTS idx_iam_tenant_application_tenant_status
-  ON iam_tenant_application (tenant_id, organization_id, status, updated_at, id);
+CREATE INDEX IF NOT EXISTS idx_iam_application_installation_tenant_status
+  ON iam_application_installation (tenant_id, organization_id, status, updated_at, id);
 
-CREATE INDEX IF NOT EXISTS idx_iam_tenant_application_template
-  ON iam_tenant_application (template_id, tenant_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_iam_application_installation_template
+  ON iam_application_installation (template_id, tenant_id, status, id);
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_org_template
-  ON iam_tenant_application (tenant_id, organization_id, template_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_org_template
+  ON iam_application_installation (tenant_id, organization_id, template_id);
 
 -- Pre-launch integrity hardening: every directory relation is tenant-bound at the database layer.
 DO $$
@@ -1703,7 +1703,7 @@ ALTER TABLE iam_api_key
 CREATE INDEX IF NOT EXISTS idx_iam_api_key_tenant_app_status
   ON iam_api_key (tenant_id, app_id, status);
 
--- folded migration: migrations/postgres/0011_iam_tenant_application_org_template_unique.up.sql
+-- folded migration: migrations/postgres/0011_iam_application_installation_org_template_unique.up.sql
 -- Enforce one tenant application row per tenant/org/template after deduping legacy duplicates.
 
 WITH ranked AS (
@@ -1722,13 +1722,13 @@ WITH ranked AS (
              updated_at DESC NULLS LAST,
              id ASC
          ) AS row_rank
-  FROM iam_tenant_application
+  FROM iam_application_installation
 )
-DELETE FROM iam_tenant_application
+DELETE FROM iam_application_installation
 WHERE id IN (SELECT id FROM ranked WHERE row_rank > 1);
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_org_template
-  ON iam_tenant_application (tenant_id, organization_id, template_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_org_template
+  ON iam_application_installation (tenant_id, organization_id, template_id);
 
 -- folded migration: migrations/postgres/0012_iam_service_account_credentials.up.sql
 ALTER TABLE iam_session
@@ -1762,7 +1762,7 @@ CREATE TABLE IF NOT EXISTS iam_service_account_credential (
   CONSTRAINT iam_service_account_credential_service_account_fk
     FOREIGN KEY (service_account_id) REFERENCES iam_service_account(id),
   CONSTRAINT iam_service_account_credential_tenant_application_fk
-    FOREIGN KEY (tenant_application_id) REFERENCES iam_tenant_application(id)
+    FOREIGN KEY (tenant_application_id) REFERENCES iam_application_installation(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_iam_service_account_credential_client_active
@@ -2276,9 +2276,9 @@ CREATE TRIGGER trg_iam_catalog_materialization_authz_epoch
   AFTER INSERT OR UPDATE OR DELETE ON iam_catalog_materialization
   FOR EACH STATEMENT EXECUTE FUNCTION iam_bump_authz_epoch();
 
--- folded migration: migrations/postgres/0026_iam_tenant_application_oauth_client_id_unique.up.sql
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_oauth_client_id
-  ON iam_tenant_application (
+-- folded migration: migrations/postgres/0026_iam_application_installation_oauth_client_id_unique.up.sql
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_oauth_client_id
+  ON iam_application_installation (
     (COALESCE(runtime_config_json #>> '{oauth,relyingParty,clientId}', app_id))
   );
 
@@ -2412,7 +2412,7 @@ FROM (
     COALESCE(
       (
         SELECT ta.app_id
-        FROM iam_tenant_application ta
+        FROM iam_application_installation ta
         WHERE ta.tenant_id = oa.tenant_id AND ta.status = 'enabled'
         ORDER BY ta.created_at, ta.app_id
         LIMIT 1
@@ -2477,7 +2477,7 @@ JOIN iam_oauth_integration i
  AND i.app_id = COALESCE(
    (
      SELECT ta.app_id
-     FROM iam_tenant_application ta
+     FROM iam_application_installation ta
      WHERE ta.tenant_id = oa.tenant_id AND ta.status = 'enabled'
      ORDER BY ta.created_at, ta.app_id
      LIMIT 1
@@ -2608,7 +2608,7 @@ JOIN iam_oauth_integration i
  AND i.app_id = COALESCE(
    (
      SELECT ta.app_id
-     FROM iam_tenant_application ta
+     FROM iam_application_installation ta
      WHERE ta.tenant_id = ranked.tenant_id AND ta.status = 'enabled'
      ORDER BY ta.created_at, ta.app_id
      LIMIT 1
@@ -3042,7 +3042,7 @@ CREATE TABLE IF NOT EXISTS iam_application_installation_environment (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
     organization_id TEXT NOT NULL DEFAULT '0',
-    installation_id TEXT NOT NULL REFERENCES iam_tenant_application(id) ON DELETE CASCADE,
+    installation_id TEXT NOT NULL REFERENCES iam_application_installation(id) ON DELETE CASCADE,
     env_key TEXT NOT NULL,
     primary_domain TEXT,
     domain_config_json JSONB NOT NULL DEFAULT '{}',
@@ -3092,60 +3092,34 @@ CREATE INDEX IF NOT EXISTS idx_iam_application_installation_credential_env
     ON iam_application_installation_credential (tenant_id, installation_environment_id, credential_status, updated_at, id);
 
 -- folded migration: migrations/postgres/0040_installation_deploy_link_and_provisioning_state.up.sql
-ALTER TABLE iam_tenant_application
+ALTER TABLE iam_application_installation
     ADD COLUMN IF NOT EXISTS deploy_application_id TEXT,
     ADD COLUMN IF NOT EXISTS provisioning_status TEXT NOT NULL DEFAULT 'active',
     ADD COLUMN IF NOT EXISTS provisioning_idempotency_key TEXT;
 
-ALTER TABLE iam_tenant_application
-    ADD CONSTRAINT chk_iam_tenant_application_provisioning_status
+ALTER TABLE iam_application_installation
+    ADD CONSTRAINT chk_iam_application_installation_provisioning_status
     CHECK (provisioning_status IN ('pending', 'active', 'failed'));
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_deploy
-    ON iam_tenant_application (deploy_application_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_deploy
+    ON iam_application_installation (deploy_application_id)
     WHERE deploy_application_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_provisioning_key
-    ON iam_tenant_application (provisioning_idempotency_key)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_provisioning_key
+    ON iam_application_installation (provisioning_idempotency_key)
     WHERE provisioning_idempotency_key IS NOT NULL;
 
--- folded migration: migrations/postgres/0041_retire_tenant_application_template_columns.up.sql
-DROP INDEX IF EXISTS uk_iam_tenant_application_org_template;
-DROP INDEX IF EXISTS idx_iam_tenant_application_template;
+-- folded migration: migrations/postgres/0041_retire_installation_template_columns.up.sql
+DROP INDEX IF EXISTS uk_iam_application_installation_org_template;
+DROP INDEX IF EXISTS idx_iam_application_installation_template;
 
-ALTER TABLE iam_tenant_application
+ALTER TABLE iam_application_installation
     DROP COLUMN IF EXISTS template_id,
     DROP COLUMN IF EXISTS template_version;
 
 -- folded migration: migrations/postgres/0042_drop_application_template_tables.up.sql
 DROP TABLE IF EXISTS iam_application_template_package;
 DROP TABLE IF EXISTS iam_application_template;
-
--- folded migration: migrations/postgres/0043_rename_tenant_application_to_application_installation.up.sql
-ALTER TABLE iam_tenant_application RENAME TO iam_application_installation;
-
-ALTER INDEX iam_tenant_application_pkey
-    RENAME TO iam_application_installation_pkey;
-ALTER INDEX uk_iam_tenant_application_primary_domain
-    RENAME TO uk_iam_application_installation_primary_domain;
-ALTER INDEX idx_iam_tenant_application_tenant_status
-    RENAME TO idx_iam_application_installation_tenant_status;
-ALTER INDEX uk_iam_tenant_application_oauth_client_id
-    RENAME TO uk_iam_application_installation_oauth_client_id;
-ALTER INDEX uk_iam_tenant_application_deploy
-    RENAME TO uk_iam_application_installation_deploy;
-ALTER INDEX uk_iam_tenant_application_provisioning_key
-    RENAME TO uk_iam_application_installation_provisioning_key;
-
-ALTER TABLE iam_application_installation
-    RENAME CONSTRAINT iam_tenant_application_app_id_key
-    TO iam_application_installation_app_id_key;
-ALTER TABLE iam_application_installation
-    RENAME CONSTRAINT iam_tenant_application_tenant_id_instance_key_key
-    TO iam_application_installation_tenant_id_instance_key_key;
-ALTER TABLE iam_application_installation
-    RENAME CONSTRAINT chk_iam_tenant_application_provisioning_status
-    TO chk_iam_application_installation_provisioning_status;
 
 -- folded migration: migrations/postgres/0044_application_installation_ownership_scope.up.sql
 -- 1. Release scope and owner pointer.
@@ -4793,7 +4767,7 @@ BEGIN
       AND scope_id IN (
           SELECT id FROM iam_department
           WHERE tenant_id = p_tenant_id AND organization_id = v_organization_id
-            AND (id = p_department_id OR path LIKE v_path || '/%')
+            AND (id = p_department_id OR strpos(path, v_path || '/') = 1)
       );
 END;
 $$;

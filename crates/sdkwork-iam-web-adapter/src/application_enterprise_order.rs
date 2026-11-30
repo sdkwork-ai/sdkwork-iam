@@ -601,22 +601,26 @@ async fn ensure_user_enterprise_authorization_with_login(
         Some(deploy_application_id),
     )
     .await?;
+    // The installation row is hard-deleted (`delete_installation` issues a
+    // `DELETE FROM iam_application_installation`), so its presence is the
+    // liveness test. The table has no soft-delete column: a statement that
+    // filters a `deleted_at` on it fails at execution.
     let decision: (bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS ( \
              SELECT 1 FROM iam_application_enterprise_order o \
-             JOIN iam_tenant_application i \
+             JOIN iam_application_installation i \
                ON i.deploy_application_id = o.application_id \
             WHERE i.tenant_id = $1 AND i.deploy_application_id = $2 \
-              AND i.deleted_at IS NULL AND o.deleted_at IS NULL \
+              AND o.deleted_at IS NULL \
               AND o.enterprise_tenant_id = $1 \
            ), \
            EXISTS ( \
              SELECT 1 FROM iam_application_enterprise_order o \
-             JOIN iam_tenant_application i \
+             JOIN iam_application_installation i \
                ON i.deploy_application_id = o.application_id \
             WHERE i.tenant_id = $1 AND i.deploy_application_id = $2 \
-              AND i.deleted_at IS NULL AND o.deleted_at IS NULL \
+              AND o.deleted_at IS NULL \
               AND o.enterprise_tenant_id = $1 \
               AND o.enterprise_tenant_id = $1 AND o.order_status = 'active' \
               AND (o.expires_at IS NULL OR o.expires_at > NOW()) \

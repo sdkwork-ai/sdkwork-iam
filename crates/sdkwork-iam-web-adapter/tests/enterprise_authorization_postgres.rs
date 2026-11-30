@@ -13,9 +13,12 @@ async fn connect() -> Option<PgPool> {
         .connect(url.trim())
         .await
         .ok()?;
+    // The fixture mirrors the post-0043 schema: the installation table is
+    // `iam_application_installation` and carries no soft-delete column, so a
+    // statement naming either defect fails here instead of in production.
     sqlx::query(
-        "CREATE TEMP TABLE iam_tenant_application ( \
-           tenant_id TEXT NOT NULL, deploy_application_id TEXT, deleted_at TIMESTAMPTZ)",
+        "CREATE TEMP TABLE iam_application_installation ( \
+           tenant_id TEXT NOT NULL, deploy_application_id TEXT)",
     )
     .execute(&pool)
     .await
@@ -40,8 +43,11 @@ async fn connect() -> Option<PgPool> {
     .expect("create temporary seats");
     // This focused authorization fixture replaces the migration-owned reconcile
     // function; lifecycle/trigger behavior is covered by migration integration tests.
+    // The fixture function lives in the schema, not a temp namespace, so a
+    // second test in the same database (or a rerun) must replace it instead of
+    // failing with `42723 function already exists`.
     sqlx::query(
-        "CREATE FUNCTION iam_reconcile_enterprise_seats(TEXT, TEXT, BOOLEAN, TEXT) \
+        "CREATE OR REPLACE FUNCTION iam_reconcile_enterprise_seats(TEXT, TEXT, BOOLEAN, TEXT) \
          RETURNS VOID LANGUAGE sql AS 'SELECT NULL::void'",
     )
     .execute(&pool)
@@ -103,7 +109,7 @@ async fn enterprise_authorization_enforces_orders_seats_scope_and_expiry() {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
-    sqlx::query("INSERT INTO iam_tenant_application VALUES ('enterprise', 'deploy_app', NULL)")
+    sqlx::query("INSERT INTO iam_application_installation VALUES ('enterprise', 'deploy_app')")
         .execute(&pg)
         .await
         .expect("insert installation");
@@ -162,7 +168,7 @@ async fn enterprise_authorization_does_not_cross_tenants() {
         eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
         return;
     };
-    sqlx::query("INSERT INTO iam_tenant_application VALUES ('enterprise', 'deploy_app', NULL)")
+    sqlx::query("INSERT INTO iam_application_installation VALUES ('enterprise', 'deploy_app')")
         .execute(&pg)
         .await
         .expect("insert installation");

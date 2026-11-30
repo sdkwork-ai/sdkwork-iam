@@ -18,7 +18,7 @@
 -- statement_timeout: 30s
 --
 -- Preflight (must both return 0 before applying):
---   SELECT count(*) FROM iam_tenant_application WHERE template_id IS NOT NULL;
+--   SELECT count(*) FROM iam_application_installation WHERE template_id IS NOT NULL;
 --   SELECT count(*) FROM iam_application_template_package
 --    WHERE template_id NOT IN (SELECT id FROM iam_application_template);
 -- 0041 must have run first; it drops the installation column that references

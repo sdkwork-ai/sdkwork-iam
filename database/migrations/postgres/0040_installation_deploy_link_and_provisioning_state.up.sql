@@ -20,27 +20,27 @@
 -- rollback: down-migration (the paired down migration drops the three columns
 --   and their indexes)
 -- transactional: true
--- lock: ACCESS EXCLUSIVE on iam_tenant_application for the added columns
+-- lock: ACCESS EXCLUSIVE on iam_application_installation for the added columns
 -- lock_timeout: 2s
 -- statement_timeout: 60s
 
 BEGIN;
 
-ALTER TABLE iam_tenant_application
+ALTER TABLE iam_application_installation
     ADD COLUMN IF NOT EXISTS deploy_application_id TEXT,
     ADD COLUMN IF NOT EXISTS provisioning_status TEXT NOT NULL DEFAULT 'active',
     ADD COLUMN IF NOT EXISTS provisioning_idempotency_key TEXT;
 
-ALTER TABLE iam_tenant_application
-    ADD CONSTRAINT chk_iam_tenant_application_provisioning_status
+ALTER TABLE iam_application_installation
+    ADD CONSTRAINT chk_iam_application_installation_provisioning_status
     CHECK (provisioning_status IN ('pending', 'active', 'failed'));
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_deploy
-    ON iam_tenant_application (deploy_application_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_deploy
+    ON iam_application_installation (deploy_application_id)
     WHERE deploy_application_id IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_tenant_application_provisioning_key
-    ON iam_tenant_application (provisioning_idempotency_key)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_application_installation_provisioning_key
+    ON iam_application_installation (provisioning_idempotency_key)
     WHERE provisioning_idempotency_key IS NOT NULL;
 
 COMMIT;

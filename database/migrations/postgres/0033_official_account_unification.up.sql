@@ -14,7 +14,7 @@
 --   and the owning user becomes the new maintainer_user_id.
 --   Application ownership is resolved during the migration only: the legacy
 --   row carries no application id, so the owning application falls back to the
---   tenant's first enabled iam_tenant_application (platform sentinel '0' when
+--   tenant's first enabled iam_application_installation (platform sentinel '0' when
 --   the tenant has none). That is a migration-time fallback, never the runtime
 --   rule: the runtime write path (app-api) always records the requesting
 --   session's app_id as iam_oauth_integration.app_id.
@@ -150,7 +150,7 @@ FROM (
     COALESCE(
       (
         SELECT ta.app_id
-        FROM iam_tenant_application ta
+        FROM iam_application_installation ta
         WHERE ta.tenant_id = oa.tenant_id AND ta.status = 'enabled'
         ORDER BY ta.created_at, ta.app_id
         LIMIT 1
@@ -215,7 +215,7 @@ JOIN iam_oauth_integration i
  AND i.app_id = COALESCE(
    (
      SELECT ta.app_id
-     FROM iam_tenant_application ta
+     FROM iam_application_installation ta
      WHERE ta.tenant_id = oa.tenant_id AND ta.status = 'enabled'
      ORDER BY ta.created_at, ta.app_id
      LIMIT 1
@@ -346,7 +346,7 @@ JOIN iam_oauth_integration i
  AND i.app_id = COALESCE(
    (
      SELECT ta.app_id
-     FROM iam_tenant_application ta
+     FROM iam_application_installation ta
      WHERE ta.tenant_id = ranked.tenant_id AND ta.status = 'enabled'
      ORDER BY ta.created_at, ta.app_id
      LIMIT 1

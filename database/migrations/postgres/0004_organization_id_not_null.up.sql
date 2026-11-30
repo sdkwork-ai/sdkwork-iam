@@ -168,10 +168,10 @@ UPDATE iam_oauth_diagnostic_run SET organization_id = '0' WHERE organization_id 
 ALTER TABLE iam_oauth_diagnostic_run ALTER COLUMN organization_id SET DEFAULT '0';
 ALTER TABLE iam_oauth_diagnostic_run ALTER COLUMN organization_id SET NOT NULL;
 
-ALTER TABLE iam_tenant_application ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT '0';
-UPDATE iam_tenant_application SET organization_id = '0' WHERE organization_id IS NULL;
-ALTER TABLE iam_tenant_application ALTER COLUMN organization_id SET DEFAULT '0';
-ALTER TABLE iam_tenant_application ALTER COLUMN organization_id SET NOT NULL;
+ALTER TABLE iam_application_installation ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT '0';
+UPDATE iam_application_installation SET organization_id = '0' WHERE organization_id IS NULL;
+ALTER TABLE iam_application_installation ALTER COLUMN organization_id SET DEFAULT '0';
+ALTER TABLE iam_application_installation ALTER COLUMN organization_id SET NOT NULL;
 
 ALTER TABLE iam_group ADD COLUMN IF NOT EXISTS organization_id TEXT NOT NULL DEFAULT '0';
 UPDATE iam_group SET organization_id = '0' WHERE organization_id IS NULL;
