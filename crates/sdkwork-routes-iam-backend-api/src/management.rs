@@ -19,9 +19,9 @@ use sqlx::{Executor, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::backend_audit::{
-    directory_create_with_audit, execute_conditional_mutation_with_audit,
-    execute_conditional_mutation_with_audit_typed, execute_mutation_with_audit,
-    record_backend_mutation_audit_tx, retry_postgres_transaction,
+    directory_create_with_audit, directory_create_with_audit_typed,
+    execute_conditional_mutation_with_audit, execute_conditional_mutation_with_audit_typed,
+    execute_mutation_with_audit, record_backend_mutation_audit_tx, retry_postgres_transaction,
     retry_postgres_transaction_result,
 };
 use crate::backend_sql::{
@@ -30,8 +30,8 @@ use crate::backend_sql::{
     list_tenant_rows, optional_query_value, page_json_from_rows, patch_tenant_row_tx,
     read_i32_field, read_patch_text, read_string_field, retrieve_tenant_row,
     role_binding_list_filter_sql, role_binding_list_filter_values, timeline_cursor_page_from_rows,
-    timeline_list_params_or_error, tree_resource_json, PatchValue, TimelineListParams,
-    LIST_TOTAL_COLUMN,
+    timeline_list_params_or_error, tree_resource_json, unique_violation_detail, PatchValue,
+    TimelineListParams, LIST_TOTAL_COLUMN,
 };
 use crate::handlers::{
     actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,

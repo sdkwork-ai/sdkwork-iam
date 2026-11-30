@@ -557,7 +557,7 @@ async fn create_user(
     };
     let tenant_id_for_insert = tenant_id.clone();
     let detail = json!({ "username": username });
-    match directory_create_with_audit(
+    match directory_create_with_audit_typed(
         pg,
         &ctx,
         "iam_user",
@@ -628,12 +628,37 @@ async fn create_user(
                 "user created but could not be loaded",
             ),
         },
-        Err(error) => appbase_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "iam_user_create_failed",
-            &error,
-        ),
+        // A duplicate username, email, or phone is the caller's to fix; keep
+        // the typed database error so it reports as a conflict, not a 500.
+        Err(error) => match user_create_conflict_response(&error) {
+            Some(response) => response,
+            None => internal_handler_error("iam_user_create_failed", error),
+        },
     }
+}
+
+/// `409` for a duplicate user identity, or `None` for every other database
+/// error (the caller keeps reporting it as an internal failure).
+fn user_create_conflict_response(error: &sqlx::Error) -> Option<Response> {
+    let sqlx::Error::Database(database_error) = error else {
+        return None;
+    };
+    let (wire_code, detail) = match database_error.constraint() {
+        Some("iam_user_tenant_email_unique") => (
+            "iam_user_email_conflict",
+            "a user with this email already exists",
+        ),
+        Some("iam_user_tenant_phone_unique") => (
+            "iam_user_phone_conflict",
+            "a user with this phone already exists",
+        ),
+        _ => (
+            "iam_user_conflict",
+            "a user with this username already exists",
+        ),
+    };
+    let detail = unique_violation_detail(error, detail)?;
+    Some(appbase_error(StatusCode::CONFLICT, wire_code, &detail))
 }
 
 async fn update_user(
@@ -1676,7 +1701,7 @@ async fn create_policy(
     let code_insert = code.as_ref().expect("validated").clone();
     let name_insert = name.as_ref().expect("validated").clone();
     let policy_json_insert = policy_json.clone();
-    match directory_create_with_audit(
+    match directory_create_with_audit_typed(
         pg,
         &ctx,
         "iam_policy",
@@ -1701,7 +1726,10 @@ async fn create_policy(
     .await
     {
         Ok(_) => retrieve_policy(State(state), ctx, Path(id)).await,
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_policy_create_failed", &error),
+        Err(error) => match unique_violation_detail(&error, "a policy with this code already exists") {
+            Some(detail) => appbase_error(StatusCode::CONFLICT, "iam_policy_code_conflict", &detail),
+            None => internal_handler_error("iam_policy_create_failed", error),
+        },
     }
 }
 
@@ -1755,6 +1783,33 @@ async fn delete_policy(
     .await
 }
 
+/// Whether the tenant already owns an organization with this code.
+///
+/// `iam_organization_tenant_id_code_key` spans every status, so a disabled
+/// organization still reserves its code.
+async fn organization_code_exists(
+    pg: &PgPool,
+    tenant_id: &str,
+    code: &str,
+) -> Result<bool, sqlx::Error> {
+    let existing: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM iam_organization WHERE tenant_id = $1 AND code = $2 LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(code)
+    .fetch_optional(pg)
+    .await?;
+    Ok(existing.is_some())
+}
+
+fn organization_code_conflict_response() -> Response {
+    appbase_error(
+        StatusCode::CONFLICT,
+        "iam_organization_code_conflict",
+        "an organization with this code already exists",
+    )
+}
+
 async fn create_organization(
     State(state): State<BackendIamState>,
     ctx: WebRequestContext,
@@ -1788,6 +1843,14 @@ async fn create_organization(
     let id = format!("iamorg-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     let path = format!("/{}", code.as_ref().expect("validated"));
+    // Answer a repeat submit or client retry before opening the transaction.
+    // The unique key stays the authority for a concurrent create that commits
+    // between this lookup and the INSERT (classified below).
+    match organization_code_exists(pg, &tenant_id, code.as_deref().expect("validated")).await {
+        Ok(true) => return organization_code_conflict_response(),
+        Ok(false) => {}
+        Err(error) => return internal_handler_error("iam_organization_create_failed", error),
+    }
     let parent_organization_id =
         read_string_field(&body, &["parentOrganizationId", "parent_organization_id"]);
     let organization_category =
@@ -1829,6 +1892,17 @@ async fn create_organization(
     .await
     {
         let _ = tx.rollback().await;
+        // A concurrent create of the same code committed after the lookup
+        // above; the unique key still decides, and the caller still owns it.
+        if let Some(detail) =
+            unique_violation_detail(&error, "an organization with this code already exists")
+        {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_organization_code_conflict",
+                &detail,
+            );
+        }
         return internal_handler_error("iam_organization_create_failed", error);
     }
     if let Err(error) = sqlx::query(
@@ -2460,7 +2534,7 @@ async fn organization_membership_roster(
                 StatusCode::FORBIDDEN,
                 "iam_member_roster_session_required",
                 "a signed-in user is required for the member roster",
-            )
+            );
         }
     };
     let data_scope = match sdkwork_iam_bootstrap::rbac_scope::resolve_principal_data_scope(
@@ -3506,7 +3580,7 @@ async fn create_department(
     let path_insert = path.clone();
     let detail = json!({ "code": code.clone(), "organizationId": organization_id.clone() });
     let tenant_id_insert = tenant_id.clone();
-    match directory_create_with_audit(
+    match directory_create_with_audit_typed(
         pg,
         &ctx,
         "iam_department",
@@ -3561,7 +3635,16 @@ async fn create_department(
                 _ => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_department_create_failed", "department created but could not be loaded"),
             }
         }
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_department_create_failed", &error),
+        // The lookup above closes the ordinary repeat-submit case; the unique
+        // key covers a concurrent create that committed in between, so the
+        // race reports the same conflict instead of an internal failure.
+        Err(error) => match unique_violation_detail(
+            &error,
+            "a department with this code already exists in the organization",
+        ) {
+            Some(detail) => appbase_error(StatusCode::CONFLICT, "iam_department_code_conflict", &detail),
+            None => internal_handler_error("iam_department_create_failed", error),
+        },
     }
 }
 
@@ -4796,7 +4879,7 @@ async fn create_position(
     let name_insert = name.clone();
     let department_id_insert = department_id.clone();
     let position_kind_insert = position_kind.clone();
-    match directory_create_with_audit(
+    match directory_create_with_audit_typed(
         pg,
         &ctx,
         "iam_position",
@@ -4818,7 +4901,13 @@ async fn create_position(
         }),
     ).await {
         Ok(()) => appbase_ok(json!({ "positionId": id })),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_position_create_failed", &error),
+        Err(error) => match unique_violation_detail(
+            &error,
+            "a position with this code already exists in the organization",
+        ) {
+            Some(detail) => appbase_error(StatusCode::CONFLICT, "iam_position_code_conflict", &detail),
+            None => internal_handler_error("iam_position_create_failed", error),
+        },
     }
 }
 
@@ -6981,6 +7070,145 @@ mod role_permission_error_tests {
 }
 
 #[cfg(test)]
+mod organization_create_conflict_tests {
+    use super::{organization_code_conflict_response, unique_violation_detail};
+    use axum::http::{header, StatusCode};
+    use http_body_util::BodyExt;
+
+    /// Regression for trace `fb1b26cd`: re-creating an existing
+    /// `(tenant_id, code)` pair answered `500 / 50001` nine times in a row,
+    /// because the INSERT's unique violation was never classified.
+    #[tokio::test]
+    async fn existing_organization_code_is_reported_as_a_conflict() {
+        let response = organization_code_conflict_response();
+        assert_eq!(StatusCode::CONFLICT, response.status());
+        assert_eq!(
+            Some("application/problem+json"),
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+        );
+
+        let payload = read_problem(response).await;
+        assert_eq!(40901, payload["code"]);
+        assert_eq!(409, payload["status"]);
+        assert_eq!(
+            "an organization with this code already exists",
+            payload["detail"]
+        );
+        assert_eq!("errors.result.40901", payload["i18nKey"]);
+    }
+
+    #[test]
+    fn organization_duplicate_key_is_classified_as_a_code_conflict() {
+        let error = duplicate_key("iam_organization_tenant_id_code_key");
+
+        let detail = unique_violation_detail(&error, "an organization with this code already exists");
+
+        assert_eq!(
+            detail.as_deref(),
+            Some(
+                "an organization with this code already exists \
+                 (unique key iam_organization_tenant_id_code_key on iam_organization)"
+            )
+        );
+    }
+
+    #[test]
+    fn other_database_errors_stay_internal_failures() {
+        for code in ["23503", "42P01", "08006"] {
+            let error = sqlx::Error::Database(Box::new(TestDatabaseError {
+                code: code.to_owned(),
+                table: Some("iam_organization".to_owned()),
+                constraint: Some("iam_organization_parent_organization_id_fkey".to_owned()),
+            }));
+            assert_eq!(
+                None,
+                unique_violation_detail(&error, "an organization with this code already exists"),
+                "SQLSTATE {code} must not be reported as a duplicate-code conflict"
+            );
+        }
+        assert_eq!(
+            None,
+            unique_violation_detail(
+                &sqlx::Error::Protocol("connection closed".to_owned()),
+                "an organization with this code already exists",
+            )
+        );
+    }
+
+    fn duplicate_key(index: &str) -> sqlx::Error {
+        sqlx::Error::Database(Box::new(TestDatabaseError {
+            code: "23505".to_owned(),
+            table: Some("iam_organization".to_owned()),
+            constraint: Some(index.to_owned()),
+        }))
+    }
+
+    async fn read_problem(response: axum::response::Response) -> serde_json::Value {
+        let body = BodyExt::collect(response.into_body())
+            .await
+            .expect("collect problem body")
+            .to_bytes();
+        serde_json::from_slice(&body).expect("valid problem JSON")
+    }
+
+    #[derive(Debug)]
+    struct TestDatabaseError {
+        code: String,
+        table: Option<String>,
+        constraint: Option<String>,
+    }
+
+    impl std::fmt::Display for TestDatabaseError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "database error: {}", self.code)
+        }
+    }
+
+    impl std::error::Error for TestDatabaseError {}
+
+    impl sqlx::error::DatabaseError for TestDatabaseError {
+        fn message(&self) -> &str {
+            "database error"
+        }
+
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(std::borrow::Cow::Borrowed(self.code.as_str()))
+        }
+
+        fn table(&self) -> Option<&str> {
+            self.table.as_deref()
+        }
+
+        fn constraint(&self) -> Option<&str> {
+            self.constraint.as_deref()
+        }
+
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            match self.code.as_str() {
+                "23505" => sqlx::error::ErrorKind::UniqueViolation,
+                "23503" => sqlx::error::ErrorKind::ForeignKeyViolation,
+                _ => sqlx::error::ErrorKind::Other,
+            }
+        }
+
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+    }
+}
+
+#[cfg(test)]
 mod policy_json_tests {
     use super::read_policy_json;
     use serde_json::json;
@@ -7002,5 +7230,139 @@ mod policy_json_tests {
 
         assert_eq!(value["accessMode"], "all-drives");
         assert_eq!(value["scopeId"], "tenant-1");
+    }
+}
+
+/// Database-backed regression for trace `fb1b26cd`.
+///
+/// The production cluster already held `(tenant_id, code) = (100001, 'ceshi')`,
+/// and every retried `POST .../iam/organizations` answered `500 / 50001`
+/// because the INSERT's unique violation was never classified. The classifier
+/// below must read the real constraint exactly as PostgreSQL reports it, so the
+/// handler answers `409 / iam_organization_code_conflict` instead.
+///
+/// Skips when no PostgreSQL is reachable so the workspace unit-test run stays
+/// portable (`RUST_CODE_SPEC` section 12).
+#[cfg(test)]
+mod organization_code_constraint_tests {
+    use super::unique_violation_detail;
+    use chrono::Utc;
+    use sqlx::PgPool;
+    use std::time::Duration;
+
+    /// Disposable tenant for this test; never the shared seeded tenant.
+    const TEST_TENANT_ID: &str = "iam-test-org-code-conflict";
+
+    #[tokio::test]
+    async fn duplicate_organization_code_is_classified_from_the_live_constraint() {
+        let app_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        sdkwork_iam_database_host::unified_postgres_env::apply_workspace_postgres_env(&app_root);
+        let Ok(url) = std::env::var("SDKWORK_DATABASE_URL") else {
+            return;
+        };
+        if url.trim().is_empty() {
+            return;
+        }
+        let pool = match sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(&url)
+            .await
+        {
+            Ok(pool) => pool,
+            Err(error) => {
+                eprintln!(
+                    "SKIP duplicate_organization_code_is_classified_from_the_live_constraint: {error}"
+                );
+                return;
+            }
+        };
+
+        let now = Utc::now().to_rfc3339();
+        // `iam_organization_tenant_fk` requires a real tenant row; seed a
+        // disposable one instead of writing into the shared seeded tenant.
+        sqlx::query(
+            "INSERT INTO iam_tenant (id, code, name, status, created_at, updated_at) \
+             VALUES ($1, $1, 'Organization Code Conflict Fixture', 'active', $2, $2) \
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(TEST_TENANT_ID)
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .expect("seed the disposable fixture tenant");
+        let inserted = insert_organization(&pool, "iamorg-conflict-a", "ceshi", &now).await;
+        if let Err(error) = inserted {
+            eprintln!(
+                "SKIP duplicate_organization_code_is_classified_from_the_live_constraint: {error}"
+            );
+            pool.close().await;
+            return;
+        }
+
+        let duplicate = insert_organization(&pool, "iamorg-conflict-b", "ceshi", &now)
+            .await
+            .expect_err("the unique key must reject a second row with the same code");
+        match unique_violation_detail(&duplicate, "an organization with this code already exists") {
+            Some(detail) => assert_eq!(
+                "an organization with this code already exists \
+                 (unique key iam_organization_tenant_id_code_key on iam_organization)",
+                detail
+            ),
+            None => panic!("duplicate organization code must classify as a conflict: {duplicate}"),
+        }
+
+        // A different failure on the same statement (missing column) must stay
+        // an internal failure instead of being reported as a code clash.
+        let unrelated = sqlx::query("INSERT INTO iam_organization (id) VALUES ($1)")
+            .bind("iamorg-conflict-c")
+            .execute(&pool)
+            .await
+            .expect_err("an incomplete INSERT must fail");
+        assert_eq!(
+            None,
+            unique_violation_detail(&unrelated, "an organization with this code already exists"),
+            "a non-unique database error must stay an internal failure"
+        );
+
+        sqlx::query("DELETE FROM iam_organization_closure WHERE tenant_id = $1")
+            .bind(TEST_TENANT_ID)
+            .execute(&pool)
+            .await
+            .expect("clean closure rows");
+        sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1")
+            .bind(TEST_TENANT_ID)
+            .execute(&pool)
+            .await
+            .expect("clean organization rows");
+        sqlx::query("DELETE FROM iam_tenant WHERE id = $1")
+            .bind(TEST_TENANT_ID)
+            .execute(&pool)
+            .await
+            .expect("clean fixture tenant");
+        pool.close().await;
+    }
+
+    async fn insert_organization(
+        pool: &PgPool,
+        id: &str,
+        code: &str,
+        now: &str,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO iam_organization \
+             (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+              data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'Conflict Fixture', 'enterprise', 'shared', 'organization', \
+                     'verified', $4, 'active', $5, $5)",
+        )
+        .bind(id)
+        .bind(TEST_TENANT_ID)
+        .bind(code)
+        .bind(format!("/{code}"))
+        .bind(now)
+        .execute(pool)
+        .await
+        .map(|_| ())
     }
 }

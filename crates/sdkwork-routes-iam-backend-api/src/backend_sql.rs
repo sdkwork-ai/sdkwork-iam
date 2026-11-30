@@ -45,6 +45,35 @@ pub(crate) fn internal_handler_error(wire_code: &str, error: impl std::fmt::Disp
     )
 }
 
+/// SQLSTATE PostgreSQL reports for a violated unique index or constraint.
+const UNIQUE_VIOLATION_SQLSTATE: &str = "23505";
+
+/// Classifies a write error as a duplicate-value conflict.
+///
+/// A unique violation is reportable: the caller submitted an identifier that
+/// another row already owns, so only the caller (or a concurrent writer of the
+/// same data) can resolve it. Every other database error stays an internal
+/// failure and must not be reclassified.
+///
+/// `detail` is the client-facing sentence for that conflict; the unique key
+/// name is appended so the response names exactly which constraint rejected
+/// the write (`iam_organization_tenant_id_code_key`, and so on).
+pub(crate) fn unique_violation_detail(error: &sqlx::Error, detail: &str) -> Option<String> {
+    let sqlx::Error::Database(database_error) = error else {
+        return None;
+    };
+    if database_error.code().as_deref() != Some(UNIQUE_VIOLATION_SQLSTATE) {
+        return None;
+    }
+    let key = match (database_error.table(), database_error.constraint()) {
+        (Some(table), Some(constraint)) => format!("unique key {constraint} on {table}"),
+        (Some(table), None) => format!("unique key on {table}"),
+        (None, Some(constraint)) => format!("unique key {constraint}"),
+        (None, None) => "unique key".to_owned(),
+    };
+    Some(format!("{detail} ({key})"))
+}
+
 /// Keyset cursor for timeline feeds ordered by `(created_at DESC, id DESC)`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TimelineKeysetCursor {
@@ -614,5 +643,107 @@ mod tests {
         assert!(payload["item"]["nodes"].is_array());
         assert_eq!(payload["item"]["nodes"][0]["organizationId"], "org-1");
         assert!(payload.get("items").is_none());
+    }
+
+    #[test]
+    fn unique_violation_detail_names_the_organization_code_key() {
+        let error = unique_violation(
+            "23505",
+            Some("iam_organization"),
+            Some("iam_organization_tenant_id_code_key"),
+        );
+
+        let detail =
+            unique_violation_detail(&error, "an organization with this code already exists");
+
+        assert_eq!(
+            detail.as_deref(),
+            Some(
+                "an organization with this code already exists \
+                 (unique key iam_organization_tenant_id_code_key on iam_organization)"
+            )
+        );
+    }
+
+    #[test]
+    fn unique_violation_detail_ignores_non_unique_database_errors() {
+        for code in ["23503", "23502", "42P01", "40001", "40P01"] {
+            let error = unique_violation(code, Some("iam_organization"), None);
+            assert_eq!(
+                None,
+                unique_violation_detail(&error, "conflict"),
+                "SQLSTATE {code} is not a duplicate-value conflict"
+            );
+        }
+    }
+
+    #[test]
+    fn unique_violation_detail_ignores_errors_that_are_not_database_errors() {
+        let error = sqlx::Error::Protocol("connection reset".to_owned());
+        assert_eq!(None, unique_violation_detail(&error, "conflict"));
+    }
+
+    /// Builds the `sqlx::Error` shape the PostgreSQL driver returns for a
+    /// constraint violation, so classification is exercised without a server.
+    fn unique_violation(code: &str, table: Option<&str>, constraint: Option<&str>) -> sqlx::Error {
+        sqlx::Error::Database(Box::new(ConstraintViolation {
+            code: code.to_owned(),
+            table: table.map(str::to_owned),
+            constraint: constraint.map(str::to_owned),
+        }))
+    }
+
+    #[derive(Debug)]
+    struct ConstraintViolation {
+        code: String,
+        table: Option<String>,
+        constraint: Option<String>,
+    }
+
+    impl std::fmt::Display for ConstraintViolation {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "database error: {}", self.code)
+        }
+    }
+
+    impl std::error::Error for ConstraintViolation {}
+
+    impl sqlx::error::DatabaseError for ConstraintViolation {
+        fn message(&self) -> &str {
+            "duplicate key value violates unique constraint"
+        }
+
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(std::borrow::Cow::Borrowed(self.code.as_str()))
+        }
+
+        fn table(&self) -> Option<&str> {
+            self.table.as_deref()
+        }
+
+        fn constraint(&self) -> Option<&str> {
+            self.constraint.as_deref()
+        }
+
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            match self.code.as_str() {
+                "23505" => sqlx::error::ErrorKind::UniqueViolation,
+                "23503" => sqlx::error::ErrorKind::ForeignKeyViolation,
+                "23502" => sqlx::error::ErrorKind::NotNullViolation,
+                _ => sqlx::error::ErrorKind::Other,
+            }
+        }
+
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
     }
 }

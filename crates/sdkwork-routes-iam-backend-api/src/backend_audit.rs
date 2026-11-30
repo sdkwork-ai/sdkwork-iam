@@ -161,6 +161,37 @@ where
     .await
 }
 
+/// Same transaction and audit contract as [`directory_create_with_audit`], but
+/// the database error stays typed.
+///
+/// Stringifying loses the SQLSTATE and index name, so a caller that must tell a
+/// reportable duplicate-key clash (HTTP 409) from an internal failure has to
+/// keep the `sqlx::Error`. The audit writer's own diagnostics are carried as
+/// [`sqlx::Error::Protocol`].
+pub(crate) async fn directory_create_with_audit_typed<F>(
+    pg: &PgPool,
+    ctx: &WebRequestContext,
+    table: &str,
+    resource_id: String,
+    detail: Value,
+    insert: F,
+) -> Result<(), sqlx::Error>
+where
+    F: for<'a> FnOnce(&'a mut Transaction<'_, Postgres>) -> TxMutationFuture<'a, ()>,
+{
+    execute_conditional_mutation_with_audit_typed(
+        pg,
+        ctx,
+        &format!("{table}.create"),
+        table,
+        resource_id,
+        detail,
+        insert,
+        |_| true,
+    )
+    .await
+}
+
 pub(crate) async fn record_backend_mutation_audit_tx<'e, E>(
     executor: E,
     ctx: &WebRequestContext,
