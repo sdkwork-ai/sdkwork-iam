@@ -945,12 +945,16 @@ function createStandardBackendIamClient() {
       list: vi.fn(),
       retrieve: vi.fn(),
     },
-    organizations: {
-      create: vi.fn(),
-      delete: vi.fn(),
-      retrieve: vi.fn(),
-      update: vi.fn(),
-    },
+   organizations: {
+     create: vi.fn(),
+     delete: vi.fn(),
+     retrieve: vi.fn(),
+      superAdmin: {
+        retrieve: vi.fn(),
+        update: vi.fn(),
+      },
+     update: vi.fn(),
+   },
     organizationMemberships: {
       create: vi.fn(),
       delete: vi.fn(),

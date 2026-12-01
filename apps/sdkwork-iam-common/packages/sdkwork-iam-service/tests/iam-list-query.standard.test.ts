@@ -52,4 +52,106 @@ describe("IAM service list query hand-off", () => {
     expect(providerAccounts.list).toHaveBeenCalledWith({ mine: "true", pageSize: 40 });
     expect(providerAccounts.credentials.list).toHaveBeenCalledWith("acct-1", { pageSize: 40 });
   });
+
+  /**
+   * Organization administration reads belong to backend-api.
+   *
+   * app-api rejects a client-supplied current-organization selector with
+   * `40001` before the handler runs (API_SPEC section 10), so routing the
+   * directory reads through the app client made the personnel screen fail to
+   * load entirely. backend-api treats the organization as a managed resource
+   * and still enforces the caller's authorized scope server-side, so every
+   * administration read must reach the backend client and never the app one.
+   */
+  it("routes organization administration reads to the backend client only", async () => {
+    const appIam = {
+      departments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      organizationMemberships: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      positions: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      departmentAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      positionAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+    };
+    const backendIam = {
+      departments: {
+        list: vi.fn().mockResolvedValue({ items: [] }),
+        tree: { retrieve: vi.fn().mockResolvedValue({ item: { nodes: [] } }) },
+      },
+      organizationMemberships: {
+        list: vi.fn().mockResolvedValue({ items: [] }),
+        roster: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      },
+      positions: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      departmentAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      positionAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+    };
+    const service = createSdkworkIamService({
+      appbaseAppClient: { iam: appIam } as never,
+      appbaseBackendClient: { iam: backendIam } as never,
+    });
+
+    const organizationId = "200001";
+    await service.iam.departments.list({ organizationId, pageSize: 200 });
+    await service.iam.departments.tree.retrieve({ organizationId });
+    await service.iam.organizationMemberships.list({ organizationId });
+    await service.iam.organizationMemberships.roster.list({ organizationId });
+    await service.iam.positions.list({ organizationId });
+    await service.iam.departmentAssignments.list({ organizationId });
+    await service.iam.positionAssignments.list({ organizationId });
+
+    for (const resource of [
+      appIam.departments,
+      appIam.organizationMemberships,
+      appIam.positions,
+      appIam.departmentAssignments,
+      appIam.positionAssignments,
+    ]) {
+      expect(resource.list).not.toHaveBeenCalled();
+    }
+
+    expect(backendIam.departments.list).toHaveBeenCalledWith({ organizationId, pageSize: 200 });
+    expect(backendIam.departments.tree.retrieve).toHaveBeenCalledTimes(1);
+    expect(backendIam.organizationMemberships.list).toHaveBeenCalledWith({ organizationId, pageSize: 20 });
+    expect(backendIam.organizationMemberships.roster.list).toHaveBeenCalledWith({ organizationId, pageSize: 20 });
+    expect(backendIam.positions.list).toHaveBeenCalledWith({ organizationId, pageSize: 20 });
+    expect(backendIam.departmentAssignments.list).toHaveBeenCalledWith({ organizationId, pageSize: 20 });
+    expect(backendIam.positionAssignments.list).toHaveBeenCalledWith({ organizationId, pageSize: 20 });
+  });
+
+  /**
+   * A host that wires only the app client (the H5 and mini-program runtimes do)
+   * must keep working. app-api rejects the current-organization selector with
+   * `40001`, so the fallback drops it and lets the token define the scope — the
+   * app handler binds that scope anyway, so no result changes.
+   */
+  it("falls back to app-api without the forbidden organization selector", async () => {
+    const appIam = {
+      departments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      organizationMemberships: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      positions: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      departmentAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+      positionAssignments: { list: vi.fn().mockResolvedValue({ items: [] }) },
+    };
+    const service = createSdkworkIamService({ appbaseAppClient: { iam: appIam } as never });
+
+    await service.iam.departments.list({ organizationId: "200001", pageSize: 50 });
+    await service.iam.organizationMemberships.list({ organization_id: "200001", page_size: 50 });
+    await service.iam.positions.list({ organizationId: "200001" });
+    await service.iam.departmentAssignments.list({ organizationId: "200001" });
+    await service.iam.positionAssignments.list({ organizationId: "200001" });
+
+    // Page size still travels; the selector does not.
+    expect(appIam.departments.list).toHaveBeenCalledWith({ pageSize: 50 });
+    expect(appIam.organizationMemberships.list).toHaveBeenCalledWith({ pageSize: 50 });
+    for (const call of [
+      ...appIam.departments.list.mock.calls,
+      ...appIam.organizationMemberships.list.mock.calls,
+      ...appIam.positions.list.mock.calls,
+      ...appIam.departmentAssignments.list.mock.calls,
+      ...appIam.positionAssignments.list.mock.calls,
+    ]) {
+      const params = call[0] as Record<string, unknown> | undefined;
+      expect(Object.keys(params ?? {})).not.toContain("organizationId");
+      expect(Object.keys(params ?? {})).not.toContain("organization_id");
+    }
+  });
 });

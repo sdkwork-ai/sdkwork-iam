@@ -728,6 +728,10 @@ function createBackendIamManagementResources(options?: { usersRoles?: boolean })
         create: vi.fn(),
         delete: vi.fn(),
         retrieve: vi.fn(),
+        superAdmin: {
+          retrieve: vi.fn(),
+          update: vi.fn(),
+        },
         update: vi.fn(),
       },
       organizationMemberships: {

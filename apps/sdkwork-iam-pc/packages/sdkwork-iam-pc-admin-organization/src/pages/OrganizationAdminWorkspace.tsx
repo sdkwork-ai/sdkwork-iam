@@ -33,6 +33,7 @@ import {
 } from "@sdkwork/ui-pc-react";
 
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
+import { OrganizationSuperAdminDialog } from "../superAdmin/OrganizationSuperAdminDialog";
 import type { SdkworkIamOrganizationAdminMessages } from "../types/organization-admin-messages";
 import type {
   SdkworkIamDepartment,
@@ -44,6 +45,7 @@ import type {
   SdkworkIamOrganizationMembership,
   SdkworkIamOrganizationMembershipDraft,
   SdkworkIamOrganizationState,
+  SdkworkIamOrganizationSuperAdmin,
   SdkworkIamPosition,
   SdkworkIamRoleBinding,
 } from "../types/organization-admin-types";
@@ -82,6 +84,15 @@ const emptyOrganizationDraft = (): SdkworkIamOrganizationDraft => ({ name: "", o
 const emptyDepartmentDraft = (organizationId: string): SdkworkIamDepartmentDraft => ({ name: "", organizationId });
 const emptyMembershipDraft = (): SdkworkIamOrganizationMembershipDraft => ({ userId: "" });
 
+/**
+ * Fallback super-administrator capabilities.
+ *
+ * `permissions.superAdmin` is a required member, so this only covers the case
+ * where a host omits the whole `permissions` prop; an explicit `permissions`
+ * object always states the three flags itself.
+ */
+const DEFAULT_SUPER_ADMIN_PERMISSIONS = { createUser: true, read: true, update: true } as const;
+
 export function SdkworkIamOrganizationAdminWorkspace({
   controller,
   driveUploadImageService,
@@ -93,6 +104,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
     organizations: { create: true, delete: true, update: true },
     positions: { read: true },
     roleBindings: { read: true },
+    superAdmin: { createUser: true, read: true, update: true },
   },
 }: SdkworkIamOrganizationAdminWorkspaceProps) {
   const messages = useSdkworkIamOrganizationAdminMessages();
@@ -155,6 +167,13 @@ export function SdkworkIamOrganizationAdminWorkspace({
   // through the injected bounded preview reader. Presentation-only state and
   // never persisted.
   const [resolvedLogoUrl, setResolvedLogoUrl] = useState<string>();
+
+  // Organization super-administrator picker. The target is the organization the
+  // dialog will hand over; `superAdminCurrent` is that organization's owner as
+  // the server reports it, so the dialog can open on the real current state.
+  const [superAdminTarget, setSuperAdminTarget] = useState<SdkworkIamOrganization>();
+  const [superAdminCurrent, setSuperAdminCurrent] = useState<SdkworkIamOrganizationSuperAdmin>();
+  const superAdminPermissions = permissions.superAdmin ?? DEFAULT_SUPER_ADMIN_PERMISSIONS;
 
   const detailTabs = useMemo(() => [
     ...(permissions.departments.read
@@ -477,6 +496,27 @@ export function SdkworkIamOrganizationAdminWorkspace({
     setMembershipDrawerMode("edit");
   };
 
+  /**
+   * Opens the super-administrator picker for one organization.
+   *
+   * The current owner is loaded before the dialog renders so the operator sees
+   * who holds the role today; a load failure falls back to the "not assigned
+   * yet" projection and reports the problem through the page notice instead of
+   * blocking the handover.
+   */
+  const openSuperAdminDialog = async (organization: SdkworkIamOrganization) => {
+    setError(undefined);
+    setNotice(undefined);
+    setSuperAdminCurrent(undefined);
+    setSuperAdminTarget(organization);
+    try {
+      setSuperAdminCurrent(await controller.retrieveSuperAdmin(organization.organizationId));
+    } catch (loadError) {
+      setSuperAdminCurrent({ assigned: false, organizationId: organization.organizationId });
+      setError(toErrorMessage(loadError, messages.superAdmin.searchError));
+    }
+  };
+
   const organizationColumns = useMemo<DataTableColumn<SdkworkIamOrganization>[]>(() => {
     const nameByOrganizationId = new Map(organizations.map((organization) => [organization.organizationId, organization.name]));
     return [
@@ -563,6 +603,19 @@ export function SdkworkIamOrganizationAdminWorkspace({
               ) : (
                 <Button onClick={() => void selectOrganization(item)} size="sm" type="button" variant="outline">{messages.organizations.manage}</Button>
               )}
+              {superAdminPermissions.read ? (
+                <Button
+                  disabled={!superAdminPermissions.update}
+                  onClick={() => void openSuperAdminDialog(item)}
+                  size="sm"
+                  title={superAdminPermissions.update ? undefined : messages.superAdmin.selectRequired}
+                  type="button"
+                  variant="outline"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {messages.organizations.superAdmin}
+                </Button>
+              ) : null}
               {permissions.organizations.update ? (
                 <IconButton aria-label={messages.organizations.edit} onClick={() => openOrganizationEditor(item)} title={messages.organizations.edit} variant="ghost">
                   <Pencil className="h-3.5 w-3.5" />
@@ -751,6 +804,30 @@ export function SdkworkIamOrganizationAdminWorkspace({
           setDeleteDepartmentTarget(undefined);
         }, messages.notices.departmentDeleted);
       }} onOpenChange={(open) => { if (!open && !busy) setDeleteDepartmentTarget(undefined); }} open={Boolean(deleteDepartmentTarget)} title={messages.departments.deleteTitle} tone="danger" />
+
+      {superAdminTarget ? (
+        <OrganizationSuperAdminDialog
+          createUserAllowed={superAdminPermissions.createUser}
+          onClose={() => {
+            setSuperAdminTarget(undefined);
+            setSuperAdminCurrent(undefined);
+          }}
+          onCreateCandidate={(draft) => controller.createSuperAdminCandidate(draft)}
+          onSave={async (userId) => {
+            const assigned = await controller.updateSuperAdmin(superAdminTarget.organizationId, userId);
+            setSuperAdminCurrent(assigned);
+            setNotice(messages.superAdmin.selectedTemplate
+              .replace("{name}", assigned.displayName || assigned.username || assigned.userId || "")
+              .replace("{username}", assigned.username || ""));
+            return assigned;
+          }}
+          onSearchCandidates={(query) => controller.searchSuperAdminCandidates(query)}
+          open={Boolean(superAdminTarget)}
+          organizationId={superAdminTarget.organizationId}
+          organizationName={superAdminTarget.name}
+          superAdmin={superAdminCurrent}
+        />
+      ) : null}
     </div>
   );
 }

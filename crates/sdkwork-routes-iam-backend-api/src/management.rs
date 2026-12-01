@@ -106,6 +106,10 @@ pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<Backen
                 .delete(delete_organization),
         )
         .route(
+            "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
+            get(retrieve_organization_super_admin).put(update_organization_super_admin),
+        )
+        .route(
             "/backend/v3/api/iam/organization_memberships",
             get(list_organization_memberships).post(create_organization_membership),
         )

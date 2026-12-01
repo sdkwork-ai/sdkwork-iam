@@ -16,9 +16,16 @@ import type {
   SdkworkIamOrganizationMembershipDraft,
   SdkworkIamOrganizationNode,
   SdkworkIamOrganizationState,
+  SdkworkIamOrganizationSuperAdmin,
+  SdkworkIamOrganizationSuperAdminCandidate,
   SdkworkIamPosition,
   SdkworkIamRoleBinding,
 } from "../types/organization-admin-types";
+
+/// Page ceiling the picker asks `users.list` for. The dialog searches
+/// server-side, so one page is a result list, not a fetch-all shortcut.
+const SUPER_ADMIN_CANDIDATE_PAGE_SIZE = 20;
+
 export function createSdkworkIamOrganizationController(
   input: SdkworkIamService | CreateSdkworkIamOrganizationControllerInput,
 ): SdkworkIamOrganizationController {
@@ -500,6 +507,72 @@ export function createSdkworkIamOrganizationController(
         throw error;
       }
     },
+    retrieveSuperAdmin: async (organizationId) => {
+      const normalizedOrganizationId = requireId(organizationId, "organizationId");
+      const superAdmin = toOrganizationSuperAdmin(
+        await resolved.service.iam.organizations.superAdmin.retrieve(normalizedOrganizationId),
+        normalizedOrganizationId,
+      );
+      if (!superAdmin) {
+        throw new Error("SDKWork IAM organization super administrator response is invalid");
+      }
+      return superAdmin;
+    },
+    updateSuperAdmin: async (organizationId, userId) => {
+      const normalizedOrganizationId = requireId(organizationId, "organizationId");
+      const normalizedUserId = requireId(userId, "userId");
+      setState({ status: "loading" });
+      try {
+        // The membership this handover writes is the organization's own
+        // aggregate, so the in-memory membership page is refreshed when the
+        // handover touched the organization currently being inspected.
+        const superAdmin = toOrganizationSuperAdmin(
+          await resolved.service.iam.organizations.superAdmin.update(normalizedOrganizationId, {
+            userId: normalizedUserId,
+          }),
+          normalizedOrganizationId,
+        );
+        if (!superAdmin?.assigned) {
+          throw new Error("SDKWork IAM organization super administrator response is invalid");
+        }
+        setState({ status: "ready" });
+        return superAdmin;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
+    searchSuperAdminCandidates: async (query, pageSize = SUPER_ADMIN_CANDIDATE_PAGE_SIZE) => {
+      const normalizedQuery = query.trim();
+      const params: Record<string, unknown> = { page: 1, page_size: pageSize };
+      if (normalizedQuery) {
+        params.q = normalizedQuery;
+      }
+      const page = await resolved.service.iam.users.list(params);
+      return toUserCandidates(page);
+    },
+    createSuperAdminCandidate: async (draft) => {
+      const username = requireId(draft.username, "username");
+      const displayName = requireId(draft.displayName, "displayName");
+      const body: Record<string, unknown> = { displayName, username };
+      const email = draft.email?.trim();
+      if (email) {
+        body.email = email;
+      }
+      const phone = draft.phone?.trim();
+      if (phone) {
+        body.phone = phone;
+      }
+      const initialPassword = draft.initialPassword;
+      if (initialPassword) {
+        body.initialPassword = initialPassword;
+      }
+      const created = toUserCandidate(await resolved.service.iam.users.create(body));
+      if (!created) {
+        throw new Error("SDKWork IAM user create response is missing userId");
+      }
+      return created;
+    },
   };
 
   return controller;
@@ -961,6 +1034,77 @@ function toOrganizationMembership(value: unknown): SdkworkIamOrganizationMembers
 
 function toRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+/**
+ * Narrows the organization super-administrator projection.
+ *
+ * The backend answers the same envelope whether or not an owner exists, so an
+ * absent `assigned` flag is read from the presence of a user id instead of
+ * failing the dialog with an opaque error.
+ */
+function toOrganizationSuperAdmin(
+  value: unknown,
+  organizationId: string,
+): SdkworkIamOrganizationSuperAdmin | undefined {
+  const record = toRecord(value);
+  if (Object.keys(record).length === 0) {
+    return undefined;
+  }
+  const userId = optionalString(record.userId) || optionalString(record.user_id);
+  const assigned = optionalBoolean(record.assigned) ?? userId !== undefined;
+  return {
+    assigned,
+    displayName: optionalString(record.displayName) || optionalString(record.display_name),
+    email: optionalString(record.email),
+    membershipId: optionalString(record.membershipId) || optionalString(record.membership_id),
+    membershipKind: optionalString(record.membershipKind) || optionalString(record.membership_kind),
+    organizationId: optionalString(record.organizationId) || optionalString(record.organization_id) || organizationId,
+    phone: optionalString(record.phone),
+    userId,
+    username: optionalString(record.username),
+  };
+}
+
+/** Narrows one picker candidate from a `users.list` item or `users.create` result. */
+function toUserCandidate(value: unknown): SdkworkIamOrganizationSuperAdminCandidate | undefined {
+  const record = toRecord(value);
+  const id = optionalString(record.userId) || optionalString(record.user_id) || optionalString(record.id);
+  const username = optionalString(record.username) || optionalString(record.loginName) || optionalString(record.login_name);
+  if (!id || !username) {
+    return undefined;
+  }
+  return {
+    displayName:
+      optionalString(record.displayName)
+      || optionalString(record.display_name)
+      || optionalString(record.nickname)
+      || username,
+    email: optionalString(record.email),
+    id,
+    phone: optionalString(record.phone),
+    status: optionalString(record.status),
+    username,
+  };
+}
+
+/**
+ * Reads the `data.items` page of a `users.list` answer into picker candidates.
+ *
+ * `users.list` is a paginated list operation, so the controller accepts both the
+ * unwrapped `{ items }` payload the generated SDK returns and a defensive
+ * `{ data: { items } }` envelope.
+ */
+function toUserCandidates(value: unknown): readonly SdkworkIamOrganizationSuperAdminCandidate[] {
+  const record = toRecord(value);
+  const rawItems = Array.isArray(record.items)
+    ? record.items
+    : Array.isArray(toRecord(record.data).items)
+      ? toRecord(record.data).items as unknown[]
+      : [];
+  return rawItems
+    .map(toUserCandidate)
+    .filter((candidate): candidate is SdkworkIamOrganizationSuperAdminCandidate => candidate !== undefined);
 }
 
 function optionalString(value: unknown): string | undefined {

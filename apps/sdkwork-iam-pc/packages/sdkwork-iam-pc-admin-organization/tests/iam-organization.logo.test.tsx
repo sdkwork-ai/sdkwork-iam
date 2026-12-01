@@ -63,6 +63,7 @@ const writePermissions = {
   organizations: { create: true, delete: false, update: true },
   positions: { read: false },
   roleBindings: { read: false },
+  superAdmin: { createUser: false, read: false, update: false },
 } as const;
 
 function renderWorkspace(controller: ReturnType<typeof createController>, uploadService?: ReturnType<typeof createUploadService>) {

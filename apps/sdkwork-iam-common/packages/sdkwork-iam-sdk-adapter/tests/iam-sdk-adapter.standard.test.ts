@@ -605,6 +605,10 @@ describe("SDKWork IAM generated SDK adapters", () => {
           delete: vi.fn().mockResolvedValue({ data: true }),
           retrieve: vi.fn().mockResolvedValue({ data: { id: "organization-1" } }),
           update: vi.fn().mockResolvedValue({ data: { id: "organization-1" } }),
+          superAdmin: {
+            retrieve: vi.fn().mockResolvedValue({ data: { assigned: false, organizationId: "org-1" } }),
+            update: vi.fn().mockResolvedValue({ data: { assigned: true, organizationId: "org-1", userId: "u1" } }),
+          },
         },
         organizationMemberships: {
           create: vi.fn().mockResolvedValue({ data: { id: "membership-1" } }),
@@ -1111,6 +1115,10 @@ function createGeneratedBackendClient(overrides: AnyRecord = {}): AnyRecord {
         delete: vi.fn().mockResolvedValue({ data: null }),
         retrieve: vi.fn().mockResolvedValue({ data: null }),
         update: vi.fn().mockResolvedValue({ data: null }),
+        superAdmin: {
+          retrieve: vi.fn().mockResolvedValue({ data: { assigned: false, organizationId: "org-1" } }),
+          update: vi.fn().mockResolvedValue({ data: { assigned: true, organizationId: "org-1", userId: "u1" } }),
+        },
       },
       organizationMemberships: {
         create: vi.fn().mockResolvedValue({ data: null }),

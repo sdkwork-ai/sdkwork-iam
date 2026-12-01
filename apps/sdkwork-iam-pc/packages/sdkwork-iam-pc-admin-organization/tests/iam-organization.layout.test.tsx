@@ -52,6 +52,7 @@ describe("organization administration workspace layout", () => {
             organizations: { create: true, delete: true, update: true },
             positions: { read: true },
             roleBindings: { read: true },
+            superAdmin: { createUser: false, read: false, update: false },
           }}
         />
       </SdkworkI18nProvider>,

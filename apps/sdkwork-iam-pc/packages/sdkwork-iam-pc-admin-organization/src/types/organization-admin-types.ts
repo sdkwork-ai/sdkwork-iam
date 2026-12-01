@@ -161,6 +161,54 @@ export interface SdkworkIamOrganizationNode extends SdkworkIamOrganization {
   depth: number;
 }
 
+/**
+ * One organization's super administrator.
+ *
+ * The backend projects the organization's single active `owner` membership: that
+ * membership is what makes the person login-eligible for
+ * `login_scope = "ORGANIZATION"` (`IAM_SPEC.md` section 5.1), and the
+ * organization-scoped `org_admin` role that ships with it is what makes the
+ * resulting enterprise session able to manage the organization.
+ */
+export interface SdkworkIamOrganizationSuperAdmin {
+  /** False when the organization has no active `owner` membership yet. */
+  assigned: boolean;
+  displayName?: string | null;
+  email?: string | null;
+  membershipId?: string | null;
+  membershipKind?: string | null;
+  organizationId: string;
+  phone?: string | null;
+  userId?: string | null;
+  username?: string | null;
+}
+
+/** One selectable user in the super-administrator picker. */
+export interface SdkworkIamOrganizationSuperAdminCandidate {
+  displayName: string;
+  email?: string | null;
+  id: string;
+  phone?: string | null;
+  status?: string | null;
+  username: string;
+}
+
+/**
+ * Minimal user record the picker creates for a person who is not registered yet.
+ *
+ * Only the backend-required identity fields plus the two optional contact
+ * channels are collected; the initial password is optional because an operator
+ * without a password channel can still create the account and let the person set
+ * one through the standard reset flow.
+ */
+export interface SdkworkIamOrganizationSuperAdminUserDraft {
+  displayName: string;
+  email?: string;
+  initialPassword?: string;
+  phone?: string;
+  username: string;
+}
+
 export interface SdkworkIamOrganizationState {
   departmentAssignmentListPageInfo?: SdkWorkPageInfo;
   departmentAssignments: readonly SdkworkIamDepartmentAssignment[];
@@ -208,6 +256,31 @@ export interface SdkworkIamOrganizationController {
   loadMoreDepartments(organizationId: string): Promise<readonly SdkworkIamDepartment[]>;
   listMemberships(organizationId: string, params?: Record<string, unknown>): Promise<readonly SdkworkIamOrganizationMembership[]>;
   loadMoreMemberships(organizationId: string): Promise<readonly SdkworkIamOrganizationMembership[]>;
+  /**
+   * Reads the organization's current super administrator.
+   *
+   * Always resolves, including the "not assigned yet" case, so the console can
+   * render the picker without treating a missing owner as an error.
+   */
+  retrieveSuperAdmin(organizationId: string): Promise<SdkworkIamOrganizationSuperAdmin>;
+  /**
+   * Sets the organization's super administrator to `userId`.
+   *
+   * The backend performs the whole handover atomically: an existing owner that
+   * is not `userId` is demoted to `admin`, `userId` becomes the single active
+   * `owner`, and the organization-scoped `org_admin` role is bound to them.
+   */
+  updateSuperAdmin(organizationId: string, userId: string): Promise<SdkworkIamOrganizationSuperAdmin>;
+  /** Server-side user search for the super-administrator picker. */
+  searchSuperAdminCandidates(query: string, pageSize?: number): Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>;
+  /**
+   * Creates the not-yet-registered user the operator wants to appoint.
+   *
+   * Resolves the created account so the picker can select it; the caller then
+   * appoints it through `updateSuperAdmin`, keeping the two mutations separately
+   * retryable instead of hiding a half-finished handover.
+   */
+  createSuperAdminCandidate(draft: SdkworkIamOrganizationSuperAdminUserDraft): Promise<SdkworkIamOrganizationSuperAdminCandidate>;
   selectOrganization(organizationId: string, params?: Record<string, unknown>): Promise<SdkworkIamOrganization | undefined>;
   updateDepartment(departmentId: string, body: Partial<SdkworkIamDepartmentDraft>): Promise<SdkworkIamDepartment>;
   updateDepartmentAssignment(
@@ -263,6 +336,22 @@ export interface SdkworkIamOrganizationAdminWorkspaceProps {
     };
     roleBindings: {
       read: boolean;
+    };
+    /**
+     * Organization super-administrator management.
+     *
+     * Required rather than defaulted: appointing an organization super
+     * administrator grants organization management rights, so the host must
+     * state whether the signed-in operator may read the current one, hand the
+     * role over, and create the account of a person who is not registered yet.
+     */
+    superAdmin: {
+      /** Read the current super administrator (`iam.organizations.read`). */
+      read: boolean;
+      /** Appoint a super administrator (`iam.organizations.update`). */
+      update: boolean;
+      /** Create a not-yet-registered user inline (`iam.users.create`). */
+      createUser: boolean;
     };
   };
   onOpenStructure?: (organization: SdkworkIamOrganization) => void;

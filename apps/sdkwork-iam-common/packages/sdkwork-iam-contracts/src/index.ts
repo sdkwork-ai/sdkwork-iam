@@ -684,6 +684,13 @@ export const SDKWORK_IAM_API_ROUTES = {
       delete: operation("DELETE", `${backend}/iam/organizations/{organizationId}`, "iam", "organizations.delete", "dualToken"),
       list: operation("GET", `${app}/iam/organizations`, "iam", "organizations.list", "dualToken"),
       retrieve: operation("GET", `${backend}/iam/organizations/{organizationId}`, "iam", "organizations.retrieve", "dualToken"),
+      // Organization super administrator: the single active `owner` membership
+      // plus its organization-scoped `org_admin` role binding, which is what
+      // makes an organization a login-context option (`IAM_SPEC.md` section 5.1).
+      superAdmin: {
+        retrieve: operation("GET", `${backend}/iam/organizations/{organizationId}/super_admin`, "iam", "organizations.superAdmin.retrieve", "dualToken"),
+        update: operation("PUT", `${backend}/iam/organizations/{organizationId}/super_admin`, "iam", "organizations.superAdmin.update", "dualToken"),
+      },
       tree: {
         retrieve: operation("GET", `${app}/iam/organizations/tree`, "iam", "organizations.tree.retrieve", "dualToken"),
       },
@@ -992,6 +999,8 @@ export const SDKWORK_IAM_CAPABILITIES = [
       "organizationMemberships.list",
       "organizationMemberships.update",
       "organizations.retrieve",
+      "organizations.superAdmin.retrieve",
+      "organizations.superAdmin.update",
       "organizations.tree.retrieve",
       "organizations.update",
     ],

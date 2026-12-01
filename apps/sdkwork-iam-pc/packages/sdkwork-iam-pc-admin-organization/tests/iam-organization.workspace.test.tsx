@@ -31,6 +31,7 @@ describe("organization administration workspace", () => {
             organizations: { create: false, delete: false, update: false },
             positions: { read: false },
             roleBindings: { read: false },
+            superAdmin: { createUser: false, read: false, update: false },
           }}
         />
       </SdkworkI18nProvider>,
@@ -67,6 +68,7 @@ describe("organization administration workspace", () => {
             organizations: { create: false, delete: false, update: false },
             positions: { read: true },
             roleBindings: { read: true },
+            superAdmin: { createUser: false, read: false, update: false },
           }}
         />
       </SdkworkI18nProvider>,
@@ -95,6 +97,7 @@ describe("organization administration workspace", () => {
             organizations: { create: false, delete: false, update: false },
             positions: { read: false },
             roleBindings: { read: false },
+            superAdmin: { createUser: false, read: false, update: false },
           }}
         />
       </SdkworkI18nProvider>,
@@ -120,6 +123,7 @@ describe("organization administration workspace", () => {
             organizations: { create: false, delete: false, update: false },
             positions: { read: false },
             roleBindings: { read: false },
+            superAdmin: { createUser: false, read: false, update: false },
           }}
         />
       </SdkworkI18nProvider>,

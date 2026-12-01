@@ -107,6 +107,23 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "organizations.delete",
     ),
+    // Organization super administrator: the single active `owner` membership of
+    // an organization plus the `org_admin` standard role bound at organization
+    // scope. The membership is what makes the person login-eligible for
+    // `login_scope = "ORGANIZATION"` (IAM_SPEC.md section 5.1); the role binding
+    // is what gives that organization session its management permission scope.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
+        "iam",
+        "organizations.superAdmin.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Put,
+        "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
+        "iam",
+        "organizations.superAdmin.update",
+    ),
     HttpRoute::dual_token(
         HttpMethod::Post,
         "/backend/v3/api/iam/organization_memberships",

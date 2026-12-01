@@ -23,6 +23,31 @@ function iamListQuery(params?: Record<string, unknown>): Record<string, string |
   return pageSize === undefined ? domainFilters : { ...domainFilters, pageSize };
 }
 
+/**
+ * List query for the app-api fallback of a directory read.
+ *
+ * app-api rejects a client-supplied current-organization selector with `40001`
+ * before the handler runs (`API_SPEC` section 10), and the app handler binds the
+ * organization from the access token anyway. Dropping the selector therefore
+ * changes no result on that surface while keeping the request valid.
+ */
+function appDirectoryQuery(
+  params?: Record<string, unknown>,
+): Record<string, string | number> | undefined {
+  if (!params) {
+    return undefined;
+  }
+  const filtered: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    const normalized = key.replace(/[_-]/g, "").toLowerCase();
+    if (normalized === "organizationid" || normalized === "orgid") {
+      continue;
+    }
+    filtered[key] = value;
+  }
+  return iamListQuery(filtered);
+}
+
 export interface IamUser {
   avatar?: SdkworkMediaResource;
   displayName: string;
@@ -254,6 +279,16 @@ export interface SdkworkIamService {
         retrieve(params?: Record<string, unknown>): Promise<unknown>;
       };
       update(organizationId: string, body: Record<string, unknown>): Promise<unknown>;
+      /**
+       * Organization super administrator. Setting it promotes the person to the
+       * organization's single `owner` membership and binds the standard
+       * `org_admin` role at organization scope, which is what makes their
+       * `login_scope = "ORGANIZATION"` session an enterprise-console session.
+       */
+      superAdmin: {
+        retrieve(organizationId: string): Promise<unknown>;
+        update(organizationId: string, body: Record<string, unknown>): Promise<unknown>;
+      };
     };
     organizationMemberships: {
       create(body: Record<string, unknown>): Promise<unknown>;
@@ -446,6 +481,23 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
   const backendIam = input.appbaseBackendClient?.iam;
   const backendOauth = input.appbaseBackendClient?.iamOauth?.iam?.oauth;
   const appIam = input.appbaseAppClient.iam;
+
+  // Organization administration reads prefer backend-api: the managed
+  // organization is a resource identifier there (`API_SPEC` section 10), which
+  // is what lets an administrator switch organizations. A host that only wires
+  // the app client (H5, mini-program) keeps the previous app-api behaviour, with
+  // the forbidden current-organization selector removed.
+  const readDirectory = (
+    selectBackend: () => object | undefined,
+    selectApp: () => object | undefined,
+    key: string,
+    backendName: string,
+    appName: string,
+    params?: Record<string, unknown>,
+  ): Promise<unknown> =>
+    backendIam
+      ? callRaw(selectBackend(), key, backendName, iamListQuery(params))
+      : callRaw(selectApp(), key, appName, appDirectoryQuery(params));
 
   return {
     ...(input.messagingClient ? { messaging: input.messagingClient } : {}),
@@ -727,30 +779,54 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
             ),
         },
         update: (organizationId, body) => callBackendIam(backendIam, (iam) => iam.organizations, "update", "iam.organizations.update", organizationId, body),
+        superAdmin: {
+          retrieve: (organizationId) => callBackendIam(backendIam, (iam) => iam.organizations?.superAdmin, "retrieve", "iam.organizations.superAdmin.retrieve", organizationId),
+          update: (organizationId, body) => callBackendIam(backendIam, (iam) => iam.organizations?.superAdmin, "update", "iam.organizations.superAdmin.update", organizationId, body),
+        },
       },
       organizationMemberships: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "create", "iam.organizationMemberships.create", body),
         delete: (membershipId) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "delete", "iam.organizationMemberships.delete", membershipId),
-        list: (params) => callRaw(appIam?.organizationMemberships, "list", "appbaseAppClient.iam.organizationMemberships.list", iamListQuery(params)),
+        list: (params) =>
+          readDirectory(
+            () => backendIam?.organizationMemberships,
+            () => appIam?.organizationMemberships,
+            "list",
+            "iam.organizationMemberships.list",
+            "appbaseAppClient.iam.organizationMemberships.list",
+            params,
+          ),
         update: (membershipId, body) => callBackendIam(backendIam, (iam) => iam.organizationMemberships, "update", "iam.organizationMemberships.update", membershipId, body),
         departments: {
           update: (membershipId, body) => callBackendIam(backendIam, (iam) => iam.organizationMemberships?.departments, "update", "iam.organizationMemberships.departments.update", membershipId, body),
         },
         roster: {
+          // app-api has no member roster endpoint: the joined personnel view is a
+          // backend-api administration resource, so there is nothing to fall back to.
           list: (params) => callBackendIam(backendIam, (iam) => iam.organizationMemberships?.roster, "list", "iam.organizationMemberships.roster.list", iamListQuery(params)),
         },
       },
       departments: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.departments, "create", "iam.departments.create", body),
         delete: (departmentId) => callBackendIam(backendIam, (iam) => iam.departments, "delete", "iam.departments.delete", departmentId),
-        list: (params) => callRaw(appIam?.departments, "list", "appbaseAppClient.iam.departments.list", iamListQuery(params)),
+        list: (params) =>
+          readDirectory(
+            () => backendIam?.departments,
+            () => appIam?.departments,
+            "list",
+            "iam.departments.list",
+            "appbaseAppClient.iam.departments.list",
+            params,
+          ),
         retrieve: (departmentId) => callBackendIam(backendIam, (iam) => iam.departments, "retrieve", "iam.departments.retrieve", departmentId),
         tree: {
           retrieve: async (params) =>
             extractSdkWorkTreeNodes(
-              await callRaw(
-                appIam?.departments?.tree,
+              await readDirectory(
+                () => backendIam?.departments?.tree,
+                () => appIam?.departments?.tree,
                 "retrieve",
+                "iam.departments.tree.retrieve",
                 "appbaseAppClient.iam.departments.tree.retrieve",
                 params,
               ),
@@ -760,7 +836,15 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
       departmentAssignments: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.departmentAssignments, "create", "iam.departmentAssignments.create", body),
-        list: (params) => callRaw(appIam?.departmentAssignments, "list", "appbaseAppClient.iam.departmentAssignments.list", iamListQuery(params)),
+        list: (params) =>
+          readDirectory(
+            () => backendIam?.departmentAssignments,
+            () => appIam?.departmentAssignments,
+            "list",
+            "iam.departmentAssignments.list",
+            "appbaseAppClient.iam.departmentAssignments.list",
+            params,
+          ),
         update: (assignmentId, body) => callBackendIam(backendIam, (iam) => iam.departmentAssignments, "update", "iam.departmentAssignments.update", assignmentId, body),
       },
       permissions: {
@@ -773,12 +857,28 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       positions: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.positions, "create", "iam.positions.create", body),
         delete: (positionId) => callBackendIam(backendIam, (iam) => iam.positions, "delete", "iam.positions.delete", positionId),
-        list: (params) => callRaw(appIam?.positions, "list", "appbaseAppClient.iam.positions.list", iamListQuery(params)),
+        list: (params) =>
+          readDirectory(
+            () => backendIam?.positions,
+            () => appIam?.positions,
+            "list",
+            "iam.positions.list",
+            "appbaseAppClient.iam.positions.list",
+            params,
+          ),
         update: (positionId, body) => callBackendIam(backendIam, (iam) => iam.positions, "update", "iam.positions.update", positionId, body),
       },
       positionAssignments: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.positionAssignments, "create", "iam.positionAssignments.create", body),
-        list: (params) => callRaw(appIam?.positionAssignments, "list", "appbaseAppClient.iam.positionAssignments.list", iamListQuery(params)),
+        list: (params) =>
+          readDirectory(
+            () => backendIam?.positionAssignments,
+            () => appIam?.positionAssignments,
+            "list",
+            "iam.positionAssignments.list",
+            "appbaseAppClient.iam.positionAssignments.list",
+            params,
+          ),
         update: (assignmentId, body) => callBackendIam(backendIam, (iam) => iam.positionAssignments, "update", "iam.positionAssignments.update", assignmentId, body),
       },
       providerAccounts: {

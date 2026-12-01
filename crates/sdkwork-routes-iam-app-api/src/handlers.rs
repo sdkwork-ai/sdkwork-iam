@@ -6515,6 +6515,29 @@ async fn accessible_organization_ids_for_session(
         .collect())
 }
 
+/// Resolves the organization scope of a directory list from the access token.
+///
+/// `API_SPEC` section 10 forbids a client query parameter from selecting the
+/// current organization scope, so the scope is never read from `query`. An
+/// organization-level token narrows the directory to its own organization; a
+/// tenant-level token keeps every organization the caller may act in, which is
+/// exactly the `accessible_organization_ids_for_session` set the list already
+/// filters on.
+fn session_organization_scope(session: &LocalSession) -> Option<String> {
+    directory_organization_scope(session.context.organization_id.as_deref())
+}
+
+/// Classifies an access-token organization claim into a directory scope.
+///
+/// The `0` sentinel means "tenant level", so it is not an organization filter;
+/// returning it would narrow an unnarrowed list to nothing.
+fn directory_organization_scope(claim: Option<&str>) -> Option<String> {
+    claim
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "0")
+        .map(str::to_owned)
+}
+
 async fn scoped_organizations_for_session(
     pg: &PgPool,
     session: &LocalSession,
@@ -6526,7 +6549,8 @@ async fn scoped_organizations_for_session(
     if organization_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let org_id = optional_query_string(query, &["organizationId", "organization_id", "id"]);
+    let org_id =
+        optional_query_string(query, &["id"]).or_else(|| session_organization_scope(session));
     let parent_id = optional_query_string(
         query,
         &[
@@ -6578,7 +6602,8 @@ async fn paged_organizations_for_session(
     if organization_ids.is_empty() {
         return Ok((Vec::new(), 0, params));
     }
-    let org_id = optional_query_string(query, &["organizationId", "organization_id", "id"]);
+    let org_id =
+        optional_query_string(query, &["id"]).or_else(|| session_organization_scope(session));
     let parent_id = optional_query_string(
         query,
         &[
@@ -6636,7 +6661,7 @@ async fn paged_organization_memberships(
             "id",
         ],
     );
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let user_id = optional_query_string(query, &["userId", "user_id"]);
     let status = optional_query_string(query, &["status"]);
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -6756,7 +6781,7 @@ async fn scoped_departments_for_session(
     if organization_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let department_id = optional_query_string(query, &["departmentId", "department_id", "id"]);
     let parent_id = optional_query_string(
         query,
@@ -6817,7 +6842,7 @@ async fn paged_departments_for_session(
     if organization_ids.is_empty() {
         return Ok((Vec::new(), 0, params));
     }
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let department_id = optional_query_string(query, &["departmentId", "department_id", "id"]);
     let parent_id = optional_query_string(
         query,
@@ -6890,7 +6915,7 @@ async fn paged_department_assignments(
             "id",
         ],
     );
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let department_id = optional_query_string(query, &["departmentId", "department_id"]);
     let membership_id = optional_query_string(
         query,
@@ -6971,7 +6996,7 @@ async fn paged_positions(
     if organization_ids.is_empty() {
         return Ok((Vec::new(), 0, params));
     }
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let position_id = optional_query_string(query, &["positionId", "position_id", "id"]);
     let status = optional_query_string(query, &["status"]);
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -7032,7 +7057,7 @@ async fn paged_position_assignments(
         query,
         &["departmentAssignmentId", "department_assignment_id"],
     );
-    let organization_id = optional_query_string(query, &["organizationId", "organization_id"]);
+    let organization_id = session_organization_scope(session);
     let department_id = optional_query_string(query, &["departmentId", "department_id"]);
     let position_id = optional_query_string(query, &["positionId", "position_id"]);
     let user_id = optional_query_string(query, &["userId", "user_id"]);
@@ -7227,5 +7252,33 @@ fn row_user_from_join(row: &sqlx::postgres::PgRow, user_id: &str, offset: usize)
         phone_verified: row.get::<i32, _>(offset + 5) != 0,
         last_login_at: row.get(offset + 6),
         password_changed_at: row.get(offset + 7),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::directory_organization_scope;
+
+    /// A tenant-level access token carries organization scope `0`. The directory
+    /// list must then stay unnarrowed: binding `"0"` as an organization filter
+    /// would return nothing instead of the caller's accessible organizations.
+    #[test]
+    fn tenant_level_claim_is_not_an_organization_scope() {
+        assert_eq!(directory_organization_scope(Some("0")), None);
+    }
+
+    #[test]
+    fn organization_level_claim_binds_its_organization() {
+        assert_eq!(
+            directory_organization_scope(Some(" 200001 ")),
+            Some("200001".to_string())
+        );
+    }
+
+    #[test]
+    fn missing_blank_or_zero_width_claim_is_not_an_organization_scope() {
+        for claim in [None, Some(""), Some("   ")] {
+            assert_eq!(directory_organization_scope(claim), None);
+        }
     }
 }

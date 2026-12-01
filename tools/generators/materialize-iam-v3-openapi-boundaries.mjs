@@ -890,22 +890,34 @@ function buildOperation(surface, route) {
     route.operationId === 'departments.list' ||
     route.operationId === 'departments.tree.retrieve'
   ) {
-    operation.parameters.push(
-      queryParameter('organization_id', {
-        type: 'string',
-        description:
-          'Organization whose departments are returned. Omitted falls back to the request context organization.',
-      }),
-    );
+    // API_SPEC section 10: an app-api query parameter must not select the
+    // current organization scope (the access-token claim already defines it),
+    // so app-api never declares one. backend-api is the administration surface
+    // allowed by section 10/10.0 to address an organization as a managed
+    // resource identifier; its handler still rejects any target outside the
+    // caller's authorized scope.
+    if (surface.sdkType === 'backend') {
+      operation.parameters.push(
+        queryParameter('organization_id', {
+          type: 'string',
+          description:
+            'Target organization whose departments are managed. Must be authorized for the caller; omitted falls back to the authenticated organization scope.',
+        }),
+      );
+    }
   }
 
   if (route.operationId === 'organizationMemberships.list') {
     operation.parameters.push(
-      queryParameter('organization_id', {
-        type: 'string',
-        description:
-          'Organization whose memberships are returned. Omitted falls back to the request context organization.',
-      }),
+      ...(surface.sdkType === 'backend'
+        ? [
+            queryParameter('organization_id', {
+              type: 'string',
+              description:
+                'Target organization whose memberships are managed. Must be authorized for the caller; omitted falls back to the authenticated organization scope.',
+            }),
+          ]
+        : []),
       queryParameter('department_id', {
         type: 'string',
         description:
@@ -916,11 +928,15 @@ function buildOperation(surface, route) {
 
   if (route.operationId === 'organizationMemberships.roster.list') {
     operation.parameters.push(
-      queryParameter('organization_id', {
-        type: 'string',
-        description:
-          'Organization whose member roster is returned. Omitted falls back to the request context organization.',
-      }),
+      ...(surface.sdkType === 'backend'
+        ? [
+            queryParameter('organization_id', {
+              type: 'string',
+              description:
+                'Target organization whose member roster is managed. Required when the session has no organization scope; must be authorized for the caller.',
+            }),
+          ]
+        : []),
       queryParameter('department_id', {
         type: 'string',
         description: 'Only members assigned to this department (see include_descendants).',

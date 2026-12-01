@@ -99,8 +99,8 @@ const result = await client.auth.sessions.create(body);
 ### iam
 
 ```typescript
-// Oauth official Account Settings retrieve.
-const result = await client.iam.oauth.officialAccountSettings.retrieve();
+// Departments tree retrieve.
+const result = await client.iam.departments.tree.retrieve();
 ```
 
 ### oauth

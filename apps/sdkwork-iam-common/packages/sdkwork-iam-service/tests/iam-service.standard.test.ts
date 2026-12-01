@@ -648,16 +648,22 @@ describe("SDKWork IAM service", () => {
         organizationMemberships: {
           create: vi.fn().mockResolvedValue({ data: "organization-membership-created" }),
           delete: vi.fn().mockResolvedValue({ data: "organization-membership-deleted" }),
+          list: vi.fn().mockResolvedValue({ data: ["organization-membership"] }),
           update: vi.fn().mockResolvedValue({ data: "organization-membership-updated" }),
         },
         departments: {
           create: vi.fn().mockResolvedValue({ data: "department-created" }),
           delete: vi.fn().mockResolvedValue({ data: "department-deleted" }),
+          list: vi.fn().mockResolvedValue({ data: ["department"] }),
           retrieve: vi.fn().mockResolvedValue({ data: "department-retrieved" }),
           update: vi.fn().mockResolvedValue({ data: "department-updated" }),
+          tree: {
+            retrieve: vi.fn().mockResolvedValue({ data: { item: { nodes: ["department-tree"] } } }),
+          },
         },
         departmentAssignments: {
           create: vi.fn().mockResolvedValue({ data: "department-assignment-created" }),
+          list: vi.fn().mockResolvedValue({ data: ["department-assignment"] }),
           update: vi.fn().mockResolvedValue({ data: "department-assignment-updated" }),
         },
         permissions: {
@@ -677,10 +683,12 @@ describe("SDKWork IAM service", () => {
         positions: {
           create: vi.fn().mockResolvedValue({ data: "position-created" }),
           delete: vi.fn().mockResolvedValue({ data: "position-deleted" }),
+          list: vi.fn().mockResolvedValue({ data: ["position"] }),
           update: vi.fn().mockResolvedValue({ data: "position-updated" }),
         },
         positionAssignments: {
           create: vi.fn().mockResolvedValue({ data: "position-assignment-created" }),
+          list: vi.fn().mockResolvedValue({ data: ["position-assignment"] }),
           update: vi.fn().mockResolvedValue({ data: "position-assignment-updated" }),
         },
         roles: {

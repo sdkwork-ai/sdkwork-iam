@@ -320,6 +320,7 @@ export function createIamBackendSdkAdapter(client: unknown): IamBackendSdkClient
   const source = toRecord(client);
   const iam = toRecord(source.iam);
   const iamOrganizations = toRecord(iam.organizations);
+  const iamOrganizationsSuperAdmin = toRecord(iamOrganizations.superAdmin);
   const iamOrganizationMemberships = toRecord(iam.organizationMemberships);
   const iamDepartments = toRecord(iam.departments);
   const iamDepartmentAssignments = toRecord(iam.departmentAssignments);
@@ -350,6 +351,10 @@ export function createIamBackendSdkAdapter(client: unknown): IamBackendSdkClient
         create: standardResourceMethod(iamOrganizations, "create", "appbaseBackend.iam.organizations.create"),
         delete: standardResourceMethod(iamOrganizations, "delete", "appbaseBackend.iam.organizations.delete"),
         retrieve: standardResourceMethod(iamOrganizations, "retrieve", "appbaseBackend.iam.organizations.retrieve"),
+        superAdmin: {
+          retrieve: standardResourceMethod(iamOrganizationsSuperAdmin, "retrieve", "appbaseBackend.iam.organizations.superAdmin.retrieve"),
+          update: standardResourceMethod(iamOrganizationsSuperAdmin, "update", "appbaseBackend.iam.organizations.superAdmin.update"),
+        },
         update: standardResourceMethod(iamOrganizations, "update", "appbaseBackend.iam.organizations.update"),
       },
       organizationMemberships: {

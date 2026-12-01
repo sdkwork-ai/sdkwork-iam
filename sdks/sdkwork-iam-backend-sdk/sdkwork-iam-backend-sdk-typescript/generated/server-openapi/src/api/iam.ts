@@ -1143,6 +1143,25 @@ export class IamOrganizationsTreeApi {
   }
 }
 
+export class IamOrganizationsSuperAdminApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Organizations super Admin retrieve. */
+  async retrieve(organizationId: string, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/organizations/${serializePathParameter(organizationId, { name: 'organizationId', style: 'simple', explode: false })}/super_admin`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** Organizations super Admin update. */
+  async update(organizationId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/organizations/${serializePathParameter(organizationId, { name: 'organizationId', style: 'simple', explode: false })}/super_admin`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PUT' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface IamOrganizationsListParams {
   page?: number;
   pageSize?: number;
@@ -1153,10 +1172,12 @@ export interface IamOrganizationsListParams {
 
 export class IamOrganizationsApi {
   private client: HttpClient;
+  public readonly superAdmin: IamOrganizationsSuperAdminApi;
   public readonly tree: IamOrganizationsTreeApi;
 
   constructor(client: HttpClient) {
     this.client = client;
+    this.superAdmin = new IamOrganizationsSuperAdminApi(client);
     this.tree = new IamOrganizationsTreeApi(client);
   }
 

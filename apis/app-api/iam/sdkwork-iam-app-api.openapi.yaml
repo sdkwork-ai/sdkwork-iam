@@ -2012,15 +2012,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "organization_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Organization whose departments are returned. Omitted falls back to the request context organization."
-            }
           }
         ],
         "responses": {
@@ -2150,17 +2141,7 @@
         ],
         "summary": "Departments tree retrieve.",
         "operationId": "departments.tree.retrieve",
-        "parameters": [
-          {
-            "name": "organization_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Organization whose departments are returned. Omitted falls back to the request context organization."
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Success",
@@ -3612,15 +3593,6 @@
             "required": false,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "organization_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "description": "Organization whose memberships are returned. Omitted falls back to the request context organization."
             }
           },
           {

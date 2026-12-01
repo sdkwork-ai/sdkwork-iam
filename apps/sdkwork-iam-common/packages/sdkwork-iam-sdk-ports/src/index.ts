@@ -201,10 +201,20 @@ export interface IamBackendIamResourceClient {
     delete?: IamSdkMethod;
     retrieve?: IamSdkMethod;
     update?: IamSdkMethod;
+    /**
+     * Organization super administrator: the single active `owner` membership of
+     * the organization plus its organization-scoped `org_admin` role binding
+     * (`IAM_SPEC.md` section 5.1 login context).
+     */
+    superAdmin?: {
+      retrieve?: IamSdkMethod;
+      update?: IamSdkMethod;
+    };
   };
   organizationMemberships?: {
     create?: IamSdkMethod;
     delete?: IamSdkMethod;
+    list?: IamSdkMethod;
     update?: IamSdkMethod;
     departments?: {
       update?: IamSdkMethod;
@@ -216,11 +226,16 @@ export interface IamBackendIamResourceClient {
   departments?: {
     create?: IamSdkMethod;
     delete?: IamSdkMethod;
+    list?: IamSdkMethod;
     retrieve?: IamSdkMethod;
     update?: IamSdkMethod;
+    tree?: {
+      retrieve?: IamSdkMethod;
+    };
   };
   departmentAssignments?: {
     create?: IamSdkMethod;
+    list?: IamSdkMethod;
     update?: IamSdkMethod;
   };
   permissions?: {
@@ -244,10 +259,12 @@ export interface IamBackendIamResourceClient {
   positions?: {
     create?: IamSdkMethod;
     delete?: IamSdkMethod;
+    list?: IamSdkMethod;
     update?: IamSdkMethod;
   };
   positionAssignments?: {
     create?: IamSdkMethod;
+    list?: IamSdkMethod;
     update?: IamSdkMethod;
   };
   providerAccounts?: {

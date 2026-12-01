@@ -7021,7 +7021,507 @@ async fn delete_service_account(
         "iam_service_account_not_found",
         "iam_service_account_delete_failed",
     )
+        .await
+}
+
+/// Standard organization-surface administrator role (`PERMISSION_STANDARD_SPEC`
+/// organization actor). Assigned alongside the `owner` membership so the
+/// organization login session resolves an organization-management permission
+/// scope instead of the fail-closed `iam:self` fallback.
+const ORGANIZATION_SUPER_ADMIN_ROLE_CODE: &str = "org_admin";
+
+/// The appointment transaction must stay `sqlx::Error`-typed, so the role
+/// validators' rejections travel as message prefixes and are turned back into
+/// the matching problem-detail status after the transaction ends.
+const SUPER_ADMIN_SOD_REJECTION_PREFIX: &str = "iam_super_admin_sod_rejected: ";
+const SUPER_ADMIN_ASSIGNER_REJECTION_PREFIX: &str =
+    "iam_super_admin_assigner_forbidden: ";
+
+/// Columns read by [`super_admin_json`], in the order that builder expects.
+const SUPER_ADMIN_SELECT_COLUMNS: &str =
+    "m.id, m.organization_id, m.membership_kind, m.user_id, u.username, \
+     COALESCE(u.display_name, u.username), u.email, u.phone";
+
+fn super_admin_json(row: &sqlx::postgres::PgRow) -> Value {
+    json!({
+        "assigned": true,
+        "displayName": row.get::<String, _>(5),
+        "email": row.get::<Option<String>, _>(6),
+        "membershipId": row.get::<String, _>(0),
+        "membershipKind": row.get::<String, _>(2),
+        "organizationId": row.get::<String, _>(1),
+        "phone": row.get::<Option<String>, _>(7),
+        "userId": row.get::<String, _>(3),
+        "username": row.get::<String, _>(4),
+    })
+}
+
+/// "No super administrator yet" projection for an existing organization.
+///
+/// The retrieve contract answers one resource envelope even when nothing is
+/// assigned, so the console never has to treat `data.item` as optional.
+fn organization_without_super_admin_json(organization_id: &str) -> Value {
+    json!({
+        "assigned": false,
+        "displayName": Value::Null,
+        "email": Value::Null,
+        "membershipId": Value::Null,
+        "membershipKind": Value::Null,
+        "organizationId": organization_id,
+        "phone": Value::Null,
+        "userId": Value::Null,
+        "username": Value::Null,
+    })
+}
+
+/// Reads the organization's active `owner` membership.
+///
+/// `owner` outranks `admin` and `member` in the app-api directory ranking, and
+/// it is the organization membership that `IAM_SPEC.md` section 5.1 turns into
+/// a `LOGIN_CONTEXT_SELECTION` organization option, so it is the persisted
+/// carrier of the organization super administrator.
+async fn fetch_organization_super_admin(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {SUPER_ADMIN_SELECT_COLUMNS} \
+         FROM iam_organization_membership m \
+         JOIN iam_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id \
+         WHERE m.tenant_id = $1 AND m.organization_id = $2 \
+           AND m.membership_kind = 'owner' AND m.status = 'active' \
+         ORDER BY m.is_primary DESC, m.joined_at, m.id \
+         LIMIT 1"
+    )))
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
     .await
+}
+
+async fn retrieve_organization_super_admin(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    match fetch_organization_row(pg, &tenant_id, &organization_id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_organization_not_found",
+                "organization not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_organization_retrieve_failed", error),
+    }
+    match fetch_organization_super_admin(pg, &tenant_id, &organization_id).await {
+        Ok(Some(row)) => appbase_ok(json!({ "item": super_admin_json(&row) })),
+        Ok(None) => appbase_ok(json!({
+            "item": organization_without_super_admin_json(&organization_id)
+        })),
+        Err(error) => internal_handler_error(
+            "iam_organization_super_admin_retrieve_failed",
+            error,
+        ),
+    }
+}
+
+/// Turns a super-admin appointment rejection back into the matching status.
+///
+/// A separation-of-duties clash is a conflict the operator resolves by changing
+/// the assignment; an insufficient assigner scope is a forbidden action. Every
+/// other failure is an internal storage failure and stays a 500.
+fn super_admin_mutation_error_response(text: &str) -> Response {
+    if let Some(detail) = text
+        .split_once(SUPER_ADMIN_SOD_REJECTION_PREFIX)
+        .map(|(_, detail)| detail)
+    {
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_organization_super_admin_role_conflict",
+            detail,
+        );
+    }
+    if let Some(detail) = text
+        .split_once(SUPER_ADMIN_ASSIGNER_REJECTION_PREFIX)
+        .map(|(_, detail)| detail)
+    {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_organization_super_admin_assigner_forbidden",
+            detail,
+        );
+    }
+    internal_handler_error("iam_organization_super_admin_update_failed", text)
+}
+
+/// Promotes `user_id` to the organization's super administrator.
+///
+/// One transaction performs the whole handover so the organization never ends
+/// up with two `owner` rows or none: existing owners other than the target are
+/// demoted to `admin` (they keep organization access, they lose the
+/// super-administrator rank), the target gets exactly one active `owner`
+/// membership, and the standard `org_admin` role is bound to that membership at
+/// organization scope. Re-running with the same user is idempotent.
+async fn update_organization_super_admin(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let Some(user_id) = read_string_field(&body, &["userId", "user_id"]) else {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_organization_super_admin_user_required",
+            "userId is required",
+        );
+    };
+    match fetch_organization_row(pg, &tenant_id, &organization_id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_organization_not_found",
+                "organization not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_organization_retrieve_failed", error),
+    }
+    // The super administrator is an organization member, so the person must be
+    // an active user of the same tenant. Cross-tenant and disabled accounts fail
+    // closed instead of being silently enrolled.
+    let user_is_active: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM iam_user \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND COALESCE(is_deleted, 0) = 0 \
+         LIMIT 1",
+    )
+    .bind(&tenant_id)
+    .bind(&user_id)
+    .fetch_optional(pg)
+    .await
+    .unwrap_or(None);
+    if user_is_active.is_none() {
+        return appbase_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "iam_organization_super_admin_user_invalid",
+            "the selected user is not an active user of this tenant",
+        );
+    }
+    // The appointed account exists to sign in with the enterprise identity.
+    // `login-eligible` organizations are the active, verified ones
+    // (`active_organization_memberships_for_user` in the app-api), so an
+    // appointment on any other organization would succeed and then never appear
+    // as a login option — refuse it instead of reporting a false success.
+    let organization_is_login_eligible: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM iam_organization \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
+           AND verification_status = 'verified' \
+         LIMIT 1",
+    )
+    .bind(&tenant_id)
+    .bind(&organization_id)
+    .fetch_optional(pg)
+    .await
+    .unwrap_or(None);
+    if organization_is_login_eligible.is_none() {
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_organization_super_admin_organization_ineligible",
+            "the organization must be active and verified before it can have a super administrator",
+        );
+    }
+    let role_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM iam_role \
+         WHERE tenant_id = $1 AND code = $2 AND status = 'active' LIMIT 1",
+    )
+    .bind(&tenant_id)
+    .bind(ORGANIZATION_SUPER_ADMIN_ROLE_CODE)
+    .fetch_optional(pg)
+    .await
+    .unwrap_or(None);
+    let Some(role_id) = role_id else {
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_organization_super_admin_role_missing",
+            "the standard organization administrator role is not materialized for this tenant",
+        );
+    };
+    let Ok(assigner_scope) = assigner_permission_scope(&ctx) else {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_organization_super_admin_assigner_forbidden",
+            "the caller permission scope is unavailable",
+        );
+    };
+
+    // The mutation closure owns its inputs; the retrieve after commit needs the
+    // originals, so the identity tuple is cloned once here instead of borrowed.
+    let tx_tenant_id = tenant_id.clone();
+    let tx_organization_id = organization_id.clone();
+    let tx_user_id = user_id.clone();
+    let tx_role_id = role_id.clone();
+    let audit_detail = json!({
+        "organizationId": organization_id.clone(),
+        "userId": user_id.clone(),
+    });
+    let result = execute_mutation_with_audit(
+        pg,
+        &ctx,
+        "iam_organization.super_admin.update",
+        "iam_organization",
+        organization_id.clone(),
+        audit_detail,
+        move |tx| {
+            Box::pin(async move {
+                let now = Utc::now().to_rfc3339();
+                // Lock the organization's owner rows first: two concurrent
+                // handovers must serialize instead of each demoting the other.
+                let current_owners: Vec<(String, String)> = sqlx::query_as(
+                    "SELECT id, user_id FROM iam_organization_membership \
+                     WHERE tenant_id = $1 AND organization_id = $2 \
+                       AND membership_kind = 'owner' AND status = 'active' \
+                     FOR UPDATE",
+                )
+                .bind(&tx_tenant_id)
+                .bind(&tx_organization_id)
+                .fetch_all(&mut **tx)
+                .await?;
+                for (membership_id, owner_user_id) in &current_owners {
+                    if owner_user_id == &tx_user_id {
+                        continue;
+                    }
+                    sqlx::query(
+                        "UPDATE iam_organization_membership \
+                         SET membership_kind = 'admin', updated_at = $3 \
+                         WHERE tenant_id = $1 AND id = $2",
+                    )
+                    .bind(&tx_tenant_id)
+                    .bind(membership_id)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+
+                let existing_owner_id = current_owners
+                    .iter()
+                    .find(|(_, owner_user_id)| owner_user_id == &tx_user_id)
+                    .map(|(membership_id, _)| membership_id.clone());
+                let membership_id = match existing_owner_id {
+                    Some(membership_id) => membership_id,
+                    None => {
+                        // Promote the person's existing active membership when
+                        // one exists, so their departments, positions, and role
+                        // bindings stay attached to the same membership row.
+                        let promotable: Option<String> = sqlx::query_scalar(
+                            "SELECT id FROM iam_organization_membership \
+                             WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 \
+                               AND status = 'active' \
+                             ORDER BY CASE membership_kind \
+                                 WHEN 'admin' THEN 0 WHEN 'member' THEN 1 ELSE 2 END, id \
+                             LIMIT 1",
+                        )
+                        .bind(&tx_tenant_id)
+                        .bind(&tx_organization_id)
+                        .bind(&tx_user_id)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                        match promotable {
+                            Some(membership_id) => {
+                                sqlx::query(
+                                    "UPDATE iam_organization_membership \
+                                     SET membership_kind = 'owner', updated_at = $3 \
+                                     WHERE tenant_id = $1 AND id = $2",
+                                )
+                                .bind(&tx_tenant_id)
+                                .bind(&membership_id)
+                                .bind(&now)
+                                .execute(&mut **tx)
+                                .await?;
+                                membership_id
+                            }
+                            None => {
+                                let membership_id = format!("iamom-{}", Uuid::new_v4());
+                                sqlx::query(
+                                    "INSERT INTO iam_organization_membership \
+                                     (id, tenant_id, organization_id, user_id, membership_kind, \
+                                      is_primary, status, joined_at, created_at, updated_at) \
+                                     VALUES ($1, $2, $3, $4, 'owner', 0, 'active', $5, $5, $5) \
+                                     ON CONFLICT (tenant_id, organization_id, user_id, membership_kind) \
+                                     DO UPDATE SET status = 'active', updated_at = EXCLUDED.updated_at",
+                                )
+                                .bind(&membership_id)
+                                .bind(&tx_tenant_id)
+                                .bind(&tx_organization_id)
+                                .bind(&tx_user_id)
+                                .bind(&now)
+                                .execute(&mut **tx)
+                                .await?;
+                                membership_id
+                            }
+                        }
+                    }
+                };
+
+                // Organization-scoped administrator grant. The separation-of-
+                // duties and assigner-scope checks mirror `roleBindings.create`
+                // so this shortcut can never grant more than the caller holds.
+                sdkwork_iam_bootstrap::ensure_role_assignment_allowed_tx(
+                    &mut *tx,
+                    &tx_tenant_id,
+                    "organization_membership",
+                    &membership_id,
+                    "organization",
+                    &tx_organization_id,
+                    ORGANIZATION_SUPER_ADMIN_ROLE_CODE,
+                )
+                .await
+                .map_err(|error| {
+                    let (message, source) = error.into_parts();
+                    source.unwrap_or_else(|| {
+                        sqlx::Error::Protocol(format!(
+                            "{SUPER_ADMIN_SOD_REJECTION_PREFIX}{message}"
+                        ))
+                    })
+                })?;
+                sdkwork_iam_bootstrap::ensure_role_grant_within_assigner_scope_tx(
+                    &mut *tx,
+                    &tx_tenant_id,
+                    &tx_role_id,
+                    &assigner_scope,
+                )
+                .await
+                .map_err(|error| {
+                    let (message, source) = error.into_parts();
+                    source.unwrap_or_else(|| {
+                        sqlx::Error::Protocol(format!(
+                            "{SUPER_ADMIN_ASSIGNER_REJECTION_PREFIX}{message}"
+                        ))
+                    })
+                })?;
+                sqlx::query(
+                    "INSERT INTO iam_role_binding \
+                        (id, tenant_id, organization_id, role_id, principal_kind, principal_id, \
+                         scope_kind, scope_id, effect, data_scope_kind, effective_from, effective_to, \
+                         status, created_at, updated_at) \
+                     VALUES ($1, $2, $3, $4, 'organization_membership', $5, \
+                         'organization', $3, 'allow', 'scope', '', '', 'active', $6, $6) \
+                     ON CONFLICT (tenant_id, role_id, principal_kind, principal_id, scope_kind, scope_id) \
+                     DO UPDATE SET organization_id = EXCLUDED.organization_id, \
+                         effect = EXCLUDED.effect, data_scope_kind = EXCLUDED.data_scope_kind, \
+                         status = 'active', updated_at = EXCLUDED.updated_at",
+                )
+                .bind(format!("iamrb-{}", Uuid::new_v4()))
+                .bind(&tx_tenant_id)
+                .bind(&tx_organization_id)
+                .bind(&tx_role_id)
+                .bind(&membership_id)
+                .bind(&now)
+                .execute(&mut **tx)
+                .await?;
+                Ok(())
+            })
+        },
+    )
+    .await;
+    if let Err(error) = result {
+        return super_admin_mutation_error_response(&error);
+    }
+    match fetch_organization_super_admin(pg, &tenant_id, &organization_id).await {
+        Ok(Some(row)) => appbase_ok(json!({ "item": super_admin_json(&row) })),
+        Ok(None) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_organization_super_admin_update_failed",
+            "the super administrator was assigned but could not be loaded",
+        ),
+        Err(error) => internal_handler_error(
+            "iam_organization_super_admin_retrieve_failed",
+            error,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod organization_super_admin_contract_tests {
+    /// The super-administrator handover is one transaction with three
+    /// invariants: the organization keeps exactly one active `owner`, the new
+    /// owner gets the standard organization-administrator role bound at
+    /// organization scope (so their `login_scope = "ORGANIZATION"` session
+    /// resolves a management permission scope), and the appointment is audited.
+    #[test]
+    fn super_admin_handover_demotes_the_previous_owner_and_binds_org_admin() {
+        let source = include_str!("directory_crud.impl.rs");
+        let handler = source
+            .split_once("async fn update_organization_super_admin")
+            .expect("super administrator update handler")
+            .1
+            .split_once("async fn delete_service_account")
+            .map(|(handler, _)| handler)
+            .unwrap_or_else(|| {
+                source
+                    .split_once("async fn update_organization_super_admin")
+                    .expect("super administrator update handler")
+                    .1
+            });
+
+        // Exactly one owner: the previous owner is demoted, never deleted.
+        assert!(handler.contains("SET membership_kind = 'admin'"));
+        assert!(handler.contains("AND membership_kind = 'owner' AND status = 'active'"));
+        assert!(handler.contains("FOR UPDATE"));
+        // The promoted membership is reused so departments and role bindings
+        // stay attached to the same row.
+        assert!(handler.contains("SET membership_kind = 'owner'"));
+        // The administrator grant is the standard organization role, bound to
+        // the membership principal at organization scope.
+        assert!(handler.contains("ORGANIZATION_SUPER_ADMIN_ROLE_CODE"));
+        assert!(handler.contains("'organization_membership'"));
+        assert!(handler.contains("'organization', $3, 'allow', 'scope'"));
+        // Privilege escalation is closed twice: separation of duties and the
+        // assigner's own grant scope.
+        assert!(handler.contains("ensure_role_assignment_allowed_tx"));
+        assert!(handler.contains("ensure_role_grant_within_assigner_scope_tx"));
+        // A cross-tenant or disabled account is refused before any write.
+        assert!(handler.contains("iam_user \\"));
+        assert!(handler.contains("user_is_active"));
+        // An organization that would not become a login option is refused too,
+        // so the appointment can never report a success the login screen cannot
+        // honour.
+        assert!(handler.contains("organization_is_login_eligible"));
+        assert!(handler.contains("verification_status = 'verified'"));
+        // The appointment is audited on the organization aggregate.
+        assert!(handler.contains("\"iam_organization.super_admin.update\""));
+    }
+
+    #[test]
+    fn super_admin_read_reports_an_unassigned_organization() {
+        let source = include_str!("directory_crud.impl.rs");
+        let projection = source
+            .split_once("fn organization_without_super_admin_json")
+            .expect("unassigned super administrator projection")
+            .1
+            .split_once("async fn fetch_organization_super_admin")
+            .expect("super administrator read query")
+            .0;
+        assert!(projection.contains("\"assigned\": false"));
+        assert!(projection.contains("\"organizationId\": organization_id"));
+    }
 }
 
 #[cfg(test)]

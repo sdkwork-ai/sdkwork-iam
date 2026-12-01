@@ -6,5 +6,6 @@ export {
 } from "./services/organization-admin-controller";
 export { SdkworkIamOrganizationAdminWorkspace } from "./pages/OrganizationAdminWorkspace";
 export { SdkworkIamOrganizationStructureWorkspace } from "./pages/OrganizationStructureWorkspace";
+export { OrganizationSuperAdminDialog } from "./superAdmin/OrganizationSuperAdminDialog";
 export * from "./i18n";
 export { IAM_PC_ADMIN_ORGANIZATION_ROUTES } from "./routes/organization-admin-routes";
