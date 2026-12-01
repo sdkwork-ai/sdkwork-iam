@@ -1397,6 +1397,24 @@ function template(value: string, replacements: Record<string, string>) {
   return Object.entries(replacements).reduce((result, [key, replacement]) => result.replace(`{${key}}`, replacement), value);
 }
 
+/**
+ * Renders a failed organization action.
+ *
+ * `@sdkwork/sdk-common` puts the server's `ProblemDetail` on the thrown error
+ * as `.problem`, and its `message` already carries the server `detail`. The
+ * IAM service still collapses some handled failures into an opaque
+ * `"<operation> failed"` string, so the server detail is preferred over
+ * `error.message` whenever both exist: an operator needs "an organization with
+ * this code already exists", not "iam.organizations.create failed".
+ */
 function toErrorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === "object") {
+    const problem = (error as { problem?: { detail?: unknown; title?: unknown } }).problem;
+    const problemText = [problem?.detail, problem?.title]
+      .find((value): value is string => typeof value === "string" && value.trim().length > 0);
+    if (problemText) {
+      return problemText.trim();
+    }
+  }
   return error instanceof Error ? error.message : fallback;
 }

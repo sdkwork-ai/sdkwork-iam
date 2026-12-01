@@ -118,6 +118,30 @@ describe("organization create drawer", () => {
       organizationKind: "enterprise",
     })));
   });
+
+  it("surfaces the server reason when a submit is rejected", async () => {
+    // A repeat submit for a code the tenant already owns answers
+    // `409 / iam_organization_code_conflict`. The operator must read why the
+    // create failed — not an opaque "iam.organizations.create failed".
+    const controller = createController();
+    const conflict = Object.assign(new Error("HTTP 409"), {
+      problem: {
+        code: 40901,
+        detail: "an organization with this code already exists",
+        status: 409,
+        traceId: "trace-1",
+      },
+    });
+    controller.createOrganization.mockRejectedValueOnce(conflict);
+    renderWorkspace(controller);
+    await openCreateDrawer();
+
+    fireEvent.change(screen.getByLabelText(/名称/u), { target: { value: "North" } });
+    fireEvent.change(screen.getByLabelText(/编码/u), { target: { value: "north" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+
+    expect(await screen.findByText("an organization with this code already exists")).toBeTruthy();
+  });
 });
 
 describe("organization edit drawer", () => {

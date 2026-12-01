@@ -4914,3 +4914,115 @@ async fn request_backend_route(
     let payload = serde_json::from_str(&body_text).unwrap_or(Value::Null);
     (status, body_text, payload)
 }
+
+/// Regression for the "created organization never appears" report.
+///
+/// `POST /backend/v3/api/iam/organizations` created the organization row and
+/// its closure row but no membership for the caller. The app surface lists
+/// `GET /app/v3/api/iam/organizations` through the caller's active
+/// memberships, and a tenant-scoped session contributes no organization ids of
+/// its own, so the console showed an empty list for an organization that was
+/// already committed. The creator must own the organization it creates.
+///
+/// Skips when no PostgreSQL is reachable so the workspace unit-test run stays
+/// portable (`RUST_CODE_SPEC` section 12).
+#[tokio::test]
+async fn backend_postgres_create_organization_grants_the_creator_ownership() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_create_organization_grants_the_creator_ownership: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    // The seeded owner makes the tenant/app fixtures exist; the request below
+    // authenticates as `backend_request_with_context`'s principal (`user_id`
+    // `"1"`), which is the creator that must end up owning the organization.
+    seed_backend_integration_bootstrap_owner(&pg).await;
+    let creator_user_id = "1";
+    let now = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO iam_user \
+            (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'active', 0, $5, $5) \
+         ON CONFLICT (tenant_id, id) DO NOTHING",
+    )
+    .bind(creator_user_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind("org_create_owner_fixture")
+    .bind("Organization Create Owner Fixture")
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("seed organization creator fixture");
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let organization_code = format!("org_create_owner_{unique}");
+    let router = build_backend_integration_business_router().await;
+
+    let body = json!({ "code": organization_code, "name": "Create Owner Fixture" }).to_string();
+    let (status, text, payload, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/organizations",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    let organization_id = payload["data"]["item"]["organizationId"]
+        .as_str()
+        .or_else(|| payload["data"]["organizationId"].as_str())
+        .expect("created organization id")
+        .to_owned();
+
+    // The creator owns the new organization, in the same transaction.
+    let membership_kind: Option<String> = sqlx::query_scalar(
+        "SELECT membership_kind FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'active' \
+         LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_id)
+    .bind(creator_user_id)
+    .fetch_optional(&pg)
+    .await
+    .expect("read creator membership");
+
+    // Cleanup runs before the assertion so a failing run never leaves the
+    // fixture organization behind to collide with the next run's code.
+    sqlx::query(
+        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND organization_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_id)
+    .execute(&pg)
+    .await
+    .expect("clean creator membership fixture");
+    sqlx::query("DELETE FROM iam_organization_closure WHERE tenant_id = $1 AND descendant_organization_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean organization closure fixture");
+    sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean organization fixture");
+
+    assert_eq!(
+        Some("owner".to_owned()),
+        membership_kind,
+        "creating an organization must grant the creator an active owner membership"
+    );
+}

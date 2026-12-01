@@ -1810,6 +1810,56 @@ fn organization_code_conflict_response() -> Response {
     )
 }
 
+/// Grants the organization creator an `owner` membership inside the create
+/// transaction.
+///
+/// The organization directory is membership-scoped on the app surface: the
+/// console lists `GET /app/v3/api/iam/organizations` through the caller's
+/// active memberships, and a tenant-scoped session contributes no organization
+/// ids of its own. Without this row a freshly created organization is stored
+/// but listed as empty, so the operator cannot reach the record they just made.
+///
+/// The insert is idempotent on the `(tenant_id, organization_id, user_id,
+/// membership_kind)` key so a retried create never fails on the membership.
+async fn ensure_creator_organization_membership_tx(
+    tx: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    organization_id: &str,
+    user_id: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    // Skip a principal that has no `iam_user` row in this tenant. The membership
+    // table owns a composite FK to `iam_user(tenant_id, id)`, so such a caller
+    // could not be granted a membership at all; the organization create itself
+    // must not fail because of it (a service principal can legitimately create
+    // organizations without a human membership).
+    let creator_exists: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM iam_user WHERE tenant_id = $1 AND id = $2 LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if creator_exists.is_none() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+         (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+          joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'owner', 1, 'active', $5, $5, $5) \
+         ON CONFLICT (tenant_id, organization_id, user_id, membership_kind) DO NOTHING",
+    )
+    .bind(format!("iamom-{}", Uuid::new_v4()))
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(user_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}
+
 async fn create_organization(
     State(state): State<BackendIamState>,
     ctx: WebRequestContext,
@@ -1958,6 +2008,25 @@ async fn create_organization(
                 let _ = tx.rollback().await;
                 return internal_handler_error("iam_organization_create_failed", error);
             }
+        }
+    }
+    // The creator must become the organization's owner in the same transaction.
+    // `GET /app/v3/api/iam/organizations` scopes its rows to the caller's active
+    // memberships (a tenant-scoped session contributes no organization ids of
+    // its own), so an organization created without a membership row is stored
+    // but invisible to the operator who created it.
+    if let Some(creator_user_id) = actor_user_id_from_context(&ctx) {
+        if let Err(error) = ensure_creator_organization_membership_tx(
+            &mut tx,
+            &tenant_id,
+            &id,
+            &creator_user_id,
+            &now,
+        )
+        .await
+        {
+            let _ = tx.rollback().await;
+            return internal_handler_error("iam_organization_create_failed", error);
         }
     }
     if let Err(error) = record_backend_mutation_audit_tx(
