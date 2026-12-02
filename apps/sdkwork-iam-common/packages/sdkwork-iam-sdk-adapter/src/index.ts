@@ -40,20 +40,54 @@ export function unwrapIamSdkResponse<T = unknown>(
   value: unknown,
   fallbackMessage = "SDKWork IAM request failed.",
 ): T {
-  if (!value || typeof value !== "object") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value as T;
   }
 
-  if (!("data" in value) && !("code" in value)) {
+  const record = value as AnyRecord;
+  if (!isIamSdkEnvelopeRecord(record)) {
     return value as T;
   }
 
   const envelope = value as IamSdkResponseEnvelope<T>;
   if (!isSuccessCode(envelope.code)) {
-    throw new Error(trim(String(envelope.message || envelope.msg || fallbackMessage)));
+    const detail = [envelope.message, envelope.msg, record.detail, record.title]
+      .map((candidate) => (typeof candidate === "string" ? candidate.trim() : ""))
+      .find((candidate) => candidate.length > 0);
+    throw new Error(detail ?? trim(fallbackMessage));
   }
 
   return (envelope.data ?? null) as T;
+}
+
+/**
+ * Whether a decoded payload is an SDKWork wire envelope rather than a domain DTO.
+ *
+ * IAM directory rows carry their own business `code` (`iam_organization.code`,
+ * `iam_department.code`), so `"code" in value` alone is not evidence of an
+ * envelope: it rejected a successful `organizations.retrieve` whose organization
+ * declared `code: "HQ"`. Envelope recognition stays structural — a numeric
+ * result code plus the envelope markers (`data` for a success body,
+ * `detail`/`title`/`traceId`/`message`/`msg` for a legacy error body).
+ */
+function isIamSdkEnvelopeRecord(record: AnyRecord): boolean {
+  const hasNumericCode = typeof record.code === "number"
+    ? Number.isFinite(record.code)
+    : typeof record.code === "string" && /^-?\d+$/.test(record.code.trim());
+
+  if ("data" in record) {
+    return !("code" in record) || hasNumericCode;
+  }
+
+  if (!hasNumericCode) {
+    return false;
+  }
+
+  return "detail" in record
+    || "message" in record
+    || "msg" in record
+    || "title" in record
+    || "traceId" in record;
 }
 
 export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {

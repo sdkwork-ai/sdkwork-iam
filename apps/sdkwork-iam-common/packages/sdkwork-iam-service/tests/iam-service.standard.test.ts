@@ -1252,4 +1252,63 @@ describe("SDKWork IAM service", () => {
       username: "new-user",
     });
   });
+
+  // Regression: `GET /backend/v3/api/iam/organizations/{organizationId}`
+  // serializes `iam_organization.code`, so a successfully retrieved directory
+  // DTO always carries a business `code` field. Treating that field as the
+  // envelope result code rejected the read with
+  // `iam.organizations.retrieve failed` and left the organization structure
+  // page without its organization.
+  it("reads a directory DTO that carries its own business code instead of failing as an envelope", async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      code: "HQ",
+      id: "iamorg-1",
+      name: "Headquarters",
+      organizationId: "iamorg-1",
+      status: "active",
+      tenantId: "t1",
+    });
+    const service = createSdkworkIamService({
+      appbaseAppClient: {},
+      appbaseBackendClient: {
+        iam: {
+          organizations: {
+            retrieve,
+          },
+        },
+      },
+    });
+
+    await expect(service.iam.organizations.retrieve("iamorg-1")).resolves.toMatchObject({
+      code: "HQ",
+      name: "Headquarters",
+      organizationId: "iamorg-1",
+    });
+    expect(retrieve).toHaveBeenCalledWith("iamorg-1");
+  });
+
+  // The envelope path still has to work: a `ProblemDetail` error body keeps its
+  // server detail instead of collapsing into the opaque "<operation> failed".
+  it("surfaces the server detail of a problem-detail error envelope", async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      code: 40401,
+      detail: "organization not found",
+      status: 404,
+      title: "Not found",
+      traceId: "trace-1",
+    });
+    const service = createSdkworkIamService({
+      appbaseAppClient: {},
+      appbaseBackendClient: {
+        iam: {
+          organizations: {
+            retrieve,
+          },
+        },
+      },
+    });
+
+    await expect(service.iam.organizations.retrieve("iamorg-missing"))
+      .rejects.toThrow("organization not found");
+  });
 });

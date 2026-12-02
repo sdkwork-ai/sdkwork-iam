@@ -136,6 +136,10 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
   },
   structure: {
     back: "返回组织管理",
+    organizationIdLabel: "组织 ID",
+    pageTitleFallback: "组织架构",
+    refresh: "重新加载组织架构",
+    selectDepartmentHint: "在左侧选择一个部门，即可在此查看并分配该部门的成员。",
     departmentDrawer: {
       code: "编码", createDescription: "在所选层级节点下创建部门。", createTitle: "创建部门", editDescription: "更新部门信息，不改变所属组织边界。",
       editTitle: "编辑部门", name: "名称", parent: "上级部门 ID", status: "状态",

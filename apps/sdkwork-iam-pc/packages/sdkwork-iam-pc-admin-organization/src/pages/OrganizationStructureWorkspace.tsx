@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, GitBranch, Pencil, Plus, Search, Star, Trash2, UserPlus } from "lucide-react";
+import { ArrowLeft, GitBranch, Pencil, Plus, RefreshCw, Search, Star, Trash2, UserPlus } from "lucide-react";
 import { CatalogPagination } from "@sdkwork/iam-pc-admin-core";
 import {
   Button,
@@ -40,6 +40,25 @@ import type {
 
 type DepartmentDrawerMode = "create" | "edit";
 
+/**
+ * Settled outcome of one structure read.
+ *
+ * The page composes three independent reads (the organization header, the
+ * department directory, and the organization roster used by the assignment
+ * drawer). Each one is settled separately so a single rejected read degrades
+ * its own region instead of replacing the whole workspace with an error.
+ */
+type StructureLoadResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+function settleStructureRead<T>(read: Promise<T>): Promise<StructureLoadResult<T>> {
+  return read.then(
+    (value): StructureLoadResult<T> => ({ ok: true, value }),
+    (error: unknown): StructureLoadResult<T> => ({ ok: false, error }),
+  );
+}
+
 export function SdkworkIamOrganizationStructureWorkspace({
   controller,
   onBack,
@@ -74,6 +93,8 @@ export function SdkworkIamOrganizationStructureWorkspace({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Bumped by the header reload action; the load effect owns the actual reads.
+  const [reloadToken, setReloadToken] = useState(0);
 
   const selectedDepartment = useMemo(
     () => departments.find((department) => department.departmentId === selectedDepartmentId),
@@ -124,29 +145,55 @@ export function SdkworkIamOrganizationStructureWorkspace({
   };
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(undefined);
-    void Promise.all([
-      controller.selectOrganization(organizationId),
-      controller.listDepartments(organizationId),
-      permissions.assignments.create && permissions.memberships.read
-        ? controller.listMemberships(organizationId)
-        : Promise.resolve([]),
-    ]).then(([resolvedOrganization, resolvedDepartments, resolvedMembers]) => {
-      setOrganization(resolvedOrganization);
+    void (async () => {
+      const [organizationRead, departmentsRead, membersRead] = await Promise.all([
+        settleStructureRead(controller.selectOrganization(organizationId)),
+        settleStructureRead(controller.listDepartments(organizationId)),
+        settleStructureRead(
+          permissions.assignments.create && permissions.memberships.read
+            ? controller.listMemberships(organizationId)
+            : Promise.resolve<readonly SdkworkIamOrganizationMembership[]>([]),
+        ),
+      ]);
+      if (!active) return;
+
+      const resolvedDepartments: readonly SdkworkIamDepartment[] = departmentsRead.ok ? departmentsRead.value : [];
+      setOrganization(organizationRead.ok ? organizationRead.value : undefined);
       setDepartments(resolvedDepartments);
-      setOrganizationMembers(resolvedMembers);
+      setOrganizationMembers(membersRead.ok ? membersRead.value : []);
       syncTree(resolvedDepartments);
+
       const firstDepartmentId = controller.getState().departmentTree[0]?.departmentId ?? resolvedDepartments[0]?.departmentId;
       setSelectedDepartmentId(firstDepartmentId);
+
+      // The department directory is the page's primary data, so its failure is
+      // reported first; the organization header and the roster only degrade
+      // their own region.
+      const failedRead = [departmentsRead, organizationRead, membersRead].find((read) => !read.ok);
+      if (failedRead && !failedRead.ok) {
+        setError(toErrorMessage(failedRead.error, messages.structure.notices.loadError));
+      }
+
       if (firstDepartmentId && permissions.assignments.read) {
         setMemberLoading(true);
-        return refreshAssignments(firstDepartmentId, "").finally(() => setMemberLoading(false));
+        await refreshAssignments(firstDepartmentId, "", 1, assignmentPageSize)
+          .catch((loadError) => {
+            if (active) setError(toErrorMessage(loadError, messages.structure.notices.loadError));
+          })
+          .finally(() => {
+            if (active) setMemberLoading(false);
+          });
       }
-      return undefined;
-    }).catch((loadError) => setError(toErrorMessage(loadError, messages.structure.notices.loadError)))
-      .finally(() => setLoading(false));
-  }, [controller, organizationId]);
+    })().finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [controller, organizationId, reloadToken]);
 
   const runAction = async (action: () => Promise<void>, successMessage: string) => {
     setBusy(true);
@@ -255,13 +302,46 @@ export function SdkworkIamOrganizationStructureWorkspace({
   ], [messages, organizationMembers]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      {onBack ? (
-        <Button onClick={onBack} type="button" variant="ghost">
-          <ArrowLeft className="h-4 w-4" />
-          {messages.structure.back}
-        </Button>
-      ) : null}
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/*
+       * Page header. The back action is a flex item of a row, so it keeps its
+       * intrinsic width and sits at the top-left corner of the content area
+       * instead of stretching across the column and centring its label.
+       */}
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-1">
+          {onBack ? (
+            <Button
+              className="shrink-0 self-start"
+              onClick={onBack}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {messages.structure.back}
+            </Button>
+          ) : null}
+          <div className="min-w-0 pt-1.5">
+            <h1 className="truncate text-base font-semibold text-[var(--sdk-color-text-primary)]">
+              {organization?.name ?? messages.structure.pageTitleFallback}
+            </h1>
+            <p className="flex min-w-0 items-baseline gap-1.5 text-xs text-[var(--sdk-color-text-muted)]">
+              <span className="shrink-0">{messages.structure.organizationIdLabel}</span>
+              <code className="truncate font-mono text-[var(--sdk-color-text-secondary)]">{organizationId}</code>
+            </p>
+          </div>
+        </div>
+        <IconButton
+          aria-label={messages.structure.refresh}
+          disabled={loading}
+          onClick={() => setReloadToken((token) => token + 1)}
+          title={messages.structure.refresh}
+          variant="ghost"
+        >
+          <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+        </IconButton>
+      </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {error ? <StatusNotice tone="danger">{error}</StatusNotice> : null}
@@ -355,8 +435,16 @@ export function SdkworkIamOrganizationStructureWorkspace({
                 />
               </>
             ) : (
-              <div className="flex min-h-64 items-center justify-center text-sm text-[var(--sdk-color-text-muted)]">
-                {messages.structure.tree.emptyDescription}
+              <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                <p className="max-w-sm text-sm text-[var(--sdk-color-text-muted)]">
+                  {messages.structure.selectDepartmentHint}
+                </p>
+                {departments.length === 0 && permissions.departments.create ? (
+                  <Button onClick={() => openCreateDepartment()} size="sm" type="button">
+                    <Plus className="h-4 w-4" />
+                    {messages.structure.tree.createRoot}
+                  </Button>
+                ) : null}
               </div>
             )}
           </main>

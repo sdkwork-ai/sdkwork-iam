@@ -147,6 +147,10 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
   },
   structure: {
     back: "Back to organizations",
+    organizationIdLabel: "Organization ID",
+    pageTitleFallback: "Organization structure",
+    refresh: "Reload the organization structure",
+    selectDepartmentHint: "Select a department on the left to review and assign its members.",
     departmentDrawer: {
       code: "Code", createDescription: "Create a department under the selected hierarchy node.", createTitle: "Create department",
       editDescription: "Update this department without changing its organization boundary.", editTitle: "Edit department", name: "Name",

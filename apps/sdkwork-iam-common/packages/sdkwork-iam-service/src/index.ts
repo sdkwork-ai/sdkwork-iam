@@ -449,8 +449,11 @@ export interface SdkworkIamService {
 interface Envelope<T> {
   code?: number | string;
   data?: T;
+  detail?: string;
   message?: string;
   msg?: string;
+  title?: string;
+  traceId?: string;
 }
 
 interface RemoteSession {
@@ -1116,20 +1119,76 @@ function requireResourceMethod(
 }
 
 function unwrap<T>(value: unknown, name: string): T {
-  if (!value || typeof value !== "object") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value as T;
   }
 
-  if (!("data" in value) && !("code" in value)) {
+  const record = value as Record<string, unknown>;
+  if (!isEnvelopeRecord(record)) {
     return value as T;
   }
 
-  const envelope = value as Envelope<T>;
+  const envelope = record as Envelope<T>;
   if (!isSuccessCode(envelope.code)) {
-    throw new Error(String(envelope.message || envelope.msg || `${name} failed`));
+    throw new Error(readEnvelopeMessage(envelope) ?? `${name} failed`);
   }
 
   return envelope.data as T;
+}
+
+/**
+ * Whether a decoded payload is an SDKWork wire envelope instead of a domain DTO.
+ *
+ * Every IAM directory row owns a business `code` (`iam_organization.code`,
+ * `iam_department.code`), and the portal's IAM service re-checks the payload
+ * after the generated SDK already unwrapped `data`. Treating any object that
+ * merely carries a `code` key as an envelope therefore rejected a perfectly
+ * successful `organizations.retrieve` with
+ * `iam.organizations.retrieve failed`: the organization's business code
+ * (`"HQ"`) was parsed as if it were a numeric result code.
+ *
+ * An envelope is only recognized structurally (API_SPEC.md §15.1): a numeric
+ * result code (`code` is a number, or a decimal string) plus envelope markers —
+ * `data` for a success body, or `detail`/`title`/`traceId`/`message`/`msg` for a
+ * legacy error body and a `ProblemDetail`.
+ */
+function isEnvelopeRecord(record: Record<string, unknown>): boolean {
+  const codeIsNumeric = isNumericEnvelopeCode(record.code);
+  if ("data" in record) {
+    // A success envelope always carries `data`; the numeric guard keeps a DTO
+    // that happens to expose both `data` and a business `code` intact.
+    return !("code" in record) || codeIsNumeric;
+  }
+
+  if (!codeIsNumeric) {
+    return false;
+  }
+
+  return "detail" in record
+    || "message" in record
+    || "msg" in record
+    || "title" in record
+    || "traceId" in record;
+}
+
+function isNumericEnvelopeCode(code: unknown): boolean {
+  if (typeof code === "number") {
+    return Number.isFinite(code);
+  }
+  if (typeof code === "string") {
+    return /^-?\d+$/.test(code.trim());
+  }
+  return false;
+}
+
+function readEnvelopeMessage(envelope: Envelope<unknown>): string | undefined {
+  for (const candidate of [envelope.message, envelope.msg, envelope.detail, envelope.title]) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+  }
+
+  return undefined;
 }
 
 function isSuccessCode(code: number | string | undefined): boolean {

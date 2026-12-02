@@ -446,6 +446,33 @@ describe("SDKWork IAM generated SDK adapters", () => {
     }, "QR auth failed")).toThrow("QR session unavailable");
   });
 
+  // Regression: `iam_organization.code` and `iam_department.code` are business
+  // identifiers, not result codes. A successfully retrieved directory DTO was
+  // rejected as an envelope, and `organizations.retrieve` answered
+  // "SDKWork IAM request failed." even though the server returned the row.
+  it("keeps directory DTOs that carry their own business code", () => {
+    expect(unwrapIamSdkResponse({
+      code: "HQ",
+      id: "iamorg-1",
+      name: "Headquarters",
+      organizationId: "iamorg-1",
+      status: "active",
+    })).toEqual({
+      code: "HQ",
+      id: "iamorg-1",
+      name: "Headquarters",
+      organizationId: "iamorg-1",
+      status: "active",
+    });
+    expect(() => unwrapIamSdkResponse({
+      code: 40401,
+      detail: "organization not found",
+      status: 404,
+      title: "Not found",
+      traceId: "trace-1",
+    })).toThrow("organization not found");
+  });
+
   it("adapts the current generated appbase app SDK auth and system IAM surfaces into standard IAM ports", async () => {
     const generatedAppClient = createGeneratedAppClient({
       oauth: {

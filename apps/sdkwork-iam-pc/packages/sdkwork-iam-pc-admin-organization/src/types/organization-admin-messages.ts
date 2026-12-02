@@ -211,6 +211,10 @@ export interface SdkworkIamOrganizationAdminMessages {
   };
   structure: {
     back: string;
+    organizationIdLabel: string;
+    pageTitleFallback: string;
+    refresh: string;
+    selectDepartmentHint: string;
     departmentDrawer: {
       code: string;
       createDescription: string;
