@@ -705,10 +705,17 @@ function SdkworkAuthPageContent({
   const organizationSelectionCopy = requiredLoginScope === "ORGANIZATION"
     ? {
         ...copy.organizationSelection,
+        administration: undefined,
         description: copy.organizationSelection.organizationDescription,
         title: copy.organizationSelection.organizationTitle,
       }
-    : copy.organizationSelection;
+    : {
+        ...copy.organizationSelection,
+        administration: {
+          description: copy.organizationSelection.administrationDescription,
+          label: copy.organizationSelection.administrationLabel,
+        },
+      };
   const hasExplicitVerificationPolicy = runtimeConfig?.verificationPolicy !== undefined;
   const configuredVerificationPolicy = useMemo(
     () => resolveSdkworkAuthVerificationPolicy(runtimeConfig?.verificationPolicy),
@@ -1035,12 +1042,27 @@ function SdkworkAuthPageContent({
       return;
     }
 
-    setSelectedOrganizationId(organizationId);
+    // The challenge's organization list is the source of truth for the id. A
+    // surface that renders organizations but keeps its own selection state can
+    // submit an empty id, which the continuation endpoint rejects.
+    const challengeOrganizationIds = organizationSelectionChallenge.organizations
+      .map((organization) => organization.organizationId);
+    const resolvedOrganizationId = organizationId.trim() && challengeOrganizationIds.includes(organizationId)
+      ? organizationId
+      : challengeOrganizationIds.length === 1
+        ? challengeOrganizationIds[0] ?? ""
+        : organizationId;
+    if (!resolvedOrganizationId.trim()) {
+      setOrganizationSelectionErrorMessage(copy.organizationSelection.errorTitle);
+      return;
+    }
+
+    setSelectedOrganizationId(resolvedOrganizationId);
     setOrganizationSelectionErrorMessage("");
     try {
       await controller.selectOrganization({
         continuationToken: organizationSelectionChallenge.continuationToken,
-        organizationId,
+        organizationId: resolvedOrganizationId,
       });
       setOrganizationSelectionChallenge(null);
       await completeAuthFlow();
@@ -2214,6 +2236,7 @@ function SdkworkAuthPageContent({
               ? handleSelectPersonalLogin
               : undefined
           }
+          offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
           selectedOrganizationId={selectedOrganizationId}
           selectingPersonal={selectingPersonalLogin}
         />

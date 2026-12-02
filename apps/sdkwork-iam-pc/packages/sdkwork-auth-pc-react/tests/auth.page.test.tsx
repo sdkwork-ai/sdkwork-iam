@@ -362,6 +362,81 @@ describe("sdkwork-auth-pc-react page", () => {
     });
   });
 
+  it("offers an explicit tenant-administration entry beside personal and organization login", async () => {
+    const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
+      runtimeConfig: {
+        loginMethods: ["password"],
+      },
+    });
+    const signIn = vi.mocked(controller.service.signIn);
+    const selectPersonalLogin = vi.mocked(controller.service.selectPersonalLogin);
+    signIn.mockRejectedValue(new SdkworkAuthOrganizationSelectionRequiredError({
+      challengeType: "LOGIN_CONTEXT_SELECTION",
+      continuationToken: "continue-tenant-admin-page-1",
+      options: [
+        { displayName: "Personal account", loginScope: "TENANT", organizationId: "0" },
+        { displayName: "Primary Workspace", loginScope: "ORGANIZATION", organizationId: "org-1" },
+      ],
+      organizations: [
+        {
+          displayName: "Primary Workspace",
+          organizationId: "org-1",
+          tenantId: "100001",
+        },
+      ],
+    }));
+    selectPersonalLogin.mockResolvedValue({
+      accessToken: "tenant-access-token",
+      authToken: "tenant-auth-token",
+      context: {
+        loginScope: "TENANT",
+        organizationId: "0",
+        sessionId: "session-tenant",
+        tenantId: "100001",
+        userId: "1",
+      },
+      sessionId: "session-tenant",
+      user: {
+        displayName: "Tenant Admin",
+        email: "admin@sdkwork.com",
+        firstName: "Tenant",
+        id: "1",
+        initials: "TA",
+        lastName: "Admin",
+        username: "admin",
+      },
+    });
+
+    await screen.findByLabelText(/account/i);
+    fireEvent.change(screen.getByLabelText(/account/i), {
+      target: { value: "admin" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /choose login context/i,
+    });
+    const administration = within(dialog).getByRole("button", {
+      name: /tenant administration/i,
+    });
+    expect(within(administration).getByText("Tenant administration")).toBeInTheDocument();
+    expect(within(administration).getByText(
+      "Manage organizations, departments and members in the current tenant workspace",
+    )).toBeInTheDocument();
+    expect(within(dialog).queryByText(/100001/)).not.toBeInTheDocument();
+
+    fireEvent.click(administration);
+
+    await waitFor(() => {
+      expect(selectPersonalLogin).toHaveBeenCalledWith({
+        continuationToken: "continue-tenant-admin-page-1",
+      });
+    });
+  });
+
   it("keeps organization-only challenges explicit, hides personal login, and localizes continuation errors", async () => {
     const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
       locale: "zh-CN",

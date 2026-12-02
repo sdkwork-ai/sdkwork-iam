@@ -936,11 +936,17 @@ async fn create_session_organization_selection(
             .iter()
             .any(|allowed_id| allowed_id == &organization_id)
     {
-        return appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_organization_selection_forbidden",
-            "selected organization is not allowed for this login",
-        );
+        return release_rejected_login_continuation(
+            pg,
+            &continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_organization_selection_forbidden",
+                "selected organization is not allowed for this login",
+            ),
+        )
+        .await;
     }
     if !has_active_organization_membership(
         pg,
@@ -950,11 +956,17 @@ async fn create_session_organization_selection(
     )
     .await
     {
-        return appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_organization_selection_forbidden",
-            "selected organization membership is not active",
-        );
+        return release_rejected_login_continuation(
+            pg,
+            &continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_organization_selection_forbidden",
+                "selected organization membership is not active",
+            ),
+        )
+        .await;
     }
 
     issue_login_continuation_session(&state, pg, continuation, Some(organization_id)).await
@@ -1010,35 +1022,68 @@ async fn create_session_login_context_selection(
         Err(response) => return response,
     };
 
-    let organization_id = match login_scope.as_deref() {
+    let organization_id = match resolve_login_context_selection(
+        pg,
+        &continuation,
+        login_scope.as_deref(),
+        &body,
+    )
+    .await
+    {
+        Ok(organization_id) => organization_id,
+        Err(response) => {
+            return release_rejected_login_continuation(
+                pg,
+                &continuation_token,
+                continuation,
+                response,
+            )
+            .await;
+        }
+    };
+
+    issue_login_continuation_session(&state, pg, continuation, organization_id).await
+}
+
+/// Validates one login-context selection against the consumed continuation.
+///
+/// Split from the handler so a rejection can hand the continuation back to the
+/// browser instead of burning the single-use token.
+async fn resolve_login_context_selection(
+    pg: &PgPool,
+    continuation: &LocalLoginContinuation,
+    login_scope: Option<&str>,
+    body: &Value,
+) -> Result<Option<String>, Response> {
+    let organization_id = match login_scope {
         Some("TENANT") => None,
         Some("ORGANIZATION") => {
             let organization_id = optional_string(body.get("organizationId"))
                 .or_else(|| optional_string(body.get("organization_id")));
             let Some(organization_id) = organization_id else {
-                return appbase_error(
+                return Err(appbase_error(
                     StatusCode::BAD_REQUEST,
                     "iam_organization_required",
                     "organization id is required for organization login",
-                );
+                ));
             };
             if is_platform_organization_id(&organization_id) {
-                return appbase_error(
+                return Err(appbase_error(
                     StatusCode::BAD_REQUEST,
                     "iam_organization_invalid",
                     "organization id 0 is reserved for platform login; use login context selection with TENANT scope",
-                );
-            };
+                ));
+            }
             if !continuation
                 .organization_ids
                 .iter()
                 .any(|allowed_id| allowed_id == &organization_id)
             {
-                return appbase_error(
+                return Err(appbase_error(
                     StatusCode::FORBIDDEN,
                     "iam_login_context_forbidden",
                     "selected organization is not allowed for this login",
-                );
+                ));
             }
             if !has_active_organization_membership(
                 pg,
@@ -1048,24 +1093,49 @@ async fn create_session_login_context_selection(
             )
             .await
             {
-                return appbase_error(
+                return Err(appbase_error(
                     StatusCode::FORBIDDEN,
                     "iam_login_context_forbidden",
                     "selected organization membership is not active",
-                );
+                ));
             }
             Some(organization_id)
         }
         _ => {
-            return appbase_error(
+            return Err(appbase_error(
                 StatusCode::BAD_REQUEST,
                 "iam_login_scope_required",
                 "login scope must be TENANT or ORGANIZATION",
-            );
+            ));
         }
     };
 
-    issue_login_continuation_session(&state, pg, continuation, organization_id).await
+    Ok(organization_id)
+}
+
+/// Returns a rejected selection's continuation to storage before answering.
+///
+/// A storage failure keeps the original rejection body: the user can still
+/// restart from credential entry, which is strictly safer than reporting a
+/// success that did not happen.
+async fn release_rejected_login_continuation(
+    pg: &PgPool,
+    continuation_token: &str,
+    continuation: LocalLoginContinuation,
+    response: Response,
+) -> Response {
+    let tenant_id = continuation.tenant_id.clone();
+    if let Err(error) = crate::ephemeral::release_login_continuation(
+        pg,
+        &tenant_id,
+        continuation_token,
+        &continuation,
+    )
+    .await
+    {
+        tracing::warn!(%error, "failed to release rejected login continuation");
+    }
+    response
 }
 
 async fn take_login_continuation_for_context_selection(
@@ -6336,6 +6406,46 @@ async fn has_active_organization_membership(
     .is_some()
 }
 
+/// Whether the session may browse the tenant directory (organizations,
+/// departments, memberships, role bindings).
+///
+/// Two principal kinds reach this surface and they must not be conflated:
+///
+/// 1. **Directory administrators** hold an explicit IAM directory permission
+///    (`iam.organizations.read` and friends) or the organization admin role.
+/// 2. **Tenant members** hold an active `iam_tenant_member` row but no
+///    directory grant at all — the platform bootstrap owner is one of them.
+///    They may read the directory structure; every write stays behind its own
+///    permission check, so this only opens the read side of the tenant they
+///    already belong to. Without this arm a platform super admin could sign in
+///    (the login-context flow never offers an organization) and then be denied
+///    the organization architecture screen the console links to.
+fn session_can_read_directory(session: &LocalSession) -> bool {
+    if crate::authorization::session_has_any_permission(session, &DIRECTORY_READ_PERMISSIONS)
+        || session
+            .context
+            .standard_role_codes
+            .iter()
+            .any(|code| code == sdkwork_iam_context_service::ORG_ADMIN_ROLE_CODE)
+    {
+        return true;
+    }
+    sdkwork_iam_context_service::has_permission_in_scope(
+        &session.context.permission_scope,
+        sdkwork_iam_bootstrap::TENANT_DIRECTORY_READ_PERMISSION,
+    )
+}
+
+const DIRECTORY_READ_PERMISSIONS: &[&str] = &[
+    "iam.organizations.read",
+    "iam.departments.read",
+    "iam.memberships.read",
+    "iam.assignments.read",
+    "iam.positions.read",
+    "iam.role_bindings.read",
+    "iam.users.read",
+];
+
 fn ensure_directory_permission(session: &LocalSession, permissions: &[&str]) -> Option<Response> {
     if crate::authorization::session_has_any_permission(session, permissions)
         || session
@@ -6343,6 +6453,7 @@ fn ensure_directory_permission(session: &LocalSession, permissions: &[&str]) -> 
             .standard_role_codes
             .iter()
             .any(|code| code == sdkwork_iam_context_service::ORG_ADMIN_ROLE_CODE)
+        || session_can_read_directory(session)
     {
         None
     } else {
@@ -6418,6 +6529,30 @@ async fn login_context_selection_challenge_json(
     };
     persist_login_continuation(state, &continuation_token, &continuation).await?;
 
+    // One organization-login option per login-eligible organization. The option
+    // carries the real organization id so a client never has to derive it from
+    // the display list: a selection screen that shows organizations but submits
+    // an empty id is rejected by `iam_organization_required`.
+    let mut options = vec![json!({
+        "loginScope": "TENANT",
+        "organizationId": PLATFORM_ORGANIZATION_ID,
+        "displayName": "Personal account"
+    })];
+    options.extend(organizations.iter().map(|organization| {
+        let organization_id = optional_string(organization.get("organizationId"))
+            .or_else(|| optional_string(organization.get("id")))
+            .unwrap_or_default();
+        let display_name = optional_string(organization.get("displayName"))
+            .or_else(|| optional_string(organization.get("name")))
+            .unwrap_or_else(|| organization_id.clone());
+        json!({
+            "loginScope": "ORGANIZATION",
+            "organizationId": organization_id,
+            "displayName": display_name,
+            "requiresOrganizationSelection": true
+        })
+    }));
+
     Ok(json!({
         "accessToken": Value::Null,
         "authToken": Value::Null,
@@ -6425,17 +6560,7 @@ async fn login_context_selection_challenge_json(
         "continuationToken": continuation_token,
         "expiresAt": expire_time,
         "user": user_to_json(user),
-        "options": [
-            {
-                "loginScope": "TENANT",
-                "organizationId": PLATFORM_ORGANIZATION_ID,
-                "displayName": "Personal account"
-            },
-            {
-                "loginScope": "ORGANIZATION",
-                "requiresOrganizationSelection": true
-            }
-        ],
+        "options": options,
         "organizations": organizations,
         "refreshToken": Value::Null
     }))

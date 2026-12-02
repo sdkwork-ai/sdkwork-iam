@@ -1517,6 +1517,201 @@ async fn local_app_router_personal_login_via_login_context_selection() {
     assert!(selection_body["data"]["authToken"].as_str().is_some());
 }
 
+/// The challenge must name the organization on every organization-login
+/// option, not only in `organizations[]`.
+///
+/// A selection screen that renders `organizations[]` but submits the option's
+/// `organizationId` sent an empty string when the option omitted it, which the
+/// continuation endpoint answered with `iam_organization_required`.
+#[tokio::test]
+async fn local_app_router_login_context_options_carry_organization_ids() {
+    let app = build_router_with_multiple_organizations().await;
+    let login_body = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let login_body = read_json(login_body).await;
+    let options = login_body["data"]["options"]
+        .as_array()
+        .expect("login context challenge should return options");
+
+    let personal = options
+        .iter()
+        .find(|option| option["loginScope"] == "TENANT")
+        .expect("personal option");
+    assert_eq!(personal["organizationId"], "0");
+
+    let organization_options = options
+        .iter()
+        .filter(|option| option["loginScope"] == "ORGANIZATION")
+        .collect::<Vec<_>>();
+    let organization_ids = organization_options
+        .iter()
+        .map(|option| option["organizationId"].as_str().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert_eq!(organization_options.len(), 2);
+    assert!(organization_ids.contains(&CONFIGURED_ORGANIZATION_ID));
+    assert!(organization_ids.contains(&SECONDARY_ORGANIZATION_ID));
+}
+
+/// A rejected selection must not consume the single-use continuation.
+///
+/// The browser sends one selection per user action, so burning the token on a
+/// 400 turned a recoverable choice error into a dead login attempt.
+#[tokio::test]
+async fn local_app_router_rejected_context_selection_keeps_continuation() {
+    let app = build_router_with_bootstrap().await;
+    let login_body = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let login_body = read_json(login_body).await;
+    let continuation_token = login_body["data"]["continuationToken"]
+        .as_str()
+        .expect("login context challenge should return a continuation token");
+
+    let rejected = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions/login_context_selection",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "loginScope": "ORGANIZATION"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    let rejected_body = read_json(rejected).await;
+    assert_problem_detail_code(&rejected_body, StatusCode::BAD_REQUEST, "iam_organization_required");
+    assert_eq!(
+        rejected_body["detail"],
+        "organization id is required for organization login"
+    );
+
+    let accepted = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions/login_context_selection",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "loginScope": "ORGANIZATION",
+                "organizationId": CONFIGURED_ORGANIZATION_ID
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let accepted_body = read_json(accepted).await;
+    assert_eq!(accepted_body["code"].as_i64(), Some(0));
+    assert_eq!(
+        accepted_body["data"]["context"]["organizationId"],
+        CONFIGURED_ORGANIZATION_ID
+    );
+}
+
+/// A tenant member without any directory role may still read the tenant's
+/// organization structure; writes stay permission-gated.
+#[tokio::test]
+async fn local_app_router_tenant_member_reads_organization_directory() {
+    let app = build_router_with_bootstrap().await;
+    let login_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let login_body = read_json(login_response).await;
+    let continuation_token = login_body["data"]["continuationToken"]
+        .as_str()
+        .expect("login context challenge should return a continuation token");
+    let selection = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions/login_context_selection",
+        Body::from(
+            json!({ "continuationToken": continuation_token, "loginScope": "TENANT" })
+                .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(selection.status(), StatusCode::OK);
+    let selection_body = read_json(selection).await;
+    let access_token = selection_body["data"]["accessToken"]
+        .as_str()
+        .expect("personal login should issue an access token")
+        .to_string();
+    let auth_token = selection_body["data"]["authToken"]
+        .as_str()
+        .expect("personal login should issue an auth token")
+        .to_string();
+
+    let pg = postgres_pool_for_tests().await;
+    let user_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM iam_user WHERE tenant_id = $1 AND username = $2 LIMIT 1",
+    )
+    .bind(CONFIGURED_TENANT_ID)
+    .bind(CONFIGURED_BOOTSTRAP_USERNAME)
+    .fetch_one(&pg)
+    .await
+    .expect("load seeded user id");
+    // Strip every directory grant: only the tenant membership survives.
+    sqlx::query(
+        "DELETE FROM iam_role_binding \
+         WHERE tenant_id = $1 AND principal_kind = 'user' AND principal_id = $2",
+    )
+    .bind(CONFIGURED_TENANT_ID)
+    .bind(&user_id)
+    .execute(&pg)
+    .await
+    .expect("strip directory role bindings");
+
+    let organizations = request_json_with_auth(
+        &app,
+        Method::GET,
+        "/app/v3/api/iam/organizations",
+        Body::empty(),
+        Some(auth_token.as_str()),
+        Some(access_token.as_str()),
+    )
+    .await;
+    assert_eq!(organizations.status(), StatusCode::OK);
+    let organizations_body = read_json(organizations).await;
+    assert_eq!(organizations_body["code"].as_i64(), Some(0));
+}
+
 #[tokio::test]
 async fn local_app_router_direct_tenant_login_when_only_platform_organization_membership() {
     let app = build_router_for_open_registration().await;

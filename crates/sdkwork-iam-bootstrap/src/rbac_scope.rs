@@ -874,6 +874,9 @@ pub async fn resolve_session_scopes(
 
     let mut permission_scope =
         resolve_user_permission_scope(pg, tenant_id, user_id, organization_id).await?;
+    if has_active_tenant_member(pg, tenant_id, user_id).await? {
+        permission_scope.push(TENANT_DIRECTORY_READ_PERMISSION.to_string());
+    }
     if permission_scope.is_empty() {
         permission_scope.push("iam:self".to_string());
     }
@@ -882,6 +885,32 @@ pub async fn resolve_session_scopes(
         data_scope.into_iter().collect(),
         dedupe_sorted(permission_scope),
     ))
+}
+
+/// Permission scope entry that marks an active tenant member.
+///
+/// Tenant membership is a directory fact, not a role: every active
+/// `iam_tenant_member` row means the person belongs to the tenant and may read
+/// its organization/department/membership structure. Writing stays behind the
+/// explicit `iam.*` directory permissions, so this grants only the read side.
+pub const TENANT_DIRECTORY_READ_PERMISSION: &str = "tenant_directory:read";
+
+async fn has_active_tenant_member(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+) -> Result<bool, String> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS( \
+            SELECT 1 FROM iam_tenant_member \
+            WHERE tenant_id = $1 AND user_id = $2 AND status = 'active' \
+         )",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(pg)
+    .await
+    .map_err(|error| format!("resolve tenant membership scope failed: {error}"))
 }
 
 pub async fn resolve_standard_role_codes(

@@ -240,6 +240,25 @@ pub(crate) async fn take_login_continuation(
     Ok(login_continuation_from_json(&payload.0))
 }
 
+/// Restores a login continuation that was consumed but rejected afterwards.
+///
+/// `take_login_continuation` deletes the artifact before the caller validates
+/// the selection, so a rejected selection would otherwise burn the single-use
+/// token and force the user back through credential entry. Handlers call this
+/// on every validation failure so the browser can correct its choice once
+/// without losing the login attempt.
+pub(crate) async fn release_login_continuation(
+    pg: &PgPool,
+    tenant_id: &str,
+    token: &str,
+    continuation: &LocalLoginContinuation,
+) -> Result<(), String> {
+    if continuation.expire_time < current_millis() {
+        return Ok(());
+    }
+    insert_login_continuation(pg, tenant_id, token, continuation).await
+}
+
 pub(crate) async fn upsert_qr_session(
     pg: &PgPool,
     tenant_id: &str,

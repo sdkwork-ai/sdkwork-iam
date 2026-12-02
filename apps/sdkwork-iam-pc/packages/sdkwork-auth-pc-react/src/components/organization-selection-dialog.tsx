@@ -18,6 +18,11 @@ import type {
 } from "../auth-service.ts";
 
 export interface SdkworkOrganizationSelectionDialogCopy {
+  /**
+   * Tenant-administration entry copy. Its absence only removes that optional
+   * entry; personal and organization login never depend on it.
+   */
+  administration?: SdkworkOrganizationSelectionAdministrationCopy;
   cancel: string;
   description: string;
   errorTitle: string;
@@ -26,6 +31,17 @@ export interface SdkworkOrganizationSelectionDialogCopy {
   selecting: string;
   tenantLabel: string;
   title: string;
+}
+
+/**
+ * Tenant-administration entry copy, kept as an optional copy group so existing
+ * locale fragments keep their shape and the dialog never renders an untranslated
+ * string.
+ */
+export interface SdkworkOrganizationSelectionAdministrationCopy {
+  description: string;
+  /** Accessible name of the entry; omitted only for the login-context title. */
+  label?: string;
 }
 
 export interface SdkworkOrganizationSelectionDialogProps {
@@ -38,6 +54,15 @@ export interface SdkworkOrganizationSelectionDialogProps {
   overlayClassName?: string;
   selectedOrganizationId?: string;
   selectingPersonal?: boolean;
+  /**
+   * Whether the current sign-in may also reach the tenant console.
+   *
+   * The personal option already issues a tenant-scoped session, so this entry
+   * is an explicit, labeled door into the tenant console (organizations,
+   * departments, memberships) instead of a "personal" session the operator has
+   * to reinterpret. It never renders a tenant id.
+   */
+  offerTenantAdministration?: boolean;
 }
 
 function resolveOrganizationName(organization: SdkworkAuthOrganizationChoice): string {
@@ -82,9 +107,13 @@ export function SdkworkOrganizationSelectionDialog({
   overlayClassName,
   selectedOrganizationId,
   selectingPersonal = false,
+  offerTenantAdministration = false,
 }: SdkworkOrganizationSelectionDialogProps) {
   const showPersonalOption = challenge.challengeType === "LOGIN_CONTEXT_SELECTION"
     && typeof onSelectPersonal === "function";
+  const administrationCopy = copy.administration;
+  const showAdministrationOption = Boolean(offerTenantAdministration && administrationCopy)
+    && challenge.challengeType === "LOGIN_CONTEXT_SELECTION";
   const isBusy = Boolean(selectedOrganizationId) || selectingPersonal;
   const titleId = useId();
   const descriptionId = useId();
@@ -207,7 +236,32 @@ export function SdkworkOrganizationSelectionDialog({
         </p>
 
         <div className="mt-6 grid gap-3">
-          {showPersonalOption ? (
+          {showAdministrationOption && administrationCopy ? (
+            <button
+              className="flex w-full items-center gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-left transition hover:border-primary-300 hover:bg-primary-50 disabled:cursor-wait disabled:opacity-70 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-primary-700 dark:hover:bg-primary-950/30"
+              disabled={isBusy}
+              aria-label={administrationCopy.label || undefined}
+              onClick={onSelectPersonal}
+              type="button"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                {selectingPersonal ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-zinc-950 dark:text-zinc-50">
+                  {administrationCopy.label
+                    || resolvePersonalDisplayName(challenge, copy.personalAccount)}
+                </span>
+                <span className="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
+                  {selectingPersonal ? copy.selecting : administrationCopy.description}
+                </span>
+              </span>
+            </button>
+          ) : showPersonalOption ? (
             <button
               className="flex w-full items-center gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-left transition hover:border-primary-300 hover:bg-primary-50 disabled:cursor-wait disabled:opacity-70 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-primary-700 dark:hover:bg-primary-950/30"
               disabled={isBusy}

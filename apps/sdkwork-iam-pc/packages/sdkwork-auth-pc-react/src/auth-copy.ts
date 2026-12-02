@@ -115,6 +115,8 @@ export interface SdkworkAuthMessages {
     providerHintTemplate: string;
   };
   organizationSelection: {
+    administrationDescription: string;
+    administrationLabel: string;
     cancel: string;
     description: string;
     errorTitle: string;
@@ -354,6 +356,8 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     providerHintTemplate: "",
   },
   organizationSelection: {
+    administrationDescription: "Manage organizations, departments and members in the current tenant workspace",
+    administrationLabel: "Tenant administration",
     cancel: "Cancel",
     description: "Choose whether to continue with your personal account or an organization workspace.",
     errorTitle: "Selection failed.",
@@ -587,6 +591,8 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     providerHintTemplate: "",
   },
   organizationSelection: {
+    administrationDescription: "\u7ba1\u7406\u5f53\u524d\u79df\u6237\u5de5\u4f5c\u7a7a\u95f4\u7684\u7ec4\u7ec7\u3001\u90e8\u95e8\u4e0e\u6210\u5458",
+    administrationLabel: "\u79df\u6237\u7ba1\u7406",
     cancel: "\u53d6\u6d88",
     description: "\u8bf7\u9009\u62e9\u4ee5\u4e2a\u4eba\u8d26\u53f7\u8fd8\u662f\u7ec4\u7ec7\u5de5\u4f5c\u7a7a\u95f4\u767b\u5f55\u3002",
     errorTitle: "\u9009\u62e9\u5931\u8d25\u3002",

@@ -1419,6 +1419,7 @@ export {
 } from './login-context.ts';
 export type { IamLoginScope } from './login-context.ts';
 export {
+  buildChallengeOrganizationLoginContextSelectionBody,
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
   buildTenantCurrentSessionUpdateBody,
