@@ -90,3 +90,16 @@ export {
   CATALOG_PAGE_SIZE_OPTIONS,
   type CatalogPaginationCopy,
 } from "./components/CatalogPagination.js";
+export {
+  SdkworkIamUserPickerDialog,
+  type SdkworkIamUserPickerDialogProps,
+} from "./components/user-picker/SdkworkIamUserPickerDialog.js";
+export {
+  formatUserPickerTemplate,
+  type SdkworkIamUserPickerCopy,
+  type SdkworkIamUserPickerCreateDraft,
+  type SdkworkIamUserPickerPage,
+  type SdkworkIamUserPickerQuery,
+  type SdkworkIamUserPickerSelectionMode,
+  type SdkworkIamUserPickerUser,
+} from "./components/user-picker/types.js";

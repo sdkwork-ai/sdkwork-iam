@@ -451,4 +451,91 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     await controller.updateOrganization("org-1", { name: "Platform" });
     expect(update).toHaveBeenLastCalledWith("org-1", { name: "Platform" });
   });
+
+  // Creating a member is two backend calls: the account and its organization
+  // membership. The account only gets a password credential when the operator
+  // issues one, so the issued password has to travel with the create body.
+  it("creates the account with its password and then joins the organization", async () => {
+    const createUser = vi.fn().mockResolvedValue({
+      displayName: "Carol",
+      userId: "user-9",
+      username: "carol",
+    });
+    const createMembership = vi.fn().mockResolvedValue({ membershipId: "mem-9" });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { create: createMembership, list: vi.fn() },
+          organizations: { list: vi.fn().mockResolvedValue([]) },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: { create: createUser, list: vi.fn().mockResolvedValue({ items: [] }) },
+        },
+      } as never,
+    });
+
+    const membership = await controller.createMemberCandidate("org-1", {
+      displayName: "Carol",
+      email: "carol@sdkwork.com",
+      initialPassword: "Passw0rd!",
+      username: "carol",
+    });
+
+    expect(createUser).toHaveBeenCalledWith({
+      displayName: "Carol",
+      email: "carol@sdkwork.com",
+      initialPassword: "Passw0rd!",
+      username: "carol",
+    });
+    expect(createMembership).toHaveBeenCalledWith({
+      membershipKind: "employee",
+      organizationId: "org-1",
+      userId: "user-9",
+    });
+    expect(membership).toMatchObject({
+      displayName: "Carol",
+      membershipId: "mem-9",
+      organizationId: "org-1",
+      userId: "user-9",
+      username: "carol",
+    });
+  });
+
+  // A join failure leaves the account behind, so the retry from the picker must
+  // adopt that same account instead of failing with "username already exists".
+  it("adopts the account that already owns the identity when the join is retried", async () => {
+    const createUser = vi.fn().mockRejectedValue(new Error("a user with this username already exists"));
+    const listUsers = vi.fn().mockResolvedValue({
+      items: [{ displayName: "Carol", email: "carol@sdkwork.com", userId: "user-9", username: "carol" }],
+    });
+    const createMembership = vi.fn().mockResolvedValue({ membershipId: "mem-9" });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { create: createMembership, list: vi.fn() },
+          organizations: { list: vi.fn().mockResolvedValue([]) },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: { create: createUser, list: listUsers },
+        },
+      } as never,
+    });
+
+    const membership = await controller.createMemberCandidate("org-1", {
+      displayName: "Carol",
+      username: "carol",
+    });
+
+    expect(listUsers).toHaveBeenCalledWith({ page: 1, page_size: 20, q: "carol" });
+    expect(createMembership).toHaveBeenCalledWith({
+      membershipKind: "employee",
+      organizationId: "org-1",
+      userId: "user-9",
+    });
+    expect(membership).toMatchObject({ membershipId: "mem-9", userId: "user-9" });
+  });
 });

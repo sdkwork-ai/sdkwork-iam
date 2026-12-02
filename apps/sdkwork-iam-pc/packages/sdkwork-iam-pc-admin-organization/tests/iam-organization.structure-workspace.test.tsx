@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SdkworkIamOrganizationStructureWorkspace } from "../src";
@@ -120,5 +120,171 @@ describe("organization structure workspace", () => {
     expect(screen.getByText("在左侧选择一个部门，即可在此查看并分配该部门的成员。")).toBeTruthy();
     expect(await screen.findAllByRole("button", { name: "创建一级部门" })).not.toHaveLength(0);
     expect(screen.getByRole("heading", { name: "SDKWork" })).toBeTruthy();
+  });
+
+  // `POST /backend/v3/api/iam/departments` requires `code` and `name`
+  // ("organizationId, code, and name are required"), so the drawer has to mark
+  // both as required and refuse an incomplete submit locally instead of sending
+  // a body the server rejects.
+  it("marks the required department fields and blocks an incomplete create submit", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartment: vi.fn().mockResolvedValue({
+        code: "PRODUCT",
+        departmentId: "dept-new",
+        name: "产品",
+        organizationId: "org-1",
+      }),
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentAssignments: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "创建一级部门" }));
+    await screen.findByLabelText(/名称/u);
+
+    // Name and code are the two required identifiers of a department.
+    expect(screen.getAllByText("*")).toHaveLength(2);
+    expect(screen.getByText("留空表示创建为一级部门。")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+
+    expect(await screen.findByText("请输入部门名称。")).toBeTruthy();
+    expect(screen.getByText("请输入部门编码。")).toBeTruthy();
+    expect(controller.createDepartment).not.toHaveBeenCalled();
+  });
+
+  it("creates the department once both required fields carry a value", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartment: vi.fn().mockResolvedValue({
+        code: "PRODUCT",
+        departmentId: "dept-new",
+        name: "产品",
+        organizationId: "org-1",
+      }),
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentAssignments: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "创建一级部门" }));
+    await screen.findByLabelText(/名称/u);
+
+    fireEvent.change(screen.getByLabelText(/名称/u), { target: { value: "产品" } });
+    fireEvent.change(screen.getByLabelText(/编码/u), { target: { value: "PRODUCT" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+
+    await waitFor(() => expect(controller.createDepartment).toHaveBeenCalledTimes(1));
+    expect(controller.createDepartment.mock.calls[0]?.[0]).toMatchObject({
+      code: "PRODUCT",
+      name: "产品",
+      organizationId: "org-1",
+      parentDepartmentId: "",
+    });
+  });
+
+  // The member add flow is a searchable, paged picker dialog: one operator
+  // gesture can add several organization members, and every committed row is a
+  // `department_assignments.create` call carrying its membership id.
+  it("adds several members picked from the searchable dialog", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const memberships = [
+      { displayName: "Alice", id: "mem-1", membershipId: "mem-1", userId: "user-1", username: "alice" },
+      { displayName: "Bob", id: "mem-2", membershipId: "mem-2", userId: "user-2", username: "bob" },
+    ];
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartmentAssignment: vi.fn().mockResolvedValue({ assignmentId: "assign-1" }),
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentAssignments: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue(memberships),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Alice/u }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Bob/u }));
+    fireEvent.click(screen.getByRole("button", { name: "添加所选成员（2）" }));
+
+    await waitFor(() => expect(controller.createDepartmentAssignment).toHaveBeenCalledTimes(2));
+    expect(controller.createDepartmentAssignment.mock.calls[0]?.[0]).toEqual({
+      departmentId: "dept-product",
+      organizationMembershipId: "mem-1",
+    });
+    expect(controller.createDepartmentAssignment.mock.calls[1]?.[0]).toEqual({
+      departmentId: "dept-product",
+      organizationMembershipId: "mem-2",
+    });
   });
 });

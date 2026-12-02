@@ -61,6 +61,31 @@ export interface SdkworkIamOrganizationMembershipDraft {
   userId: string;
 }
 
+/**
+ * A person the operator adds to the organization from the member picker.
+ *
+ * The backend has no single "new member" operation: it creates the account
+ * (`users.create`, at least one identity field) and then the organization
+ * membership (`organizationMemberships.create`, which answers only
+ * `membershipId`). The controller performs both and answers the resulting
+ * membership so the picker can select it immediately.
+ */
+export interface SdkworkIamOrganizationMemberCandidateDraft {
+  displayName: string;
+  username: string;
+  email?: string;
+  /**
+   * Operator-issued login password (8-64 characters).
+   *
+   * `users.create` only writes the `password` credential when this is present;
+   * without it the account exists but cannot use the password grant until an
+   * operator sets one or the person completes a verified reset. The member
+   * picker therefore requires a password or a code-login contact.
+   */
+  initialPassword?: string;
+  phone?: string;
+}
+
 export interface SdkworkIamDepartmentAssignmentDraft {
   departmentId: string;
   isPrimary?: boolean;
@@ -236,6 +261,17 @@ export interface CreateSdkworkIamOrganizationControllerInput {
 
 export interface SdkworkIamOrganizationController {
   addMembership(organizationId: string, body: SdkworkIamOrganizationMembershipDraft | Record<string, unknown>): Promise<SdkworkIamOrganizationMembership>;
+  /**
+   * Creates a not-yet-registered person and joins them to the organization.
+   *
+   * Used by the department member picker's "add person" action: the account
+   * create and the membership create stay separately visible in the resolved
+   * membership, so a partially-created person is retryable instead of hidden.
+   */
+  createMemberCandidate(
+    organizationId: string,
+    draft: SdkworkIamOrganizationMemberCandidateDraft,
+  ): Promise<SdkworkIamOrganizationMembership>;
   buildDepartmentTree(departments?: readonly SdkworkIamDepartment[]): readonly SdkworkIamDepartmentNode[];
   buildOrganizationTree(organizations?: readonly SdkworkIamOrganization[]): readonly SdkworkIamOrganizationNode[];
   createDepartment(body: SdkworkIamDepartmentDraft): Promise<SdkworkIamDepartment>;
@@ -373,7 +409,13 @@ export interface SdkworkIamOrganizationStructureWorkspaceProps {
       update: boolean;
     };
     memberships: {
+      /** Join a newly created person to the organization (`iam.memberships.create`). */
+      create?: boolean;
       read: boolean;
+    };
+    /** Create the person behind "add a new member" (`iam.users.create`). */
+    users?: {
+      create: boolean;
     };
   };
 }

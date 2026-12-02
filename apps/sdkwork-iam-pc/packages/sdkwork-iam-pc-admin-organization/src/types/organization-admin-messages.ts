@@ -217,12 +217,16 @@ export interface SdkworkIamOrganizationAdminMessages {
     selectDepartmentHint: string;
     departmentDrawer: {
       code: string;
+      codeHint: string;
+      codeRequired: string;
       createDescription: string;
       createTitle: string;
       editDescription: string;
       editTitle: string;
       name: string;
+      nameRequired: string;
       parent: string;
+      parentHint: string;
       status: string;
     };
     members: {
@@ -245,6 +249,50 @@ export interface SdkworkIamOrganizationAdminMessages {
       status: string;
       statuses: { active: string; disabled: string; unknown: string };
       userId: string;
+      /**
+       * Copy for the reusable user picker dialog.
+       *
+       * The picker kernel owns no i18n source, so every string it renders —
+       * including the create form and the paged footer — is injected here.
+       */
+      picker: {
+        alreadySelected: string;
+        clear: string;
+        confirm: string;
+        confirmCount: string;
+        create: string;
+        createDescription: string;
+        createEmail: string;
+        createFailed: string;
+        createName: string;
+        createNameRequired: string;
+        createPassword: string;
+        createPasswordConfirm: string;
+        createPasswordHint: string;
+        createPhone: string;
+        createTitle: string;
+        createUsername: string;
+        createUsernameRequired: string;
+        descriptionTemplate: string;
+        emptyDescription: string;
+        emptyTitle: string;
+        errorTitle: string;
+        loadingLabel: string;
+        loginCapabilityRequired: string;
+        noSearchResultsDescription: string;
+        noSearchResultsTitle: string;
+        noneSelected: string;
+        passwordMismatch: string;
+        passwordOutOfRange: string;
+        requiredHint: string;
+        resultsSummary: string;
+        searchAction: string;
+        searchLabel: string;
+        searchPlaceholder: string;
+        searchReset: string;
+        selectedSummary: string;
+        title: string;
+      };
     };
     notices: {
       assignmentCreated: string;
@@ -253,6 +301,7 @@ export interface SdkworkIamOrganizationAdminMessages {
       departmentDeleted: string;
       departmentUpdated: string;
       loadError: string;
+      membersAddedTemplate: string;
       operationError: string;
     };
     tree: {

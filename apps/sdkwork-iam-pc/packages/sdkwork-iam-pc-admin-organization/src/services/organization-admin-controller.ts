@@ -114,12 +114,21 @@ export function createSdkworkIamOrganizationController(
   const controller: SdkworkIamOrganizationController = {
     addMembership: async (organizationId, body) => {
       const normalizedOrganizationId = requireId(organizationId, "organizationId");
-      const membership = toOrganizationMembership(
+      const requested = body as Partial<SdkworkIamOrganizationMembershipDraft>;
+      const created = toRecord(
         await resolved.service.iam.organizationMemberships.create({
           ...body,
           organizationId: normalizedOrganizationId,
         }),
       );
+      // The backend answers only `membershipId`; the person it belongs to comes
+      // from the request, so the projection is completed from the draft instead
+      // of discarding a membership the server did create.
+      const membership = toOrganizationMembership({
+        ...created,
+        organizationId: normalizedOrganizationId,
+        ...(requested.userId ? { userId: requested.userId } : {}),
+      });
       if (!membership) {
         throw new Error("SDKWork IAM organization membership response is missing userId");
       }
@@ -129,6 +138,101 @@ export function createSdkworkIamOrganizationController(
         membership,
       ];
       setState({ memberships: nextMemberships, status: "ready" });
+      return membership;
+    },
+    createMemberCandidate: async (organizationId, draft) => {
+      const normalizedOrganizationId = requireId(organizationId, "organizationId");
+      const username = requireId(draft.username, "username");
+      const displayName = requireId(draft.displayName, "displayName");
+      const accountBody: Record<string, unknown> = { displayName, username };
+      const email = draft.email?.trim();
+      if (email) {
+        accountBody.email = email;
+      }
+      const phone = draft.phone?.trim();
+      if (phone) {
+        accountBody.phone = phone;
+      }
+      const initialPassword = draft.initialPassword?.trim();
+      if (initialPassword) {
+        accountBody.initialPassword = initialPassword;
+      }
+
+      /**
+       * Creates the account, or adopts the account that already owns the
+       * identity.
+       *
+       * Creating the account and joining the organization are two requests. If
+       * the join fails the operator retries from the same picker, and that retry
+       * must not die with "username already exists": the account it is looking
+       * at is exactly the one it is trying to join. A duplicate identity is
+       * therefore resolved back to the stored account instead of aborting a
+       * half-finished membership.
+       */
+      let account: Record<string, unknown>;
+      try {
+        account = toRecord(await resolved.service.iam.users.create(accountBody));
+      } catch (createError) {
+        const existing = await findTenantUserByIdentity(resolved.service, { email, username });
+        if (!existing) {
+          throw createError;
+        }
+        account = {
+          displayName: existing.displayName,
+          email: existing.email,
+          userId: existing.id,
+          username: existing.username,
+        };
+      }
+      const userId = optionalString(account.userId) || optionalString(account.id);
+      if (!userId) {
+        throw new Error("SDKWork IAM user create response is missing userId");
+      }
+
+      let membershipResponse: unknown;
+      try {
+        membershipResponse = await resolved.service.iam.organizationMemberships.create({
+          membershipKind: "employee",
+          organizationId: normalizedOrganizationId,
+          userId,
+        });
+      } catch (joinError) {
+        // The account exists now; name it so the operator can retry the join
+        // (the retry adopts this same account) instead of creating a duplicate.
+        const detail = joinError instanceof Error ? joinError.message : String(joinError);
+        throw new Error(
+          `account ${optionalString(account.username) ?? username} was created but joining the organization failed: ${detail}`,
+        );
+      }
+      // The join answers only `membershipId`; the person it belongs to is the
+      // account resolved above, so the projection is completed from it instead
+      // of discarding a membership the server did create.
+      const created = toOrganizationMembership({
+        ...toRecord(membershipResponse),
+        organizationId: normalizedOrganizationId,
+        userId,
+      });
+      if (!created) {
+        throw new Error("SDKWork IAM organization membership response is missing membershipId");
+      }
+
+      // The membership create answers only its id; the picked row is projected
+      // from the account that was just created so the operator sees the person
+      // they added instead of a bare identifier.
+      const membership: SdkworkIamOrganizationMembership = {
+        ...created,
+        displayName: created.displayName ?? optionalString(account.displayName) ?? displayName,
+        email: created.email ?? email ?? optionalString(account.email),
+        membershipKind: created.membershipKind ?? "employee",
+        organizationId: normalizedOrganizationId,
+        status: created.status ?? "active",
+        userId,
+        username: created.username ?? optionalString(account.username) ?? username,
+      };
+      setState({
+        memberships: [...state.memberships.filter((item) => item.id !== membership.id), membership],
+        status: "ready",
+      });
       return membership;
     },
     createDepartment: async (body) => {
@@ -1067,6 +1171,37 @@ function toOrganizationSuperAdmin(
 }
 
 /** Narrows one picker candidate from a `users.list` item or `users.create` result. */
+/**
+ * Finds the tenant account that already owns `username` or `email`.
+ *
+ * `POST .../users` answers 409 for a duplicate identity. The member picker
+ * reads that as "this person already has an account" and joins the existing
+ * account, so a failed join cannot be retried into a duplicate person or an
+ * orphaned create.
+ */
+async function findTenantUserByIdentity(
+  service: SdkworkIamService,
+  identity: { email?: string; username: string },
+): Promise<SdkworkIamOrganizationSuperAdminCandidate | undefined> {
+  const query = identity.username || identity.email;
+  if (!query) {
+    return undefined;
+  }
+
+  try {
+    const page = await service.iam.users.list({ page: 1, page_size: 20, q: query });
+    const candidates = toUserCandidates(page);
+    return candidates.find((candidate) => candidate.username === identity.username)
+      ?? candidates.find(
+        (candidate) => Boolean(identity.email)
+          && candidate.email?.toLowerCase() === identity.email?.toLowerCase(),
+      );
+  } catch {
+    // A lookup failure must not mask the original create error.
+    return undefined;
+  }
+}
+
 function toUserCandidate(value: unknown): SdkworkIamOrganizationSuperAdminCandidate | undefined {
   const record = toRecord(value);
   const id = optionalString(record.userId) || optionalString(record.user_id) || optionalString(record.id);
