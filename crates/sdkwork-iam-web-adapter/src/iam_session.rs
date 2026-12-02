@@ -376,6 +376,11 @@ async fn find_iam_context_from_dual_tokens(
 /// Returns `false` when the snapshot is stale and could not be refreshed:
 /// authorization fails closed (AUTHORIZATION_STATE_SPEC 3.2) instead of
 /// authorizing with scopes that may no longer be current.
+///
+/// A refresh lost to a *concurrent* request of the same session is not a
+/// failure: the winner persisted the authoritative snapshot and stamped the
+/// epoch this attempt expected, so the loser adopts that snapshot instead of
+/// failing closed (see [`adopt_concurrent_session_refresh`]).
 fn session_authorization_epoch_is_current(
     principal_kind: &IamPrincipalKind,
     session_epoch: Option<i64>,
@@ -433,13 +438,78 @@ async fn refresh_session_authorization_if_stale(
     .bind(session_epoch)
     .execute(pg)
     .await;
-    if persisted.is_err()
-        || persisted
-            .as_ref()
-            .is_ok_and(|result| result.rows_affected() != 1)
-    {
+    let Ok(persisted) = persisted else {
+        return false;
+    };
+    if persisted.rows_affected() != 1 {
+        // The compare-and-set lost to a concurrent request of the same session.
+        // A freshly created session carries no epoch yet, and every client fires
+        // its first authenticated batch in parallel, so several requests observe
+        // the same missing epoch: the winner refreshes and stamps it, the losers
+        // see zero affected rows even though the session is now current. Treating
+        // that as a stale, unrefreshable snapshot rejected the loser with 401
+        // "invalid or expired IAM session" while the identical token pair was
+        // accepted milliseconds later, and the client abandoned a valid session.
+        return adopt_concurrent_session_refresh(pg, context).await;
+    }
+    context.data_scope = data_scope.clone();
+    context.permission_scope = permission_scope.clone();
+    insert_session_scopes(
+        &context.tenant_id,
+        &context.session_id,
+        SessionScopes {
+            data_scope,
+            permission_scope,
+        },
+    );
+    true
+}
+
+/// A persisted snapshot may be adopted when it carries the live platform epoch.
+///
+/// Split out so the security-relevant decision is unit-testable: a snapshot is
+/// authoritative only when its version equals the *current* epoch. A snapshot
+/// that is still older (or carries no epoch) keeps the operation failing closed.
+fn session_snapshot_is_adoptable(session_epoch: Option<i64>, current_epoch: i64) -> bool {
+    session_epoch == Some(current_epoch)
+}
+
+/// Adopts the snapshot a concurrent request persisted for the same session.
+///
+/// The optimistic refresh is intentionally a compare-and-set. When two parallel
+/// requests of one session observe the same stale (or missing) epoch, the loser's
+/// `UPDATE ... WHERE authz_epoch IS NOT DISTINCT FROM $5` affects zero rows even
+/// though the session just became current. The loser re-reads the authoritative
+/// snapshot and adopts it only when it is at the live platform epoch; a revoked
+/// session, a still-stale snapshot, or any read failure keeps failing closed
+/// (AUTHORIZATION_STATE_SPEC 3.2).
+async fn adopt_concurrent_session_refresh(pg: &PgPool, context: &mut IamAppContext) -> bool {
+    let row = sqlx::query(
+        "SELECT s.authz_epoch AS session_authz_epoch, \
+                COALESCE((SELECT e.epoch FROM iam_authz_epoch e WHERE e.id = 1), 0) AS current_authz_epoch, \
+                s.data_scope_json, s.permission_scope_json \
+           FROM iam_session s \
+          WHERE s.id = $1 AND s.revoked_at IS NULL \
+            AND s.expires_at::timestamptz > $2::timestamptz \
+          LIMIT 1",
+    )
+    .bind(&context.session_id)
+    .bind(current_timestamp_utc())
+    .fetch_optional(pg)
+    .await;
+    let Ok(Some(row)) = row else {
+        return false;
+    };
+    let session_epoch = row
+        .try_get::<Option<i64>, _>("session_authz_epoch")
+        .ok()
+        .flatten();
+    let current_epoch = row.try_get::<i64, _>("current_authz_epoch").unwrap_or(0);
+    if !session_snapshot_is_adoptable(session_epoch, current_epoch) {
         return false;
     }
+    let data_scope = json_string_vec_from_row(&row, 2);
+    let permission_scope = json_string_vec_from_row(&row, 3);
     context.data_scope = data_scope.clone();
     context.permission_scope = permission_scope.clone();
     insert_session_scopes(
@@ -1436,6 +1506,33 @@ mod tests {
         assert!(function.contains("authz_epoch IS NOT DISTINCT FROM $5"));
         assert!(function.contains(".bind(session_epoch)"));
         assert!(function.contains("rows_affected() != 1"));
+        assert!(function.contains("adopt_concurrent_session_refresh(pg, context)"));
+    }
+
+    /// Regression anchor for the production login bounce: the client fires its
+    /// first authenticated batch in parallel, and a freshly created session has
+    /// no `authz_epoch` yet. The compare-and-set refresh then has exactly one
+    /// winner; the losers must adopt the winner's snapshot (when it carries the
+    /// live epoch) instead of reporting an invalid session and forcing the user
+    /// back to the login page.
+    #[test]
+    fn concurrent_authorization_refresh_is_adopted_only_at_the_current_epoch() {
+        assert!(session_snapshot_is_adoptable(Some(7), 7));
+        assert!(!session_snapshot_is_adoptable(Some(6), 7));
+        assert!(!session_snapshot_is_adoptable(None, 7));
+
+        let source = include_str!("iam_session.rs");
+        let function = source
+            .split_once("async fn adopt_concurrent_session_refresh")
+            .expect("concurrent refresh adoption")
+            .1
+            .split_once("async fn find_iam_context_from_auth_token")
+            .expect("next resolver")
+            .0;
+        assert!(function.contains("session_authz_epoch"));
+        assert!(function.contains("current_authz_epoch"));
+        assert!(function.contains("s.revoked_at IS NULL"));
+        assert!(function.contains("session_snapshot_is_adoptable(session_epoch, current_epoch)"));
     }
 
     #[test]
