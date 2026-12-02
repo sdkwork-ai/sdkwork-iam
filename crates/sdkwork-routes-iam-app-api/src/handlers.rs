@@ -1022,25 +1022,21 @@ async fn create_session_login_context_selection(
         Err(response) => return response,
     };
 
-    let organization_id = match resolve_login_context_selection(
-        pg,
-        &continuation,
-        login_scope.as_deref(),
-        &body,
-    )
-    .await
-    {
-        Ok(organization_id) => organization_id,
-        Err(response) => {
-            return release_rejected_login_continuation(
-                pg,
-                &continuation_token,
-                continuation,
-                response,
-            )
-            .await;
-        }
-    };
+    let organization_id =
+        match resolve_login_context_selection(pg, &continuation, login_scope.as_deref(), &body)
+            .await
+        {
+            Ok(organization_id) => organization_id,
+            Err(response) => {
+                return release_rejected_login_continuation(
+                    pg,
+                    &continuation_token,
+                    continuation,
+                    response,
+                )
+                .await;
+            }
+        };
 
     issue_login_continuation_session(&state, pg, continuation, organization_id).await
 }

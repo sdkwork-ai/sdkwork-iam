@@ -1605,7 +1605,11 @@ async fn local_app_router_rejected_context_selection_keeps_continuation() {
     .await;
     assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
     let rejected_body = read_json(rejected).await;
-    assert_problem_detail_code(&rejected_body, StatusCode::BAD_REQUEST, "iam_organization_required");
+    assert_problem_detail_code(
+        &rejected_body,
+        StatusCode::BAD_REQUEST,
+        "iam_organization_required",
+    );
     assert_eq!(
         rejected_body["detail"],
         "organization id is required for organization login"
@@ -1662,8 +1666,7 @@ async fn local_app_router_tenant_member_reads_organization_directory() {
         Method::POST,
         "/app/v3/api/auth/sessions/login_context_selection",
         Body::from(
-            json!({ "continuationToken": continuation_token, "loginScope": "TENANT" })
-                .to_string(),
+            json!({ "continuationToken": continuation_token, "loginScope": "TENANT" }).to_string(),
         ),
     )
     .await;
