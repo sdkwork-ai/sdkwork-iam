@@ -1120,14 +1120,16 @@ async fn release_rejected_login_continuation(
     continuation: LocalLoginContinuation,
     response: Response,
 ) -> Response {
-    let tenant_id = continuation.tenant_id.clone();
-    if let Err(error) = crate::ephemeral::release_login_continuation(
-        pg,
-        &tenant_id,
-        continuation_token,
-        &continuation,
-    )
-    .await
+    // The continuation artifact is stored under the ephemeral scope
+    // (`LOCAL_EPHEMERAL_SCOPE`), not under the user's tenant: `take_login_continuation`
+    // reads and deletes it by that key. Releasing it under
+    // `continuation.tenant_id` would write the row back under a DIFFERENT key,
+    // so the browser's token would stay gone even though every caller believed
+    // it had been handed back. Both sides must use the same scope key.
+    let scope = LOCAL_EPHEMERAL_SCOPE;
+    if let Err(error) =
+        crate::ephemeral::release_login_continuation(pg, scope, continuation_token, &continuation)
+            .await
     {
         tracing::warn!(%error, "failed to release rejected login continuation");
     }
@@ -1163,48 +1165,86 @@ async fn take_login_continuation_for_context_selection(
             "invalid or expired login continuation",
         ));
     };
+    // `take_login_continuation` removed the token as it read it. Every rejection
+    // below happens AFTER that take, so the token must be handed back: the
+    // continuation is the browser's only proof that the password step already
+    // succeeded, and a rejected choice ("租户管理" against a mismatched scope, a
+    // stale organization id, a tenant mismatch) would otherwise force the user
+    // to sign in again from scratch.
     if continuation.expire_time < current_millis() {
-        return Err(appbase_error(
-            StatusCode::UNAUTHORIZED,
-            "iam_login_continuation_expired",
-            "invalid or expired login continuation",
-        ));
+        return Err(release_rejected_login_continuation(
+            pg,
+            continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::UNAUTHORIZED,
+                "iam_login_continuation_expired",
+                "invalid or expired login continuation",
+            ),
+        )
+        .await);
     }
     if continuation.continuation_kind != "login_context"
         && continuation.continuation_kind != "organization"
     {
-        return Err(appbase_error(
-            StatusCode::BAD_REQUEST,
-            "iam_login_continuation_invalid",
-            "invalid login continuation for login context selection",
-        ));
+        return Err(release_rejected_login_continuation(
+            pg,
+            continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_login_continuation_invalid",
+                "invalid login continuation for login context selection",
+            ),
+        )
+        .await);
     }
     if continuation.tenant_id != continuation.user.tenant_id {
-        return Err(appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_login_context_forbidden",
-            "login continuation tenant does not match verified user",
-        ));
+        return Err(release_rejected_login_continuation(
+            pg,
+            continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_login_context_forbidden",
+                "login continuation tenant does not match verified user",
+            ),
+        )
+        .await);
     }
     if login_scope == Some("ORGANIZATION") {
         let organization_id = optional_string(body.get("organizationId"))
             .or_else(|| optional_string(body.get("organization_id")));
         if organization_id.is_none() {
-            return Err(appbase_error(
-                StatusCode::BAD_REQUEST,
-                "iam_organization_required",
-                "organization id is required for organization login",
-            ));
+            return Err(release_rejected_login_continuation(
+                pg,
+                continuation_token,
+                continuation,
+                appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_organization_required",
+                    "organization id is required for organization login",
+                ),
+            )
+            .await);
         }
         if organization_id
             .as_deref()
             .is_some_and(is_platform_organization_id)
         {
-            return Err(appbase_error(
-                StatusCode::BAD_REQUEST,
-                "iam_organization_invalid",
-                "organization id 0 is reserved for platform login; use login context selection with TENANT scope",
-            ));
+            return Err(
+                release_rejected_login_continuation(
+                    pg,
+                    continuation_token,
+                    continuation,
+                    appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_organization_invalid",
+                        "organization id 0 is reserved for platform login; use login context selection with TENANT scope",
+                    ),
+                )
+                .await,
+            );
         }
     }
     Ok(continuation)
