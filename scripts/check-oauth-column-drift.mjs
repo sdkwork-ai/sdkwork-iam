@@ -36,17 +36,37 @@ for (const match of baseline.matchAll(tableRe)) {
 }
 
 // ---- 2. Collect migration-added columns ----
+/**
+ * Record every column one DDL text adds.
+ *
+ * A migration may add several columns in one statement
+ * (`ALTER TABLE t ADD COLUMN a ..., ADD COLUMN b ...`), so the columns are read
+ * from the whole statement instead of only the text right after `ALTER TABLE`.
+ * @param {string} ddl the DDL text to scan.
+ */
+function collectAddedColumns(ddl) {
+  // `-- ...` comments may contain a semicolon ("review refused; the row is
+  // kept"), which would cut the statement before its remaining columns.
+  const withoutComments = ddl.replace(/--[^\n]*/g, '');
+  for (const statement of withoutComments.matchAll(/ALTER TABLE (\w+)([\s\S]*?);/g)) {
+    const [, tableName, body] = statement;
+    for (const column of body.matchAll(/ADD COLUMN IF NOT EXISTS (\w+)/g)) {
+      if (!tableColumns.has(tableName)) tableColumns.set(tableName, new Set());
+      tableColumns.get(tableName).add(column[1]);
+    }
+  }
+}
+
 const migrationsDir = path.join(repoRoot, 'database', 'migrations', 'postgres');
 for (const file of readdirSync(migrationsDir)) {
   if (!file.endsWith('.up.sql')) continue;
-  const sql = readFileSync(path.join(migrationsDir, file), 'utf8');
-  const alterRe = /ALTER TABLE (\w+)\s+ADD COLUMN IF NOT EXISTS (\w+)/g;
-  for (const m of sql.matchAll(alterRe)) {
-    const [, tableName, column] = m;
-    if (!tableColumns.has(tableName)) tableColumns.set(tableName, new Set());
-    tableColumns.get(tableName).add(column);
-  }
+  collectAddedColumns(readFileSync(path.join(migrationsDir, file), 'utf8'));
 }
+
+// The baseline itself carries post-CREATE-TABLE ALTER sections (the user
+// soft-delete marker is one), so its ADD COLUMN statements belong to the
+// declared schema exactly like a migration's.
+collectAddedColumns(baseline);
 
 // ---- 3. Extract columns written by backend code ----
 const sourceDirs = [
@@ -90,6 +110,78 @@ for (const rel of sourceFiles) {
   }
   // ALTER TABLE / dynamic format!("UPDATE {table} SET ...") — handled by
   // backend_sql.rs patch_tenant_row_tx assignments below via column lists.
+}
+
+// ---- 3b. Columns referenced through a table alias ----
+// A predicate can name a column the DDL never declares just as an INSERT can.
+// The OAuth authorizing-session read filtered `iam_organization.is_deleted`
+// and `iam_organization_membership.is_deleted`, neither of which existed, so
+// every desktop authorization completion failed at parse time in production
+// while every write-only check stayed green. Resolve `alias.column` against the
+// aliases bound in its own SQL literal.
+const SQL_ALIAS_STOPWORDS = new Set([
+  'where',
+  'on',
+  'set',
+  'using',
+  'select',
+  'and',
+  'or',
+  'when',
+  'then',
+  'group',
+  'order',
+  'having',
+  'limit',
+  'offset',
+  'returning',
+  'for',
+  'union',
+  'values',
+  'cross',
+  'inner',
+  'left',
+  'right',
+  'full',
+  'outer',
+  'join',
+  'from',
+  'as',
+]);
+const referralByTable = new Map(); // table -> Set(column referenced through an alias)
+
+/**
+ * Record one alias-qualified column reference for the drift report.
+ * @param {string} table the table the alias is bound to.
+ * @param {string} column the column named after the alias' dot.
+ */
+function addReferenced(table, column) {
+  if (!referralByTable.has(table)) referralByTable.set(table, new Set());
+  referralByTable.get(table).add(column);
+}
+
+for (const rel of sourceFiles) {
+  const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+  // Rust string literals; a statement split by `format!` simply resolves fewer
+  // aliases, so an unresolved reference is skipped instead of guessed.
+  for (const literal of content.matchAll(/"(?:[^"\\]|\\[\s\S])*"/g)) {
+    const sql = literal[0];
+    if (!/\b(?:from|join)\b/i.test(sql)) continue;
+    const aliases = new Map();
+    for (const binding of sql.matchAll(
+      /\b(?:from|join)\s+([a-z_][a-z0-9_]*)(?:\s+(?:as\s+)?([a-z_][a-z0-9_]*))?/gi,
+    )) {
+      const table = binding[1].toLowerCase();
+      const alias = binding[2]?.toLowerCase();
+      if (!alias || SQL_ALIAS_STOPWORDS.has(alias)) continue;
+      aliases.set(alias, table);
+    }
+    if (aliases.size === 0) continue;
+    for (const reference of sql.matchAll(/\b([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b/g)) {
+      const table = aliases.get(reference[1]);
+      if (table !== undefined) addReferenced(table, reference[2]);
+    }
+  }
 }
 
 // ---- 4. Patch assignment columns ----
@@ -167,6 +259,15 @@ for (const [table, fields] of tableFieldMap) {
 
 // ---- 5. Report drift ----
 const drift = [];
+for (const [table, referenced] of [...referralByTable.entries()].sort()) {
+  const declared = tableColumns.get(table);
+  // A table owned by another module is out of this baseline's reach.
+  if (declared === undefined) continue;
+  const missing = [...referenced].filter((c) => !declared.has(c)).sort();
+  if (missing.length > 0) {
+    drift.push({ table, columns: missing, missing: 'MISSING COLUMNS (alias-qualified reference)' });
+  }
+}
 for (const [table, written] of [...writtenByTable.entries()].sort()) {
   if (!tableColumns.has(table)) {
     drift.push({ table, columns: [...written], missing: 'TABLE NOT IN DDL' });
@@ -195,5 +296,5 @@ if (drift.length === 0) {
   }
 }
 console.log(
-  `\nchecked ${tableColumns.size} tables, ${writtenByTable.size} tables written by backend code`,
+  `\nchecked ${tableColumns.size} tables, ${writtenByTable.size} tables written by backend code, ${referralByTable.size} tables referenced through an alias`,
 );

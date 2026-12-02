@@ -60,6 +60,37 @@ describe("desktop deep-link redirect helpers", () => {
     ).toBe("birdcoder://auth/callback?error=server_error&error_description=Try+again&state=state-token");
   });
 
+  it("forwards the server trace id and problem code to the desktop app", () => {
+    const redirect = buildSdkworkDesktopAuthErrorRedirect({
+      clientId: "birdcoder",
+      error: "server_error",
+      errorCode: "iam_oauth_authorization_completion_failed",
+      errorDescription: "The authorization state has expired.",
+      redirectUri: "birdcoder://auth/callback",
+      state: "state-token",
+      traceId: "4f2a9c7de8b1",
+    });
+    expect(redirect).toBeDefined();
+    const query = new URL(redirect as string).searchParams;
+    expect(query.get("trace_id")).toBe("4f2a9c7de8b1");
+    expect(query.get("error_code")).toBe("iam_oauth_authorization_completion_failed");
+    expect(query.get("error")).toBe("server_error");
+    expect(query.get("error_description")).toBe("The authorization state has expired.");
+    expect(query.get("state")).toBe("state-token");
+  });
+
+  it("leaves the correlation parameters out when the caller has none", () => {
+    const redirect = buildSdkworkDesktopAuthErrorRedirect({
+      clientId: "birdcoder",
+      error: "server_error",
+      errorDescription: "Try again",
+      redirectUri: "birdcoder://auth/callback",
+      state: "state-token",
+    });
+    expect(redirect).not.toContain("trace_id");
+    expect(redirect).not.toContain("error_code");
+  });
+
   it("refuses an error callback that is not the client's derived deep link", () => {
     expect(
       buildSdkworkDesktopAuthErrorRedirect({
@@ -91,6 +122,26 @@ describe("desktop deep-link redirect helpers", () => {
         error: "server_error",
         redirectUri: "birdcoder://auth/callback",
         state: "",
+      }),
+    ).toBeUndefined();
+    expect(
+      buildSdkworkDesktopAuthErrorRedirect({
+        clientId: "birdcoder",
+        error: "server_error",
+        errorCode: "iam_oauth_authorization_completion_failed",
+        redirectUri: "evil://auth/callback",
+        state: "state-token",
+        traceId: "4f2a9c7de8b1",
+      }),
+    ).toBeUndefined();
+    expect(
+      buildSdkworkDesktopAuthErrorRedirect({
+        clientId: "Birdcoder",
+        error: "server_error",
+        errorCode: "iam_oauth_authorization_completion_failed",
+        redirectUri: "birdcoder://auth/callback",
+        state: "state-token",
+        traceId: "4f2a9c7de8b1",
       }),
     ).toBeUndefined();
   });

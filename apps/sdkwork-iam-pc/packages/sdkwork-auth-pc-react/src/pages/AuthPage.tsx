@@ -147,6 +147,55 @@ const SESSION_CHECK_BUDGET_MS = 8_000;
 
 const SDKWORK_AUTH_CHANGE_PASSWORD_PATH = "/user/sections/security";
 
+/**
+ * Longest failure reason handed back to the desktop app. The value travels in
+ * a deep-link query string, so a server message cannot be allowed to grow the
+ * URL without bound.
+ */
+const SDKWORK_DESKTOP_AUTH_ERROR_DESCRIPTION_MAX_CHARS = 300;
+const SDKWORK_DESKTOP_AUTH_ERROR_DESCRIPTION_FALLBACK =
+  "The desktop authorization could not be completed. Start the login again.";
+
+/**
+ * Reads one field of the `ProblemDetail` the IAM client attaches to a failed
+ * request as `.problem`. The caught value is `unknown`, so nothing below the
+ * field name is trusted until it proves to be a string (or, for `code`, a
+ * finite number).
+ */
+function readSdkworkAuthProblemField(
+  error: unknown,
+  field: "code" | "detail" | "title" | "traceId",
+): string {
+  if (!error || typeof error !== "object") {
+    return "";
+  }
+  const problem = (error as { problem?: unknown }).problem;
+  if (!problem || typeof problem !== "object") {
+    return "";
+  }
+  const value = (problem as Record<string, unknown>)[field];
+  if (typeof value === "string") {
+    return value;
+  }
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+}
+
+/**
+ * Collapses a server-provided reason into one physical line for the deep-link
+ * query string, and bounds its length so the desktop app always gets a
+ * readable, parseable value.
+ */
+function toSdkworkDesktopAuthErrorDescription(value: string, fallback: string): string {
+  const singleLine = value.replace(/\s+/gu, " ").trim();
+  if (!singleLine) {
+    return fallback;
+  }
+  if (singleLine.length <= SDKWORK_DESKTOP_AUTH_ERROR_DESCRIPTION_MAX_CHARS) {
+    return singleLine;
+  }
+  return `${singleLine.slice(0, SDKWORK_DESKTOP_AUTH_ERROR_DESCRIPTION_MAX_CHARS - 1).trimEnd()}…`;
+}
+
 interface SdkworkAuthAsideHighlight {
   description: string;
   icon: ReactElement;
@@ -946,13 +995,22 @@ function SdkworkAuthPageContent({
         // waiting until its flow deadline. Only the SDKWork callback shape
         // derived from the client id is accepted, so the query string cannot
         // turn this into an open redirect.
+        // The server reason, problem code, and trace id ride along so the
+        // desktop error panel can show the real cause and quote the
+        // correlation id; they stay wire values, never localized copy.
+        const problemDetail = readSdkworkAuthProblemField(error, "detail");
+        const problemTitle = readSdkworkAuthProblemField(error, "title");
         const errorRedirect = buildSdkworkDesktopAuthErrorRedirect({
           clientId: searchParams.get("client_id"),
           error: "server_error",
-          errorDescription:
-            "The desktop authorization could not be completed. Start the login again.",
+          errorCode: readSdkworkAuthProblemField(error, "code"),
+          errorDescription: toSdkworkDesktopAuthErrorDescription(
+            problemDetail.trim() ? problemDetail : problemTitle,
+            SDKWORK_DESKTOP_AUTH_ERROR_DESCRIPTION_FALLBACK,
+          ),
           redirectUri: searchParams.get("redirect_uri"),
           state: searchParams.get("state"),
+          traceId: readSdkworkAuthProblemField(error, "traceId"),
         });
         if (errorRedirect) {
           window.location.assign(errorRedirect);

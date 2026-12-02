@@ -29,6 +29,14 @@ export function createDatabaseContractCheckPlan({ cwd = appRoot } = {}) {
       command: process.execPath,
       args: [path.join(cwd, 'tests/contract/sql-scope.contract.test.mjs')],
     },
+    {
+      // Columns the OAuth handlers write or reference through a table alias
+      // must exist in the baseline plus the applied migrations; a phantom
+      // predicate fails at PostgreSQL parse time in production rather than in
+      // any unit test.
+      command: process.execPath,
+      args: [path.join(cwd, 'scripts/check-oauth-column-drift.mjs')],
+    },
   ];
 }
 

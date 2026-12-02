@@ -402,7 +402,7 @@ async fn load_bootstrap_owner_account(pg: &PgPool) -> Result<String, String> {
            ON m.tenant_id = u.tenant_id AND m.user_id = u.id AND m.status = 'active' \
          JOIN iam_tenant t ON t.id = u.tenant_id AND t.status = 'active' \
          WHERE u.status = 'active' AND u.is_deleted = 0 AND m.membership_kind = 'owner' \
-         ORDER BY m.sort_order ASC, u.created_at ASC \
+         ORDER BY m.is_primary DESC, u.created_at ASC, u.id ASC \
          LIMIT 1",
     )
     .fetch_optional(pg)

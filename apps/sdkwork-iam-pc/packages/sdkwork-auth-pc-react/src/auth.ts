@@ -860,7 +860,12 @@ const SDKWORK_DESKTOP_CLIENT_ID_PATTERN = /^[a-z][a-z0-9-]*$/u;
  * shape the SDKWork desktop SDK derives from the client id
  * (`<clientId>://auth/callback`); an arbitrary `redirect_uri` can never become
  * an open redirect.
- * @param input - client id, redirect uri, state, and the OAuth error to report.
+ *
+ * `traceId` and `errorCode` are carried verbatim as `trace_id` and `error_code`
+ * so the desktop app's error-detail panel can quote the server correlation id
+ * and problem code when support or logs are consulted.
+ * @param input - client id, redirect uri, state, the OAuth error to report,
+ * and the optional server correlation fields.
  * @returns the deep-link URL, or undefined when the request cannot be trusted.
  */
 export function buildSdkworkDesktopAuthErrorRedirect(input: {
@@ -869,10 +874,14 @@ export function buildSdkworkDesktopAuthErrorRedirect(input: {
   state?: string | null;
   error: string;
   errorDescription?: string;
+  errorCode?: string;
+  traceId?: string;
 }): string | undefined {
   const clientId = input.clientId?.trim() ?? "";
   const redirectUri = input.redirectUri?.trim() ?? "";
   const state = input.state?.trim() ?? "";
+  const errorCode = input.errorCode?.trim() ?? "";
+  const traceId = input.traceId?.trim() ?? "";
   if (!SDKWORK_DESKTOP_CLIENT_ID_PATTERN.test(clientId) || state === "") {
     return undefined;
   }
@@ -888,6 +897,12 @@ export function buildSdkworkDesktopAuthErrorRedirect(input: {
     url.searchParams.set("error_description", input.errorDescription);
   }
   url.searchParams.set("state", state);
+  if (traceId) {
+    url.searchParams.set("trace_id", traceId);
+  }
+  if (errorCode) {
+    url.searchParams.set("error_code", errorCode);
+  }
   return url.toString();
 }
 
