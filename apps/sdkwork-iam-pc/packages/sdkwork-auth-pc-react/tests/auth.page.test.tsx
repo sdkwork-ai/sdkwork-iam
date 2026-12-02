@@ -287,6 +287,58 @@ describe("sdkwork-auth-pc-react page", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps the login-context choice inline and returns to the same credential form on cancel", async () => {
+    const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
+      runtimeConfig: {
+        loginMethods: ["password"],
+      },
+    });
+    const signIn = vi.mocked(controller.service.signIn);
+    const selectOrganization = vi.mocked(controller.service.selectOrganization);
+    signIn.mockRejectedValue(new SdkworkAuthOrganizationSelectionRequiredError({
+      challengeType: "LOGIN_CONTEXT_SELECTION",
+      continuationToken: "continue-inline-cancel-page-1",
+      options: [
+        { displayName: "Personal account", loginScope: "TENANT", organizationId: "0" },
+        { displayName: "Primary Workspace", loginScope: "ORGANIZATION", organizationId: "org-1" },
+      ],
+      organizations: [
+        {
+          displayName: "Primary Workspace",
+          organizationId: "org-1",
+          tenantId: "100001",
+        },
+      ],
+    }));
+
+    const accountInput = await screen.findByLabelText(/account/i);
+    fireEvent.change(accountInput, { target: { value: "operator@sdkwork.ai" } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    // The choice replaces the form in place: a named group, never a dialog,
+    // and the credential inputs are not rendered at the same time.
+    const inlinePanel = await screen.findByRole("group", {
+      name: /choose login context/i,
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(inlinePanel).getByRole("button", { name: /primary workspace/i })).toBeEnabled();
+    expect(screen.queryByLabelText(/^password$/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(inlinePanel).getByRole("button", { name: "Cancel" }));
+
+    // Cancel returns to the very form that triggered the choice without
+    // submitting anything.
+    const restoredAccountInput = await screen.findByLabelText(/account/i);
+    expect(screen.queryByRole("group", { name: /choose login context/i })).not.toBeInTheDocument();
+    expect(restoredAccountInput).toHaveValue("operator@sdkwork.ai");
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+    expect(restoredAccountInput).toHaveFocus();
+    expect(selectOrganization).not.toHaveBeenCalled();
+    expect(controller.getState().session).toBeNull();
+  });
   it("shows an organization-selection dialog for multi-organization password login and completes the continuation", async () => {
     const { controller } = renderAuthPage("/auth/login?redirect=%2Fworkspace", {
       runtimeConfig: {
@@ -341,7 +393,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
 
-    expect(await screen.findByRole("dialog", {
+    expect(await screen.findByRole("group", {
       name: /choose login context/i,
     })).toBeInTheDocument();
     expect(screen.getByRole("button", {
@@ -416,7 +468,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
 
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("group", {
       name: /choose login context/i,
     });
     const administration = within(dialog).getByRole("button", {
@@ -496,7 +548,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^登录$/ }));
 
-    const organizationDialog = await screen.findByRole("dialog");
+    const organizationDialog = await screen.findByRole("group", { name: /choose login context/i });
     const organizationTitle = within(organizationDialog)
       .getByRole("heading", { level: 2 })
       .textContent;
@@ -578,7 +630,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
 
-    expect(await screen.findByRole("dialog", {
+    expect(await screen.findByRole("group", {
       name: /choose organization/i,
     })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /personal account/i })).not.toBeInTheDocument();
@@ -653,7 +705,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
 
-    expect(await screen.findByRole("dialog", {
+    expect(await screen.findByRole("group", {
       name: /choose login context/i,
     })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {
@@ -833,7 +885,7 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
 
-    expect(await screen.findByRole("dialog", {
+    expect(await screen.findByRole("group", {
       name: /choose login context/i,
     })).toBeInTheDocument();
     expect(screen.getByTestId("auth-location")).toHaveTextContent("/auth/qr/qr-browser-org-1");

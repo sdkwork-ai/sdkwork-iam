@@ -117,7 +117,7 @@ import {
 import { SdkworkAuthSurfaceHeader } from "../components/auth-surface-header.tsx";
 import { SdkworkAuthPageShell } from "../components/auth-page-shell.tsx";
 import { SdkworkOAuthProviderGrid } from "../components/oauth-provider-grid.tsx";
-import { SdkworkOrganizationSelectionDialog } from "../components/organization-selection-dialog.tsx";
+import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import { SdkworkQrLoginPanel } from "../components/qr-login-panel.tsx";
 import {
   SdkworkAuthOrganizationSelectionRequiredError,
@@ -817,6 +817,9 @@ function SdkworkAuthPageContent({
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
+  // Bumped whenever the credential form replaces the login-context step, so the
+  // inline panel moves focus back into the form the operator was typing in.
+  const [loginContextSelectionFocusKey, setLoginContextSelectionFocusKey] = useState(0);
 
   const isQrEntryBlockingError = (error: unknown) => {
     const message = readSdkworkIdentityErrorMessage(error, "");
@@ -1002,6 +1005,23 @@ function SdkworkAuthPageContent({
     setOrganizationSelectionChallenge(challenge);
     setOrganizationSelectionErrorMessage("");
     setSelectedOrganizationId("");
+    setSelectingPersonalLogin(false);
+  };
+
+  /**
+   * Returns from the inline login-context step to the credential form.
+   *
+   * The selection replaces the form in place (never a modal), so cancelling
+   * restores the same login method, account and password the operator had
+   * entered and the inline panel never held the page hostage.
+   */
+  const cancelOrganizationSelection = () => {
+    if (selectedOrganizationId || selectingPersonalLogin) {
+      return;
+    }
+    setOrganizationSelectionChallenge(null);
+    setOrganizationSelectionErrorMessage("");
+    setLoginContextSelectionFocusKey((current) => current + 1);
   };
 
   const handleOrganizationSelectionChallenge = (error: unknown): boolean => {
@@ -1923,6 +1943,26 @@ function SdkworkAuthPageContent({
 
         {mode === "login" ? (
           <div className="space-y-6">
+            {organizationSelectionChallenge ? (
+              <SdkworkOrganizationSelectionPanel
+                challenge={organizationSelectionChallenge}
+                copy={organizationSelectionCopy}
+                errorMessage={organizationSelectionErrorMessage}
+                focusReturnKey={loginContextSelectionFocusKey}
+                onCancel={cancelOrganizationSelection}
+                onSelectOrganization={handleSelectOrganization}
+                onSelectPersonal={
+                  requiredLoginScope !== "ORGANIZATION"
+                    && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+                    ? handleSelectPersonalLogin
+                    : undefined
+                }
+                offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+                selectedOrganizationId={selectedOrganizationId}
+                selectingPersonal={selectingPersonalLogin}
+              />
+            ) : (
+              <>
             {visibleLoginMethods.length > 1 ? (
               <SdkworkAuthMethodTabs
                 items={visibleLoginMethods.map((item) => ({
@@ -2141,11 +2181,33 @@ function SdkworkAuthPageContent({
                 providers={oauthProviders}
               />
             ) : null}
+              </>
+            )}
           </div>
         ) : null}
 
         {mode === "register" ? (
           <>
+            {organizationSelectionChallenge ? (
+              <SdkworkOrganizationSelectionPanel
+                challenge={organizationSelectionChallenge}
+                copy={organizationSelectionCopy}
+                errorMessage={organizationSelectionErrorMessage}
+                focusReturnKey={loginContextSelectionFocusKey}
+                onCancel={cancelOrganizationSelection}
+                onSelectOrganization={handleSelectOrganization}
+                onSelectPersonal={
+                  requiredLoginScope !== "ORGANIZATION"
+                    && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+                    ? handleSelectPersonalLogin
+                    : undefined
+                }
+                offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+                selectedOrganizationId={selectedOrganizationId}
+                selectingPersonal={selectingPersonalLogin}
+              />
+            ) : (
+              <>
             <SdkworkRegisterFlow
               developmentVerificationCode={developmentVerificationCode}
               methods={registerMethods}
@@ -2189,6 +2251,8 @@ function SdkworkAuthPageContent({
                 navigateToLogin={() => navigate(buildAuthRoute(loginRoutePath), { replace: true })}
               />
             ) : null}
+              </>
+            )}
           </>
         ) : null}
 
@@ -2216,31 +2280,6 @@ function SdkworkAuthPageContent({
           </>
         ) : null}
       </SdkworkAuthPageShell>
-      {organizationSelectionChallenge ? (
-        <SdkworkOrganizationSelectionDialog
-          challenge={organizationSelectionChallenge}
-          copy={organizationSelectionCopy}
-          errorMessage={organizationSelectionErrorMessage}
-          overlayClassName={presentation === "modal" ? "z-[130]" : undefined}
-          onCancel={() => {
-            if (selectedOrganizationId || selectingPersonalLogin) {
-              return;
-            }
-            setOrganizationSelectionChallenge(null);
-            setOrganizationSelectionErrorMessage("");
-          }}
-          onSelectOrganization={handleSelectOrganization}
-          onSelectPersonal={
-            requiredLoginScope !== "ORGANIZATION"
-              && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
-              ? handleSelectPersonalLogin
-              : undefined
-          }
-          offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
-          selectedOrganizationId={selectedOrganizationId}
-          selectingPersonal={selectingPersonalLogin}
-        />
-      ) : null}
     </>
   );
 }

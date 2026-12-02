@@ -237,7 +237,7 @@ describe("sdkwork-auth-pc-react oauth callback page", () => {
       },
     );
 
-    const organizationDialog = await screen.findByRole("dialog", {
+    const organizationDialog = await screen.findByRole("group", {
       name: "Choose organization",
     });
     expect(screen.getByRole("button", { name: /primary workspace/i })).toBeEnabled();
@@ -290,7 +290,7 @@ describe("sdkwork-auth-pc-react oauth callback page", () => {
       },
     );
 
-    expect(await screen.findByRole("dialog", {
+    expect(await screen.findByRole("group", {
       name: "Choose login context",
     })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /personal account/i })).toBeEnabled();

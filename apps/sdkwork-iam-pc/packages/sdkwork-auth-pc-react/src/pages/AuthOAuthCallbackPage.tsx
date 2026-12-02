@@ -64,7 +64,7 @@ import {
   SdkworkAuthOrganizationSelectionRequiredError,
   type SdkworkAuthOrganizationSelectionChallenge,
 } from "../auth-service.ts";
-import { SdkworkOrganizationSelectionDialog } from "../components/organization-selection-dialog.tsx";
+import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import {
   SdkworkAuthPageRouterContextBoundary,
   type SdkworkAuthPageRouterContextMode,
@@ -382,7 +382,31 @@ function SdkworkAuthOAuthCallbackPageContent({
         </div>
 
         <div className="space-y-6 px-8 py-8">
-          {isProcessing ? (
+          {organizationSelectionChallenge ? (
+            <SdkworkOrganizationSelectionPanel
+              challenge={organizationSelectionChallenge}
+              copy={organizationSelectionCopy}
+              errorMessage={organizationSelectionErrorMessage}
+              onCancel={() => {
+                if (selectedOrganizationId || selectingPersonalLogin) {
+                  return;
+                }
+                setOrganizationSelectionChallenge(null);
+                setOrganizationSelectionErrorMessage("");
+                navigate(loginRoute, { replace: true });
+              }}
+              onSelectOrganization={handleSelectOrganization}
+              onSelectPersonal={
+                requiredLoginScope !== "ORGANIZATION"
+                  && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+                  ? handleSelectPersonalLogin
+                  : undefined
+              }
+              offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+              selectedOrganizationId={selectedOrganizationId}
+              selectingPersonal={selectingPersonalLogin}
+            />
+          ) : isProcessing ? (
             <>
               <p
                 aria-live="polite"
@@ -419,31 +443,6 @@ function SdkworkAuthOAuthCallbackPageContent({
         </div>
       </div>
       </div>
-      {organizationSelectionChallenge ? (
-        <SdkworkOrganizationSelectionDialog
-          challenge={organizationSelectionChallenge}
-          copy={organizationSelectionCopy}
-          errorMessage={organizationSelectionErrorMessage}
-          onCancel={() => {
-            if (selectedOrganizationId || selectingPersonalLogin) {
-              return;
-            }
-            setOrganizationSelectionChallenge(null);
-            setOrganizationSelectionErrorMessage("");
-            navigate(loginRoute, { replace: true });
-          }}
-          onSelectOrganization={handleSelectOrganization}
-          onSelectPersonal={
-            requiredLoginScope !== "ORGANIZATION"
-              && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
-              ? handleSelectPersonalLogin
-              : undefined
-          }
-          offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
-          selectedOrganizationId={selectedOrganizationId}
-          selectingPersonal={selectingPersonalLogin}
-        />
-      ) : null}
     </>
   );
 }

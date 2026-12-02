@@ -5,7 +5,10 @@ import {
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
   normalizeIamLoginContextSelectionChallenge,
-} from '../src/login-context-challenge.js';
+  // Authored source, not the stale gitignored `login-context-challenge.js`
+  // left next to it by an older `tsc` run: that artifact shadows the module and
+  // silently drops every helper added after it was generated.
+} from '../src/login-context-challenge.ts';
 
 describe('iam login context challenge helpers', () => {
   it('normalizes login context selection challenge and filters platform organization choices', () => {

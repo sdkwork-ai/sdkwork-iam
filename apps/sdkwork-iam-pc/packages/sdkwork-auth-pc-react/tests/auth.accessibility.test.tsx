@@ -1,8 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { SdkworkI18nProvider } from "@sdkwork/i18n-pc-react";
-import { SdkworkOrganizationSelectionDialog } from "../src/components/organization-selection-dialog.tsx";
+import { SdkworkOrganizationSelectionPanel } from "../src/components/organization-selection-panel.tsx";
 import { SdkworkQrLoginPanel } from "../src/components/qr-login-panel.tsx";
 import {
   SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME,
@@ -53,12 +52,12 @@ describe("auth keyboard focus", () => {
   });
 });
 
-describe("organization selection accessibility", () => {
-  it("names the dialog, focuses a choice without selecting it, and traps keyboard focus", () => {
+describe("login context selection accessibility", () => {
+  it("renders inline as a named group, focuses a choice without selecting it, and never becomes modal", () => {
     const onCancel = vi.fn();
     const onSelectOrganization = vi.fn();
     render(
-      <SdkworkOrganizationSelectionDialog
+      <SdkworkOrganizationSelectionPanel
         challenge={challenge}
         copy={copy}
         onCancel={onCancel}
@@ -66,58 +65,25 @@ describe("organization selection accessibility", () => {
       />,
     );
 
-    const dialog = screen.getByRole("dialog", { name: copy.title });
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveAccessibleDescription(copy.description);
+    const group = screen.getByRole("group", { name: copy.title });
+    expect(group).toHaveAccessibleDescription(copy.description);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.style.overflow).not.toBe("hidden");
     const firstChoice = screen.getByRole("button", { name: /primary workspace/i });
     const cancel = screen.getByRole("button", { name: copy.cancel });
     expect(firstChoice).toHaveFocus();
     expect(onSelectOrganization).not.toHaveBeenCalled();
-    expect(document.body.style.overflow).toBe("hidden");
 
-    fireEvent.keyDown(firstChoice, { key: "Tab", shiftKey: true });
-    expect(cancel).toHaveFocus();
-    fireEvent.keyDown(cancel, { key: "Tab" });
-    expect(firstChoice).toHaveFocus();
+    // Tab order follows the document instead of a trap: choices, then cancel.
     fireEvent.keyDown(firstChoice, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(1);
-  });
-
-  it("restores focus and body scrolling when dismissed", () => {
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button onClick={() => setOpen(true)} type="button">Open chooser</button>
-          {open ? (
-            <SdkworkOrganizationSelectionDialog
-              challenge={challenge}
-              copy={copy}
-              onCancel={() => setOpen(false)}
-              onSelectOrganization={vi.fn()}
-            />
-          ) : null}
-        </>
-      );
-    }
-
-    document.body.style.overflow = "auto";
-    render(<Harness />);
-    const trigger = screen.getByRole("button", { name: "Open chooser" });
-    trigger.focus();
-    fireEvent.click(trigger);
-    expect(document.body.style.overflow).toBe("hidden");
-
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-    expect(document.body.style.overflow).toBe("auto");
+    expect(cancel).toBeInTheDocument();
   });
 
   it("does not cancel with Escape while a selection is in progress", () => {
     const onCancel = vi.fn();
     render(
-      <SdkworkOrganizationSelectionDialog
+      <SdkworkOrganizationSelectionPanel
         challenge={challenge}
         copy={copy}
         onCancel={onCancel}
@@ -126,9 +92,9 @@ describe("organization selection accessibility", () => {
       />,
     );
 
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("group", { name: copy.title }), { key: "Escape" });
     expect(onCancel).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("group", { name: copy.title })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("status")).toHaveTextContent(copy.selecting);
   });
 });
