@@ -238,8 +238,72 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     expect(Object.prototype.hasOwnProperty.call(controller.getState(), "members")).toBe(false);
   });
 
-  it("builds organization trees without a controller", () => {
-    expect(
+  // Regression: the department member table must read a department-filtered
+  // roster. `departmentAssignments.list` ignores `departmentId` on the backend
+  // and carries ids only, so every department rendered the same rows.
+  it("reads the department member roster with the department as a server filter", async () => {
+    const rosterList = vi.fn().mockResolvedValue({
+      items: [{
+        departments: [
+          { assignmentId: "da-1", code: "PLATFORM", departmentId: "dept-platform", isPrimary: true, name: "平台" },
+        ],
+        displayName: "Alice",
+        email: "alice@example.com",
+        joinedAt: "2026-01-01T00:00:00Z",
+        membershipId: "membership-1",
+        membershipKind: "employee",
+        organizationId: "org-child",
+        positions: [
+          { code: "LEAD", departmentId: "dept-platform", isPrimary: true, name: "负责人", positionId: "position-1" },
+        ],
+        status: "active",
+        userId: "user-1",
+        username: "alice",
+      }],
+      pageInfo: { hasMore: false, mode: "offset", page: 1, pageSize: 20, totalItems: "1" },
+    });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { list: vi.fn(), roster: { list: rosterList } },
+          organizations: { list: vi.fn() },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+        },
+      } as never,
+    });
+
+    const members = await controller.listDepartmentMembers("org-child", "dept-platform", { page: 1, page_size: 20 });
+
+    expect(rosterList).toHaveBeenCalledWith({
+      departmentId: "dept-platform",
+      organizationId: "org-child",
+      page: 1,
+      page_size: 20,
+    });
+    expect(members).toEqual([{
+      departments: [{ assignmentId: "da-1", code: "PLATFORM", departmentId: "dept-platform", isPrimary: true, name: "平台" }],
+      displayName: "Alice",
+      email: "alice@example.com",
+      employeeNo: undefined,
+      isPrimary: undefined,
+      joinedAt: "2026-01-01T00:00:00Z",
+      membershipId: "membership-1",
+      membershipKind: "employee",
+      organizationId: "org-child",
+      positionName: "负责人",
+      positions: [{ code: "LEAD", departmentId: "dept-platform", isPrimary: true, name: "负责人", positionId: "position-1" }],
+      status: "active",
+      userId: "user-1",
+      username: "alice",
+    }]);
+    expect(controller.getState().departmentMembers).toHaveLength(1);
+    expect(controller.getState().departmentMemberListPageInfo).toMatchObject({ totalItems: "1" });
+  });
+
+  it("builds organization trees without a controller", () => {    expect(
       buildSdkworkIamOrganizationTree([
         {
           id: "root",
@@ -333,7 +397,7 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     await expect(controller.updateMembership("m-1", { status: "inactive" })).resolves.toMatchObject({
       status: "inactive",
     });
-    await expect(controller.createDepartmentAssignment({ departmentId: "dept-1", organizationMembershipId: "m-1" })).resolves.toMatchObject({
+    await expect(controller.createDepartmentAssignment({ departmentId: "dept-1", organizationMembershipId: "m-1", userId: "1" })).resolves.toMatchObject({
       assignmentId: "da-1",
       isPrimary: false,
     });
@@ -347,7 +411,7 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     expect(service.iam.organizations.create).toHaveBeenCalledWith({ name: "New Org" });
     expect(service.iam.departments.create).toHaveBeenCalledWith({ name: "Engineering", organizationId: "org-new" });
     expect(service.iam.organizationMemberships.update).toHaveBeenCalledWith("m-1", { status: "inactive" });
-    expect(service.iam.departmentAssignments.create).toHaveBeenCalledWith({ departmentId: "dept-1", organizationMembershipId: "m-1" });
+    expect(service.iam.departmentAssignments.create).toHaveBeenCalledWith({ departmentId: "dept-1", organizationMembershipId: "m-1", userId: "1" });
     expect(service.iam.departmentAssignments.update).toHaveBeenCalledWith("da-1", { isPrimary: true });
     expect(service.iam.organizations.delete).toHaveBeenCalledWith("org-new");
   });

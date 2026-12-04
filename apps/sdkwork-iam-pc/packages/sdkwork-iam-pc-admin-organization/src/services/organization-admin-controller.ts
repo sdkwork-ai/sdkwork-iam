@@ -1,4 +1,8 @@
-import { createSdkWorkPagedListSession } from "@sdkwork/iam-contracts";
+import {
+  createSdkWorkPagedListSession,
+  extractSdkWorkListItems,
+  SDKWORK_MAX_LIST_PAGE_SIZE,
+} from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
 import { isBlank, trim } from "@sdkwork/utils";
 
@@ -7,6 +11,9 @@ import type {
   SdkworkIamDepartment,
   SdkworkIamDepartmentAssignment,
   SdkworkIamDepartmentDraft,
+  SdkworkIamDepartmentMember,
+  SdkworkIamDepartmentMemberDepartment,
+  SdkworkIamDepartmentMemberPosition,
   SdkworkIamDepartmentNode,
   SdkworkIamOrganization,
   SdkworkIamOrganizationController,
@@ -32,6 +39,7 @@ export function createSdkworkIamOrganizationController(
   const resolved = resolveInput(input);
   let state: SdkworkIamOrganizationState = {
     departmentAssignments: [],
+    departmentMembers: [],
     departments: [],
     departmentTree: [],
     memberships: [],
@@ -73,6 +81,14 @@ export function createSdkworkIamOrganizationController(
   const departmentAssignmentsSession = createSdkWorkPagedListSession({
     fetchPage: (query) => resolved.service.iam.departmentAssignments.list(query),
     mapItem: toDepartmentAssignment,
+  });
+  // The department member table reads the roster, not the assignment list. The
+  // roster is the only directory read that both filters by department
+  // server-side and joins the person behind the membership; the assignment
+  // list carries ids only.
+  const departmentMembersSession = createSdkWorkPagedListSession({
+    fetchPage: (query) => resolved.service.iam.organizationMemberships.roster.list(query),
+    mapItem: toDepartmentMember,
   });
 
   const wrapList = async <T>(
@@ -266,7 +282,15 @@ export function createSdkworkIamOrganizationController(
       setState({ status: "loading" });
       try {
         const assignment = toDepartmentAssignment(
-          await resolved.service.iam.departmentAssignments.create(body as unknown as Record<string, unknown>),
+          // The backend validates the membership id *and* the user id it
+          // belongs to before it inserts the row ("organizationId, userId,
+          // departmentId, and organizationMembershipId are required"), so a
+          // membership-only body is rejected with 400 and the member never
+          // reaches the department. An omitted user id is resolved from the
+          // roster the caller read, which is keyed by the same membership.
+          await resolved.service.iam.departmentAssignments.create(
+            await withMembershipUser(resolved.service, body as unknown as Record<string, unknown>),
+          ),
         );
         if (!assignment) {
           throw new Error("SDKWork IAM department assignment response is missing assignmentId, departmentId, or userId");
@@ -357,6 +381,10 @@ export function createSdkworkIamOrganizationController(
     },
     getState: () => ({
       ...state,
+      departmentMemberListPageInfo: state.departmentMemberListPageInfo
+        ? { ...state.departmentMemberListPageInfo }
+        : undefined,
+      departmentMembers: [...state.departmentMembers],
       departmentAssignmentListPageInfo: state.departmentAssignmentListPageInfo
         ? { ...state.departmentAssignmentListPageInfo }
         : undefined,
@@ -385,6 +413,17 @@ export function createSdkworkIamOrganizationController(
         }),
       );
     },
+    listDepartmentMembers: async (organizationId, departmentId, params) => wrapList(
+      () => departmentMembersSession.list({
+        ...params,
+        departmentId: requireId(departmentId, "departmentId"),
+        organizationId: requireId(organizationId, "organizationId"),
+      }) as Promise<readonly SdkworkIamDepartmentMember[]>,
+      () => ({
+        departmentMemberListPageInfo: departmentMembersSession.getPageInfo(),
+        departmentMembers: departmentMembersSession.getItems() as SdkworkIamDepartmentMember[],
+      }),
+    ),
     loadMoreDepartmentAssignments: async (departmentId) => {
       const normalizedDepartmentId = requireId(departmentId, "departmentId");
       return wrapLoadMore(
@@ -1076,6 +1115,88 @@ function toDepartmentAssignment(value: unknown): SdkworkIamDepartmentAssignment 
   };
 }
 
+/**
+ * Narrows one roster row into the department member table's row model.
+ *
+ * The roster answers the membership plus the server-aggregated `departments`
+ * and `positions` arrays. The row carries the assignment id of the selected
+ * department so a row action ("set as primary department") targets the right
+ * assignment instead of the member's arbitrary first department.
+ */
+function toDepartmentMember(
+  value: unknown,
+): SdkworkIamDepartmentMember | undefined {
+  const record = toRecord(value);
+  const membershipId = optionalString(record.membershipId) || optionalString(record.membership_id) || optionalString(record.id);
+  const userId = optionalString(record.userId) || optionalString(record.user_id);
+  if (!membershipId || !userId) {
+    return undefined;
+  }
+
+  const departments = (Array.isArray(record.departments) ? record.departments : [])
+    .map(toDepartmentMemberDepartment)
+    .filter((entry): entry is SdkworkIamDepartmentMemberDepartment => entry !== undefined);
+
+  const positions = (Array.isArray(record.positions) ? record.positions : [])
+    .map(toDepartmentMemberPosition)
+    .filter((entry): entry is SdkworkIamDepartmentMemberPosition => entry !== undefined);
+
+  return {
+    departments,
+    displayName: optionalString(record.displayName) || optionalString(record.display_name) || optionalString(record.nickname),
+    email: optionalString(record.email),
+    employeeNo: optionalString(record.employeeNo) || optionalString(record.employee_no),
+    isPrimary: optionalBoolean(record.isPrimary) ?? optionalBoolean(record.is_primary),
+    joinedAt: optionalString(record.joinedAt) || optionalString(record.joined_at),
+    membershipId,
+    membershipKind: optionalString(record.membershipKind) || optionalString(record.membership_kind),
+    organizationId: optionalString(record.organizationId) || optionalString(record.organization_id),
+    positionName: positions.map((position) => position.name).filter(Boolean).join(" / ") || undefined,
+    positions,
+    status: optionalString(record.status),
+    userId,
+    username: optionalString(record.username),
+  };
+}
+
+/** One `departments[]` entry of a roster row (`assignmentId` + `departmentId`). */
+function toDepartmentMemberDepartment(
+  value: unknown,
+): SdkworkIamDepartmentMemberDepartment | undefined {
+  const record = toRecord(value);
+  const departmentId = optionalString(record.departmentId) || optionalString(record.department_id);
+  const assignmentId = optionalString(record.assignmentId) || optionalString(record.assignment_id);
+  if (!departmentId || !assignmentId) {
+    return undefined;
+  }
+  return {
+    assignmentId,
+    code: optionalString(record.code),
+    departmentId,
+    isPrimary: optionalBoolean(record.isPrimary) ?? optionalBoolean(record.is_primary),
+    name: optionalString(record.name),
+  };
+}
+
+/** One `positions[]` entry of a roster row. */
+function toDepartmentMemberPosition(
+  value: unknown,
+): SdkworkIamDepartmentMemberPosition | undefined {
+  const record = toRecord(value);
+  const positionId = optionalString(record.positionId) || optionalString(record.position_id);
+  const name = optionalString(record.name);
+  if (!positionId && !name) {
+    return undefined;
+  }
+  return {
+    code: optionalString(record.code),
+    departmentId: optionalString(record.departmentId) || optionalString(record.department_id),
+    isPrimary: optionalBoolean(record.isPrimary) ?? optionalBoolean(record.is_primary),
+    name,
+    positionId,
+  };
+}
+
 function toPosition(value: unknown): SdkworkIamPosition | undefined {
   const record = toRecord(value);
   const positionId = optionalString(record.positionId) || optionalString(record.position_id) || optionalString(record.id);
@@ -1138,6 +1259,52 @@ function toOrganizationMembership(value: unknown): SdkworkIamOrganizationMembers
 
 function toRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+/**
+ * Completes a `department_assignments.create` body with the person behind the
+ * membership.
+ *
+ * `POST /backend/v3/api/iam/department_assignments` rejects a body that does not
+ * name both `organizationMembershipId` and `userId` (and rejects the pair unless
+ * they belong to each other). The member picker selects memberships, so when the
+ * caller has no user id the controller resolves it from the organization roster
+ * rather than sending a body the server refuses.
+ */
+async function withMembershipUser(
+  service: SdkworkIamService,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const organizationMembershipId = requireId(body.organizationMembershipId, "organizationMembershipId");
+  const suppliedUserId = optionalString(body.userId);
+  if (suppliedUserId) {
+    return { ...body, organizationMembershipId, userId: suppliedUserId };
+  }
+
+  const organizationId = optionalString(body.organizationId);
+  const page = await service.iam.organizationMemberships.roster.list({
+    ...(organizationId ? { organizationId } : {}),
+    // Ask for the exact assignment set: the membership id is the row key and
+    // the roster is the only read that answers it with its user id.
+    page: 1,
+    pageSize: SDKWORK_MAX_LIST_PAGE_SIZE,
+  });
+  const membership = extractSdkWorkListItems(page)
+    .map(toDepartmentMember)
+    .find((member): member is SdkworkIamDepartmentMember =>
+      member !== undefined && member.membershipId === organizationMembershipId);
+  if (!membership) {
+    throw new Error(
+      `SDKWork IAM department assignment requires userId: organization membership ${organizationMembershipId} is not on the organization roster`,
+    );
+  }
+
+  return {
+    ...body,
+    ...(membership.organizationId && !organizationId ? { organizationId: membership.organizationId } : {}),
+    organizationMembershipId,
+    userId: membership.userId,
+  };
 }
 
 /**

@@ -949,6 +949,38 @@ function buildOperation(surface, route) {
     );
   }
 
+  if (route.operationId === 'departmentAssignments.list') {
+    // A department member table pages over one department. Without a declared
+    // server-side filter the client can only slice whatever whole-tenant page it
+    // happens to receive, which is how every department ended up showing the
+    // same members.
+    //
+    // API_SPEC section 10: `organization_id` is only declared on backend-api,
+    // where an organization is a managed resource identifier. app-api binds the
+    // organization from the access token and rejects a client-supplied selector,
+    // so it only gets the department filter, which the handler scopes to the
+    // authenticated organization.
+    operation.parameters.push(
+      ...(surface.sdkType === 'backend'
+        ? [
+            queryParameter('organization_id', {
+              type: 'string',
+              description: 'Exact organization id filter for the assignment list.',
+            }),
+          ]
+        : []),
+      queryParameter('department_id', {
+        type: 'string',
+        description: 'Only assignments in this department (see include_descendants).',
+      }),
+      queryParameter('include_descendants', {
+        type: 'boolean',
+        default: true,
+        description: 'Include assignments in descendant departments of department_id.',
+      }),
+    );
+  }
+
   if (route.operationId === 'providerAccounts.list') {
     operation.parameters.push(
       queryParameter('vendor_code', {

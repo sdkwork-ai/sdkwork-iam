@@ -145,6 +145,8 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
       createDescription: "在所选层级节点下创建部门。", createTitle: "创建部门", editDescription: "更新部门信息，不改变所属组织边界。",
       editTitle: "编辑部门", name: "名称", nameRequired: "请输入部门名称。",
       parent: "上级部门 ID", parentHint: "留空表示创建为一级部门。", status: "状态",
+      codeInvalid: "编码需为 2-64 位小写字母、数字、连字符或下划线，且以字母或数字开头。",
+      pathLabel: "部门位置", pathRoot: "组织根目录",
     },
     members: {
       actions: "操作", add: "添加部门成员", addDescriptionTemplate: "将{name}已有的组织成员分配到当前部门。", addTitle: "添加部门成员",

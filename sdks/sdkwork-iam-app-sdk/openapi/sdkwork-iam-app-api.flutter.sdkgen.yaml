@@ -1838,6 +1838,25 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only assignments in this department (see include_descendants)."
+            }
+          },
+          {
+            "name": "include_descendants",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "description": "Include assignments in descendant departments of department_id."
+            }
           }
         ],
         "responses": {

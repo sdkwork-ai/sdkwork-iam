@@ -4370,23 +4370,96 @@ async fn list_department_assignments(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    // Department scoping is a server-side filter, not a client convenience: a
+    // department member table that filters only in the browser would keep
+    // paging over the whole tenant's assignments and show another department's
+    // members as soon as the caller supplies a page or a search term.
+    let department_id = optional_query_value_any(&query, &["department_id", "departmentId"]);
+    let organization_id = optional_query_value_any(&query, &["organization_id", "organizationId"])
+        .or_else(|| organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0"));
+    let include_descendants = query
+        .get("include_descendants")
+        .map(|value| value != "false")
+        .unwrap_or(true);
+    let mut department_ids: Option<Vec<String>> = None;
+    if let Some(department_id) = department_id.as_deref() {
+        if include_descendants {
+            let rows: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(
+                "SELECT descendant_department_id FROM iam_department_closure \
+                 WHERE tenant_id = $1 AND ancestor_department_id = $2 \
+                   AND ($3::text IS NULL OR organization_id = $3)",
+            )
+            .bind(&tenant_id)
+            .bind(department_id)
+            .bind(organization_id.as_deref())
+            .fetch_all(pg)
+            .await;
+            match rows {
+                Ok(rows) if !rows.is_empty() => {
+                    let mut scoped = rows;
+                    // The closure may not contain the department itself for
+                    // legacy rows, so the selected department is always added.
+                    if !scoped.iter().any(|value| value == department_id) {
+                        scoped.push(department_id.to_owned());
+                    }
+                    department_ids = Some(scoped);
+                }
+                Ok(_) => department_ids = Some(vec![department_id.to_owned()]),
+                Err(error) => {
+                    return internal_handler_error("iam_department_assignments_list_failed", error)
+                }
+            }
+        } else {
+            department_ids = Some(vec![department_id.to_owned()]);
+        }
+    }
     match sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT id, tenant_id, organization_id, organization_membership_id, user_id, department_id, assignment_kind, is_primary, effective_from, status, \
+        "SELECT a.id, a.tenant_id, a.organization_id, a.organization_membership_id, a.user_id, a.department_id, a.assignment_kind, a.is_primary, a.effective_from, a.status, \
+                COALESCE(NULLIF(u.display_name, ''), u.username, a.user_id) AS display_name, \
+                u.username, pos.position_name, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
-         FROM iam_department_assignment \
-         WHERE tenant_id = $1 AND status = 'active' \
-           AND ($4::text IS NULL OR LOWER(user_id) LIKE $4 OR LOWER(organization_id) LIKE $4 \
-                OR LOWER(department_id) LIKE $4) \
-         ORDER BY id \
+         FROM iam_department_assignment a \
+         LEFT JOIN iam_user u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+         LEFT JOIN LATERAL ( \
+                SELECT p.name AS position_name \
+                  FROM iam_position_assignment pa \
+                  JOIN iam_position p ON p.tenant_id = pa.tenant_id AND p.id = pa.position_id \
+                 WHERE pa.tenant_id = a.tenant_id AND pa.department_assignment_id = a.id \
+                   AND pa.status = 'active' \
+                 ORDER BY pa.is_primary DESC, p.name \
+                 LIMIT 1) pos ON TRUE \
+         WHERE a.tenant_id = $1 AND a.status = 'active' \
+           AND ($5::text IS NULL OR a.organization_id = $5) \
+           AND ($6::text[] IS NULL OR a.department_id = ANY($6)) \
+           AND ($4::text IS NULL OR LOWER(a.user_id) LIKE $4 OR LOWER(a.organization_id) LIKE $4 \
+                OR LOWER(a.department_id) LIKE $4 \
+                OR LOWER(COALESCE(u.display_name, '')) LIKE $4 \
+                OR LOWER(COALESCE(u.username, '')) LIKE $4) \
+         ORDER BY a.id \
          LIMIT $2 OFFSET $3"
  )   ))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(organization_id.as_deref())
+    .bind(department_ids.as_deref())
     .fetch_all(pg)
     .await {
-        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| json!({"assignmentId": row.get::<String,_>(0), "departmentId": row.get::<String,_>(5), "id": row.get::<String,_>(0), "organizationId": row.get::<String,_>(2), "status": row.get::<String,_>(9), "tenantId": row.get::<String,_>(1), "userId": row.get::<String,_>(4)}))),
+        Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| json!({
+            "assignmentId": row.get::<String,_>(0),
+            "departmentId": row.get::<String,_>(5),
+            "displayName": row.get::<String,_>(10),
+            "id": row.get::<String,_>(0),
+            "isPrimary": row.get::<i32,_>(7) == 1,
+            "organizationId": row.get::<String,_>(2),
+            "organizationMembershipId": row.get::<String,_>(3),
+            "positionName": row.get::<Option<String>,_>(12),
+            "status": row.get::<String,_>(9),
+            "tenantId": row.get::<String,_>(1),
+            "userId": row.get::<String,_>(4),
+            "username": row.get::<Option<String>,_>(11)
+        }))),
         Err(error) => internal_handler_error("iam_department_assignments_list_failed", error),
     }
 }

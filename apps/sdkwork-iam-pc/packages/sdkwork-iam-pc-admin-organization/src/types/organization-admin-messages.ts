@@ -227,6 +227,12 @@ export interface SdkworkIamOrganizationAdminMessages {
       nameRequired: string;
       parent: string;
       parentHint: string;
+      /** Label of the ancestor breadcrumb above the department form. */
+      pathLabel: string;
+      /** Node name used for the organization root inside the breadcrumb. */
+      pathRoot: string;
+      /** Validation message for a department code that violates the wire pattern. */
+      codeInvalid: string;
       status: string;
     };
     members: {

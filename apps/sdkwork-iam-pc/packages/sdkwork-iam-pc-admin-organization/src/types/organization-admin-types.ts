@@ -90,6 +90,15 @@ export interface SdkworkIamDepartmentAssignmentDraft {
   departmentId: string;
   isPrimary?: boolean;
   organizationMembershipId: string;
+  /**
+   * Person behind the membership.
+   *
+   * `POST /backend/v3/api/iam/department_assignments` validates that the
+   * membership id and the user id name the same active membership
+   * ("organizationId, userId, departmentId, and organizationMembershipId are
+   * required"), so the membership id alone is not a complete create payload.
+   */
+  userId?: string;
 }
 
 export interface SdkworkIamDepartmentAssignmentUpdateDraft {
@@ -159,6 +168,55 @@ export interface SdkworkIamDepartmentAssignment {
   positionName?: string;
   status?: string;
   userId: string;
+}
+
+/**
+ * One organization member as the personnel roster projects them.
+ *
+ * This is the department member table's row model. The roster is the only
+ * backend read that is scoped *by department* and carries the person behind the
+ * membership: `GET /backend/v3/api/iam/organization_memberships/roster` joins
+ * the membership to `iam_user` and aggregates the member's active departments,
+ * positions, and role bindings server-side. Reading
+ * `GET /backend/v3/api/iam/department_assignments` instead returns bare
+ * assignment rows for the whole tenant, which is why a department selection
+ * could never narrow the table.
+ */
+export interface SdkworkIamDepartmentMember {
+  /** Every active department assignment of the member, primary first. */
+  departments: readonly SdkworkIamDepartmentMemberDepartment[];
+  displayName?: string;
+  email?: string;
+  employeeNo?: string;
+  /** Assignment id inside the selected department; the row identity for actions. */
+  departmentAssignmentId?: string;
+  isPrimary?: boolean;
+  joinedAt?: string;
+  membershipId: string;
+  membershipKind?: string;
+  organizationId?: string;
+  /** Display-joined position names of the member inside the selected department. */
+  positionName?: string;
+  positions: readonly SdkworkIamDepartmentMemberPosition[];
+  status?: string;
+  userId: string;
+  username?: string;
+}
+
+export interface SdkworkIamDepartmentMemberDepartment {
+  assignmentId: string;
+  code?: string;
+  departmentId: string;
+  isPrimary?: boolean;
+  name?: string;
+}
+
+export interface SdkworkIamDepartmentMemberPosition {
+  code?: string;
+  departmentId?: string;
+  isPrimary?: boolean;
+  name?: string;
+  positionId?: string;
 }
 
 export interface SdkworkIamPosition {
@@ -235,6 +293,8 @@ export interface SdkworkIamOrganizationSuperAdminUserDraft {
 }
 
 export interface SdkworkIamOrganizationState {
+  departmentMemberListPageInfo?: SdkWorkPageInfo;
+  departmentMembers: readonly SdkworkIamDepartmentMember[];
   departmentAssignmentListPageInfo?: SdkWorkPageInfo;
   departmentAssignments: readonly SdkworkIamDepartmentAssignment[];
   departments: readonly SdkworkIamDepartment[];
@@ -280,6 +340,20 @@ export interface SdkworkIamOrganizationController {
   deleteDepartment(departmentId: string): Promise<void>;
   deleteOrganization(organizationId: string): Promise<void>;
   getState(): SdkworkIamOrganizationState;
+  /**
+   * One server page of the selected department's member roster.
+   *
+   * `departmentId` is a real server-side filter (`department_id` on the roster
+   * contract), so switching departments reads a different page instead of
+   * slicing an already-fetched organization-wide list. `includeDescendants`
+   * mirrors the contract default (`true`): a parent department shows the
+   * members assigned to it and to every descendant department.
+   */
+  listDepartmentMembers(
+    organizationId: string,
+    departmentId: string,
+    params?: Record<string, unknown>,
+  ): Promise<readonly SdkworkIamDepartmentMember[]>;
   listDepartmentAssignments(departmentId: string, params?: Record<string, unknown>): Promise<readonly SdkworkIamDepartmentAssignment[]>;
   loadMoreDepartmentAssignments(departmentId: string): Promise<readonly SdkworkIamDepartmentAssignment[]>;
   listOrganizations(params?: Record<string, unknown>): Promise<readonly SdkworkIamOrganization[]>;

@@ -157,6 +157,8 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
       editDescription: "Update this department without changing its organization boundary.", editTitle: "Edit department",
       name: "Name", nameRequired: "Enter a department name.",
       parent: "Parent department ID", parentHint: "Leave empty to create a top-level department.", status: "Status",
+      codeInvalid: "Use 2-64 lowercase letters, digits, hyphens, or underscores, starting with a letter or digit.",
+      pathLabel: "Department location", pathRoot: "Organization root",
     },
     members: {
       actions: "Actions", add: "Add department member", addDescriptionTemplate: "Assign an existing {name} organization member to this department.", addTitle: "Add department member",

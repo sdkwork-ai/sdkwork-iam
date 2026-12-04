@@ -487,6 +487,8 @@ export interface IamDepartmentAssignmentsListParams {
   cursor?: string;
   sort?: string;
   q?: string;
+  departmentId?: string;
+  includeDescendants?: boolean;
 }
 
 export class IamDepartmentAssignmentsApi {
@@ -505,6 +507,8 @@ export class IamDepartmentAssignmentsApi {
       { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
       { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
       { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
+      { name: 'include_descendants', value: params?.includeDescendants, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SdkWorkPageData>(appendQueryString(appApiPath(`/iam/department_assignments`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
