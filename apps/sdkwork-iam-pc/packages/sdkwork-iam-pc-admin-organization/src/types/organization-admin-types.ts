@@ -1,4 +1,6 @@
 import type { DriveUploadImageService } from "@sdkwork/drive-upload-image-core";
+import type { ReactNode } from "react";
+
 import type { SdkWorkPageInfo } from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
 
@@ -219,8 +221,22 @@ export interface SdkworkIamDepartmentMemberPosition {
   positionId?: string;
 }
 
-export interface SdkworkIamPosition {
-  departmentId?: string;
+/**
+ * One position held by a member inside a specific department assignment.
+ *
+ * `departmentAssignmentId` is the join key the server requires: a position is
+ * granted per department, not globally, so the same person can hold different
+ * positions in different departments.
+ */
+export interface SdkworkIamPositionAssignment {
+  assignmentId: string;
+  departmentAssignmentId?: string;
+  organizationId?: string;
+  positionId: string;
+  status?: string;
+}
+
+export interface SdkworkIamPosition {  departmentId?: string;
   id: string;
   name: string;
   organizationId?: string;
@@ -359,6 +375,15 @@ export interface SdkworkIamOrganizationController {
   listOrganizations(params?: Record<string, unknown>): Promise<readonly SdkworkIamOrganization[]>;
   loadMoreOrganizations(): Promise<readonly SdkworkIamOrganization[]>;
   listPositions(params?: Record<string, unknown>): Promise<readonly SdkworkIamPosition[]>;
+  /** Active position assignments; scope with `q` (matches `user_id` server-side). */
+  listPositionAssignments(params?: Record<string, unknown>): Promise<readonly SdkworkIamPositionAssignment[]>;
+  /** Grants a position inside one department assignment. */
+  createPositionAssignment(body: Record<string, unknown>): Promise<SdkworkIamPositionAssignment>;
+  updatePositionAssignment(assignmentId: string, body: Record<string, unknown>): Promise<SdkworkIamPositionAssignment>;
+  /** Grants a role binding (`iam.role_bindings.create`). */
+  createRoleBinding(body: Record<string, unknown>): Promise<SdkworkIamRoleBinding>;
+  /** Revokes a role binding (`iam.role_bindings.delete`). */
+  deleteRoleBinding(roleBindingId: string): Promise<void>;
   loadMorePositions(): Promise<readonly SdkworkIamPosition[]>;
   listRoleBindings(params?: Record<string, unknown>): Promise<readonly SdkworkIamRoleBinding[]>;
   loadMoreRoleBindings(): Promise<readonly SdkworkIamRoleBinding[]>;
@@ -398,6 +423,16 @@ export interface SdkworkIamOrganizationController {
     body: SdkworkIamDepartmentAssignmentUpdateDraft,
   ): Promise<SdkworkIamDepartmentAssignment>;
   updateMembership(membershipId: string, body: Partial<SdkworkIamOrganizationMembershipDraft>): Promise<SdkworkIamOrganizationMembership>;
+  /**
+   * Replaces a membership's whole department set (`PUT .../departments`).
+   *
+   * Full replacement, not a delta: callers pass every department the member
+   * should end up in, which is also how a member is removed from one department.
+   */
+  updateMembershipDepartments(
+    membershipId: string,
+    departments: readonly { departmentId: string; isPrimary?: boolean }[],
+  ): Promise<readonly { departmentId: string; isPrimary?: boolean }[]>;
   updateOrganization(organizationId: string, body: Partial<SdkworkIamOrganizationDraft>): Promise<SdkworkIamOrganization>;
 }
 
@@ -471,9 +506,42 @@ export interface SdkworkIamOrganizationStructureWorkspaceProps {
   controller: SdkworkIamOrganizationController;
   onBack?: () => void;
   organizationId: string;
+  /**
+   * Replaces the default header identity block (organization name + id).
+   *
+   * The personnel surface hosts this workspace as its department directory but
+   * lets the operator switch organization, so it renders its own switcher
+   * where the fixed organization name would otherwise sit. Omitting it keeps
+   * the organization-structure page unchanged.
+   */
+  renderHeaderIdentity?: () => ReactNode;
+  /**
+   * Roles offered by the member drawer's roles tab.
+   *
+   * The workspace does not own the role catalog (the host reads it from its own
+   * permission surface), so it stays a host-provided prop; omitting it hides the
+   * roles tab content instead of inventing a catalog.
+   */
+  roleCatalog?: readonly { code: string; roleId: string }[];
+  /**
+   * Extra items for a member row's action menu.
+   *
+   * Return `DropdownMenuItem` elements (not a plain button): they are placed
+   * directly inside the row's menu, so they must participate in menu keyboard
+   * navigation and announce themselves as menu items. Return `null` to add
+   * nothing for that member.
+   */
+  renderMemberRowActions?: (member: SdkworkIamDepartmentMember) => ReactNode;
+  /** Extra controls placed beside the member search box (for example CSV export). */
+  renderMemberToolbar?: () => ReactNode;
   permissions?: {
     assignments: {
       create: boolean;
+      /**
+       * Removing a member from a department is a membership change: it replaces
+       * the member's department set, so it rides on the assignment grant.
+       */
+      delete?: boolean;
       read: boolean;
       update: boolean;
     };
@@ -486,7 +554,18 @@ export interface SdkworkIamOrganizationStructureWorkspaceProps {
       /** Join a newly created person to the organization (`iam.memberships.create`). */
       create?: boolean;
       read: boolean;
+      /**
+       * Rewrites a member's department set (`PUT .../departments`), which is how
+       * the detail drawer adds, moves, and removes a membership.
+       */
+      update?: boolean;
     };
+    /** Grant a position inside a department (`iam.position_assignments.create`). */
+    positionsCreate?: boolean;
+    /** Grant a role binding (`iam.role_bindings.create`). */
+    rolesCreate?: boolean;
+    /** Revoke a role binding (`iam.role_bindings.delete`). */
+    rolesDelete?: boolean;
     /** Create the person behind "add a new member" (`iam.users.create`). */
     users?: {
       create: boolean;

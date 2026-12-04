@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, GitBranch, Pencil, Plus, RefreshCw, Search, Star, Trash2, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, GitBranch, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Settings2, Star, Trash2, UserMinus, UserPlus } from "lucide-react";
 import {
   CatalogPagination,
   SdkworkIamUserPickerDialog,
@@ -13,15 +13,21 @@ import {
   ConfirmDialog,
   DataTable,
   type DataTableColumn,
-  Drawer,
-  DrawerBody,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   IconButton,
   Input,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalDescription,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
   Select,
   SelectContent,
   SelectItem,
@@ -35,6 +41,9 @@ import {
 
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
 import { SdkworkIamDepartmentForm } from "../department/DepartmentForm";
+import { SdkworkIamMemberDrawer } from "../department/MemberDrawer";
+import { SdkworkIamDepartmentPathBreadcrumb } from "../department/DepartmentPathBreadcrumb";
+import { resolveSdkworkIamDepartmentPath } from "../department/department-path";
 import type {
   SdkworkIamDepartment,
   SdkworkIamDepartmentDraft,
@@ -45,7 +54,7 @@ import type {
   SdkworkIamOrganizationStructureWorkspaceProps,
 } from "../types/organization-admin-types";
 
-type DepartmentDrawerMode = "create" | "edit";
+type DepartmentDialogMode = "create" | "edit";
 
 /**
  * Settled outcome of one structure read.
@@ -70,11 +79,21 @@ export function SdkworkIamOrganizationStructureWorkspace({
   controller,
   onBack,
   organizationId,
+  renderHeaderIdentity,
+  renderMemberRowActions,
+  renderMemberToolbar,
+  roleCatalog,
+  // Fail closed: an omitted grant is a missing grant. Defaulting these to
+  // `true` turned a forgetful host into one that renders the whole directory
+  // and offers writes the server will reject.
   permissions = {
-    assignments: { create: true, read: true, update: true },
-    departments: { create: true, delete: true, update: true },
-    memberships: { create: true, read: true },
-    users: { create: true },
+    assignments: { create: false, delete: false, read: false, update: false },
+    departments: { create: false, delete: false, update: false },
+    memberships: { create: false, read: false, update: false },
+    positionsCreate: false,
+    rolesCreate: false,
+    rolesDelete: false,
+    users: { create: false },
   },
 }: SdkworkIamOrganizationStructureWorkspaceProps) {
   const messages = useSdkworkIamOrganizationAdminMessages();
@@ -85,16 +104,37 @@ export function SdkworkIamOrganizationStructureWorkspace({
   const [departmentMembers, setDepartmentMembers] = useState<readonly SdkworkIamDepartmentMember[]>([]);
   const [organizationMembers, setOrganizationMembers] = useState<readonly SdkworkIamOrganizationMembership[]>([]);
   const [departmentDraft, setDepartmentDraft] = useState<SdkworkIamDepartmentDraft>(() => emptyDepartmentDraft(organizationId));
-  const [departmentDrawerMode, setDepartmentDrawerMode] = useState<DepartmentDrawerMode>();
+  const [DepartmentDialogMode, setDepartmentDialogMode] = useState<DepartmentDialogMode>();
   const [editingDepartment, setEditingDepartment] = useState<SdkworkIamDepartment>();
   const [deleteDepartmentTarget, setDeleteDepartmentTarget] = useState<SdkworkIamDepartment>();
+  /**
+   * Pending "remove from department" confirmation.
+   *
+   * The target department is snapshotted, not read from `selectedDepartmentId`
+   * at confirm time: the tree stays interactive behind the dialog, so a
+   * selection change would silently retarget a destructive write at a
+   * department the operator never chose.
+   */
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{
+    departmentId: string;
+    departmentName: string;
+    member: SdkworkIamDepartmentMember;
+  }>();
+  /** Member whose detail drawer is open (departments, positions, roles). */
+  const [memberDrawerTarget, setMemberDrawerTarget] = useState<SdkworkIamDepartmentMember>();
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [memberSearchQuery, setMemberSearchQuery] = useState("");
+  // The term the server has actually filtered by. It is separate from the input
+  // draft so paging does not re-query with half-typed text, and so submitting
+  // the same term again still forces a fresh read.
+  const [appliedMemberQuery, setAppliedMemberQuery] = useState("");
   const [assignmentPage, setAssignmentPage] = useState(1);
   const [assignmentPageSize, setAssignmentPageSize] = useState(20);
   const [assignmentPageInfo, setAssignmentPageInfo] = useState(controller.getState().departmentMemberListPageInfo);
   const [loading, setLoading] = useState(true);
   const [memberLoading, setMemberLoading] = useState(false);
+  /** Monotonic ticket making the newest member-page read the only one that commits. */
+  const memberReadTicketRef = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -143,13 +183,39 @@ export function SdkworkIamOrganizationStructureWorkspace({
    * the table is the department's member list instead of a page of the whole
    * tenant's department assignments. `includeDescendants` mirrors the contract
    * default: a parent department includes the members of its descendants.
+   *
+   * The applied query is read from `appliedMemberQuery` rather than taken as a
+   * parameter: paging and page-size changes must keep filtering by the term the
+   * operator submitted, and a caller that passed `undefined` would silently
+   * drop it back to "no filter".
    */
-  const refreshAssignments = async (departmentId: string, query = memberSearchQuery.trim(), nextPage = assignmentPage, nextPageSize = assignmentPageSize) => {
+  const refreshAssignments = async (departmentId: string, query = appliedMemberQuery, nextPage = assignmentPage, nextPageSize = assignmentPageSize) => {
+    // Page reads are fire-and-forget from several controls, and the underlying
+    // list session is a single shared projection: a slower earlier request
+    // would otherwise overwrite a newer response's rows while the pager already
+    // shows the newer page. Every read takes a ticket and only the newest one
+    // is allowed to commit.
+    const ticket = ++memberReadTicketRef.current;
     const params: Record<string, unknown> = { page: nextPage, page_size: nextPageSize };
     if (query) params.q = query;
     const items = await controller.listDepartmentMembers(organizationId, departmentId, params);
+    if (ticket !== memberReadTicketRef.current) {
+      return items;
+    }
     setDepartmentMembers(items);
-    setAssignmentPageInfo(controller.getState().departmentMemberListPageInfo);
+    const pageInfo = controller.getState().departmentMemberListPageInfo;
+    setAssignmentPageInfo(pageInfo);
+    // An out-of-range page (another operator deleted rows, or the search narrows
+    // the result set) must not leave an empty table when the server still has
+    // data: snap back to the last page that actually exists.
+    const totalPages = pageInfo?.totalItems !== undefined
+      ? Math.max(1, Math.ceil(Number(pageInfo.totalItems) / Math.max(1, nextPageSize)))
+      : undefined;
+    if (totalPages !== undefined && nextPage > totalPages) {
+      setAssignmentPage(totalPages);
+      return refreshAssignments(departmentId, query, totalPages, nextPageSize);
+    }
+    setAssignmentPage(nextPage);
     return items;
   };
 
@@ -199,10 +265,12 @@ export function SdkworkIamOrganizationStructureWorkspace({
           userId: user.userId,
         });
       }
-      await refreshAssignments(departmentId, "", 1, assignmentPageSize);
+      // Newly added members appear on the first page of the current filter, so
+      // land there instead of leaving the operator on a page they cannot see them on.
+      await refreshAssignments(departmentId, appliedMemberQuery, 1, assignmentPageSize);
       setNotice(template(messages.structure.notices.membersAddedTemplate, { count: String(users.length) }));
     } catch (actionError) {
-      await refreshAssignments(departmentId, "", 1, assignmentPageSize).catch(() => undefined);
+      await refreshAssignments(departmentId, appliedMemberQuery, assignmentPage, assignmentPageSize).catch(() => undefined);
       setError(toErrorMessage(actionError, messages.structure.notices.operationError));
     } finally {
       setBusy(false);
@@ -228,8 +296,13 @@ export function SdkworkIamOrganizationStructureWorkspace({
     setLoading(true);
     setError(undefined);
     // A reload re-reads the department directory; the previous department's
-    // members must not survive it under a possibly different selection.
+    // members must not survive it under a possibly different selection, and the
+    // pager must not keep a page number or total from the previous read.
     setDepartmentMembers([]);
+    setAssignmentPage(1);
+    setAssignmentPageInfo(undefined);
+    setAppliedMemberQuery("");
+    setMemberSearchQuery("");
     void (async () => {
       const [organizationRead, departmentsRead, membersRead] = await Promise.all([
         settleStructureRead(controller.selectOrganization(organizationId)),
@@ -293,8 +366,13 @@ export function SdkworkIamOrganizationStructureWorkspace({
 
   const selectDepartment = (departmentId: string) => {
     setSelectedDepartmentId(departmentId);
+    // Switching department starts a new listing: the previous search term and
+    // page must not carry over, or the operator would land on a filtered, deep
+    // page of a department they never searched in.
     setMemberSearchQuery("");
+    setAppliedMemberQuery("");
     setAssignmentPage(1);
+    setAssignmentPageInfo(undefined);
     // Clear the previous department's rows immediately so a slow read can never
     // leave another department's members on screen under the new title.
     setDepartmentMembers([]);
@@ -309,7 +387,7 @@ export function SdkworkIamOrganizationStructureWorkspace({
   const openCreateDepartment = (parentDepartmentId = "") => {
     setEditingDepartment(undefined);
     setDepartmentDraft({ name: "", organizationId, parentDepartmentId });
-    setDepartmentDrawerMode("create");
+    setDepartmentDialogMode("create");
   };
 
   const openEditDepartment = (department: SdkworkIamDepartment) => {
@@ -321,37 +399,61 @@ export function SdkworkIamOrganizationStructureWorkspace({
       parentDepartmentId: department.parentDepartmentId ?? "",
       status: department.status ?? "",
     });
-    setDepartmentDrawerMode("edit");
+    setDepartmentDialogMode("edit");
   };
 
   const submitMemberSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedDepartmentId) return;
+    if (!selectedDepartmentId || !permissions.assignments.read) return;
+    const query = memberSearchQuery.trim();
+    setAppliedMemberQuery(query);
     setAssignmentPage(1);
+    setDepartmentMembers([]);
     setMemberLoading(true);
     setError(undefined);
-    void refreshAssignments(selectedDepartmentId, undefined, 1, assignmentPageSize)
+    void refreshAssignments(selectedDepartmentId, query, 1, assignmentPageSize)
+      .catch((loadError) => setError(toErrorMessage(loadError, messages.structure.notices.loadError)))
+      .finally(() => setMemberLoading(false));
+  };
+
+  const clearMemberSearch = () => {
+    if (!selectedDepartmentId || !permissions.assignments.read) return;
+    setMemberSearchQuery("");
+    setAppliedMemberQuery("");
+    setAssignmentPage(1);
+    setDepartmentMembers([]);
+    setMemberLoading(true);
+    setError(undefined);
+    void refreshAssignments(selectedDepartmentId, "", 1, assignmentPageSize)
       .catch((loadError) => setError(toErrorMessage(loadError, messages.structure.notices.loadError)))
       .finally(() => setMemberLoading(false));
   };
 
   const changeAssignmentPage = (nextPage: number) => {
     if (!selectedDepartmentId) return;
-    setAssignmentPage(nextPage);
+    // The server reports total pages; never request a page past the end just
+    // because a control stayed reachable while a read was in flight.
+    const totalPages = assignmentPageInfo?.totalItems !== undefined
+      ? Math.max(1, Math.ceil(Number(assignmentPageInfo.totalItems) / Math.max(1, assignmentPageSize)))
+      : undefined;
+    const page = totalPages === undefined ? nextPage : Math.min(Math.max(1, nextPage), totalPages);
+    if (page === assignmentPage) return;
     setMemberLoading(true);
     setError(undefined);
-    void refreshAssignments(selectedDepartmentId, undefined, nextPage)
+    void refreshAssignments(selectedDepartmentId, appliedMemberQuery, page, assignmentPageSize)
       .catch((loadError) => setError(toErrorMessage(loadError, messages.structure.notices.loadError)))
       .finally(() => setMemberLoading(false));
   };
 
   const changeAssignmentPageSize = (nextPageSize: number) => {
     if (!selectedDepartmentId) return;
+    if (nextPageSize === assignmentPageSize) return;
     setAssignmentPageSize(nextPageSize);
     setAssignmentPage(1);
+    setDepartmentMembers([]);
     setMemberLoading(true);
     setError(undefined);
-    void refreshAssignments(selectedDepartmentId, undefined, 1, nextPageSize)
+    void refreshAssignments(selectedDepartmentId, appliedMemberQuery, 1, nextPageSize)
       .catch((loadError) => setError(toErrorMessage(loadError, messages.structure.notices.loadError)))
       .finally(() => setMemberLoading(false));
   };
@@ -361,18 +463,99 @@ export function SdkworkIamOrganizationStructureWorkspace({
       id: "member",
       header: messages.structure.members.member,
       cell: (member) => (
-        <span className="block min-w-[7rem]">
-          <span className="block whitespace-nowrap">{member.displayName || member.username || member.userId}</span>
-          <code className="mt-1 block whitespace-nowrap text-xs text-[var(--sdk-color-text-muted)] sm:hidden">{member.userId}</code>
+        <span className="block min-w-[9rem]">
+          {/* Name is the row identity; the login account sits beneath it the
+              way the roster does everywhere else, so the table stays readable
+              without a separate wide "user id" column. */}
+          <span className="block truncate font-medium" title={member.displayName || member.username || member.userId}>
+            {member.displayName || member.username || member.userId}
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-[var(--sdk-color-text-muted)]" title={member.username || member.userId}>
+            {member.username || member.userId}
+          </span>
         </span>
+      ),
+      cellProps: { className: "max-w-[14rem]" },
+    },
+    {
+      id: "email",
+      header: messages.structure.members.email,
+      headerProps: { className: "hidden lg:table-cell" },
+      cell: (member) => (
+        <span className="block truncate text-sm" title={member.email || undefined}>
+          {member.email || "-"}
+        </span>
+      ),
+      cellProps: { className: "hidden max-w-[14rem] lg:table-cell" },
+    },
+    {
+      id: "departments",
+      header: messages.structure.members.departments,
+      headerProps: { className: "hidden xl:table-cell" },
+      cell: (member) => {
+        if (member.departments.length === 0) return "-";
+        return (
+          <span className="flex flex-wrap gap-1">
+            {member.departments.map((entry) => {
+              // `member.isPrimary` describes the *selected* department, so the
+              // badge is only attached to that row entry; marking every entry
+              // would contradict the dedicated "primary" column.
+              const isPrimaryHere = entry.isPrimary === true
+                && entry.departmentId === selectedDepartmentId;
+              return (
+                <span
+                  className={
+                    isPrimaryHere
+                      ? "inline-flex max-w-full items-center rounded-full border border-[var(--sdk-color-brand-primary)] bg-[var(--sdk-color-brand-primary-soft)] px-2 py-0.5 text-xs font-medium text-[var(--sdk-color-brand-primary)]"
+                      : "inline-flex max-w-full items-center rounded-full border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] px-2 py-0.5 text-xs text-[var(--sdk-color-text-secondary)]"
+                  }
+                  data-sdkwork-member-department={entry.departmentId}
+                  key={entry.assignmentId || entry.departmentId}
+                  title={isPrimaryHere ? messages.structure.members.primary : undefined}
+                >
+                  <span className="truncate">{entry.name || entry.code || entry.departmentId}</span>
+                  {isPrimaryHere ? (
+                    <span className="ml-1 shrink-0 opacity-80">· {messages.structure.members.primary}</span>
+                  ) : null}
+                </span>
+              );
+            })}
+          </span>
+        );
+      },
+      cellProps: { className: "hidden max-w-[16rem] xl:table-cell" },
+    },
+    {
+      id: "position",
+      header: messages.structure.members.position,
+      headerProps: { className: "hidden md:table-cell" },
+      cell: (member) => (
+        <span className="block truncate" title={member.positionName || undefined}>
+          {member.positions.length > 0
+            ? member.positions.map((position) => position.name).filter(Boolean).join(messages.structure.members.listSeparator) || "-"
+            : member.positionName || "-"}
+        </span>
+      ),
+      cellProps: { className: "hidden max-w-[10rem] md:table-cell" },
+    },
+    {
+      id: "primary",
+      header: messages.structure.members.primary,
+      // A bare star communicates "primary" by shape *and* colour, but the value
+      // is also spelled out for screen readers and for operators who do not
+      // parse the icon; a plain dash means "this is not the primary one".
+      cell: (member) => member.isPrimary ? (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[var(--sdk-color-state-warning)]">
+          <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current" />
+          {messages.structure.members.primary}
+        </span>
+      ) : (
+        <span className="text-xs text-[var(--sdk-color-text-muted)]">-</span>
       ),
       cellProps: { className: "whitespace-nowrap" },
     },
-    { id: "userId", header: messages.structure.members.userId, headerProps: { className: "hidden sm:table-cell" }, cell: (member) => <code className="whitespace-nowrap text-xs">{member.userId}</code>, cellProps: { className: "hidden whitespace-nowrap sm:table-cell" } },
-    { id: "position", header: messages.structure.members.position, headerProps: { className: "hidden md:table-cell" }, cell: (member) => member.positionName || "-", cellProps: { className: "hidden whitespace-nowrap md:table-cell" } },
-    { id: "primary", header: messages.structure.members.primary, cell: (member) => member.isPrimary ? <Star className="h-4 w-4 fill-current text-[var(--sdk-color-state-warning)]" /> : "-", cellProps: { className: "whitespace-nowrap" } },
     { id: "status", header: messages.structure.members.status, headerProps: { className: "hidden sm:table-cell" }, cell: (member) => member.status ? <StatusBadge label={statusLabel(messages.structure.members.statuses, member.status)} status={member.status} /> : "-", cellProps: { className: "hidden whitespace-nowrap sm:table-cell" } },
-  ], [messages]);
+  ], [messages, selectedDepartmentId]);
 
   // The picker renders in-dialog create only when the operator may both create
   // the account and join it to the organization; without either grant the
@@ -453,15 +636,19 @@ export function SdkworkIamOrganizationStructureWorkspace({
               {messages.structure.back}
             </Button>
           ) : null}
-          <div className="min-w-0 pt-1.5">
-            <h1 className="truncate text-base font-semibold text-[var(--sdk-color-text-primary)]">
-              {organization?.name ?? messages.structure.pageTitleFallback}
-            </h1>
-            <p className="flex min-w-0 items-baseline gap-1.5 text-xs text-[var(--sdk-color-text-muted)]">
-              <span className="shrink-0">{messages.structure.organizationIdLabel}</span>
-              <code className="truncate font-mono text-[var(--sdk-color-text-secondary)]">{organizationId}</code>
-            </p>
-          </div>
+          {renderHeaderIdentity ? (
+            renderHeaderIdentity()
+          ) : (
+            <div className="min-w-0 pt-1.5">
+              <h1 className="truncate text-base font-semibold text-[var(--sdk-color-text-primary)]">
+                {organization?.name ?? messages.structure.pageTitleFallback}
+              </h1>
+              <p className="flex min-w-0 items-baseline gap-1.5 text-xs text-[var(--sdk-color-text-muted)]">
+                <span className="shrink-0">{messages.structure.organizationIdLabel}</span>
+                <code className="truncate font-mono text-[var(--sdk-color-text-secondary)]">{organizationId}</code>
+              </p>
+            </div>
+          )}
         </div>
         <IconButton
           aria-label={messages.structure.refresh}
@@ -539,52 +726,111 @@ export function SdkworkIamOrganizationStructureWorkspace({
           </aside>
 
           <main className="flex min-h-0 min-w-0 flex-1 flex-col py-4 lg:pl-5">
-            {selectedDepartment ? (
+            {selectedDepartment && !permissions.assignments.read ? (
+              /*
+               * Without the roster grant the table must not render at all: a
+               * visible search box would let the operator submit a read the
+               * server answers with 403, which reads as a broken page instead
+               * of an honest permission boundary.
+               */
+              <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                <p className="max-w-sm text-sm text-[var(--sdk-color-text-muted)]">
+                  {messages.structure.members.readForbidden}
+                </p>
+              </div>
+            ) : selectedDepartment ? (
               <>
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <form className="flex min-w-0 items-center gap-2" onSubmit={submitMemberSearch} role="search">
-                    <Input
-                      aria-label={messages.structure.members.searchLabel}
-                      className="w-64 shrink-0"
-                      onChange={(event) => setMemberSearchQuery(event.target.value)}
-                      placeholder={messages.structure.members.searchPlaceholder}
-                      value={memberSearchQuery}
-                    />
-                    <Button disabled={memberLoading} type="submit" variant="outline">
-                      <Search className="h-4 w-4" />
-                      {messages.structure.members.searchAction}
-                    </Button>
-                  </form>
-                  {permissions.assignments.create && permissions.memberships.read ? (
-                    <Button onClick={() => setMemberPickerOpen(true)} type="button">
-                      <UserPlus className="h-4 w-4" />
-                      {messages.structure.members.add}
-                    </Button>
-                  ) : null}
-                </div>
                 <DataTable
                   className="min-h-0 flex-1"
                   columns={memberColumns}
-                  emptyDescription={messages.structure.members.emptyDescription}
-                  emptyTitle={messages.structure.members.emptyTitle}
-                  footer={<CatalogPagination busy={busy} copy={{ next: messages.pagination.next, pageSize: messages.pagination.pageSize, previous: messages.pagination.previous, total: messages.pagination.total }} onPageChange={changeAssignmentPage} onPageSizeChange={changeAssignmentPageSize} pageInfo={assignmentPageInfo} />}
+                  // Three distinct empty states: an empty result under a filter
+                  // must never claim the department has no members, because the
+                  // operator would conclude the data is gone instead of the
+                  // filter being too narrow.
+                  emptyDescription={appliedMemberQuery
+                    ? messages.structure.members.filteredEmptyDescription.replace("{query}", appliedMemberQuery)
+                    : messages.structure.members.emptyDescription}
+                  emptyTitle={appliedMemberQuery
+                    ? messages.structure.members.filteredEmptyTitle
+                    : messages.structure.members.emptyTitle}
+                  // A page read in flight must lock the pager too, so a second
+                  // click cannot enqueue a third read behind the shell's `busy`.
+                  footer={<CatalogPagination busy={busy || memberLoading} copy={{ next: messages.pagination.next, pageSize: messages.pagination.pageSize, previous: messages.pagination.previous, total: messages.pagination.total }} onPageChange={changeAssignmentPage} onPageSizeChange={changeAssignmentPageSize} pageInfo={assignmentPageInfo} />}
                   getRowId={(member) => member.membershipId}
                   loading={loading || memberLoading}
+                  loadingLabel={messages.structure.members.loadingLabel}
                   rowActionsLabel={messages.structure.members.actions}
-                  rowActions={permissions.assignments.update ? (member) => {
+                  rowActions={permissions.assignments.update || renderMemberRowActions ? (member) => {
                     // The row is a membership with several department
-                    // assignments; "set as primary" targets the assignment in
+                    // assignments; every action targets the assignment in
                     // *this* department, never the member's first department.
                     const assignmentId = selectedDepartmentAssignmentId(member, selectedDepartment.departmentId);
-                    return assignmentId ? (
-                    <Button disabled={member.isPrimary} onClick={() => void runAction(async () => {
-                      await controller.updateDepartmentAssignment(assignmentId, { isPrimary: true });
-                      await refreshAssignments(selectedDepartment.departmentId);
-                    }, messages.structure.notices.assignmentUpdated)} size="sm" type="button" variant="outline">
-                      <Star className="h-3.5 w-3.5" />
-                      {messages.structure.members.setPrimary}
-                    </Button>
+                    const primaryItem = permissions.assignments.update && assignmentId ? (
+                      <DropdownMenuItem
+                        disabled={member.isPrimary === true}
+                        onSelect={() => void runAction(async () => {
+                          await controller.updateDepartmentAssignment(assignmentId, { isPrimary: true });
+                          // Refresh the page the operator is looking at, under
+                          // the active filter, instead of jumping back to page 1.
+                          await refreshAssignments(selectedDepartment.departmentId, appliedMemberQuery, assignmentPage, assignmentPageSize);
+                        }, messages.structure.notices.assignmentUpdated)}
+                      >
+                        <Star className="h-3.5 w-3.5" />
+                        {messages.structure.members.setPrimary}
+                      </DropdownMenuItem>
                     ) : null;
+                    const extra = renderMemberRowActions?.(member);
+                    const manageItem = permissions.assignments.read ? (
+                      <DropdownMenuItem onSelect={() => setMemberDrawerTarget(member)}>
+                        <Settings2 className="h-3.5 w-3.5" />
+                        {messages.structure.members.manageMember}
+                      </DropdownMenuItem>
+                    ) : null;
+                    const removeItem = permissions.assignments.delete && assignmentId ? (
+                      <DropdownMenuItem
+                        className="text-[var(--sdk-color-state-danger)]"
+                        onSelect={() => setRemoveMemberTarget({
+                          departmentId: selectedDepartment.departmentId,
+                          departmentName: selectedDepartment.name,
+                          member,
+                        })}
+                      >
+                        <UserMinus className="h-3.5 w-3.5" />
+                        {messages.structure.members.removeFromDepartment}
+                      </DropdownMenuItem>
+                    ) : null;
+                    if (!primaryItem && extra == null && !removeItem && !manageItem) return null;
+                    return (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <IconButton
+                            aria-label={messages.structure.members.rowActionsFor.replace("{name}", member.displayName || member.username || member.userId)}
+                            title={messages.structure.members.actions}
+                            variant="ghost"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </IconButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuLabel className="text-xs font-normal text-[var(--sdk-color-text-muted)]">
+                            {member.displayName || member.username || member.userId}
+                          </DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {primaryItem}
+                          {manageItem}
+                          {/*
+                           * The host supplies its own menu items, not arbitrary
+                           * controls: a plain `<div>` wrapper would not be
+                           * selectable, keyboard-navigable, or announced as a
+                           * menu item, and Radix would close on an `onSelect`
+                           * it never receives.
+                           */}
+                          {extra}
+                          {removeItem ? <DropdownMenuSeparator /> : null}
+                          {removeItem}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    );
                   } : undefined}
                   rows={[...departmentMembers]}
                   slotProps={{
@@ -593,7 +839,46 @@ export function SdkworkIamOrganizationStructureWorkspace({
                     footer: { className: "shrink-0" },
                   }}
                   stickyHeader
-                  title={selectedDepartment.name}
+                  title={(
+                    <SdkworkIamDepartmentPathBreadcrumb
+                      ariaLabel={messages.structure.departmentDrawer.pathLabel}
+                      /* The DataTable title slot is bold; a path is navigation context,
+                         not a heading, so it keeps the breadcrumb's own weight. */
+                      className="font-normal"
+                      maxVisible={4}
+                      nodes={resolveSdkworkIamDepartmentPath(departments, selectedDepartment.departmentId)?.nodes
+                        ?? [{ id: selectedDepartment.departmentId, isRoot: false, name: selectedDepartment.name }]}
+                    />
+                  )}
+                  toolbar={(
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                      <form className="flex min-w-0 items-center gap-2" onSubmit={submitMemberSearch} role="search">
+                        <Input
+                          aria-label={messages.structure.members.searchLabel}
+                          className="w-52 shrink-0"
+                          onChange={(event) => setMemberSearchQuery(event.target.value)}
+                          placeholder={messages.structure.members.searchPlaceholder}
+                          value={memberSearchQuery}
+                        />
+                        <Button disabled={memberLoading} type="submit" variant="outline">
+                          <Search className="h-4 w-4" />
+                          {messages.structure.members.searchAction}
+                        </Button>
+                        {appliedMemberQuery || memberSearchQuery ? (
+                          <Button disabled={memberLoading} onClick={clearMemberSearch} type="button" variant="ghost">
+                            {messages.structure.members.clearFilter}
+                          </Button>
+                        ) : null}
+                      </form>
+                      {renderMemberToolbar ? renderMemberToolbar() : null}
+                      {permissions.assignments.create && permissions.memberships.read ? (
+                        <Button onClick={() => setMemberPickerOpen(true)} type="button">
+                          <UserPlus className="h-4 w-4" />
+                          {messages.structure.members.add}
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
                 />
               </>
             ) : (
@@ -613,25 +898,47 @@ export function SdkworkIamOrganizationStructureWorkspace({
         </div>
       </div>
 
-      <DepartmentDrawer
+      <DepartmentDialog
         busy={busy}
         departments={departments}
         draft={departmentDraft}
-        mode={departmentDrawerMode}
+        mode={DepartmentDialogMode}
         editingDepartment={editingDepartment}
         onDraftChange={setDepartmentDraft}
-        onOpenChange={(open) => { if (!open) setDepartmentDrawerMode(undefined); }}
+        onOpenChange={(open) => { if (!open) setDepartmentDialogMode(undefined); }}
         onSubmit={() => void runAction(async () => {
-          if (departmentDrawerMode === "edit" && editingDepartment) {
+          if (DepartmentDialogMode === "edit" && editingDepartment) {
             await controller.updateDepartment(editingDepartment.departmentId, departmentDraft);
           } else {
             const created = await controller.createDepartment(departmentDraft);
             setSelectedDepartmentId(created.departmentId);
           }
           await refreshDepartments();
-          setDepartmentDrawerMode(undefined);
-        }, departmentDrawerMode === "edit" ? messages.structure.notices.departmentUpdated : messages.structure.notices.departmentCreated)}
+          setDepartmentDialogMode(undefined);
+        }, DepartmentDialogMode === "edit" ? messages.structure.notices.departmentUpdated : messages.structure.notices.departmentCreated)}
       />
+
+      {memberDrawerTarget ? (
+        <SdkworkIamMemberDrawer
+          controller={controller}
+          departments={departments}
+          key={memberDrawerTarget.membershipId}
+          member={memberDrawerTarget}
+          messages={messages}
+          onChanged={async () => {
+            await refreshAssignments(selectedDepartmentId ?? "", appliedMemberQuery, assignmentPage, assignmentPageSize);
+          }}
+          onClose={() => setMemberDrawerTarget(undefined)}
+          open
+          organizationId={organizationId}
+          permissions={{            membershipsUpdate: permissions.memberships.update === true,
+            positionsCreate: permissions.positionsCreate === true,
+            rolesCreate: permissions.rolesCreate === true,
+            rolesDelete: permissions.rolesDelete === true,
+          }}
+          roleCatalog={roleCatalog}
+        />
+      ) : null}
 
       <SdkworkIamUserPickerDialog
         confirmLoading={busy}
@@ -656,21 +963,67 @@ export function SdkworkIamOrganizationStructureWorkspace({
           setDepartmentMembers([]);
           if (nextDepartmentId && permissions.assignments.read) {
             setSelectedDepartmentId(nextDepartmentId);
-            await refreshAssignments(nextDepartmentId, "");
+            await refreshAssignments(nextDepartmentId, appliedMemberQuery, 1, assignmentPageSize);
           }
           setDeleteDepartmentTarget(undefined);
         }, messages.structure.notices.departmentDeleted);
       }} onOpenChange={(open) => { if (!open && !busy) setDeleteDepartmentTarget(undefined); }} open={Boolean(deleteDepartmentTarget)} title={messages.structure.tree.deleteTitle} tone="danger" />
+
+      {/*
+       * Removing a member is a destructive membership change, so it asks for
+       * confirmation and names both the person and the department being left.
+       * The write itself is a full replacement of the member's department set,
+       * which is why the dialog must describe losing "this department" rather
+       * than the account.
+       */}
+      <ConfirmDialog
+        closeOnConfirm={false}
+        confirmLabel={messages.structure.members.removeFromDepartment}
+        confirmLoading={busy}
+        description={removeMemberTarget
+          ? template(messages.structure.members.removeDescriptionTemplate, {
+            department: removeMemberTarget.departmentName,
+            name: removeMemberTarget.member.displayName || removeMemberTarget.member.username || removeMemberTarget.member.userId,
+          })
+          : undefined}
+        onConfirm={() => {
+          if (!removeMemberTarget) return;
+          const target = removeMemberTarget;
+          void runAction(async () => {
+            const remaining = target.member.departments
+              .filter((entry) => entry.departmentId !== target.departmentId)
+              .map((entry) => ({ departmentId: entry.departmentId, isPrimary: entry.isPrimary === true }));
+            // A no-op replacement would report success while nothing changed,
+            // so refuse rather than claim the member left a department they
+            // were not in.
+            if (remaining.length === target.member.departments.length) {
+              throw new Error(messages.structure.members.removeNotAssigned);
+            }
+            // Moving the primary flag to a surviving department keeps the
+            // member from being left with no primary at all.
+            if (!remaining.some((entry) => entry.isPrimary) && remaining.length > 0) {
+              remaining[0] = { ...remaining[0], isPrimary: true };
+            }
+            await controller.updateMembershipDepartments(target.member.membershipId, remaining);
+            setRemoveMemberTarget(undefined);
+            await refreshAssignments(target.departmentId, appliedMemberQuery, assignmentPage, assignmentPageSize);
+          }, messages.structure.notices.memberRemoved);
+        }}
+        onOpenChange={(open) => { if (!open && !busy) setRemoveMemberTarget(undefined); }}
+        open={Boolean(removeMemberTarget)}
+        title={messages.structure.members.removeTitle}
+        tone="danger"
+      />
     </div>
   );
 }
 
-function DepartmentDrawer({ busy, departments, draft, editingDepartment, mode, onDraftChange, onOpenChange, onSubmit }: {
+function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, onDraftChange, onOpenChange, onSubmit }: {
   busy: boolean;
   departments: readonly SdkworkIamDepartment[];
   draft: SdkworkIamDepartmentDraft;
   editingDepartment?: SdkworkIamDepartment;
-  mode?: DepartmentDrawerMode;
+  mode?: DepartmentDialogMode;
   onDraftChange: (draft: SdkworkIamDepartmentDraft) => void;
   onOpenChange: (open: boolean) => void;
   onSubmit: () => void;
@@ -694,8 +1047,8 @@ function DepartmentDrawer({ busy, departments, draft, editingDepartment, mode, o
   /*
    * The shared form owns field validation (it mirrors what
    * `POST /backend/v3/api/iam/departments` requires) and the ancestor
-   * breadcrumb. The drawer contributes only what is genuinely its own: the
-   * parent selector, the edit-only status field, and the drawer chrome.
+   * breadcrumb. The dialog contributes only what is genuinely its own: the
+   * parent selector, the edit-only status field, and the dialog chrome.
    */
   const submit = () => {
     setSubmitAttempted(true);
@@ -706,10 +1059,13 @@ function DepartmentDrawer({ busy, departments, draft, editingDepartment, mode, o
   };
 
   return (
-    <Drawer onOpenChange={onOpenChange} open={Boolean(mode)}>
-      <DrawerContent size="md">
-        <DrawerHeader><DrawerTitle>{editing ? messages.structure.departmentDrawer.editTitle : messages.structure.departmentDrawer.createTitle}</DrawerTitle><DrawerDescription>{editing ? messages.structure.departmentDrawer.editDescription : messages.structure.departmentDrawer.createDescription}</DrawerDescription></DrawerHeader>
-        <DrawerBody className="space-y-4">
+    <Modal onOpenChange={onOpenChange} open={Boolean(mode)}>
+      <ModalContent data-sdk-ui="iam-department-dialog" size="md">
+        <ModalHeader>
+          <ModalTitle>{editing ? messages.structure.departmentDrawer.editTitle : messages.structure.departmentDrawer.createTitle}</ModalTitle>
+          <ModalDescription>{editing ? messages.structure.departmentDrawer.editDescription : messages.structure.departmentDrawer.createDescription}</ModalDescription>
+        </ModalHeader>
+        <ModalBody className="space-y-4">
           <SdkworkIamDepartmentForm
             copy={{
               codeHint: editing ? messages.structure.departmentDrawer.codeHint : undefined,
@@ -729,16 +1085,21 @@ function DepartmentDrawer({ busy, departments, draft, editingDepartment, mode, o
             onValidationChange={(error) => setFormInvalid(Boolean(error))}
             submitAttempted={submitAttempted}
           >
-            <Field
-              hint={createMode ? messages.structure.departmentDrawer.parentHint : undefined}
-              label={messages.structure.departmentDrawer.parent}
-              onChange={(parentDepartmentId) => onDraftChange({ ...draft, parentDepartmentId })}
-              value={draft.parentDepartmentId ?? ""}
-            />
+            {createMode ? (
+              <DepartmentParentSelect
+                departments={departments}
+                excludedDepartmentId={editingDepartment?.departmentId}
+                hint={messages.structure.departmentDrawer.parentHint}
+                label={messages.structure.departmentDrawer.parent}
+                onChange={(parentDepartmentId) => onDraftChange({ ...draft, parentDepartmentId })}
+                rootLabel={messages.structure.departmentDrawer.pathRoot}
+                value={draft.parentDepartmentId ?? ""}
+              />
+            ) : null}
           </SdkworkIamDepartmentForm>
           {editing ? <StatusSelectField label={messages.structure.departmentDrawer.status} onChange={(status) => onDraftChange({ ...draft, status })} statuses={messages.departments.statuses} value={draft.status ?? ""} /> : null}
-        </DrawerBody>
-        <DrawerFooter>
+        </ModalBody>
+        <ModalFooter>
           <Button disabled={busy} onClick={() => onOpenChange(false)} type="button" variant="secondary">{messages.common.cancel}</Button>
           {/*
            * The submit button stays enabled while required fields are empty:
@@ -747,41 +1108,97 @@ function DepartmentDrawer({ busy, departments, draft, editingDepartment, mode, o
            * missing field reports itself.
            */}
           <Button disabled={busy} loading={busy} onClick={submit} type="button">{editing ? messages.common.save : messages.common.create}</Button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   );
 }
 
-function Field({ disabled, error, hint, label, onBlur, onChange, required, value }: {
-  disabled?: boolean;
-  error?: string;
+/**
+ * Parent picker for department creation.
+ *
+ * The parent is chosen by name, never by typing a raw id: operators know the
+ * hierarchy they are looking at, not its snowflake ids. The chosen position is
+ * also echoed in the breadcrumb above the fields, so this list only has to be
+ * scannable — hence the indented, depth-ordered option labels.
+ *
+ * `excludedDepartmentId` keeps a department from being offered as its own
+ * parent; the server rejects that too, but the list should not propose it.
+ */
+function DepartmentParentSelect({ departments, excludedDepartmentId, hint, label, onChange, rootLabel, value }: {
+  departments: readonly SdkworkIamDepartment[];
+  excludedDepartmentId?: string;
   hint?: string;
   label: string;
-  onBlur?: () => void;
   onChange: (value: string) => void;
-  required?: boolean;
+  rootLabel: string;
   value: string;
 }) {
-  return (
-    <label className="block space-y-1.5 text-sm">
-      <span className="flex items-center gap-1 font-medium text-[var(--sdk-color-text-primary)]">
-        {label}
-        {required ? <span aria-hidden="true" className="text-[var(--sdk-color-state-danger)]">*</span> : null}
-      </span>
-      <Input
-        aria-invalid={error ? true : undefined}
-        aria-required={required ? true : undefined}
-        disabled={disabled}
-        onBlur={onBlur}
-        onChange={(event) => onChange(event.target.value)}
-        value={value}
-      />
-      {error
-        ? <span className="block text-xs text-[var(--sdk-color-state-danger)]" role="alert">{error}</span>
-        : hint ? <span className="block text-xs text-[var(--sdk-color-text-muted)]">{hint}</span> : null}
-    </label>
+  const options = useMemo(
+    () => buildDepartmentParentOptions(departments, excludedDepartmentId),
+    [departments, excludedDepartmentId],
   );
+  // Radix Select cannot hold an empty string value, so the root choice uses a
+  // sentinel that is mapped back to "" (the wire value for "no parent").
+  const rootValue = "__department_root__";
+  return (
+    <div className="block space-y-1.5 text-sm" data-sdkwork-department-parent-select>
+      <span className="flex items-center gap-1 font-medium text-[var(--sdk-color-text-primary)]">{label}</span>
+      <Select onValueChange={(next) => onChange(next === rootValue ? "" : next)} value={value || rootValue}>
+        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={rootValue}>{rootLabel}</SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.departmentId} value={option.departmentId}>
+              <span style={{ paddingLeft: `${option.depth * 14}px` }}>{option.label}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {hint ? <span className="block text-xs text-[var(--sdk-color-text-muted)]">{hint}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * Flattens the department forest into indented options for the parent picker.
+ *
+ * Ordering is depth-first with siblings sorted by name, so the list reads like
+ * the tree beside it. The department record carries no `sortOrder` on this
+ * surface, so name order is the stable tiebreak available here.
+ * `excludedDepartmentId` removes a node together with its subtree: a
+ * department is never a valid parent of itself or of its descendants.
+ */
+function buildDepartmentParentOptions(departments: readonly SdkworkIamDepartment[], excludedDepartmentId?: string) {
+  const byParent = new Map<string, SdkworkIamDepartment[]>();
+  for (const department of departments) {
+    const key = department.parentDepartmentId ?? "";
+    const siblings = byParent.get(key) ?? [];
+    siblings.push(department);
+    byParent.set(key, siblings);
+  }
+  for (const siblings of byParent.values()) {
+    siblings.sort((left, right) => left.name.localeCompare(right.name));
+  }
+  const options: { departmentId: string; depth: number; label: string }[] = [];
+  const visited = new Set<string>();
+  const visit = (parent: string, depth: number) => {
+    for (const department of byParent.get(parent) ?? []) {
+      if (visited.has(department.departmentId) || department.departmentId === excludedDepartmentId) continue;
+      visited.add(department.departmentId);
+      options.push({ departmentId: department.departmentId, depth, label: department.name || department.code || department.departmentId });
+      visit(department.departmentId, depth + 1);
+    }
+  };
+  visit("", 0);
+  // Departments whose parent is outside this page still stay reachable.
+  for (const department of departments) {
+    if (visited.has(department.departmentId) || department.departmentId === excludedDepartmentId) continue;
+    visited.add(department.departmentId);
+    options.push({ departmentId: department.departmentId, depth: 0, label: department.name || department.code || department.departmentId });
+    visit(department.departmentId, 1);
+  }
+  return options;
 }
 
 function StatusSelectField({ label, onChange, statuses, value }: { label: string; onChange: (value: string) => void; statuses: { active: string; disabled: string; unknown: string }; value: string }) {
@@ -854,7 +1271,13 @@ function selectedDepartmentAssignmentId(
 }
 
 function template(value: string, replacements: Record<string, string>) {
-  return Object.entries(replacements).reduce((result, [key, replacement]) => result.replace(`{${key}}`, replacement), value);
+  // `replace` with a string pattern only rewrites the first occurrence, which
+  // leaves a literal `{name}` in the copy when a term uses the placeholder
+  // twice — the same trap `CatalogPagination` already avoids with `replaceAll`.
+  return Object.entries(replacements).reduce(
+    (result, [key, replacement]) => result.replaceAll(`{${key}}`, replacement),
+    value,
+  );
 }
 
 function toErrorMessage(error: unknown, fallback: string) {

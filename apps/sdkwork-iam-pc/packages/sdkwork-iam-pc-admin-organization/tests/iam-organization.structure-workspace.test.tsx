@@ -4,6 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 import { SdkworkIamOrganizationStructureWorkspace } from "../src";
 import { SdkworkI18nProvider } from "@sdkwork/i18n-pc-react";
 
+/**
+ * Full grants for the common case.
+ *
+ * The workspace fails closed when `permissions` is omitted, so a test that
+ * exercises ordinary behaviour must state the grants it relies on instead of
+ * inheriting an implicit "everything allowed" default.
+ */
+const ALL_PERMISSIONS = {
+  assignments: { create: true, delete: true, read: true, update: true },
+  departments: { create: true, delete: true, update: true },
+  memberships: { create: true, read: true, update: true },
+  positionsCreate: true,
+  rolesCreate: true,
+  rolesDelete: true,
+  users: { create: true },
+};
+
 describe("organization structure workspace", () => {
   // Regression: the department member table used to read
   // `department_assignments.list`, whose backend handler ignores `departmentId`
@@ -19,13 +36,19 @@ describe("organization structure workspace", () => {
       name: "产品研发",
       organizationId: "org-1",
     }];
+    // The directory keeps every department, so the panel title can resolve the
+    // full ancestor chain instead of only the selected department's own name.
+    const departments = [
+      { code: "eng", departmentId: "dept-eng", id: "dept-eng", name: "研发中心", organizationId: "org-1" },
+      { code: "product", departmentId: "dept-product", id: "dept-product", name: "产品研发", organizationId: "org-1", parentDepartmentId: "dept-eng" },
+    ];
     const controller = {
       buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
       getState: vi.fn().mockReturnValue({
         departmentAssignments: [],
         departmentMembers: [],
         departmentTree,
-        departments: [],
+        departments,
         memberships: [],
         organizations: [],
         positions: [],
@@ -42,18 +65,23 @@ describe("organization structure workspace", () => {
         positions: [],
         userId: "user-1",
       }]),
-      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listDepartments: vi.fn().mockResolvedValue(departments),
       listMemberships: vi.fn().mockResolvedValue([]),
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     expect(screen.getAllByText("产品研发").length).toBeGreaterThan(0);
     await screen.findByText("Alice");
     expect(screen.getAllByText("user-1").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /移出/ })).toBeNull();
+    // The panel title is the ancestor path ("研发中心 / 产品研发"), not a bare name.
+    await waitFor(() => expect(document.querySelector('[data-sdkwork-department-path]')).not.toBeNull());
+    const pathText = document.querySelector('[data-sdkwork-department-path]')?.textContent ?? "";
+    expect(pathText).toContain("研发中心");
+    expect(pathText).toContain("产品研发");
     // The department id is the server-side filter, not a client-side slice.
     await waitFor(() => expect(controller.listDepartmentMembers).toHaveBeenCalledWith("org-1", "dept-product", { page: 1, page_size: 20 }));
   });
@@ -92,7 +120,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockRejectedValue(new Error("iam.organizations.retrieve failed")),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} onBack={() => undefined} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} onBack={() => undefined} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     expect(screen.getAllByText("产品研发").length).toBeGreaterThan(0);
@@ -123,7 +151,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     expect(screen.getByText("在左侧选择一个部门，即可在此查看并分配该部门的成员。")).toBeTruthy();
@@ -169,7 +197,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     fireEvent.click(screen.getByRole("button", { name: "创建一级部门" }));
@@ -177,7 +205,10 @@ describe("organization structure workspace", () => {
 
     // Name and code are the two required identifiers of a department.
     expect(screen.getAllByText("*")).toHaveLength(2);
-    expect(screen.getByText("留空表示创建为一级部门。")).toBeTruthy();
+    // The parent is picked by name from a list, not typed as a raw id.
+    expect(screen.getByText("上级部门")).toBeTruthy();
+    expect(screen.queryByText("上级部门 ID")).toBeNull();
+    expect(screen.getByText(/选择父部门即可创建为其下级/u)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "创建" }));
 
@@ -220,7 +251,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     fireEvent.click(screen.getByRole("button", { name: "创建一级部门" }));
@@ -281,7 +312,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("部门结构");
     fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
@@ -359,7 +390,7 @@ describe("organization structure workspace", () => {
       selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
     };
 
-    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" /></SdkworkI18nProvider>);
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
 
     await screen.findByText("Alice");
     expect(screen.queryByText("Bob")).toBeNull();
@@ -369,5 +400,283 @@ describe("organization structure workspace", () => {
     await screen.findByText("Bob");
     expect(screen.queryByText("Alice")).toBeNull();
     expect(listDepartmentMembers).toHaveBeenCalledWith("org-1", "dept-sales", { page: 1, page_size: 20 });
+  });
+
+  // Regression: paging used to drop the submitted search term, so page 2 of a
+  // filtered roster silently returned unfiltered rows. Every page read must keep
+  // carrying the applied `q`, and the pager must stay in range.
+  it("keeps the search filter across pages and clamps an out-of-range page", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const member = {
+      departments: [{ assignmentId: "da-1", departmentId: "dept-product", isPrimary: true }],
+      displayName: "Alice",
+      isPrimary: true,
+      membershipId: "mem-1",
+      positions: [],
+      userId: "user-1",
+    };
+    let pageInfo: Record<string, unknown> = {
+      page: 1,
+      pageSize: 20,
+      totalItems: "45",
+      totalPages: 3,
+    };
+    const listDepartmentMembers = vi.fn(async () => [member]);
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      getState: vi.fn(() => ({
+        departmentAssignments: [],
+        departmentMembers: [],
+        departmentMemberListPageInfo: pageInfo,
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      })),
+      listDepartmentMembers,
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
+
+    await screen.findByText("Alice");
+
+    // Submit a filter, then page forward: the term must survive the page change.
+    fireEvent.change(screen.getByLabelText("搜索部门成员"), { target: { value: "alice" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    await waitFor(() => expect(listDepartmentMembers).toHaveBeenCalledWith("org-1", "dept-product", { page: 1, page_size: 20, q: "alice" }));
+
+    pageInfo = { page: 2, pageSize: 20, totalItems: "45", totalPages: 3 };
+    listDepartmentMembers.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "2" }));
+    await waitFor(() => expect(listDepartmentMembers).toHaveBeenCalledWith("org-1", "dept-product", { page: 2, page_size: 20, q: "alice" }));
+
+    // A shrinking result set must snap the pager back instead of showing an
+    // empty page that claims to be page 3 of 1.
+    pageInfo = { page: 3, pageSize: 20, totalItems: "5", totalPages: 1 };
+    listDepartmentMembers.mockClear();
+    fireEvent.click(await screen.findByRole("button", { name: "3" }));
+    await waitFor(() => expect(listDepartmentMembers).toHaveBeenCalledWith("org-1", "dept-product", { page: 1, page_size: 20, q: "alice" }));
+  });
+
+  // Removing a member from one department is a full replacement of that
+  // member's department set. It must keep every other department, and when the
+  // removed one was the primary it must promote a survivor instead of leaving
+  // a member with departments but no primary.
+  it("removes a member from the selected department and promotes a new primary", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const member = {
+      departments: [
+        { assignmentId: "da-1", departmentId: "dept-product", isPrimary: true },
+        { assignmentId: "da-2", departmentId: "dept-sales", isPrimary: false },
+      ],
+      displayName: "Alice",
+      isPrimary: true,
+      membershipId: "mem-1",
+      positions: [],
+      userId: "user-1",
+    };
+    const updateMembershipDepartments = vi.fn().mockResolvedValue([]);
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      getState: vi.fn(() => ({
+        departmentAssignments: [],
+        departmentMembers: [],
+        departmentMemberListPageInfo: { page: 1, pageSize: 20, totalItems: "1", totalPages: 1 },
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      })),
+      listDepartmentMembers: vi.fn().mockResolvedValue([member]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+      updateMembershipDepartments,
+    };
+
+    render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOrganizationStructureWorkspace
+          controller={controller as never}
+          organizationId="org-1"
+          permissions={{
+            assignments: { create: false, delete: true, read: true, update: true },
+            departments: { create: false, delete: false, update: false },
+            memberships: { create: false, read: true },
+            users: { create: false },
+          }}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText("Alice");
+    // Radix menus open on `pointerdown`, not `click`; the setup stubs the
+    // pointer-capture APIs so the portal content mounts under jsdom.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Alice 的操作" }), { button: 0, pointerType: "mouse" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /移出本部门/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "移出本部门" }));
+
+    await waitFor(() => expect(updateMembershipDepartments).toHaveBeenCalledWith("mem-1", [
+      // The other department survives and inherits the primary flag.
+      { departmentId: "dept-sales", isPrimary: true },
+    ]));
+  });
+
+  // Permissions are fail-closed: an omitted grant must not be treated as
+  // allowed, or a host that forgets the prop would render the whole directory
+  // and offer writes the server rejects.
+  it("hides the roster and its actions when the read grant is missing", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const listDepartmentMembers = vi.fn().mockResolvedValue([]);
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      getState: vi.fn(() => ({
+        departmentAssignments: [],
+        departmentMembers: [],
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      })),
+      listDepartmentMembers,
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOrganizationStructureWorkspace
+          controller={controller as never}
+          organizationId="org-1"
+          permissions={{
+            // Read granted, roster read NOT granted.
+            assignments: { create: false, delete: false, read: false, update: false },
+            departments: { create: false, delete: false, update: false },
+            memberships: { create: false, read: false },
+            users: { create: false },
+          }}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText("部门结构");
+    // The forbidden notice replaces the table, and no roster read is issued.
+    expect(await screen.findByText(/你没有查看该部门成员的权限/u)).toBeTruthy();
+    expect(screen.queryByLabelText("搜索部门成员")).toBeNull();
+    expect(listDepartmentMembers).not.toHaveBeenCalled();
+  });
+
+  // The member drawer is the single entry point for department, position, and
+  // role edits. Moving a member must preserve every other membership instead of
+  // replacing the set with only the destination department.
+  it("moves a member to another department while keeping the rest", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const departments = [
+      { code: "product", departmentId: "dept-product", id: "dept-product", name: "产品研发", organizationId: "org-1" },
+      { code: "sales", departmentId: "dept-sales", id: "dept-sales", name: "销售", organizationId: "org-1" },
+      { code: "ops", departmentId: "dept-ops", id: "dept-ops", name: "运营", organizationId: "org-1" },
+    ];
+    const member = {
+      departments: [
+        { assignmentId: "da-1", departmentId: "dept-product", isPrimary: true, name: "产品研发" },
+        { assignmentId: "da-3", departmentId: "dept-ops", isPrimary: false, name: "运营" },
+      ],
+      displayName: "Alice",
+      isPrimary: true,
+      membershipId: "mem-1",
+      positions: [],
+      userId: "user-1",
+    };
+    const updateMembershipDepartments = vi.fn().mockResolvedValue([]);
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      getState: vi.fn(() => ({
+        departmentAssignments: [],
+        departmentMembers: [],
+        departmentMemberListPageInfo: { page: 1, pageSize: 20, totalItems: "1", totalPages: 1 },
+        departmentTree,
+        departments: [],
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      })),
+      listDepartmentMembers: vi.fn().mockResolvedValue([member]),
+      listDepartments: vi.fn().mockResolvedValue(departments),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      listPositionAssignments: vi.fn().mockResolvedValue([]),
+      listPositions: vi.fn().mockResolvedValue([]),
+      listRoleBindings: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+      updateMembershipDepartments,
+    };
+
+    render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText("Alice");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Alice 的操作" }), { button: 0, pointerType: "mouse" });
+    // Radix menu items commit through `keyDown` in jsdom; a synthetic click on
+    // the item does not reach the item's select handler.
+    fireEvent.keyDown(await screen.findByRole("menuitem", { name: /管理成员/u }), { key: "Enter" });
+
+    // Pick the destination department, then move.
+    fireEvent.change(await screen.findByLabelText(/选择目标部门/u), { target: { value: "dept-sales" } });
+    fireEvent.click(screen.getByRole("button", { name: "移动到该部门" }));
+
+    await waitFor(() => expect(updateMembershipDepartments).toHaveBeenCalledWith("mem-1", [
+      // The unrelated "运营" membership survives; the primary flag follows the move.
+      { departmentId: "dept-ops", isPrimary: false },
+      { departmentId: "dept-sales", isPrimary: true },
+    ]));
   });
 });

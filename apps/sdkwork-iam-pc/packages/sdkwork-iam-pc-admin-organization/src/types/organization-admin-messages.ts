@@ -1,6 +1,8 @@
 export interface SdkworkIamOrganizationAdminMessages {
   common: {
     cancel: string;
+    /** Dismiss label for read-mostly panels such as the member drawer. */
+    close: string;
     create: string;
     edit: string;
     operationError: string;
@@ -215,6 +217,35 @@ export interface SdkworkIamOrganizationAdminMessages {
     pageTitleFallback: string;
     refresh: string;
     selectDepartmentHint: string;
+    /** Per-member administration drawer (departments, positions, roles). */
+    memberDrawer: {
+      /** Footer dismiss label. */
+      close: string;
+      description: string;
+      sectionsLabel: string;
+      operationFailed: string;
+      tabDepartments: string;
+      tabPositions: string;
+      tabRoles: string;
+      noDepartments: string;
+      primaryBadge: string;
+      removeDepartment: string;
+      departmentRemoved: string;
+      addOrMoveLabel: string;
+      pickDepartment: string;
+      addDepartment: string;
+      departmentAdded: string;
+      moveDepartment: string;
+      departmentMoved: string;
+      noPositions: string;
+      addPositionLabel: string;
+      pickPosition: string;
+      addPosition: string;
+      positionAdded: string;
+      positionNeedsDepartment: string;
+      noRoles: string;
+      roleUpdated: string;
+    };
     departmentDrawer: {
       code: string;
       codeHint: string;
@@ -240,8 +271,38 @@ export interface SdkworkIamOrganizationAdminMessages {
       add: string;
       addDescriptionTemplate: string;
       addTitle: string;
+      /** Clears the applied member search filter. */
+      clearFilter: string;
+      /** Accessible name of a member row's action menu (`{name}` is the member). */
+      rowActionsFor: string;
+      /** Member count badge copy (`{count}` is the number). */
+      memberCount: string;
+      /** Row action: drop the member from the selected department only. */
+      removeFromDepartment: string;
+      /** Row action: open the per-member administration drawer. */
+      manageMember: string;
+      /** Confirmation title for removing a member from the department. */
+      removeTitle: string;
+      /** Confirmation body; `{name}` is the member, `{department}` the department. */
+      removeDescriptionTemplate: string;
+      /** Column header for the member's department assignments. */
+      departments: string;
+      /** Column header for the member's contact email. */
+      email: string;
       emptyDescription: string;
       emptyTitle: string;
+      /** Empty state while a member search filter excludes every row. */
+      filteredEmptyTitle: string;
+      /** Filtered empty state detail; `{query}` is the applied term. */
+      filteredEmptyDescription: string;
+      /** Loading label for the roster table (never the framework default). */
+      loadingLabel: string;
+      /** Separator joining a multi-value cell (for example several positions). */
+      listSeparator: string;
+      /** Shown instead of the table when the roster read grant is missing. */
+      readForbidden: string;
+      /** Refuses a no-op remove when the member already left the department. */
+      removeNotAssigned: string;
       isPrimary: string;
       member: string;
       noAvailableMembers: string;
@@ -303,6 +364,8 @@ export interface SdkworkIamOrganizationAdminMessages {
     notices: {
       assignmentCreated: string;
       assignmentUpdated: string;
+      /** Success notice after removing a member from the department. */
+      memberRemoved: string;
       departmentCreated: string;
       departmentDeleted: string;
       departmentUpdated: string;

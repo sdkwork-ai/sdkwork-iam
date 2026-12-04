@@ -26,6 +26,7 @@ import type {
   SdkworkIamOrganizationSuperAdmin,
   SdkworkIamOrganizationSuperAdminCandidate,
   SdkworkIamPosition,
+  SdkworkIamPositionAssignment,
   SdkworkIamRoleBinding,
 } from "../types/organization-admin-types";
 
@@ -527,6 +528,57 @@ export function createSdkworkIamOrganizationController(
         positions: positionsSession.getItems() as SdkworkIamPosition[],
       }),
     ),
+    /**
+     * Active position assignments, filtered server-side.
+     *
+     * The endpoint has no `userId` filter, so callers scope the result with the
+     * generic `q` search term (it matches `user_id` server-side) and then keep
+     * the rows belonging to the member they are editing.
+     */
+    listPositionAssignments: async (params) => {
+      const page = await resolved.service.iam.positionAssignments.list(params);
+      const items = (extractSdkWorkListItems(page) as readonly unknown[])
+        .map(toPositionAssignment)
+        .filter((entry): entry is SdkworkIamPositionAssignment => entry !== undefined);
+      setState({ status: "ready" });
+      return items;
+    },
+    createPositionAssignment: async (body) => {
+      setState({ status: "loading" });
+      try {
+        const assignment = toPositionAssignment(
+          await resolved.service.iam.positionAssignments.create(body as unknown as Record<string, unknown>),
+        );
+        setState({ status: "ready" });
+        if (!assignment) {
+          throw new Error("SDKWork IAM position assignment response is missing assignmentId or positionId");
+        }
+        return assignment;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
+    updatePositionAssignment: async (assignmentId, body) => {
+      const normalizedAssignmentId = requireId(assignmentId, "assignmentId");
+      setState({ status: "loading" });
+      try {
+        const assignment = toPositionAssignment(
+          await resolved.service.iam.positionAssignments.update(
+            normalizedAssignmentId,
+            body as unknown as Record<string, unknown>,
+          ),
+        );
+        setState({ status: "ready" });
+        if (!assignment) {
+          throw new Error("SDKWork IAM position assignment response is missing assignmentId or positionId");
+        }
+        return assignment;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
     loadMorePositions: async () => wrapLoadMore(
       () => positionsSession.loadMore() as Promise<readonly SdkworkIamPosition[]>,
       () => ({
@@ -541,6 +593,37 @@ export function createSdkworkIamOrganizationController(
         roleBindings: roleBindingsSession.getItems() as SdkworkIamRoleBinding[],
       }),
     ),
+    /**
+     * Grants `roleId` to `principalId` at an organization or department scope.
+     *
+     * Role grants are their own permission (`iam.role_bindings.create`); the
+     * page must never treat a membership grant as authority to grant roles.
+     */
+    createRoleBinding: async (body) => {
+      setState({ status: "loading" });
+      try {
+        const binding = toRoleBinding(await resolved.service.iam.roleBindings.create(body));
+        setState({ status: "ready" });
+        if (!binding) {
+          throw new Error("SDKWork IAM role binding response is missing roleBindingId");
+        }
+        return binding;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
+    deleteRoleBinding: async (roleBindingId) => {
+      const normalizedId = requireId(roleBindingId, "roleBindingId");
+      setState({ status: "loading" });
+      try {
+        await resolved.service.iam.roleBindings.delete(normalizedId);
+        setState({ status: "ready" });
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
     loadMoreRoleBindings: async () => wrapLoadMore(
       () => roleBindingsSession.loadMore() as Promise<readonly SdkworkIamRoleBinding[]>,
       () => ({
@@ -602,6 +685,32 @@ export function createSdkworkIamOrganizationController(
         ];
         setState({ departmentAssignments, status: "ready" });
         return assignment;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
+    /**
+     * Replaces one membership's department set.
+     *
+     * `PUT .../organization_memberships/{id}/departments` is a full replacement,
+     * so removing a member from a department is expressed by submitting the
+     * remaining set. The caller passes the complete desired set, not a delta,
+     * which keeps the write idempotent and avoids a read-modify-write race.
+     */
+    updateMembershipDepartments: async (membershipId, departments) => {
+      const normalizedMembershipId = requireId(membershipId, "membershipId");
+      if (!Array.isArray(departments)) {
+        throw new Error("updateMembershipDepartments requires a departments array");
+      }
+      setState({ status: "loading" });
+      try {
+        await resolved.service.iam.organizationMemberships.departments.update(
+          normalizedMembershipId,
+          { departments: departments.map((entry) => ({ ...entry })) },
+        );
+        setState({ status: "ready" });
+        return departments;
       } catch (error) {
         setState({ status: "error" });
         throw error;
@@ -1082,6 +1191,23 @@ function toDepartment(value: unknown): SdkworkIamDepartment | undefined {
     path: optionalString(record.path),
     status: optionalString(record.status),
     tenantId: optionalString(record.tenantId) || optionalString(record.tenant_id),
+  };
+}
+
+function toPositionAssignment(value: unknown): SdkworkIamPositionAssignment | undefined {
+  const record = toRecord(value);
+  const assignmentId = optionalString(record.assignmentId) || optionalString(record.id);
+  const positionId = optionalString(record.positionId) || optionalString(record.position_id);
+  if (!assignmentId || !positionId) {
+    return undefined;
+  }
+  return {
+    assignmentId,
+    departmentAssignmentId:
+      optionalString(record.departmentAssignmentId) || optionalString(record.department_assignment_id),
+    organizationId: optionalString(record.organizationId) || optionalString(record.organization_id),
+    positionId,
+    status: optionalString(record.status),
   };
 }
 

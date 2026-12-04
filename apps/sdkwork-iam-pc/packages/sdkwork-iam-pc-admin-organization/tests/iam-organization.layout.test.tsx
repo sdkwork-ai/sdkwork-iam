@@ -4,6 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import { SdkworkIamOrganizationAdminWorkspace, SdkworkIamOrganizationStructureWorkspace } from "../src";
 import { SdkworkI18nProvider } from "@sdkwork/i18n-pc-react";
 
+const ALL_PERMISSIONS = {
+  assignments: { create: true, delete: true, read: true, update: true },
+  departments: { create: true, delete: true, update: true },
+  memberships: { create: true, read: true },
+  users: { create: true },
+};
+
 /**
  * Layout regression: the workspace root and every data table (main list and
  * detail tab tables) must fill the available viewport height via the flex
@@ -121,7 +128,7 @@ describe("organization administration workspace layout", () => {
 
     const { container } = render(
       <SdkworkI18nProvider locale="zh-CN">
-        <SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" />
+        <SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} />
       </SdkworkI18nProvider>,
     );
 
@@ -176,7 +183,7 @@ describe("organization administration workspace layout", () => {
 
     const { container } = render(
       <SdkworkI18nProvider locale="zh-CN">
-        <SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" />
+        <SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} />
       </SdkworkI18nProvider>,
     );
 
