@@ -312,6 +312,14 @@ fn build_sdkwork_iam_app_api_core_router(state: LocalIamState) -> Router {
         .route("/app/v3/api/iam/role_bindings", get(list_role_bindings))
         .merge(crate::persona::persona_routes())
         .merge(crate::official_accounts::official_account_routes())
+        // Self-service enterprise (company) certification: the applicant half of
+        // the organization verification flow. The operator half lives in the
+        // backend-api surface and writes the same tables.
+        .merge(crate::enterprise_certification::enterprise_certification_routes())
+        // Invite program: policy lookup, code validation and acceptance, and the
+        // signed-in invite center. The admin half lives in the backend-api
+        // surface and writes the same tables through the same domain service.
+        .merge(crate::invite::invite_routes())
         .route("/app/v3/api/system/iam/runtime", get(retrieve_runtime))
         .route(
             "/app/v3/api/system/iam/verification_policy",
@@ -544,6 +552,14 @@ async fn create_session(
         Ok(tenant_id) => tenant_id,
         Err(response) => return response,
     };
+    // Invite-code admission runs before any credential is read, so a scope that
+    // requires an invitation cannot be probed for valid passwords or issued
+    // sessions by someone who was never invited.
+    if let Some(response) =
+        enforce_login_invite_admission(&state, &ctx, &body, tenant_id).await
+    {
+        return response;
+    }
     // A credential-entry client that omits `grantType` means the default
     // password grant: the platform's hosted login posts `email` + `password`
     // without it, and requiring the field would reject a valid sign-in before
@@ -559,6 +575,125 @@ async fn create_session(
             "iam_unsupported_grant_type",
             "unsupported authentication grant type",
         ),
+    }
+}
+
+/// Reads the invite code a client attached to a credential-entry request.
+///
+/// Both `inviteCode` and the legacy `invite_code` spelling are accepted so an
+/// older client keeps working during a rollout, and the value is only ever read
+/// from the request body — never from a header, which would have to be added to
+/// the shared CORS allow-list (`I18N_SPEC.md` §4).
+fn request_invite_code(body: &Value) -> Option<&str> {
+    body.get("inviteCode")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("invite_code").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// Enforces the invite policy at registration.
+///
+/// Returns a response when the request must be rejected. When the acceptance
+/// itself succeeds, the invitee is bound to the inviter here — before the account
+/// exists — so the relation is recorded against the account the registration is
+/// about to create and a failing registration cannot leave a dangling reward.
+async fn enforce_registration_invite_admission(
+    state: &LocalIamState,
+    ctx: &WebRequestContext,
+    body: &Value,
+    tenant_id: &str,
+) -> Option<Response> {
+    let scope = sdkwork_iam_invite_service::InviteScope::new(
+        tenant_id,
+        crate::invite_scope::organization_scope(ctx),
+    );
+    let service = crate::invite::invite_service(state)?;
+    match service
+        .admit(
+            &scope,
+            sdkwork_iam_invite_service::AuthSurface::Registration,
+            request_invite_code(body),
+        )
+        .await
+    {
+        Ok(_) => None,
+        Err(error) => Some(crate::invite::invite_error_response(error)),
+    }
+}
+
+/// Enforces the invite policy at login.
+///
+/// The check answers "may this request reach the credential check at all". An
+/// already-bound user logging in normally is not asked for a code again: the
+/// policy gates *admission to the tenant*, and binding already established that.
+async fn enforce_login_invite_admission(
+    state: &LocalIamState,
+    ctx: &WebRequestContext,
+    body: &Value,
+    tenant_id: &str,
+) -> Option<Response> {
+    let scope = sdkwork_iam_invite_service::InviteScope::new(
+        tenant_id,
+        crate::invite_scope::organization_scope(ctx),
+    );
+    let service = crate::invite::invite_service(state)?;
+
+    // Resolve the policy first: a disabled program must cost one read, not a
+    // binding lookup, on every login.
+    let policy = match service.policy_for_scope(&scope).await {
+        Ok(policy) => policy,
+        Err(error) => return Some(crate::invite::invite_error_response(error)),
+    };
+    if !policy.requires_code(sdkwork_iam_invite_service::AuthSurface::Login) {
+        return None;
+    }
+
+    let supplied_code = request_invite_code(body);
+    // A caller presenting a code is admitted on that code. A caller without one is
+    // admitted only if the account is already bound: the binding is the durable
+    // proof they were invited.
+    if supplied_code.is_some() {
+        return match service
+            .admit(
+                &scope,
+                sdkwork_iam_invite_service::AuthSurface::Login,
+                supplied_code,
+            )
+            .await
+        {
+            Ok(_) => None,
+            Err(error) => Some(crate::invite::invite_error_response(error)),
+        };
+    }
+
+    let account = optional_string(body.get("username"))
+        .or_else(|| optional_string(body.get("email")))
+        .or_else(|| optional_string(body.get("phone")))
+        .or_else(|| optional_string(body.get("account")));
+    let Some(account) = account else {
+        // No account to look up yet; the credential check will reject it with the
+        // documentated missing-account error, which is a better message than an
+        // invite error for a request that never named an account.
+        return None;
+    };
+    let Ok(pg) = postgres_pool_or_error(state) else {
+        return None;
+    };
+    let Some(user) = load_user_by_account_global(pg, &account).await else {
+        // Unknown account: let the normal authentication path answer with its
+        // uniform invalid-credentials response, which must not reveal whether the
+        // account exists or whether it is invited.
+        return None;
+    };
+    match service.is_invitee_bound(&scope, &user.id).await {
+        Ok(true) => None,
+        Ok(false) => Some(crate::invite::invite_error_response(
+            sdkwork_iam_invite_service::InviteDomainError::rejected(
+                sdkwork_iam_invite_service::InviteRejectReason::CodeRequired,
+            ),
+        )),
+        Err(error) => Some(crate::invite::invite_error_response(error)),
     }
 }
 
@@ -1741,6 +1876,14 @@ async fn create_registration(
         Ok(tenant_id) => tenant_id,
         Err(response) => return response,
     };
+    // An invite-only scope must reject an uninvited registration before any
+    // account is created, and must reject an invalid code instead of creating a
+    // half-invited account that can never earn its inviter a reward.
+    if let Some(response) =
+        enforce_registration_invite_admission(&state, &ctx, &body, bootstrap_tenant_id).await
+    {
+        return response;
+    }
     let Ok(pg) = postgres_pool_or_error(&state) else {
         return postgres_pool_or_error(&state)
             .err()

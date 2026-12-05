@@ -124,6 +124,37 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "organizations.superAdmin.update",
     ),
+    // Enterprise certification review queue. An operator decides whether a
+    // company is certified, which gates what that organization may buy, so every
+    // operation is permission-gated rather than merely authenticated.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/enterprise_certifications",
+        "iam",
+        "enterpriseCertifications.list",
+    )
+    .with_required_permission("iam.organizations.read"),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/enterprise_certifications/{certificationId}",
+        "iam",
+        "enterpriseCertifications.retrieve",
+    )
+    .with_required_permission("iam.organizations.read"),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/enterprise_certifications/{certificationId}/approval",
+        "iam",
+        "enterpriseCertifications.approval.create",
+    )
+    .with_required_permission("iam.organizations.update"),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/enterprise_certifications/{certificationId}/rejection",
+        "iam",
+        "enterpriseCertifications.rejection.create",
+    )
+    .with_required_permission("iam.organizations.update"),
     HttpRoute::dual_token(
         HttpMethod::Post,
         "/backend/v3/api/iam/organization_memberships",
@@ -1452,6 +1483,106 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/iam/tenants/{tenantId}/enterprise_order_terminations",
         "iam",
         "enterpriseOrderTerminations.create",
+    ),
+    // Invite program administration. The program is a tenant-wide authentication
+    // policy, so it is scoped to the caller's own tenant rather than addressed by
+    // a target tenant path segment: a console operator configures the tenant they
+    // signed in to.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_settings",
+        "iam",
+        "inviteSettings.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Put,
+        "/backend/v3/api/iam/invite_settings",
+        "iam",
+        "inviteSettings.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_codes",
+        "iam",
+        "inviteCodes.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_codes",
+        "iam",
+        "inviteCodes.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_codes/{inviteCodeId}",
+        "iam",
+        "inviteCodes.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_codes/{inviteCodeId}/disable",
+        "iam",
+        "inviteCodes.disable",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_codes/{inviteCodeId}/enable",
+        "iam",
+        "inviteCodes.enable",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_codes/{inviteCodeId}/revoke",
+        "iam",
+        "inviteCodes.revoke",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_reward_rules",
+        "iam",
+        "inviteRewardRules.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_reward_rules",
+        "iam",
+        "inviteRewardRules.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+        "iam",
+        "inviteRewardRules.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Patch,
+        "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+        "iam",
+        "inviteRewardRules.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Delete,
+        "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+        "iam",
+        "inviteRewardRules.delete",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/invite_reward_grants",
+        "iam",
+        "inviteRewardGrants.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_reward_grants/{grantId}/hold",
+        "iam",
+        "inviteRewardGrants.hold",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/invite_reward_grants/{grantId}/reverse",
+        "iam",
+        "inviteRewardGrants.reverse",
     ),
 ];
 

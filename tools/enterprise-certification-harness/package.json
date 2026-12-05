@@ -1,0 +1,31 @@
+{
+  "name": "@sdkwork/iam-enterprise-certification-harness",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Local visual-review harness: renders the shipped enterprise certification components over a scripted gateway so each state can be screenshotted. Not packaged, not an application root.",
+  "scripts": {
+    "dev": "vite --port 5199 --strictPort",
+    "capture": "node capture.mjs"
+  },
+  "dependencies": {
+    "@sdkwork/iam-enterprise-certification-core": "workspace:*",
+    "@sdkwork/iam-pc-enterprise-certification": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "sdkwork": {
+    "architecture": "tools",
+    "domain": "iam",
+    "capability": "enterprise-certification-harness",
+    "packageType": "tool",
+    "status": "internal"
+  }
+}

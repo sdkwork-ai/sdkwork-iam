@@ -1,6 +1,9 @@
 packages:
   - "apps/sdkwork-iam-common"
   - "apps/sdkwork-iam-common/packages/*"
+  # Local visual-review harnesses (screenshot capture over the shipped
+  # components). Not an application root and never packaged.
+  - "tools/enterprise-certification-harness"
   - "apps/sdkwork-iam-pc"
   - "apps/sdkwork-iam-h5"
   - "apps/sdkwork-iam-mini-program"

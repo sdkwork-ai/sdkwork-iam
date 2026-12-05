@@ -1,4 +1,4 @@
-﻿[workspace]
+[workspace]
 resolver = "2"
 members = [
     "crates/sdkwork-api-iam-standalone-gateway",
@@ -9,6 +9,8 @@ members = [
     "crates/sdkwork-iam-module-registry",
     "crates/sdkwork-iam-web-adapter",
     "crates/sdkwork-iam-context-service",
+    "crates/sdkwork-iam-invite-service",
+    "crates/sdkwork-iam-invite-repository-sqlx",
     "crates/sdkwork-routes-iam-app-api",
     "crates/sdkwork-routes-iam-backend-api",
     "crates/sdkwork-routes-iam-open-api",
@@ -44,6 +46,7 @@ exit = "warn"
 sdkwork-api-iam-assembly = { path = "crates/sdkwork-api-iam-assembly" }
 sdkwork-database-config = { path = "../sdkwork-database/crates/sdkwork-database-config" }
 async-trait = "0.1"
+rand = "0.9"
 axum = { version = "0.8", features = ["ws"] }
 getrandom = "0.2"
 serde = { version = "1.0", features = ["derive"] }
@@ -67,6 +70,8 @@ sdkwork_rpc_core = { package = "sdkwork-rpc-core-rust", path = "../sdkwork-appba
 sdkwork_platform_id_service = { package = "sdkwork-platform-id-service", path = "../sdkwork-appbase/crates/sdkwork-platform-id-service" }
 sdkwork_iam_web_adapter = { package = "sdkwork-iam-web-adapter", path = "crates/sdkwork-iam-web-adapter" }
 sdkwork_iam_context_service = { package = "sdkwork-iam-context-service", path = "crates/sdkwork-iam-context-service" }
+sdkwork_iam_invite_service = { package = "sdkwork-iam-invite-service", path = "crates/sdkwork-iam-invite-service" }
+sdkwork_iam_invite_repository_sqlx = { package = "sdkwork-iam-invite-repository-sqlx", path = "crates/sdkwork-iam-invite-repository-sqlx" }
 sdkwork_routes_iam_app_api = { package = "sdkwork-routes-iam-app-api", path = "crates/sdkwork-routes-iam-app-api" }
 sdkwork_routes_iam_backend_api = { package = "sdkwork-routes-iam-backend-api", path = "crates/sdkwork-routes-iam-backend-api" }
 sdkwork_routes_iam_open_api = { package = "sdkwork-routes-iam-open-api", path = "crates/sdkwork-routes-iam-open-api" }

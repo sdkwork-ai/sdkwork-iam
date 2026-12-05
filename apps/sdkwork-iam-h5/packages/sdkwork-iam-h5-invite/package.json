@@ -1,0 +1,41 @@
+{
+  "name": "@sdkwork/iam-h5-invite",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mobile (H5) invite center for sdkwork-iam: the same invite decisions as PC, laid out for a phone with a native share sheet and the invite landing page.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sdkwork/iam-invite-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "^6.0.3"
+  },
+  "peerDependencies": {
+    "react": ">=18.2.0 <20.0.0",
+    "react-dom": ">=18.2.0 <20.0.0"
+  },
+  "sdkwork": {
+    "architecture": "h5",
+    "surface": "app",
+    "domain": "iam",
+    "capability": "invite",
+    "packageType": "feature",
+    "status": "standard"
+  }
+}

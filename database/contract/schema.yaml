@@ -228,3 +228,30 @@ tables:
   - name: iam_application_enterprise_seat_blacklist
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_enterprise_certification
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_enterprise_certification_evidence
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_organization_representative
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_policy
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_campaign
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_code
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_binding
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_reward_rule
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_reward_grant
+    lifecycle_status: active
+    owner: sdkwork-iam

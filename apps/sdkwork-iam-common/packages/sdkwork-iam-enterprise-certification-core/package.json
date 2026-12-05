@@ -1,0 +1,36 @@
+{
+  "name": "@sdkwork/iam-enterprise-certification-core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Cross-architecture headless enterprise (company) certification core: jurisdiction profiles, validation, the closed state machine, and the step controller over an injected gateway port. Zero framework, zero platform API.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./i18n": {
+      "types": "./src/i18n/index.ts",
+      "import": "./src/i18n/index.ts",
+      "default": "./src/i18n/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  },
+  "sdkwork": {
+    "architecture": "common",
+    "domain": "iam",
+    "capability": "enterprise-certification-core",
+    "packageType": "contracts",
+    "status": "standard"
+  }
+}

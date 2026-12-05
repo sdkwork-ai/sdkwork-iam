@@ -175,6 +175,27 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         | "enterpriseOrderAuthorizations.create"
         | "enterpriseOrderTerminations.create" => Some("iam.enterprise_orders.manage"),
         "enterpriseSeats.export" => Some("iam.enterprise_seats.export"),
+        // Invite program administration is a security boundary, not ordinary
+        // directory maintenance: turning `loginRequired` on blocks every
+        // uninvited account at the tenant's front door, and a reward rule moves
+        // real incentive value. Reads and writes are therefore separate codes,
+        // and both are seeded to platform/tenant administrator roles only.
+        "inviteSettings.retrieve"
+        | "inviteCodes.list"
+        | "inviteCodes.retrieve"
+        | "inviteRewardRules.list"
+        | "inviteRewardRules.retrieve"
+        | "inviteRewardGrants.list" => Some("iam.invite_program.read"),
+        "inviteSettings.update"
+        | "inviteCodes.create"
+        | "inviteCodes.disable"
+        | "inviteCodes.enable"
+        | "inviteCodes.revoke"
+        | "inviteRewardRules.create"
+        | "inviteRewardRules.update"
+        | "inviteRewardRules.delete"
+        | "inviteRewardGrants.hold"
+        | "inviteRewardGrants.reverse" => Some("iam.invite_program.manage"),
         _ => None,
     }
 }

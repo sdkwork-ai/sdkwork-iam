@@ -136,6 +136,8 @@ temp/
 *.tmp
 *.temp
 .next/
+# Local UI capture artifacts (verification screenshots, not source)
+.screenshots/
 
 # Per-environment SDKWork materializations are tracked (ENVIRONMENT_SPEC 5.1.7).
 # Local values (` .env`, `.env.local`, `*.bootstrap.local`) stay ignored above.

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>企业认证组件 · 视觉验收</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      // The component ships Tailwind utility classes but no stylesheet: every host
+      // provides the Tailwind build. The harness serves the CDN build so the
+      // screenshot reflects the real class names rather than unstyled markup.
+      tailwind.config = { darkMode: 'class' };
+    </script>
+  </head>
+  <body class="bg-slate-50">
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

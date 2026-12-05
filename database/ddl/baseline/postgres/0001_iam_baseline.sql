@@ -4999,3 +4999,104 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- Enterprise (company) certification, added by migration
+-- 0063_iam_enterprise_certification. The coarse state lives on
+-- iam_organization.verification_status; these tables own the review attempts,
+-- the people a certification collects, and the evidence admission records.
+CREATE TABLE IF NOT EXISTS iam_enterprise_certification (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL,
+    jurisdiction TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    subject_id_type TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    subject_id_checksum TEXT,
+    registration_country TEXT,
+    tax_id TEXT,
+    legal_name TEXT NOT NULL,
+    trading_name TEXT,
+    registered_address TEXT,
+    license_evidence_id TEXT,
+    supporting_evidence_ids TEXT NOT NULL DEFAULT '[]',
+    verification_method TEXT NOT NULL DEFAULT 'manual',
+    vendor_reference TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    submitted_at TIMESTAMPTZ,
+    decided_at TIMESTAMPTZ,
+    reviewed_by TEXT,
+    rejection_reason TEXT,
+    reviewer_comment TEXT,
+    valid_from TIMESTAMPTZ,
+    valid_until TIMESTAMPTZ,
+    submitted_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_enterprise_certification_status
+        CHECK (status IN ('unverified', 'pending', 'verified', 'rejected', 'expired', 'revoked')),
+    CONSTRAINT ck_iam_enterprise_certification_jurisdiction
+        CHECK (jurisdiction IN ('CN', 'OVERSEAS')),
+    CONSTRAINT ck_iam_enterprise_certification_method
+        CHECK (verification_method IN ('manual', 'vendor'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_active_subject
+    ON iam_enterprise_certification (tenant_id, subject_id_type, subject_id)
+    WHERE status IN ('pending', 'verified');
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_organization
+    ON iam_enterprise_certification (tenant_id, organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_review_queue
+    ON iam_enterprise_certification (tenant_id, status, submitted_at);
+
+CREATE TABLE IF NOT EXISTS iam_organization_representative (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL,
+    certification_id TEXT,
+    role TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    phone_country_code TEXT,
+    email TEXT,
+    id_document_type TEXT,
+    id_document_number TEXT,
+    id_document_country TEXT,
+    attestation_accepted_at TIMESTAMPTZ,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_organization_representative_role
+        CHECK (role IN ('legal_representative', 'business_administrator')),
+    CONSTRAINT ck_iam_organization_representative_status
+        CHECK (status IN ('active', 'archived'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_organization_representative_role
+    ON iam_organization_representative (tenant_id, organization_id, role)
+    WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS ix_iam_organization_representative_certification
+    ON iam_organization_representative (certification_id);
+
+CREATE TABLE IF NOT EXISTS iam_enterprise_certification_evidence (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL,
+    certification_id TEXT,
+    evidence_kind TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    byte_size BIGINT NOT NULL,
+    sha256 TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    original_file_name TEXT,
+    uploaded_by TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uploaded',
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_enterprise_certification_evidence_status
+        CHECK (status IN ('uploaded', 'attached', 'rejected'))
+);
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_evidence_scope
+    ON iam_enterprise_certification_evidence (tenant_id, organization_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_evidence_digest
+    ON iam_enterprise_certification_evidence (tenant_id, organization_id, sha256);
+CREATE INDEX IF NOT EXISTS ix_iam_organization_verification_status
+    ON iam_organization (tenant_id, verification_status);

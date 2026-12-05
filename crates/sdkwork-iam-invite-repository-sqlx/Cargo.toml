@@ -1,0 +1,29 @@
+[package]
+rust-version.workspace = true
+name = "sdkwork-iam-invite-repository-sqlx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PostgreSQL persistence for the SDKWork IAM invite program: policy, codes, bindings, reward rules, and the reward grant ledger."
+
+[lints]
+workspace = true
+
+[lib]
+name = "sdkwork_iam_invite_repository_sqlx"
+path = "src/lib.rs"
+
+[features]
+default = ["postgres"]
+postgres = ["sqlx/postgres"]
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+sdkwork_iam_invite_service.workspace = true
+sqlx = { workspace = true, features = ["runtime-tokio"] }
+thiserror.workspace = true
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { workspace = true }

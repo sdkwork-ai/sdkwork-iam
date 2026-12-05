@@ -1,0 +1,91 @@
+/**
+ * Message keys owned by the enterprise certification component.
+ *
+ * Keys are stable identifiers, not copy: every surface resolves them against its
+ * own locale bundle, and the canonical zh-CN / en-US resources in this package
+ * are what a host mounts when it has no bundle of its own.
+ */
+
+export const SDKWORK_ENTERPRISE_CERTIFICATION_MESSAGE_KEYS = {
+  actionBack: 'enterprise_certification.action.back',
+  actionContinue: 'enterprise_certification.action.continue',
+  actionDismiss: 'enterprise_certification.action.dismiss',
+  actionLogin: 'enterprise_certification.action.login',
+  actionRefresh: 'enterprise_certification.action.refresh',
+  actionResubmit: 'enterprise_certification.action.resubmit',
+  actionRetry: 'enterprise_certification.action.retry',
+  actionSubmit: 'enterprise_certification.action.submit',
+  actionUpload: 'enterprise_certification.action.upload',
+  errorAlreadyPending: 'enterprise_certification.error.already_pending',
+  errorAlreadyVerified: 'enterprise_certification.error.already_verified',
+  errorDuplicateSubject: 'enterprise_certification.error.duplicate_subject',
+  errorEntityTypeRequired: 'enterprise_certification.error.entity_type_required',
+  errorEntityTypeUnsupported: 'enterprise_certification.error.entity_type_unsupported',
+  errorEvidenceUploadFailed: 'enterprise_certification.error.evidence_upload_failed',
+  errorForbidden: 'enterprise_certification.error.forbidden',
+  errorJurisdictionRequired: 'enterprise_certification.error.jurisdiction_required',
+  errorLegalNameRequired: 'enterprise_certification.error.legal_name_required',
+  errorLegalRepresentativeIdChecksum:
+    'enterprise_certification.error.legal_representative_id_checksum',
+  errorLegalRepresentativeIdRequired:
+    'enterprise_certification.error.legal_representative_id_required',
+  errorLicenseRequired: 'enterprise_certification.error.license_required',
+  errorLoadFailed: 'enterprise_certification.error.load_failed',
+  errorNotResubmittable: 'enterprise_certification.error.not_resubmittable',
+  errorRegisteredAddressRequired: 'enterprise_certification.error.registered_address_required',
+  errorRegistrationCountryFormat: 'enterprise_certification.error.registration_country_format',
+  errorRegistrationCountryRequired: 'enterprise_certification.error.registration_country_required',
+  errorRepresentativeAttestationRequired:
+    'enterprise_certification.error.representative_attestation_required',
+  errorRepresentativeEmailInvalid: 'enterprise_certification.error.representative_email_invalid',
+  errorRepresentativeNameRequired: 'enterprise_certification.error.representative_name_required',
+  errorRepresentativePhoneInvalid: 'enterprise_certification.error.representative_phone_invalid',
+  errorSubjectIdChecksum: 'enterprise_certification.error.subject_id_checksum',
+  errorSubjectIdFormat: 'enterprise_certification.error.subject_id_format',
+  errorSubjectIdRequired: 'enterprise_certification.error.subject_id_required',
+  errorSubjectIdTooLong: 'enterprise_certification.error.subject_id_too_long',
+  errorSubjectIdTypeRequired: 'enterprise_certification.error.subject_id_type_required',
+  errorSupportingEvidenceTooMany: 'enterprise_certification.error.supporting_evidence_too_many',
+  errorUnavailable: 'enterprise_certification.error.unavailable',
+  errorUnknown: 'enterprise_certification.error.unknown',
+  errorUnauthenticated: 'enterprise_certification.error.unauthenticated',
+  fieldEmail: 'enterprise_certification.field.email',
+  fieldEntityType: 'enterprise_certification.field.entity_type',
+  fieldJurisdiction: 'enterprise_certification.field.jurisdiction',
+  fieldLegalName: 'enterprise_certification.field.legal_name',
+  fieldLicense: 'enterprise_certification.field.license',
+  fieldPhone: 'enterprise_certification.field.phone',
+  fieldRegisteredAddress: 'enterprise_certification.field.registered_address',
+  fieldRegistrationCountry: 'enterprise_certification.field.registration_country',
+  fieldRepresentativeName: 'enterprise_certification.field.representative_name',
+  fieldSubjectId: 'enterprise_certification.field.subject_id',
+  fieldSupportingEvidence: 'enterprise_certification.field.supporting_evidence',
+  fieldTaxId: 'enterprise_certification.field.tax_id',
+  fieldTradingName: 'enterprise_certification.field.trading_name',
+  stepEntityHint: 'enterprise_certification.step.entity_hint',
+  stepEntityTitle: 'enterprise_certification.step.entity_title',
+  stepEvidenceHint: 'enterprise_certification.step.evidence_hint',
+  stepEvidenceTitle: 'enterprise_certification.step.evidence_title',
+  stepJurisdictionHint: 'enterprise_certification.step.jurisdiction_hint',
+  stepJurisdictionTitle: 'enterprise_certification.step.jurisdiction_title',
+  stepRepresentativesHint: 'enterprise_certification.step.representatives_hint',
+  stepRepresentativesTitle: 'enterprise_certification.step.representatives_title',
+  stepReviewHint: 'enterprise_certification.step.review_hint',
+  stepReviewTitle: 'enterprise_certification.step.review_title',
+  stepSubjectHint: 'enterprise_certification.step.subject_hint',
+  stepSubjectTitle: 'enterprise_certification.step.subject_title',
+  statusExpiredDescription: 'enterprise_certification.status.expired_description',
+  statusExpiredTitle: 'enterprise_certification.status.expired_title',
+  statusForbiddenDescription: 'enterprise_certification.status.forbidden_description',
+  statusForbiddenTitle: 'enterprise_certification.status.forbidden_title',
+  statusPendingDescription: 'enterprise_certification.status.pending_description',
+  statusPendingTitle: 'enterprise_certification.status.pending_title',
+  statusRejectedDescription: 'enterprise_certification.status.rejected_description',
+  statusRejectedTitle: 'enterprise_certification.status.rejected_title',
+  statusVerifiedDescription: 'enterprise_certification.status.verified_description',
+  statusVerifiedTitle: 'enterprise_certification.status.verified_title',
+} as const;
+
+/** One message key owned by this component. */
+export type SdkworkEnterpriseCertificationMessageKey =
+  (typeof SDKWORK_ENTERPRISE_CERTIFICATION_MESSAGE_KEYS)[keyof typeof SDKWORK_ENTERPRISE_CERTIFICATION_MESSAGE_KEYS];

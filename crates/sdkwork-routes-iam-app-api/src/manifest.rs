@@ -478,6 +478,88 @@ const IAM_APP_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "roleBindings.list",
     ),
+    // Self-service enterprise (company) certification. The organization the
+    // attempt certifies is an explicit target path segment, authorized against
+    // the caller's own active owner/admin membership there; no operation reads
+    // an ambient organization from the session.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/enterprise_certification_profiles",
+        "iam",
+        "enterpriseCertificationProfiles.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/app/v3/api/iam/enterprise_certifications/evidence",
+        "iam",
+        "enterpriseCertificationEvidence.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification",
+        "iam",
+        "organizations.enterpriseCertification.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification",
+        "iam",
+        "organizations.enterpriseCertification.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification/resubmissions",
+        "iam",
+        "organizations.enterpriseCertification.resubmissions.create",
+    ),
+    // Invite program. Policy and validation run before a session exists, so they
+    // are credential-entry bootstrap routes: the caller presents the tenant
+    // Access-Token of the entry application, not an account session.
+    HttpRoute::credential_entry_bootstrap(
+        HttpMethod::Get,
+        "/app/v3/api/iam/invite/policy",
+        "iam",
+        "invite.policy.retrieve",
+    ),
+    HttpRoute::credential_entry_bootstrap(
+        HttpMethod::Post,
+        "/app/v3/api/iam/invites/validate",
+        "iam",
+        "invites.validate.create",
+    ),
+    // The invite center: the signed-in subject's own code, statistics, roster,
+    // rewards, and an explicit acceptance. Tenancy comes from the session, never
+    // from the request.
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/invites/me",
+        "iam",
+        "invites.me.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/app/v3/api/iam/invites/claim",
+        "iam",
+        "invites.claim.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/invites/statistics",
+        "iam",
+        "invites.statistics.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/invites/records",
+        "iam",
+        "invites.records.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/app/v3/api/iam/invites/rewards",
+        "iam",
+        "invites.rewards.list",
+    ),
 ];
 
 /// IAM operations that intentionally accept no framework credential.
@@ -521,6 +603,8 @@ pub const IAM_CREDENTIAL_ENTRY_OPERATION_IDS: &[&str] = &[
     "iam.runtime.retrieve",
     "iam.verificationPolicy.retrieve",
     "iam.accountBindingPolicy.retrieve",
+    "invite.policy.retrieve",
+    "invites.validate.create",
 ];
 
 pub fn app_routes() -> Vec<HttpRoute> {

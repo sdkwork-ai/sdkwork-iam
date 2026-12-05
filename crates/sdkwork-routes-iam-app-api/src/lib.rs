@@ -2,10 +2,13 @@ mod audit_events;
 mod authorization;
 mod contacts;
 mod directory;
+mod enterprise_certification;
 mod ephemeral;
 mod ephemeral_pool;
 #[allow(dead_code)]
 mod handlers;
+mod invite;
+mod invite_scope;
 mod login_follow_qr;
 mod manifest;
 mod oauth_login;
@@ -36,6 +39,10 @@ pub(crate) use sdkwork_utils_rust::is_blank;
 
 pub use directory::{
     DirectorySearchError, SdkworkIamLocalIamDirectory, SdkworkIamLocalIamUserProfile,
+};
+pub use enterprise_certification::{
+    approve_attempt, expire_lapsed_certifications, is_valid_cn_id_document,
+    is_valid_unified_social_credit_code, reject_attempt,
 };
 pub use manifest::{
     app_routes, iam_app_api_route_manifest, sdkwork_iam_app_api_routes,

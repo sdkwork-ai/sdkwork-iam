@@ -1,0 +1,37 @@
+{
+  "name": "@sdkwork/iam-h5-enterprise-certification",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mobile (H5) enterprise certification surface for sdkwork-iam: the same applicant flow as PC, rendered for a phone screen over the shared headless controller.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sdkwork/iam-enterprise-certification-core": "workspace:*",
+    "@sdkwork/iam-h5-commons": "workspace:*",
+    "@sdkwork/iam-h5-core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  },
+  "sdkwork": {
+    "architecture": "h5",
+    "surface": "app",
+    "domain": "iam",
+    "capability": "enterprise-certification",
+    "packageType": "feature",
+    "status": "standard"
+  }
+}
