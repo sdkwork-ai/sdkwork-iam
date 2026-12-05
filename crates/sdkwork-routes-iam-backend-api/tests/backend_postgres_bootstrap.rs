@@ -84,15 +84,30 @@ pub async fn seed_backend_integration_bootstrap_owner(pg: &PgPool) -> String {
     .await
     .ok();
 
-    sqlx::query(
+    // Everything that references the seeded account has to go first: the
+    // `iam_user` delete below is the one that matters for the seed's uniqueness
+    // (`(tenant_id, username)`), and a single surviving child row makes it fail.
+    // Those failures are swallowed by `.ok()` further down, so leaving any child
+    // table out turns the *next* run into a duplicate-key panic instead of a
+    // clean re-seed. `iam_position_assignment` references
+    // `iam_department_assignment`, so it must be removed before its parent.
+    for statement in [
+        "DELETE FROM iam_position_assignment WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(email) = $2)",
+        "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(email) = $2)",
         "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND user_id IN \
          (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(email) = $2)",
-    )
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&account_key)
-    .execute(pg)
-    .await
-    .ok();
+        "DELETE FROM iam_user_identity WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(email) = $2)",
+    ] {
+        sqlx::query(statement)
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(&account_key)
+            .execute(pg)
+            .await
+            .ok();
+    }
 
     sqlx::query(
         "DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id IN \

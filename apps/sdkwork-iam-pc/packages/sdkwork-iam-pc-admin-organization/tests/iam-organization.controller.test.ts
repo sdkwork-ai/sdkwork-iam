@@ -153,6 +153,10 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     });
     await expect(controller.listMemberships("org-child")).resolves.toEqual([
       {
+        // The roster projects each membership's active department assignments,
+        // which is what lets the member picker refuse a row that is already in
+        // the department being edited.
+        departments: [],
         displayName: "Alice",
         email: "alice@example.com",
         id: "membership-1",
@@ -397,7 +401,7 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     await expect(controller.updateMembership("m-1", { status: "inactive" })).resolves.toMatchObject({
       status: "inactive",
     });
-    await expect(controller.createDepartmentAssignment({ departmentId: "dept-1", organizationMembershipId: "m-1", userId: "1" })).resolves.toMatchObject({
+    await expect(controller.createDepartmentAssignment({ departmentId: "dept-1", organizationId: "org-new", organizationMembershipId: "m-1", userId: "1" })).resolves.toMatchObject({
       assignmentId: "da-1",
       isPrimary: false,
     });
@@ -411,7 +415,17 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     expect(service.iam.organizations.create).toHaveBeenCalledWith({ name: "New Org" });
     expect(service.iam.departments.create).toHaveBeenCalledWith({ name: "Engineering", organizationId: "org-new" });
     expect(service.iam.organizationMemberships.update).toHaveBeenCalledWith("m-1", { status: "inactive" });
-    expect(service.iam.departmentAssignments.create).toHaveBeenCalledWith({ departmentId: "dept-1", organizationMembershipId: "m-1", userId: "1" });
+    // The organization the caller names is forwarded verbatim: the server
+    // rejects the assignment with `iam_assignment_organization_mismatch` when
+    // the body's organization disagrees with the membership row, so the host
+    // must be able to pin the organization it is editing instead of letting the
+    // controller infer it from a roster read.
+    expect(service.iam.departmentAssignments.create).toHaveBeenCalledWith({
+      departmentId: "dept-1",
+      organizationId: "org-new",
+      organizationMembershipId: "m-1",
+      userId: "1",
+    });
     expect(service.iam.departmentAssignments.update).toHaveBeenCalledWith("da-1", { isPrimary: true });
     expect(service.iam.organizations.delete).toHaveBeenCalledWith("org-new");
   });
@@ -601,5 +615,97 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
       userId: "user-9",
     });
     expect(membership).toMatchObject({ membershipId: "mem-9", userId: "user-9" });
+  });
+
+  // The member picker reads `listMemberships`, which goes through a different
+  // projection (`toOrganizationMembership`) than the member table's roster read.
+  // The picker decides "already in this department" from the row's own
+  // `departments`, so this projection must keep them — without it every row
+  // looked addable and the insert failed on the assignment unique key instead.
+  it("keeps each membership's departments so the picker can refuse rows already assigned", async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [
+        {
+          departments: [
+            { assignmentId: "da-1", departmentId: "dept-product", isPrimary: true, name: "产品研发" },
+          ],
+          displayName: "Alice",
+          id: "membership-1",
+          membershipId: "membership-1",
+          organizationId: "org-1",
+          status: "active",
+          userId: "user-1",
+        },
+        {
+          // No departments at all: a brand new member of the organization.
+          displayName: "Bob",
+          id: "membership-2",
+          membershipId: "membership-2",
+          organizationId: "org-1",
+          status: "active",
+          userId: "user-2",
+        },
+      ],
+      pageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: "2" },
+    });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { create: vi.fn(), list, roster: { list: vi.fn() }, update: vi.fn() },
+          organizations: { list: vi.fn() },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: { create: vi.fn(), list: vi.fn() },
+        },
+      } as never,
+    });
+
+    const memberships = await controller.listMemberships("org-1", { page: 1, page_size: 20 });
+
+    expect(memberships[0]?.departments).toEqual([
+      { assignmentId: "da-1", departmentId: "dept-product", isPrimary: true, name: "产品研发" },
+    ]);
+    // A member with no assignment must project an empty list, not `undefined`,
+    // so callers can treat "already in this department" as a plain `some()`.
+    expect(memberships[1]?.departments).toEqual([]);
+  });
+
+  // Adding a person who is already an organization member answers 409. That is
+  // the state the operator wanted, reached another way: reporting it as "joining
+  // the organization failed" blocks the department assignment that should follow.
+  it("treats a duplicate organization join as the intended outcome and reads the membership back", async () => {
+    const duplicate = Object.assign(new Error("Conflict"), { code: 40901, status: 409 });
+    const createMembership = vi.fn().mockRejectedValue(duplicate);
+    const rosterList = vi.fn().mockResolvedValue({
+      items: [{ displayName: "Carol", membershipId: "mem-existing", organizationId: "org-1", userId: "user-9" }],
+      pageInfo: { mode: "offset", page: 1, pageSize: 200, totalItems: "1" },
+    });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { create: createMembership, list: vi.fn(), roster: { list: rosterList } },
+          organizations: { list: vi.fn().mockResolvedValue([]) },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: {
+            create: vi.fn().mockResolvedValue({ displayName: "Carol", userId: "user-9", username: "carol" }),
+            list: vi.fn().mockResolvedValue({ items: [] }),
+          },
+        },
+      } as never,
+    });
+
+    const membership = await controller.createMemberCandidate("org-1", {
+      displayName: "Carol",
+      username: "carol",
+    });
+
+    // The row handed back is the real existing membership, not a fabricated one.
+    expect(membership).toMatchObject({ membershipId: "mem-existing", userId: "user-9" });
+    expect(rosterList).toHaveBeenCalledWith({ organizationId: "org-1", page: 1, pageSize: 200 });
   });
 });

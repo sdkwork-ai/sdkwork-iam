@@ -214,12 +214,36 @@ export function createSdkworkIamOrganizationController(
           userId,
         });
       } catch (joinError) {
-        // The account exists now; name it so the operator can retry the join
-        // (the retry adopts this same account) instead of creating a duplicate.
-        const detail = joinError instanceof Error ? joinError.message : String(joinError);
-        throw new Error(
-          `account ${optionalString(account.username) ?? username} was created but joining the organization failed: ${detail}`,
-        );
+        // "Already a member" is the state the caller wanted, reached by another
+        // path. The server answers 409 for it; treating that as a failure would
+        // report "joining the organization failed" for a person who is in fact
+        // joined, and block the department assignment that was about to follow.
+        if (!isMembershipAlreadyExists(joinError)) {
+          // The account exists now; name it so the operator can retry the join
+          // (the retry adopts this same account) instead of creating a duplicate.
+          const detail = joinError instanceof Error ? joinError.message : String(joinError);
+          throw new Error(
+            `account ${optionalString(account.username) ?? username} was created but joining the organization failed: ${detail}`,
+          );
+        }
+        // The conflict carries no id, so the membership that already exists is
+        // read back from the roster: the picked row must be the real membership,
+        // or the department assignment that follows would target nothing.
+        const rosterPage = await resolved.service.iam.organizationMemberships.roster.list({
+          organizationId: normalizedOrganizationId,
+          page: 1,
+          pageSize: SDKWORK_MAX_LIST_PAGE_SIZE,
+        });
+        const existingMembership = (extractSdkWorkListItems(rosterPage) as readonly unknown[])
+          .map(toOrganizationMembership)
+          .find((entry): entry is SdkworkIamOrganizationMembership =>
+            entry !== undefined && entry.userId === userId);
+        if (!existingMembership) {
+          throw new Error(
+            `account ${optionalString(account.username) ?? username} is already in the organization but its membership could not be read back`,
+          );
+        }
+        membershipResponse = { membershipId: existingMembership.membershipId ?? existingMembership.id };
       }
       // The join answers only `membershipId`; the person it belongs to is the
       // account resolved above, so the projection is completed from it instead
@@ -290,7 +314,7 @@ export function createSdkworkIamOrganizationController(
           // reaches the department. An omitted user id is resolved from the
           // roster the caller read, which is keyed by the same membership.
           await resolved.service.iam.departmentAssignments.create(
-            await withMembershipUser(resolved.service, body as unknown as Record<string, unknown>),
+            await withMembershipUser(resolved.service, body as unknown as Record<string, unknown>, state),
           ),
         );
         if (!assignment) {
@@ -1368,6 +1392,11 @@ function toOrganizationMembership(value: unknown): SdkworkIamOrganizationMembers
   }
 
   return {
+    // The roster projects each membership's active department assignments; keep
+    // them so callers can tell "already in this department" from "free to add".
+    departments: (Array.isArray(record.departments) ? record.departments : [])
+      .map(toDepartmentMemberDepartment)
+      .filter((entry): entry is SdkworkIamDepartmentMemberDepartment => entry !== undefined),
     displayName: optionalString(record.displayName) || optionalString(record.name) || optionalString(record.nickname),
     email: optionalString(record.email),
     id: optionalString(record.id) || optionalString(record.membershipId) || userId,
@@ -1388,6 +1417,29 @@ function toRecord(value: unknown): Record<string, unknown> {
 }
 
 /**
+ * Whether a failed organization-join means "this person is already a member".
+ *
+ * The server answers `409 iam_membership_already_exists` for that case. The
+ * generated SDK surfaces the numeric platform code and, depending on the client
+ * build, may only keep the HTTP status, so both signals are accepted. For this
+ * flow the state the caller asked for has already been reached either way.
+ */
+function isMembershipAlreadyExists(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const record = error as Record<string, unknown>;
+  if (typeof record.code === "number" && record.code === 40901) {
+    return true;
+  }
+  if (typeof record.status === "number" && record.status === 409) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : typeof record.message === "string" ? record.message : "";
+  return /iam_membership_already_exists/u.test(message);
+}
+
+/**
  * Completes a `department_assignments.create` body with the person behind the
  * membership.
  *
@@ -1396,29 +1448,54 @@ function toRecord(value: unknown): Record<string, unknown> {
  * they belong to each other). The member picker selects memberships, so when the
  * caller has no user id the controller resolves it from the organization roster
  * rather than sending a body the server refuses.
+ *
+ * `organizationId` is resolved with the same care. The server compares it
+ * against the membership row and answers `iam_assignment_organization_mismatch`
+ * ("assignment organization must match the organization membership") for any
+ * other value, so the field must name the organization that owns the membership:
+ *
+ * 1. the caller's explicit `organizationId` (the structure workspace always
+ *    knows it — it is the organization being edited);
+ * 2. the organization of the membership in the roster the controller already
+ *    holds;
+ * 3. the single organization the roster read actually returned.
+ *
+ * Guessing is not allowed. When none of those resolve unambiguously the call
+ * fails with an actionable message instead of sending a body the server will
+ * reject with an opaque organization-mismatch problem.
  */
 async function withMembershipUser(
   service: SdkworkIamService,
   body: Record<string, unknown>,
+  state: SdkworkIamOrganizationState,
 ): Promise<Record<string, unknown>> {
   const organizationMembershipId = requireId(body.organizationMembershipId, "organizationMembershipId");
-  const suppliedUserId = optionalString(body.userId);
-  if (suppliedUserId) {
-    return { ...body, organizationMembershipId, userId: suppliedUserId };
+  const suppliedOrganizationId = optionalString(body.organizationId);
+
+  // The roster is read once: it answers both the membership's organization and
+  // (when the caller did not supply one) the person behind the membership.
+  const rosterMembership = await findRosterMembership(
+    service,
+    state,
+    organizationMembershipId,
+    suppliedOrganizationId,
+  );
+
+  const organizationId = suppliedOrganizationId
+    ?? rosterMembership?.organizationId
+    ?? singleRosterOrganizationId(state, organizationMembershipId);
+  if (!organizationId) {
+    throw new Error(
+      `SDKWork IAM department assignment requires organizationId: organization membership ${organizationMembershipId} could not be resolved to one organization`,
+    );
   }
 
-  const organizationId = optionalString(body.organizationId);
-  const page = await service.iam.organizationMemberships.roster.list({
-    ...(organizationId ? { organizationId } : {}),
-    // Ask for the exact assignment set: the membership id is the row key and
-    // the roster is the only read that answers it with its user id.
-    page: 1,
-    pageSize: SDKWORK_MAX_LIST_PAGE_SIZE,
-  });
-  const membership = extractSdkWorkListItems(page)
-    .map(toDepartmentMember)
-    .find((member): member is SdkworkIamDepartmentMember =>
-      member !== undefined && member.membershipId === organizationMembershipId);
+  const suppliedUserId = optionalString(body.userId);
+  if (suppliedUserId) {
+    return { ...body, organizationId, organizationMembershipId, userId: suppliedUserId };
+  }
+
+  const membership = rosterMembership ?? cachedRosterMembership(state, organizationMembershipId);
   if (!membership) {
     throw new Error(
       `SDKWork IAM department assignment requires userId: organization membership ${organizationMembershipId} is not on the organization roster`,
@@ -1427,10 +1504,74 @@ async function withMembershipUser(
 
   return {
     ...body,
-    ...(membership.organizationId && !organizationId ? { organizationId: membership.organizationId } : {}),
+    organizationId,
     organizationMembershipId,
     userId: membership.userId,
   };
+}
+
+/**
+ * The roster row for `organizationMembershipId`, read from the roster of the
+ * organization being edited when it is known.
+ *
+ * A read failure is not fatal: the caller may still complete the body from the
+ * roster the controller already holds, so the reason the write failed stays the
+ * write's own reason instead of a masked lookup error.
+ */
+async function findRosterMembership(
+  service: SdkworkIamService,
+  state: SdkworkIamOrganizationState,
+  organizationMembershipId: string,
+  organizationId: string | undefined,
+): Promise<SdkworkIamDepartmentMember | undefined> {
+  const scopedOrganizationId = organizationId
+    ?? singleRosterOrganizationId(state, organizationMembershipId);
+  try {
+    const page = await service.iam.organizationMemberships.roster.list({
+      ...(scopedOrganizationId ? { organizationId: scopedOrganizationId } : {}),
+      // The membership id is the row key; the roster is the only read that
+      // answers it together with the user id it belongs to.
+      page: 1,
+      pageSize: SDKWORK_MAX_LIST_PAGE_SIZE,
+    });
+    return extractSdkWorkListItems(page)
+      .map(toDepartmentMember)
+      .find((member): member is SdkworkIamDepartmentMember =>
+        member !== undefined && member.membershipId === organizationMembershipId);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The membership already projected into controller state, when present. */
+function cachedRosterMembership(
+  state: SdkworkIamOrganizationState,
+  organizationMembershipId: string,
+): SdkworkIamDepartmentMember | undefined {
+  return state.departmentMembers.find((member) => member.membershipId === organizationMembershipId);
+}
+
+/**
+ * The organization that owns `organizationMembershipId` according to controller
+ * state.
+ *
+ * Only a roster that holds the membership in exactly one organization answers
+ * this: a membership id seen under several organizations is ambiguous, and a
+ * roster holding only another organization's rows must not be read as proof that
+ * the membership belongs to it.
+ */
+function singleRosterOrganizationId(
+  state: SdkworkIamOrganizationState,
+  organizationMembershipId: string,
+): string | undefined {
+  const organizationIds = new Set(
+    state.memberships
+      .filter((membership) =>
+        (membership.membershipId ?? membership.id) === organizationMembershipId)
+      .map((membership) => membership.organizationId)
+      .filter((organizationId): organizationId is string => Boolean(organizationId)),
+  );
+  return organizationIds.size === 1 ? [...organizationIds][0] : undefined;
 }
 
 /**

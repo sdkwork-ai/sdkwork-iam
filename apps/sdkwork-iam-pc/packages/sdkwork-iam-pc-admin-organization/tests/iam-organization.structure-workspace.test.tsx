@@ -322,17 +322,162 @@ describe("organization structure workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "添加所选成员（2）" }));
 
     await waitFor(() => expect(controller.createDepartmentAssignment).toHaveBeenCalledTimes(2));
-    // The backend rejects an assignment body that names only the membership, so
-    // every committed row carries both identities.
+    // The backend rejects an assignment body that names only the membership, and
+    // it rejects an organization that disagrees with the membership row, so
+    // every committed row carries the department, the organization being edited,
+    // the membership and the person behind it.
     expect(controller.createDepartmentAssignment.mock.calls[0]?.[0]).toEqual({
       departmentId: "dept-product",
+      organizationId: "org-1",
       organizationMembershipId: "mem-1",
       userId: "user-1",
     });
     expect(controller.createDepartmentAssignment.mock.calls[1]?.[0]).toEqual({
       departmentId: "dept-product",
+      organizationId: "org-1",
       organizationMembershipId: "mem-2",
       userId: "user-2",
+    });
+  });
+
+  // Regression: the picker used to disable only the members on the member
+  // table's *current page*. A member already assigned to the department but
+  // sitting on another page stayed selectable, and the insert then hit the
+  // assignment unique key and surfaced as an opaque 50001. The roster row now
+  // carries its own `departments`, so the picker refuses it on every page with
+  // the reason printed on the row.
+  it("refuses a member the roster reports as already in this department", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const createDepartmentAssignment = vi.fn().mockResolvedValue({ assignmentId: "assign-1" });
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartmentAssignment,
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        // The member table is showing nothing, so the old page-derived rule
+        // knew nothing and would have allowed both rows.
+        departmentMembers: [],
+        departmentMemberListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentMembers: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([
+        {
+          departments: [{ assignmentId: "assign-existing", departmentId: "dept-product" }],
+          displayName: "Alice",
+          id: "mem-1",
+          membershipId: "mem-1",
+          userId: "user-1",
+          username: "alice",
+        },
+        { departments: [], displayName: "Bob", id: "mem-2", membershipId: "mem-2", userId: "user-2", username: "bob" },
+      ]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+
+    const alice = await screen.findByRole("checkbox", { name: /Alice/u });
+    expect(alice.getAttribute("aria-disabled")).toBe("true");
+    // The row states why it cannot be picked instead of ignoring the click.
+    expect(screen.getByText("已在该部门")).toBeTruthy();
+    fireEvent.click(alice);
+    expect(alice.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Bob/u }));
+    fireEvent.click(screen.getByRole("button", { name: "添加所选成员（1）" }));
+
+    await waitFor(() => expect(createDepartmentAssignment).toHaveBeenCalledTimes(1));
+    expect(createDepartmentAssignment.mock.calls[0]?.[0]).toMatchObject({
+      organizationMembershipId: "mem-2",
+      userId: "user-2",
+    });
+  });
+
+  // A batch is one create call per member, so one rejection must not silently
+  // drop the members that did land. The failed rows are reported and the picker
+  // re-opens with exactly them still selected, so the retry is one click.
+  it("keeps the successful rows and retries only the failed ones", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const createDepartmentAssignment = vi
+      .fn()
+      .mockResolvedValueOnce({ assignmentId: "assign-1" })
+      .mockRejectedValueOnce(new Error("assignment organization must match the organization membership"));
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartmentAssignment,
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        departmentMembers: [],
+        departmentMemberListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentMembers: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([
+        { departments: [], displayName: "Alice", id: "mem-1", membershipId: "mem-1", userId: "user-1", username: "alice" },
+        { departments: [], displayName: "Bob", id: "mem-2", membershipId: "mem-2", userId: "user-2", username: "bob" },
+      ]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Alice/u }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Bob/u }));
+    fireEvent.click(screen.getByRole("button", { name: "添加所选成员（2）" }));
+
+    await waitFor(() => expect(createDepartmentAssignment).toHaveBeenCalledTimes(2));
+    // Alice landed, so the success notice counts one, not two.
+    expect(await screen.findByText("已添加 1 位部门成员。")).toBeTruthy();
+    // The failed member is named with the server reason and left selected for a retry.
+    expect(await screen.findByText(/assignment organization must match the organization membership/u)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "添加所选成员（1）" })).toBeTruthy();
+
+    createDepartmentAssignment.mockResolvedValueOnce({ assignmentId: "assign-3" });
+    fireEvent.click(screen.getByRole("button", { name: "添加所选成员（1）" }));
+
+    await waitFor(() => expect(createDepartmentAssignment).toHaveBeenCalledTimes(3));
+    expect(createDepartmentAssignment.mock.calls[2]?.[0]).toMatchObject({
+      organizationMembershipId: "mem-2",
     });
   });
 

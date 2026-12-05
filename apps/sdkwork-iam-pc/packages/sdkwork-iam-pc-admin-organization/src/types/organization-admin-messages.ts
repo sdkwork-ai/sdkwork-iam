@@ -324,6 +324,14 @@ export interface SdkworkIamOrganizationAdminMessages {
        */
       picker: {
         alreadySelected: string;
+        /** Row reason: the account is not active. */
+        unavailableDisabledUser: string;
+        /** Toggle label hiding rows the operator cannot add (`{count}`). */
+        hideUnavailable: string;
+        /** Empty-state title when every result is already unavailable. */
+        allUnavailableTitle: string;
+        /** Empty-state body naming the department (`{name}`). */
+        allUnavailableDescription: string;
         clear: string;
         confirm: string;
         confirmCount: string;
@@ -349,6 +357,8 @@ export interface SdkworkIamOrganizationAdminMessages {
         noSearchResultsDescription: string;
         noSearchResultsTitle: string;
         noneSelected: string;
+        /** Banner over the re-selected rows after a partially failed batch. */
+        partialFailureTitle: string;
         passwordMismatch: string;
         passwordOutOfRange: string;
         requiredHint: string;
@@ -358,6 +368,10 @@ export interface SdkworkIamOrganizationAdminMessages {
         searchPlaceholder: string;
         searchReset: string;
         selectedSummary: string;
+        /** Heading of the removable "picked so far" list. */
+        selectedListTitle: string;
+        /** Accessible name of the control removing one picked row. */
+        removeSelection: string;
         title: string;
       };
     };

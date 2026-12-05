@@ -5,6 +5,7 @@ import {
   SdkworkIamUserPickerDialog,
   type SdkworkIamUserPickerCopy,
   type SdkworkIamUserPickerCreateDraft,
+  type SdkworkIamUserPickerOutcome,
   type SdkworkIamUserPickerQuery,
   type SdkworkIamUserPickerUser,
 } from "@sdkwork/iam-pc-admin-core";
@@ -123,6 +124,18 @@ export function SdkworkIamOrganizationStructureWorkspace({
   /** Member whose detail drawer is open (departments, positions, roles). */
   const [memberDrawerTarget, setMemberDrawerTarget] = useState<SdkworkIamDepartmentMember>();
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
+  /**
+   * Rows the picker must refuse, with the reason shown on the row.
+   *
+   * Recomputed from each roster page as it loads, so a member who is already in
+   * the department is marked unavailable on every page instead of only on the
+   * one the member table happens to be showing.
+   */
+  const [pickerUnavailableReasons, setPickerUnavailableReasons] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  /** Rows the last confirm could not persist, re-selected for a retry. */
+  const [pickerOutcome, setPickerOutcome] = useState<SdkworkIamUserPickerOutcome>();
   const [memberSearchQuery, setMemberSearchQuery] = useState("");
   // The term the server has actually filtered by. It is separate from the input
   // draft so paging does not re-query with half-typed text, and so submitting
@@ -234,6 +247,14 @@ export function SdkworkIamOrganizationStructureWorkspace({
       ...(q ? { q } : {}),
     });
     setOrganizationMembers(items);
+    // Every roster row carries its own `departments`, so the picker can disable
+    // exactly the rows already in this department — on this page and on any
+    // other. Deriving the set from the member table instead only covered the
+    // table's current page, leaving other pages selectable until the insert
+    // collided with the assignment unique key and surfaced as a bare 50001.
+    setPickerUnavailableReasons(
+      buildPickerUnavailableReasons(items, selectedDepartmentId, memberPickerCopy),
+    );
     return {
       items: items.map(toUserPickerUser),
       pageInfo: controller.getState().membershipListPageInfo,
@@ -255,20 +276,43 @@ export function SdkworkIamOrganizationStructureWorkspace({
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
+    const added: SdkworkIamUserPickerUser[] = [];
+    const failed: { user: SdkworkIamUserPickerUser; reason: string }[] = [];
     try {
+      // Each row is one create call, so one rejected row must not discard the
+      // rows that did land. Failures are collected per member and handed back to
+      // the picker, which re-selects exactly them with the reason attached.
       for (const user of users) {
-        await controller.createDepartmentAssignment({
-          departmentId,
-          organizationMembershipId: user.id,
-          // The backend binds the assignment to the membership *and* the person
-          // it belongs to; the picker row already carries both identities.
-          userId: user.userId,
-        });
+        try {
+          await controller.createDepartmentAssignment({
+            departmentId,
+            // The workspace is scoped to one organization, and the server rejects
+            // an assignment whose organization disagrees with the membership. Send
+            // the organization explicitly so the write never depends on inferring
+            // it from a roster read.
+            organizationId,
+            organizationMembershipId: user.id,
+            // The backend binds the assignment to the membership *and* the person
+            // it belongs to; the picker row already carries both identities.
+            userId: user.userId,
+          });
+          added.push(user);
+        } catch (actionError) {
+          failed.push({
+            user,
+            reason: toErrorMessage(actionError, messages.structure.notices.operationError),
+          });
+        }
       }
       // Newly added members appear on the first page of the current filter, so
       // land there instead of leaving the operator on a page they cannot see them on.
       await refreshAssignments(departmentId, appliedMemberQuery, 1, assignmentPageSize);
-      setNotice(template(messages.structure.notices.membersAddedTemplate, { count: String(users.length) }));
+      if (added.length > 0) {
+        setNotice(template(messages.structure.notices.membersAddedTemplate, { count: String(added.length) }));
+      }
+      // Re-open with the failed rows still selected so the retry is one click.
+      setPickerOutcome(failed.length > 0 ? { added, failed } : undefined);
+      setMemberPickerOpen(failed.length > 0);
     } catch (actionError) {
       await refreshAssignments(departmentId, appliedMemberQuery, assignmentPage, assignmentPageSize).catch(() => undefined);
       setError(toErrorMessage(actionError, messages.structure.notices.operationError));
@@ -566,6 +610,16 @@ export function SdkworkIamOrganizationStructureWorkspace({
     const picker = messages.structure.members.picker;
     return {
       alreadySelected: picker.alreadySelected,
+      partialFailureTitle: picker.partialFailureTitle,
+      removeSelection: picker.removeSelection,
+      selectedListTitle: picker.selectedListTitle,
+      unavailableDisabledUser: picker.unavailableDisabledUser,
+      hideUnavailable: picker.hideUnavailable,
+      // The department name is known here, so the empty state can name it.
+      allUnavailableTitle: picker.allUnavailableTitle,
+      allUnavailableDescription: template(picker.allUnavailableDescription, {
+        name: selectedDepartment?.name ?? organization?.name ?? organizationId,
+      }),
       cancel: messages.common.cancel,
       clear: picker.clear,
       confirm: picker.confirm,
@@ -945,11 +999,20 @@ export function SdkworkIamOrganizationStructureWorkspace({
         copy={memberPickerCopy}
         createUser={canCreateMember ? createMemberCandidate : undefined}
         defaultSelectedUsers={[]}
-        disabledUserIds={[...assignedMembershipIds]}
+        // The roster-derived reasons are authoritative on every page; the member
+        // table's current page is folded in so a row the table already shows as
+        // assigned can never be picked even before the roster reload lands.
+        unavailableReasons={pickerUnavailableReasons}
         loadUsers={loadMemberPickerUsers}
         onConfirm={(users) => void addPickedDepartmentMembers(users)}
-        onOpenChange={setMemberPickerOpen}
+        onOpenChange={(next) => {
+          setMemberPickerOpen(next);
+          // A closed picker forgets the last partial failure: the retry set only
+          // means something while the operator is still looking at it.
+          if (!next) setPickerOutcome(undefined);
+        }}
         open={memberPickerOpen}
+        outcome={pickerOutcome}
         pageSize={20}
         selectionMode="multiple"
       />
@@ -1245,6 +1308,10 @@ function toUserPickerUser(membership: SdkworkIamOrganizationMembership): Sdkwork
     displayName: membership.displayName || membership.username || membership.email || membership.userId,
     ...(membership.email ? { email: membership.email } : {}),
     ...(membership.status ? { status: membership.status } : {}),
+    // The picker row keeps the organization that owns the membership: the same
+    // person can be a member of several organizations and only this one's
+    // assignment is legal for the department being edited.
+    ...(membership.organizationId ? { organizationId: membership.organizationId } : {}),
     userId: membership.userId,
     ...(membership.username ? { username: membership.username } : {}),
   };
@@ -1252,6 +1319,37 @@ function toUserPickerUser(membership: SdkworkIamOrganizationMembership): Sdkwork
 
 function toTreeData(nodes: readonly SdkworkIamDepartmentNode[]): TreeNodeData[] {
   return nodes.map((node) => ({ id: node.departmentId, label: node.name, description: node.code, children: toTreeData(node.children) }));
+}
+
+/**
+ * Marks roster rows that cannot be added to `departmentId`, with the reason.
+ *
+ * A membership already carrying an assignment for this department would violate
+ * the assignment unique key, so the picker disables it up front rather than
+ * letting the operator pick a row and then fail on the server.
+ */
+function buildPickerUnavailableReasons(
+  memberships: readonly SdkworkIamOrganizationMembership[],
+  departmentId: string | undefined,
+  copy: SdkworkIamUserPickerCopy,
+): Readonly<Record<string, string>> {
+  if (!departmentId) {
+    return {};
+  }
+  const reasons: Record<string, string> = {};
+  for (const membership of memberships) {
+    const membershipId = membership.membershipId ?? membership.id;
+    if (!membershipId) {
+      continue;
+    }
+    const departments = membership.departments ?? [];
+    if (departments.some((entry) => entry.departmentId === departmentId)) {
+      reasons[membershipId] = copy.alreadySelected;
+    } else if (membership.status && membership.status !== "active") {
+      reasons[membershipId] = copy.unavailableDisabledUser;
+    }
+  }
+  return reasons;
 }
 
 /**

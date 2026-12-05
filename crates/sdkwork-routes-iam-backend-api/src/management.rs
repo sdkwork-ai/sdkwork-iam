@@ -31,8 +31,8 @@ use crate::backend_sql::{
     patch_tenant_row_tx,
     read_i32_field, read_patch_text, read_string_field, retrieve_tenant_row,
     role_binding_list_filter_sql, role_binding_list_filter_values, timeline_cursor_page_from_rows,
-    timeline_list_params_or_error, tree_resource_json, unique_violation_detail, PatchValue,
-    TimelineListParams, LIST_TOTAL_COLUMN,
+    timeline_list_params_or_error, tree_resource_json, foreign_key_violation_detail,
+    unique_violation_detail, PatchValue, TimelineListParams, LIST_TOTAL_COLUMN,
 };
 use crate::handlers::{
     actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,

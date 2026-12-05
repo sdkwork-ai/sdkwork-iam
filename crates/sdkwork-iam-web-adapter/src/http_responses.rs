@@ -117,6 +117,19 @@ pub fn iam_wire_result_code(status: StatusCode, wire_code: &str) -> SdkWorkResul
         "iam_contact_already_bound" => SdkWorkResultCode::Conflict,
         "iam_contact_binding_unbind_disabled" => SdkWorkResultCode::PermissionRequired,
         "iam_contact_unbind_forbidden" => SdkWorkResultCode::ValidationError,
+        // A mismatched identifier is bad input, not a broken contract. These
+        // codes name *which* pair disagreed (organization/user/position/department),
+        // so they must resolve to the validation result code explicitly: the
+        // generic `contains("invalid")` fallback below does not match
+        // "…mismatch", and letting them fall through to
+        // `result_code_from_status` collapsed every mismatch into the same
+        // opaque 40001 the console showed as "assignment organization must
+        // match the organization membership" without naming the field.
+        "iam_assignment_organization_mismatch"
+        | "iam_assignment_user_mismatch"
+        | "iam_assignment_department_organization_mismatch"
+        | "iam_assignment_position_organization_mismatch"
+        | "iam_membership_reports_to_organization_mismatch" => SdkWorkResultCode::ValidationError,
         "iam_current_password_required" => SdkWorkResultCode::MissingRequiredField,
         code if code.ends_with("_not_found") => SdkWorkResultCode::NotFound,
         code if code.contains("forbidden") => SdkWorkResultCode::PermissionRequired,
@@ -177,6 +190,33 @@ mod tests {
         assert_eq!(SdkWorkResultCode::BadGateway, result_code);
         assert_eq!(502, result_code.http_status_code());
         assert_eq!(50201, result_code.as_i32());
+    }
+
+    /// Regression for the department member picker's `40001`.
+    ///
+    /// `iam_assignment_organization_mismatch` matched neither the
+    /// `ends_with("_not_found")` arm nor the `contains("invalid")` arm, so it fell
+    /// through to the status mapping and the console could only show "assignment
+    /// organization must match the organization membership" under the generic
+    /// `40001`. The identifier-pair mismatches must resolve to validation
+    /// explicitly, and must never be reported as an internal failure.
+    #[test]
+    fn identifier_pair_mismatches_are_validation_errors() {
+        for code in [
+            "iam_assignment_organization_mismatch",
+            "iam_assignment_user_mismatch",
+            "iam_assignment_department_organization_mismatch",
+            "iam_assignment_position_organization_mismatch",
+            "iam_membership_reports_to_organization_mismatch",
+        ] {
+            let result_code = iam_wire_result_code(StatusCode::BAD_REQUEST, code);
+            assert_eq!(
+                SdkWorkResultCode::ValidationError,
+                result_code,
+                "{code} must be a validation error"
+            );
+            assert_eq!(400, result_code.http_status_code(), "{code}");
+        }
     }
 
     #[test]

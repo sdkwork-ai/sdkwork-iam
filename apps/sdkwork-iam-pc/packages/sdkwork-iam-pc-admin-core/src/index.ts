@@ -98,8 +98,10 @@ export {
   formatUserPickerTemplate,
   type SdkworkIamUserPickerCopy,
   type SdkworkIamUserPickerCreateDraft,
+  type SdkworkIamUserPickerOutcome,
   type SdkworkIamUserPickerPage,
   type SdkworkIamUserPickerQuery,
   type SdkworkIamUserPickerSelectionMode,
+  type SdkworkIamUserPickerUnavailableReason,
   type SdkworkIamUserPickerUser,
 } from "./components/user-picker/types.js";

@@ -27,6 +27,13 @@ const copy: SdkworkIamUserPickerCopy = {
   confirm: "Confirm",
   confirmCount: "Confirm ({count})",
   alreadySelected: "Already added",
+  selectedListTitle: "Selected ({count})",
+  removeSelection: "Remove {name}",
+  partialFailureTitle: "{count} could not be added",
+  unavailableDisabledUser: "This account is disabled",
+  hideUnavailable: "Hide {count} unavailable",
+  allUnavailableTitle: "No members to add",
+  allUnavailableDescription: "Every member is already here.",
   create: "New user",
   createTitle: "New user",
   createDescription: "Create a user.",
@@ -99,7 +106,13 @@ describe("SdkworkIamUserPickerDialog", () => {
   it("does not let a row that is already assigned be picked", async () => {
     const { onConfirm } = renderDialog({ disabledUserIds: ["user-1"], selectionMode: "multiple" });
 
-    const alreadyAdded = await screen.findByRole("checkbox", { name: /Alice/u });
+    // The row's accessible name now carries why it is inert, so a screen-reader
+    // user learns the reason instead of meeting a silently dead control.
+    const alreadyAdded = (await screen.findAllByRole("checkbox")).find(
+      (row) => row.getAttribute("aria-label")?.startsWith("Alice") === true,
+    );
+    expect(alreadyAdded).toBeTruthy();
+    expect(alreadyAdded?.getAttribute("aria-label")).toContain("Already added");
     expect(alreadyAdded.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(alreadyAdded);
     expect(alreadyAdded.getAttribute("aria-checked")).toBe("false");
@@ -151,6 +164,45 @@ describe("SdkworkIamUserPickerDialog", () => {
     await waitFor(() => expect(loadUsers).toHaveBeenLastCalledWith({ page: 2, pageSize: 20, q: "" }));
   });
 
+  // The pager is part of the pinned footer, not the end of the scrolling body:
+  // a full page of members used to push the pager below the fold, so the page
+  // controls sat inside the scroll area while the confirm action stayed pinned.
+  it("renders the pager inside the dialog footer", async () => {
+    renderDialog({
+      loadUsers: vi.fn().mockResolvedValue({
+        items: users,
+        pageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 42, totalPages: 3 },
+      }),
+    });
+
+    await screen.findByRole("checkbox", { name: /Alice/u });
+
+    const footer = document.querySelector('[data-slot="picker-dialog-footer"]');
+    const body = document.querySelector('[data-slot="picker-dialog-body"]');
+    expect(footer).toBeTruthy();
+    expect(body).toBeTruthy();
+
+    expect(footer?.querySelector('[data-sdk-region="user-picker-footer-pager"]')).toBeTruthy();
+    expect(footer?.querySelector('[data-sdk-pattern="picker-selection-footer"]')).toBeTruthy();
+    // The pager must not be part of the scrollable body anymore.
+    expect(body?.querySelector('[data-sdk-region="user-picker-footer-pager"]')).toBeNull();
+  });
+
+  // Clearing is part of the footer band; it must drop the selection without
+  // closing the dialog or resetting the page the operator is on.
+  it("clears the selection from the footer", async () => {
+    const { onConfirm, onOpenChange } = renderDialog({ selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Alice/u }));
+    expect(screen.getByRole("button", { name: "Confirm (1)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
   // A created account only gets a password credential when one is issued, and a
   // passwordless account can only sign in with an email/phone verification code.
   // The form therefore refuses a draft that has neither.
@@ -177,9 +229,94 @@ describe("SdkworkIamUserPickerDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
 
     await waitFor(() => expect(createUser).toHaveBeenCalledWith({
-      displayName: "Carol",
-      initialPassword: "Passw0rd!",
-      username: "carol",
-    }));
+     displayName: "Carol",
+     initialPassword: "Passw0rd!",
+     username: "carol",
+   }));
+ });
+
+  // Blocked rows are shown with their reason by default: a member who silently
+  // vanished would read as "not in the organization" rather than "already here".
+  // The toggle is the opt-in for an operator who wants a shortlist.
+  it("keeps unavailable rows visible with their reason and can hide them on demand", async () => {
+
+    renderDialog({
+      selectionMode: "multiple",
+      unavailableReasons: { "user-1": "Already in this department" },
+    });
+
+    const alice = await screen.findByRole("checkbox", { name: /Already in this department/u });
+    expect(alice.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Already in this department")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hide 1 unavailable/u }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("checkbox", { name: /Already in this department/u })).toBeNull();
+    });
+    expect(screen.getByRole("checkbox", { name: /Bob/u })).toBeTruthy();
+  });
+
+  // The list is server-paged, so typing must not issue one request per keystroke.
+  // Search-as-you-type is debounced, and Escape restores the unfiltered list
+  // without the operator having to reach for the reset control.
+  it("debounces search-as-you-type and restores the list on Escape", async () => {
+    const loadUsers = vi.fn().mockResolvedValue({
+      items: users,
+      pageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+    });
+    renderDialog({ loadUsers });
+
+    await screen.findByRole("checkbox", { name: /Alice/u });
+    expect(loadUsers).toHaveBeenCalledTimes(1);
+
+    const search = screen.getByLabelText(copy.searchLabel);
+    fireEvent.change(search, { target: { value: "ali" } });
+    // Still inside the debounce window: no extra request yet.
+    expect(loadUsers).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(loadUsers).toHaveBeenLastCalledWith({ page: 1, pageSize: 20, q: "ali" }));
+
+    fireEvent.keyDown(search, { key: "Escape" });
+
+    await waitFor(() => expect(loadUsers).toHaveBeenLastCalledWith({ page: 1, pageSize: 20, q: "" }));
+    expect((search as HTMLInputElement).value).toBe("");
+  });
+
+  // Selection has to survive paging and searching: an operator who picks
+  // somebody on page 1 and then pages to 3 must still see them picked. The
+  // picked summary in the footer is what makes this observable (and undoable).
+  it("keeps a selection made on another page and shows it in the footer summary", async () => {
+    const pageOne = [{ displayName: "Alice", id: "user-1" }];
+    const pageTwo = [{ displayName: "Dana", id: "user-9" }];
+    let current = pageOne;
+    const loadUsers = vi.fn(async ({ page }) => {
+      current = page === 2 ? pageTwo : pageOne;
+      return {
+        items: current,
+        pageInfo: { mode: "offset", page, pageSize: 1, totalItems: 2, totalPages: 2 },
+      };
+    });
+    const { onConfirm } = renderDialog({ loadUsers, pageSize: 1, selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Alice/u }));
+    expect(screen.getByRole("button", { name: "Confirm (1)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("checkbox", { name: /Dana/u });
+
+    // Alice is off-screen now, but still listed as picked.
+    const picked = document.querySelector('[data-sdk-region="user-picker-selected"]');
+    expect(picked?.textContent).toContain("Alice");
+    expect(screen.getByRole("button", { name: "Confirm (1)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Dana/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm (2)" }));
+
+    // Both identities are delivered, in selection order.
+    expect(onConfirm.mock.calls[0]?.[0]).toEqual([
+      { displayName: "Alice", id: "user-1" },
+      { displayName: "Dana", id: "user-9" },
+    ]);
   });
 });

@@ -91,6 +91,15 @@ export interface SdkworkIamOrganizationMemberCandidateDraft {
 export interface SdkworkIamDepartmentAssignmentDraft {
   departmentId: string;
   isPrimary?: boolean;
+  /**
+   * Organization that owns the membership being assigned.
+   *
+   * The server rejects the write with `iam_assignment_organization_mismatch`
+   * whenever this value disagrees with the membership row, so a host that knows
+   * the organization (the structure workspace always does) must pass it instead
+   * of leaving the controller to infer it.
+   */
+  organizationId?: string;
   organizationMembershipId: string;
   /**
    * Person behind the membership.
@@ -130,6 +139,14 @@ export interface SdkworkIamOrganization {
 }
 
 export interface SdkworkIamOrganizationMembership {
+  /**
+   * Departments this member is currently assigned to.
+   *
+   * The roster projection answers it, and the member picker needs it to refuse
+   * rows that already belong to the department being edited instead of letting
+   * the insert collide with the assignment unique key.
+   */
+  departments?: readonly SdkworkIamDepartmentMemberDepartment[];
   displayName?: string;
   email?: string;
   id: string;

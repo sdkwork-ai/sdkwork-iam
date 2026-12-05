@@ -48,6 +48,9 @@ pub(crate) fn internal_handler_error(wire_code: &str, error: impl std::fmt::Disp
 /// SQLSTATE PostgreSQL reports for a violated unique index or constraint.
 const UNIQUE_VIOLATION_SQLSTATE: &str = "23505";
 
+/// SQLSTATE PostgreSQL reports for a violated foreign key constraint.
+const FOREIGN_KEY_VIOLATION_SQLSTATE: &str = "23503";
+
 /// Classifies a write error as a duplicate-value conflict.
 ///
 /// A unique violation is reportable: the caller submitted an identifier that
@@ -70,6 +73,26 @@ pub(crate) fn unique_violation_detail(error: &sqlx::Error, detail: &str) -> Opti
         (Some(table), None) => format!("unique key on {table}"),
         (None, Some(constraint)) => format!("unique key {constraint}"),
         (None, None) => "unique key".to_owned(),
+    };
+    Some(format!("{detail} ({key})"))
+}
+
+/// Recognises a foreign-key rejection and names what it means.
+///
+/// A missing referenced row is bad input (the caller named an id that does not
+/// exist in this tenant), but the database is the only place that check happens,
+/// so without this it is indistinguishable from an internal failure. Every other
+/// database error stays internal and must not be reclassified.
+pub(crate) fn foreign_key_violation_detail(error: &sqlx::Error, detail: &str) -> Option<String> {
+    let sqlx::Error::Database(database_error) = error else {
+        return None;
+    };
+    if database_error.code().as_deref() != Some(FOREIGN_KEY_VIOLATION_SQLSTATE) {
+        return None;
+    }
+    let key = match database_error.constraint() {
+        Some(constraint) => format!("foreign key {constraint}"),
+        None => "foreign key".to_owned(),
     };
     Some(format!("{detail} ({key})"))
 }

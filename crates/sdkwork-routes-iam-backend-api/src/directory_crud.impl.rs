@@ -2509,12 +2509,48 @@ async fn create_organization_membership(
     let user_id = user_id.expect("validated");
     let membership_kind = read_string_field(&body, &["membershipKind", "membership_kind"])
         .unwrap_or_else(|| "employee".to_owned());
+
+    // "Already a member" is a property of the *person in the organization*, not
+    // of the membership kind. The table's unique key is
+    // `(tenant_id, organization_id, user_id, membership_kind)`, so relying on it
+    // alone let a second screen or a different `membershipKind` create a second
+    // active membership for the same person in the same organization — which then
+    // made every roster and assignment path see them twice. Check the identity
+    // before inserting so the answer is a 409 that names the real situation.
+    // Only stable columns are referenced: `is_deleted` exists in some deployed
+    // schemas but not in the baseline this module ships, and a presence check
+    // that depends on it turns a duplicate join into a 500 on those databases.
+    let existing_membership: Option<String> = match sqlx::query_scalar(
+        "SELECT id FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 \
+           AND status = 'active' \
+         LIMIT 1",
+    )
+    .bind(&tenant_id)
+    .bind(&organization_id)
+    .bind(&user_id)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return internal_handler_error("iam_membership_create_failed", error),
+    };
+    if let Some(existing_membership) = existing_membership {
+        // Idempotent for the caller: the picker learns the membership it was about
+        // to create already exists, and can carry on to the department assignment.
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_membership_already_exists",
+            &format!("this user is already a member of the organization ({existing_membership})"),
+        );
+    }
+
     let tenant_id_insert = tenant_id.clone();
     let organization_id_insert = organization_id.clone();
     let user_id_insert = user_id.clone();
     let membership_kind_insert = membership_kind.clone();
     let id_insert = id.clone();
-    match directory_create_with_audit(
+    match directory_create_with_audit_typed(
         pg,
         &ctx,
         "iam_organization_membership",
@@ -2532,9 +2568,38 @@ async fn create_organization_membership(
                 .await
                 .map(|_| ())
         }),
-    ).await {
+    )
+    .await
+    {
         Ok(()) => appbase_ok(json!({ "membershipId": id })),
-        Err(error) => appbase_error(StatusCode::INTERNAL_SERVER_ERROR, "iam_membership_create_failed", &error),
+        // Joining an organization the person already belongs to is an expected
+        // outcome of the member picker (a retry, a double click, another tab),
+        // not a server fault. Reporting it as 500 / 50001 left the console with
+        // nothing to say beyond "operation failed".
+        Err(error) => match unique_violation_detail(
+            &error,
+            "this user is already a member of the organization",
+        ) {
+            Some(detail) => appbase_error(
+                StatusCode::CONFLICT,
+                "iam_membership_already_exists",
+                &detail,
+            ),
+            // The user foreign key is the only place an unknown `userId` is
+            // rejected. It is a missing referent (`404`), not an internal fault:
+            // the framework maps the `_not_found` code accordingly.
+            None => match foreign_key_violation_detail(
+                &error,
+                "the referenced user does not exist in this tenant",
+            ) {
+                Some(detail) => appbase_error(
+                    StatusCode::NOT_FOUND,
+                    "iam_membership_user_not_found",
+                    &detail,
+                ),
+                None => internal_handler_error("iam_membership_create_failed", error),
+            },
+        },
     }
 }
 
@@ -4479,7 +4544,25 @@ impl AssignmentMutationError {
             }
             Self::Invalid(code, message) => appbase_error(StatusCode::BAD_REQUEST, code, message),
             Self::Conflict(code, message) => appbase_error(StatusCode::CONFLICT, code, message),
-            Self::Database(error) => internal_handler_error(failure_code, error),
+            // Assigning the same member to the same department twice is a state
+            // the caller may legitimately reach (a retry after a partial batch,
+            // two operators working at once, a second tab). It hits the
+            // assignment unique key and used to surface as 500 / 50001 — an
+            // "internal error" for something that is simply already true, which
+            // left the console with nothing actionable to show.
+            Self::Database(error) => {
+                match unique_violation_detail(
+                    &error,
+                    "this member is already assigned to the department",
+                ) {
+                    Some(detail) => appbase_error(
+                        StatusCode::CONFLICT,
+                        "iam_department_assignment_already_exists",
+                        &detail,
+                    ),
+                    None => internal_handler_error(failure_code, error),
+                }
+            }
         }
     }
 }

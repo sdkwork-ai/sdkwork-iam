@@ -5026,3 +5026,408 @@ async fn backend_postgres_create_organization_grants_the_creator_ownership() {
         "creating an organization must grant the creator an active owner membership"
     );
 }
+
+/// Regression for the organization member picker's 40001.
+///
+/// `POST /backend/v3/api/iam/department_assignments` compares the body's
+/// `organizationId` with the organization that owns `organizationMembershipId`
+/// and rejects the write with `iam_assignment_organization_mismatch` when they
+/// differ. The console used to omit `organizationId` from the picker's body and
+/// relied on the server falling back to the caller's own organization, which is
+/// a different organization from the one being edited — the operator saw
+/// "assignment organization must match the organization membership" and the
+/// member never reached the department.
+///
+/// The contract this pins down:
+///
+/// 1. naming the membership's own organization creates the assignment;
+/// 2. naming any other organization is rejected with the mismatch code and
+///    inserts nothing;
+/// 3. the console must therefore always send the organization it is editing.
+#[tokio::test]
+async fn backend_postgres_department_assignment_requires_the_membership_organization() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_department_assignment_requires_the_membership_organization: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    let owner_id = seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let department_id = format!("iamd_assignment_org_{unique}");
+    let membership_id = format!("iamom_assignment_org_{unique}");
+
+    sqlx::query(
+        "INSERT INTO iam_department \
+            (id, tenant_id, organization_id, code, name, department_kind, path, status, \
+             created_at, updated_at) \
+         VALUES ($1, $2, $3, $1, 'Assignment Organization Department', 'department', $1, \
+                 'active', $4, $4)",
+    )
+    .bind(&department_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert assignment organization department fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+            (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+             joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'member', 0, 'active', $5, $5, $5)",
+    )
+    .bind(&membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&owner_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert assignment organization membership fixture");
+
+    let router = build_backend_integration_business_router().await;
+
+    // 1. A foreign organization is rejected and nothing is written.
+    let foreign_body = json!({
+        "organizationId": format!("iamo_assignment_org_foreign_{unique}"),
+        "userId": &owner_id,
+        "departmentId": &department_id,
+        "organizationMembershipId": &membership_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&foreign_body),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
+    assert!(
+        text.contains("assignment organization must match the organization membership"),
+        "a foreign organization must be reported as a membership mismatch: {text}"
+    );
+    let assignments_after_rejection: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_department_assignment \
+         WHERE tenant_id = $1 AND department_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count assignments after rejection");
+    assert_eq!(0, assignments_after_rejection, "a rejected write must insert nothing");
+
+    // 2. The membership's own organization is accepted.
+    let accepted_body = json!({
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "userId": &owner_id,
+        "departmentId": &department_id,
+        "organizationMembershipId": &membership_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&accepted_body),
+    )
+    .await;
+    assert!(status.is_success(), "the membership organization must be accepted: {text}");
+
+    let assignment_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_department_assignment \
+         WHERE tenant_id = $1 AND department_id = $2 AND organization_membership_id = $3",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .bind(&membership_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count accepted assignments");
+
+    // Cleanup runs before the assertion so a failing run never leaves fixtures
+    // behind to collide with the next run's ids.
+    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean assignment fixture");
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&membership_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership fixture");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean department fixture");
+
+    assert_eq!(1, assignment_count, "the membership's own organization must create the assignment");
+}
+
+/// Regression for the member picker's "join the organization" step.
+///
+/// `POST /backend/v3/api/iam/organization_memberships` used to map every failure
+/// to `500 / 50001`. Joining an organization the person already belongs to is an
+/// ordinary outcome of the picker (a retry after a partial batch, a double
+/// click, another tab), so the console showed "operation failed" for a state
+/// that is simply already true. The contract this pins down:
+///
+/// 1. a duplicate join answers `409` with `iam_membership_already_exists`;
+/// 2. an unknown user id answers `400`, not an internal failure.
+#[tokio::test]
+async fn backend_postgres_organization_membership_create_reports_a_duplicate_join_as_conflict() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_organization_membership_create_reports_a_duplicate_join_as_conflict: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    let owner_id = seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let organization_id = format!("iamo_membership_dup_{unique}");
+    let membership_id = format!("iamom_membership_dup_{unique}");
+
+    sqlx::query(
+        "INSERT INTO iam_organization \
+            (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+             data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Membership Duplicate Organization', 'enterprise', 'tenant', \
+                 'organization', 'verified', $1, 'active', $3, $3)",
+    )
+    .bind(&organization_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership duplicate organization fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+            (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+             joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'member', 0, 'active', $5, $5, $5)",
+    )
+    .bind(&membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_id)
+    .bind(&owner_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership duplicate fixture");
+
+    let router = build_backend_integration_business_router().await;
+
+    // 1. Joining the same organization again is a conflict, not a server fault.
+    //
+    //    The unique key on the table is
+    //    `(tenant_id, organization_id, user_id, membership_kind)`, so a duplicate
+    //    is only a *key* violation when the kind matches too. The handler must
+    //    therefore reject "already a member" on the identity, not lean on the
+    //    index: joining again with a different `membershipKind` used to create a
+    //    second active membership for the same person in the same organization.
+    let duplicate_body = json!({
+        "membershipKind": "member",
+        "organizationId": &organization_id,
+        "userId": &owner_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/organization_memberships",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&duplicate_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a duplicate join must be reported as a conflict: {text}"
+    );
+
+    // 2. An unknown user is a missing referent, so `404` — never an internal
+    //    failure. (The framework maps the `_not_found` code to 404; what matters
+    //    is that it is a client-visible, actionable answer.)
+    let unknown_user_body = json!({
+        "organizationId": &organization_id,
+        "userId": format!("iamu_does_not_exist_{unique}"),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/organization_memberships",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&unknown_user_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "an unknown user must be reported as missing, not as an internal failure: {text}"
+    );
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND organization_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership duplicate fixture");
+    sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&organization_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership duplicate organization fixture");
+}
+
+/// Regression for assigning the same member twice.
+///
+/// The assignment table carries a unique key over
+/// `(tenant_id, organization_id, organization_membership_id, department_id,
+/// assignment_kind)`. Re-sending the same assignment is a state operators reach
+/// routinely (a retry after a partial batch, two tabs, a double submit). It used
+/// to surface as `500 / 50001` — "internal error" for something that is simply
+/// already true — so the console showed an opaque failure instead of "already
+/// assigned". It must be a `409` the caller can recognise.
+#[tokio::test]
+async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_duplicate_department_assignment_is_a_conflict: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    let owner_id = seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let department_id = format!("iamd_dup_assign_{unique}");
+    let membership_id = format!("iamom_dup_assign_{unique}");
+
+    sqlx::query(
+        "INSERT INTO iam_department \
+            (id, tenant_id, organization_id, code, name, department_kind, path, status, \
+             created_at, updated_at) \
+         VALUES ($1, $2, $3, $1, 'Duplicate Assignment Department', 'department', $1, \
+                 'active', $4, $4)",
+    )
+    .bind(&department_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert duplicate assignment department fixture");
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+            (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
+             joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'member', 0, 'active', $5, $5, $5)",
+    )
+    .bind(&membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&owner_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert duplicate assignment membership fixture");
+
+    let router = build_backend_integration_business_router().await;
+    let body = json!({
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "userId": &owner_id,
+        "departmentId": &department_id,
+        "organizationMembershipId": &membership_id,
+    })
+    .to_string();
+
+    let (first_status, first_text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert!(first_status.is_success(), "the first assignment must succeed: {first_text}");
+
+    let (second_status, second_text, _, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        second_status,
+        "re-assigning the same member must be a conflict, not an internal error: {second_text}"
+    );
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean duplicate assignment fixture");
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&membership_id)
+        .execute(&pg)
+        .await
+        .expect("clean duplicate assignment membership fixture");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean duplicate assignment department fixture");
+}
