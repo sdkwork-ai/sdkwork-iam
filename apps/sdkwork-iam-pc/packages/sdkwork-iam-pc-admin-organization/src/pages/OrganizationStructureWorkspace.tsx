@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, GitBranch, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Settings2, Star, Trash2, UserMinus, UserPlus } from "lucide-react";
 import {
   CatalogPagination,
@@ -45,6 +45,7 @@ import { SdkworkIamDepartmentForm } from "../department/DepartmentForm";
 import { SdkworkIamMemberDrawer } from "../department/MemberDrawer";
 import { SdkworkIamDepartmentPathBreadcrumb } from "../department/DepartmentPathBreadcrumb";
 import { resolveSdkworkIamDepartmentPath } from "../department/department-path";
+import { SdkworkIamUserIdentityConflictError } from "../services/organization-admin-controller";
 import type {
   SdkworkIamDepartment,
   SdkworkIamDepartmentDraft,
@@ -304,15 +305,28 @@ export function SdkworkIamOrganizationStructureWorkspace({
           });
         }
       }
-      // Newly added members appear on the first page of the current filter, so
-      // land there instead of leaving the operator on a page they cannot see them on.
-      await refreshAssignments(departmentId, appliedMemberQuery, 1, assignmentPageSize);
+      // Settle the dialog before touching the list.
+      //
+      // The refresh used to be awaited ahead of this block, inside the same `try`.
+      // A rejected refresh therefore threw past the close and landed in the
+      // `catch`, which reported an *error* for a batch that had fully succeeded
+      // and re-issued the same read. The outcome is known here; refreshing the
+      // list is a consequence of the write, never a precondition for closing.
+      if (failed.length > 0) {
+        // Re-open with the failed rows still selected so the retry is one click.
+        // The picker closed itself on confirm, so this is what brings it back.
+        setPickerOutcome({ added, failed });
+        setMemberPickerOpen(true);
+      } else {
+        setPickerOutcome(undefined);
+        setMemberPickerOpen(false);
+      }
       if (added.length > 0) {
         setNotice(template(messages.structure.notices.membersAddedTemplate, { count: String(added.length) }));
       }
-      // Re-open with the failed rows still selected so the retry is one click.
-      setPickerOutcome(failed.length > 0 ? { added, failed } : undefined);
-      setMemberPickerOpen(failed.length > 0);
+      // Newly added members appear on the first page of the current filter, so
+      // land there instead of leaving the operator on a page they cannot see them on.
+      await refreshAssignments(departmentId, appliedMemberQuery, 1, assignmentPageSize).catch(() => undefined);
     } catch (actionError) {
       await refreshAssignments(departmentId, appliedMemberQuery, assignmentPage, assignmentPageSize).catch(() => undefined);
       setError(toErrorMessage(actionError, messages.structure.notices.operationError));
@@ -327,13 +341,81 @@ export function SdkworkIamOrganizationStructureWorkspace({
    * handed back as the picked row so the operator can assign it right away.
    */
   const createMemberCandidate = async (draft: SdkworkIamUserPickerCreateDraft) => {
-    const membership = await controller.createMemberCandidate(organizationId, draft);
+    let membership;
+    try {
+      membership = await controller.createMemberCandidate(organizationId, draft);
+    } catch (error) {
+      // Re-throw a clash with the operator's own copy. The picker reads `field`
+      // and renders the message under the offending input, which is the only way
+      // the advice ("choose another username") lands next to the value to change.
+      if (error instanceof SdkworkIamUserIdentityConflictError) {
+        // The reason decides the advice: "already a member" and "account never
+        // joined" both block the same identity but need different next steps, and
+        // neither should tell the operator to invent a second username.
+        const picker = messages.structure.members.picker;
+        const message = error.reason === "member"
+          ? picker.usernameMemberExists
+          : error.reason === "orphan"
+            ? picker.usernameAccountNotJoined
+            : identityIssueMessage(error.field);
+        const localized = new Error(message);
+        throw Object.assign(localized, { field: error.field });
+      }
+      throw error;
+    }
     setOrganizationMembers((current) => [
       ...current.filter((item) => item.id !== membership.id),
       membership,
     ]);
     return toUserPickerUser(membership);
   };
+
+  /**
+   * Turns an identity clash into the operator's language, on the right field.
+   *
+   * The picker performs this check while the operator types and again blocks the
+   * submit, so a duplicate username, email, or phone never reaches the server as
+   * a surprise conflict — and never gets "resolved" by silently reusing the
+   * existing account, which is what used to produce a member who could not sign
+   * in with the password that had just been typed.
+   */
+  const identityIssueMessage = useCallback(
+    (field: "username" | "email" | "phone") => {
+      const picker = messages.structure.members.picker;
+      return field === "email"
+        ? picker.emailTaken
+        : field === "phone"
+          ? picker.phoneTaken
+          : picker.usernameTaken;
+    },
+    [messages],
+  );
+
+  // Memoized: the picker re-arms its debounced identity check whenever this
+  // callback's identity changes, so an inline arrow would fire one extra
+  // `/users?q=` lookup on every re-render of this page while the create form is
+  // open.
+  const checkMemberIdentityAvailability = useCallback(
+    async (draft: SdkworkIamUserPickerCreateDraft) => {
+      const field = await controller.checkMemberIdentity(draft).catch(() => undefined);
+      return field ? { field, message: identityIssueMessage(field) } : undefined;
+    },
+    [controller, identityIssueMessage],
+  );
+
+  /**
+   * Localizes a create failure the picker cannot classify.
+   *
+   * Without this the operator is shown the server's English `detail` — a
+   * permission denial or a password-policy rejection arrives as English text in a
+   * zh-CN console. Returning `undefined` deliberately keeps the raw message so an
+   * unclassified failure is still reportable instead of being flattened to
+   * "creation failed".
+   */
+  const describeCreateError = useCallback(
+    (error: unknown) => describeMemberCreateError(error, messages.structure.members.picker),
+    [messages],
+  );
 
   useEffect(() => {
     let active = true;
@@ -615,6 +697,13 @@ export function SdkworkIamOrganizationStructureWorkspace({
       selectedListTitle: picker.selectedListTitle,
       unavailableDisabledUser: picker.unavailableDisabledUser,
       hideUnavailable: picker.hideUnavailable,
+      usernameInvalid: picker.usernameInvalid,
+      emailInvalid: picker.emailInvalid,
+      phoneInvalid: picker.phoneInvalid,
+      usernameTaken: picker.usernameTaken,
+      emailTaken: picker.emailTaken,
+      phoneTaken: picker.phoneTaken,
+      identityChecking: picker.identityChecking,
       // The department name is known here, so the empty state can name it.
       allUnavailableTitle: picker.allUnavailableTitle,
       allUnavailableDescription: template(picker.allUnavailableDescription, {
@@ -926,7 +1015,14 @@ export function SdkworkIamOrganizationStructureWorkspace({
                       </form>
                       {renderMemberToolbar ? renderMemberToolbar() : null}
                       {permissions.assignments.create && permissions.memberships.read ? (
-                        <Button onClick={() => setMemberPickerOpen(true)} type="button">
+                        // Without a selected department there is nothing to add
+                        // anyone to: the confirm would silently do nothing and
+                        // leave the dialog open. Disable the entry instead.
+                        <Button
+                          disabled={!selectedDepartmentId}
+                          onClick={() => setMemberPickerOpen(true)}
+                          type="button"
+                        >
                           <UserPlus className="h-4 w-4" />
                           {messages.structure.members.add}
                         </Button>
@@ -998,6 +1094,8 @@ export function SdkworkIamOrganizationStructureWorkspace({
         confirmLoading={busy}
         copy={memberPickerCopy}
         createUser={canCreateMember ? createMemberCandidate : undefined}
+        checkIdentity={canCreateMember ? checkMemberIdentityAvailability : undefined}
+        describeCreateError={describeCreateError}
         defaultSelectedUsers={[]}
         // The roster-derived reasons are authoritative on every page; the member
         // table's current page is folded in so a row the table already shows as
@@ -1328,6 +1426,52 @@ function toTreeData(nodes: readonly SdkworkIamDepartmentNode[]): TreeNodeData[] 
  * the assignment unique key, so the picker disables it up front rather than
  * letting the operator pick a row and then fail on the server.
  */
+/**
+ * Localizes a member-create failure the picker cannot classify itself.
+ *
+ * Separate from the component so the classification can be tested directly:
+ * a mislabelled failure shows the operator the wrong instruction ("no
+ * permission" for a password problem), which is worse than showing the raw
+ * message. Returns `undefined` for anything it cannot place, so the caller keeps
+ * the original detail instead of flattening it.
+ */
+export function describeMemberCreateError(
+  error: unknown,
+  copy: {
+    createPasswordRejected: string;
+    createPermissionDenied: string;
+    createServiceUnavailable: string;
+  },
+): string | undefined {
+  const record = error !== null && typeof error === "object" ? error as Record<string, unknown> : {};
+  const code = typeof record.code === "number" ? record.code : undefined;
+  const text = error instanceof Error
+    ? error.message
+    : typeof record.message === "string"
+      ? record.message
+      : "";
+
+  // Platform codes: 40101 is "authentication required", 40301/40303 are
+  // permission denials, 50301 is a temporarily unavailable dependency.
+  if (code === 40101 || code === 40301 || code === 40303) {
+    return copy.createPermissionDenied;
+  }
+  if (code === 50301) {
+    return copy.createServiceUnavailable;
+  }
+  // Codes are frequently lost by the transport, so the wording is checked too.
+  if (/forbidden|permission|authentication required|unauthorized/iu.test(text)) {
+    return copy.createPermissionDenied;
+  }
+  if (/service unavailable|temporarily unavailable/iu.test(text)) {
+    return copy.createServiceUnavailable;
+  }
+  if (/password/iu.test(text)) {
+    return copy.createPasswordRejected;
+  }
+  return undefined;
+}
+
 function buildPickerUnavailableReasons(
   memberships: readonly SdkworkIamOrganizationMembership[],
   departmentId: string | undefined,

@@ -338,6 +338,67 @@ describe("organization structure workspace", () => {
       organizationMembershipId: "mem-2",
       userId: "user-2",
     });
+    // A batch that fully succeeds ends the task: the picker must close itself so
+    // the operator sees the updated member table instead of an empty dialog.
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "添加所选成员（2）" })).toBeNull();
+    });
+  });
+
+  // Refreshing the member table is a consequence of the write, not a condition
+  // for it: a failed refresh must not turn a fully successful batch into a
+  // reported error, and must not leave the dialog in the operator's way.
+  it("closes the picker and reports success even when the follow-up refresh fails", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      createDepartmentAssignment: vi.fn().mockResolvedValue({ assignmentId: "assign-1" }),
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        departmentMembers: [],
+        departmentMemberListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      // Every read of the member table fails, which is what used to strand the
+      // dialog: the success path awaited this before closing.
+      listDepartmentMembers: vi.fn().mockRejectedValue(new Error("list unavailable")),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([
+        { departments: [], displayName: "Alice", id: "mem-1", membershipId: "mem-1", userId: "user-1", username: "alice" },
+      ]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Alice/u }));
+    fireEvent.click(screen.getByRole("button", { name: "添加所选成员（1）" }));
+
+    await waitFor(() => expect(controller.createDepartmentAssignment).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "添加所选成员（1）" })).toBeNull();
+    });
+    // The write succeeded, so the failure notice for the batch must not appear.
+    expect(screen.queryByText("组织结构操作未能完成。")).toBeNull();
+    expect(screen.getByText("已添加 1 位部门成员。")).toBeTruthy();
   });
 
   // Regression: the picker used to disable only the members on the member
@@ -823,5 +884,144 @@ describe("organization structure workspace", () => {
       { departmentId: "dept-ops", isPrimary: false },
       { departmentId: "dept-sales", isPrimary: true },
     ]));
+  });
+  // The create-then-assign path: the operator creates a person from inside the
+  // picker and immediately adds them to the department. Each half was covered
+  // (controller create; picker selection), but not the composition — which is
+  // exactly the route that used to "succeed" while producing no user account.
+  it("creates a person from inside the picker and assigns them to the department", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const createdMembership = {
+      departments: [],
+      displayName: "张三",
+      id: "mem-new",
+      membershipId: "mem-new",
+      organizationId: "org-1",
+      status: "active",
+      userId: "user-new",
+      username: "zhangsan",
+    };
+    const createMemberCandidate = vi.fn().mockResolvedValue(createdMembership);
+    const createDepartmentAssignment = vi.fn().mockResolvedValue({ assignmentId: "assign-new" });
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      checkMemberIdentity: vi.fn().mockResolvedValue(undefined),
+      createDepartmentAssignment,
+      createMemberCandidate,
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        departmentMembers: [],
+        departmentMemberListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 0, totalPages: 0 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentMembers: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(<SdkworkI18nProvider locale="zh-CN"><SdkworkIamOrganizationStructureWorkspace controller={controller as never} organizationId="org-1" permissions={ALL_PERMISSIONS} /></SdkworkI18nProvider>);
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+
+    // The picker starts empty for this organization, so "new member" is the way in.
+    fireEvent.click(await screen.findByRole("button", { name: "新增成员" }));
+    fireEvent.change(screen.getByLabelText(/显示名称/u), { target: { value: "张三" } });
+    fireEvent.change(screen.getByLabelText(/用户名/u), { target: { value: "zhangsan" } });
+    fireEvent.change(screen.getByLabelText(/初始密码/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/确认密码/u), { target: { value: "Passw0rd!" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建" }));
+
+    await waitFor(() => expect(createMemberCandidate).toHaveBeenCalledTimes(1));
+    expect(createMemberCandidate.mock.calls[0]).toEqual([
+      "org-1",
+      { displayName: "张三", initialPassword: "Passw0rd!", username: "zhangsan" },
+    ]);
+
+    // The created person is selected by the picker, so confirming assigns them.
+    fireEvent.click(await screen.findByRole("button", { name: "添加所选成员（1）" }));
+
+    await waitFor(() => expect(createDepartmentAssignment).toHaveBeenCalledTimes(1));
+    expect(createDepartmentAssignment.mock.calls[0]?.[0]).toMatchObject({
+      departmentId: "dept-product",
+      organizationId: "org-1",
+      organizationMembershipId: "mem-new",
+      userId: "user-new",
+    });
+  });
+  // The create action must not be offered without the grants it needs: an entry
+  // point that always fails after collecting the form is worse than no entry
+  // point, because the operator only learns about the missing grant at submit.
+  it("hides the new-member action when the create grants are missing", async () => {
+    const departmentTree = [{
+      children: [],
+      departmentId: "dept-product",
+      depth: 0,
+      id: "dept-product",
+      name: "产品研发",
+      organizationId: "org-1",
+    }];
+    const controller = {
+      buildDepartmentTree: vi.fn().mockReturnValue(departmentTree),
+      getState: vi.fn().mockReturnValue({
+        departmentAssignments: [],
+        departmentAssignmentListPageInfo: undefined,
+        departmentMembers: [],
+        departmentMemberListPageInfo: undefined,
+        departmentTree,
+        departments: [],
+        membershipListPageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: 1, totalPages: 1 },
+        memberships: [],
+        organizations: [],
+        positions: [],
+        roleBindings: [],
+        status: "idle",
+        tree: [],
+      }),
+      listDepartmentMembers: vi.fn().mockResolvedValue([]),
+      listDepartments: vi.fn().mockResolvedValue(departmentTree),
+      listMemberships: vi.fn().mockResolvedValue([
+        { departments: [], displayName: "Alice", id: "mem-1", membershipId: "mem-1", userId: "user-1", username: "alice" },
+      ]),
+      selectOrganization: vi.fn().mockResolvedValue({ id: "org-1", name: "SDKWork", organizationId: "org-1" }),
+    };
+
+    render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOrganizationStructureWorkspace
+          controller={controller as never}
+          organizationId="org-1"
+          permissions={{
+            ...ALL_PERMISSIONS,
+            // May read members and assign them, but may not create accounts.
+            users: { create: false },
+          }}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText("部门结构");
+    fireEvent.click(screen.getByRole("button", { name: "添加部门成员" }));
+
+    // Rows are still selectable, so adding existing members keeps working.
+    expect(await screen.findByRole("checkbox", { name: /Alice/u })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "新增成员" })).toBeNull();
   });
 });

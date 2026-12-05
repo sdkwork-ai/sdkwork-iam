@@ -555,6 +555,57 @@ async fn create_user(
         },
         None => None,
     };
+    // Shape and reachability are checked here as well as in the console: this
+    // endpoint is what actually decides whether the account exists, and an
+    // account with a malformed identity or with no way to sign in is not a user
+    // an operator can hand out. Duplicate identities are enforced by the unique
+    // keys below and reported with their own wire codes.
+    if let Err(response) = validate_user_identity(
+        &username_value,
+        email.as_deref(),
+        phone.as_deref(),
+        initial_password_hash.is_some(),
+    ) {
+        return response;
+    }
+    // Sign-in resolves the account with `LOWER(username) = $1 OR LOWER(email) = $1`
+    // (see the credential-entry lookup), while the unique indexes are
+    // case-sensitive. Left alone, "Carol" and "carol" can both exist and the
+    // login query picks one of them arbitrarily — the same person by every
+    // human reading, two accounts by the database. Refuse the case-variant here,
+    // with the same wording the unique-violation path uses so the console
+    // recognises which field to point at.
+    let identity_clash: Option<String> = match sqlx::query_scalar(
+        "SELECT username FROM iam_user \
+         WHERE tenant_id = $1 AND COALESCE(is_deleted, 0) = 0 \
+           AND (LOWER(username) = LOWER($2) \
+                OR ($3::text IS NOT NULL AND LOWER(COALESCE(email, '')) = LOWER($3))) \
+         LIMIT 1",
+    )
+    .bind(&tenant_id)
+    .bind(&username_value)
+    .bind(email.as_deref())
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return internal_handler_error("iam_user_create_failed", error),
+    };
+    if let Some(existing_username) = identity_clash {
+        return if existing_username.eq_ignore_ascii_case(&username_value) {
+            appbase_error(
+                StatusCode::CONFLICT,
+                "iam_user_conflict",
+                "a user with this username already exists",
+            )
+        } else {
+            appbase_error(
+                StatusCode::CONFLICT,
+                "iam_user_email_conflict",
+                "a user with this email already exists",
+            )
+        };
+    }
     let tenant_id_for_insert = tenant_id.clone();
     let detail = json!({ "username": username });
     match directory_create_with_audit_typed(
@@ -639,6 +690,71 @@ async fn create_user(
 
 /// `409` for a duplicate user identity, or `None` for every other database
 /// error (the caller keeps reporting it as an internal failure).
+/// Validates the identity shape and the account's ability to sign in.
+///
+/// Returns `Err(response)` with a specific wire code so the console can render a
+/// localized message next to the offending field, instead of storing an account
+/// nobody can use: an unusable identity is worse than a rejected create because
+/// it looks like success.
+fn validate_user_identity(
+    username: &str,
+    email: Option<&str>,
+    phone: Option<&str>,
+    has_password: bool,
+) -> Result<(), Response> {
+    let username_valid = (3..=64).contains(&username.chars().count())
+        && username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '+' | '-'));
+    if !username_valid {
+        return Err(appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_user_invalid_username",
+            "username must be 3-64 characters using letters, digits and . _ @ + - only",
+        ));
+    }
+    if let Some(email) = email {
+        let trimmed = email.trim();
+        let mut parts = trimmed.split('@');
+        let local = parts.next().unwrap_or("");
+        let domain = parts.next().unwrap_or("");
+        let email_valid = !local.is_empty()
+            && !domain.is_empty()
+            && parts.next().is_none()
+            && domain.contains('.')
+            && !trimmed.chars().any(char::is_whitespace);
+        if !email_valid {
+            return Err(appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_user_invalid_email",
+                "email is not a valid address",
+            ));
+        }
+    }
+    if let Some(phone) = phone {
+        let trimmed = phone.trim();
+        let digits = trimmed.strip_prefix('+').unwrap_or(trimmed);
+        let phone_valid = (6..=15).contains(&digits.chars().count())
+            && digits.chars().all(|c| c.is_ascii_digit());
+        if !phone_valid {
+            return Err(appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_user_invalid_phone",
+                "phone must be 6-15 digits, optionally prefixed with +",
+            ));
+        }
+    }
+    // No password and no contact means no sign-in path at all.
+    if !has_password && email.is_none() && phone.is_none() {
+        return Err(appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_user_login_capability_required",
+            "set an initial password or provide an email or phone so the account can sign in",
+        ));
+    }
+    Ok(())
+}
+
 fn user_create_conflict_response(error: &sqlx::Error) -> Option<Response> {
     let sqlx::Error::Database(database_error) = error else {
         return None;

@@ -25,6 +25,7 @@ import type {
   SdkworkIamOrganizationState,
   SdkworkIamOrganizationSuperAdmin,
   SdkworkIamOrganizationSuperAdminCandidate,
+  SdkworkIamUserIdentityField,
   SdkworkIamPosition,
   SdkworkIamPositionAssignment,
   SdkworkIamRoleBinding,
@@ -157,6 +158,16 @@ export function createSdkworkIamOrganizationController(
       setState({ memberships: nextMemberships, status: "ready" });
       return membership;
     },
+    checkMemberIdentity: async (draft) => {
+      const username = requireId(draft.username, "username");
+      const email = optionalString(draft.email);
+      const phone = optionalString(draft.phone);
+      return findIdentityConflict(resolved.service, {
+        ...(email ? { email } : {}),
+        ...(phone ? { phone } : {}),
+        username,
+      });
+    },
     createMemberCandidate: async (organizationId, draft) => {
       const normalizedOrganizationId = requireId(organizationId, "organizationId");
       const username = requireId(draft.username, "username");
@@ -176,30 +187,49 @@ export function createSdkworkIamOrganizationController(
       }
 
       /**
-       * Creates the account, or adopts the account that already owns the
-       * identity.
+       * Refuses an identity that is already taken, before writing anything.
        *
-       * Creating the account and joining the organization are two requests. If
-       * the join fails the operator retries from the same picker, and that retry
-       * must not die with "username already exists": the account it is looking
-       * at is exactly the one it is trying to join. A duplicate identity is
-       * therefore resolved back to the stored account instead of aborting a
-       * half-finished membership.
+       * This flow must produce an account the operator can sign in with. It used
+       * to *adopt* whatever account already owned the username or email: that
+       * created the organization membership for the **existing** person, silently
+       * discarded the password that had just been typed, and left the operator
+       * with a "new member" who could not log in. A clash is now an error that
+       * names the field, so the picker shows it under the offending input.
        */
+      const duplicateField = await findIdentityConflict(resolved.service, {
+        ...(email ? { email } : {}),
+        ...(phone ? { phone } : {}),
+        username,
+      });
+      if (duplicateField) {
+        throw new SdkworkIamUserIdentityConflictError(
+          duplicateField,
+          await identityConflictReason(
+            resolved.service,
+            normalizedOrganizationId,
+            { ...(email ? { email } : {}), ...(phone ? { phone } : {}), username },
+          ),
+        );
+      }
+
       let account: Record<string, unknown>;
       try {
         account = toRecord(await resolved.service.iam.users.create(accountBody));
       } catch (createError) {
-        const existing = await findTenantUserByIdentity(resolved.service, { email, username });
-        if (!existing) {
-          throw createError;
+        // The server is authoritative; a race can still land on a clash the
+        // pre-check did not see.
+        const conflictField = identityFieldOfCreateError(createError);
+        if (conflictField) {
+          throw new SdkworkIamUserIdentityConflictError(
+            conflictField,
+            await identityConflictReason(
+              resolved.service,
+              normalizedOrganizationId,
+              { ...(email ? { email } : {}), ...(phone ? { phone } : {}), username },
+            ),
+          );
         }
-        account = {
-          displayName: existing.displayName,
-          email: existing.email,
-          userId: existing.id,
-          username: existing.username,
-        };
+        throw createError;
       }
       const userId = optionalString(account.userId) || optionalString(account.id);
       if (!userId) {
@@ -1604,36 +1634,148 @@ function toOrganizationSuperAdmin(
   };
 }
 
-/** Narrows one picker candidate from a `users.list` item or `users.create` result. */
 /**
- * Finds the tenant account that already owns `username` or `email`.
+ * A create draft whose username, email, or phone already belongs to an account.
  *
- * `POST .../users` answers 409 for a duplicate identity. The member picker
- * reads that as "this person already has an account" and joins the existing
- * account, so a failed join cannot be retried into a duplicate person or an
- * orphaned create.
+ * Carrying the field (not just a message) is what lets the console render the
+ * error under the offending input in the operator's own language.
  */
-async function findTenantUserByIdentity(
+export class SdkworkIamUserIdentityConflictError extends Error {
+  readonly field: SdkworkIamUserIdentityField;
+  /**
+   * Why the identity is unusable, so the console can give the operator a next
+   * step instead of a generic "choose another one".
+   *
+   * `taken` — the value belongs to someone else (pick another).
+   * `member` — that account is already in this organization (pick it in the list).
+   * `orphan` — the account exists but never joined this organization, which is
+   *   what a create-then-failed-join leaves behind. Telling the operator to
+   *   "choose another username" there would make them create a *second* account
+   *   for the same person.
+   */
+  readonly reason: "taken" | "member" | "orphan";
+
+  constructor(field: SdkworkIamUserIdentityField, reason: "taken" | "member" | "orphan" = "taken") {
+    super(`a user with this ${field} already exists`);
+    this.name = "SdkworkIamUserIdentityConflictError";
+    this.field = field;
+    this.reason = reason;
+  }
+}
+
+/** Identity values a create draft must keep unique inside one tenant. */
+interface UserIdentityValues {
+  email?: string;
+  phone?: string;
+  username: string;
+}
+
+/**
+ * Reports which identity value is already taken, or `undefined` when all are free.
+ *
+ * Each value is probed separately: the directory search is free-text, and one
+ * query may not surface the row that holds a value the operator just typed. A
+ * failed lookup counts as "no conflict" because the server re-checks on create
+ * and its answer is authoritative.
+ */
+async function findIdentityConflict(
   service: SdkworkIamService,
-  identity: { email?: string; username: string },
-): Promise<SdkworkIamOrganizationSuperAdminCandidate | undefined> {
-  const query = identity.username || identity.email;
-  if (!query) {
-    return undefined;
+  identity: UserIdentityValues,
+): Promise<SdkworkIamUserIdentityField | undefined> {
+  const probes: { field: SdkworkIamUserIdentityField; query: string }[] = [];
+  if (identity.username) {
+    probes.push({ field: "username", query: identity.username });
+  }
+  if (identity.email) {
+    probes.push({ field: "email", query: identity.email });
+  }
+  if (identity.phone) {
+    probes.push({ field: "phone", query: identity.phone });
   }
 
-  try {
-    const page = await service.iam.users.list({ page: 1, page_size: 20, q: query });
-    const candidates = toUserCandidates(page);
-    return candidates.find((candidate) => candidate.username === identity.username)
-      ?? candidates.find(
-        (candidate) => Boolean(identity.email)
-          && candidate.email?.toLowerCase() === identity.email?.toLowerCase(),
-      );
-  } catch {
-    // A lookup failure must not mask the original create error.
-    return undefined;
+  for (const probe of probes) {
+    let candidates: readonly SdkworkIamOrganizationSuperAdminCandidate[];
+    try {
+      const page = await service.iam.users.list({ page: 1, page_size: 20, q: probe.query });
+      candidates = toUserCandidates(page);
+    } catch {
+      continue;
+    }
+    const wanted = probe.query.toLowerCase();
+    const clash = candidates.some((candidate) => {
+      if (probe.field === "username") {
+        return candidate.username.toLowerCase() === wanted;
+      }
+      if (probe.field === "email") {
+        return candidate.email?.toLowerCase() === wanted;
+      }
+      return candidate.phone?.trim() === probe.query.trim();
+    });
+    if (clash) {
+      return probe.field;
+    }
   }
+  return undefined;
+}
+
+/**
+ * Maps a create rejection onto the identity field it names.
+ *
+ * The backend answers `409 iam_user_email_conflict` / `iam_user_phone_conflict` /
+ * `iam_user_conflict`, but the generated SDK keeps only the numeric platform
+ * code, so the field is recovered from the problem detail text.
+ */
+/**
+ * Explains why an identity clash blocks the create, so the console can say what
+ * to do next.
+ *
+ * `member` means the person is already in this organization and simply needs to
+ * be picked from the list. `orphan` is the state a create-then-failed-join
+ * leaves behind: the account exists but never joined, so the operator must not be
+ * told to invent a new username (that would create a second account for the same
+ * person). A lookup failure degrades to `taken`, which is the safe generic
+ * answer.
+ */
+async function identityConflictReason(
+  service: SdkworkIamService,
+  organizationId: string,
+  identity: UserIdentityValues,
+): Promise<"taken" | "member" | "orphan"> {
+  try {
+    const page = await service.iam.organizationMemberships.roster.list({
+      organizationId,
+      page: 1,
+      pageSize: SDKWORK_MAX_LIST_PAGE_SIZE,
+      q: identity.username,
+    });
+    const member = (extractSdkWorkListItems(page) as readonly unknown[])
+      .map(toOrganizationMembership)
+      .some((entry) => entry !== undefined
+        && (entry.username?.toLowerCase() === identity.username.toLowerCase()
+          || (identity.email !== undefined
+            && entry.email?.toLowerCase() === identity.email.toLowerCase())));
+    return member ? "member" : "orphan";
+  } catch {
+    return "taken";
+  }
+}
+
+function identityFieldOfCreateError(error: unknown): SdkworkIamUserIdentityField | undefined {
+  const message = error instanceof Error
+    ? error.message
+    : typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
+      ? String((error as { message: string }).message)
+      : "";
+  if (/email/iu.test(message)) {
+    return "email";
+  }
+  if (/phone/iu.test(message)) {
+    return "phone";
+  }
+  if (/username|already exists|conflict/iu.test(message)) {
+    return "username";
+  }
+  return undefined;
 }
 
 function toUserCandidate(value: unknown): SdkworkIamOrganizationSuperAdminCandidate | undefined {

@@ -52,6 +52,13 @@ const copy: SdkworkIamUserPickerCopy = {
   passwordOutOfRange: "The password must be 8-64 characters.",
   createNameRequired: "Enter a display name.",
   createUsernameRequired: "Enter a username.",
+  usernameInvalid: "Use 3-64 letters, digits and . _ @ + -",
+  emailInvalid: "Enter a valid email address",
+  phoneInvalid: "Enter a valid phone number",
+  usernameTaken: "This username is taken",
+  emailTaken: "This email is taken",
+  phoneTaken: "This phone is taken",
+  identityChecking: "Checking availability…",
   createFailed: "The user could not be created.",
   pagination: { next: "Next", pageSize: "Page size", previous: "Previous", total: "Total {total}" },
 };
@@ -318,5 +325,110 @@ describe("SdkworkIamUserPickerDialog", () => {
       { displayName: "Alice", id: "user-1" },
       { displayName: "Dana", id: "user-9" },
     ]);
+  });
+
+  // The form used to accept any string in any field: an email pasted into the
+  // phone box was submitted as a phone number and the account was created
+  // unreachable.
+  it("rejects a malformed identity before submitting", async () => {
+    const createUser = vi.fn();
+    renderDialog({ createUser, selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "New user" }));
+    fireEvent.change(screen.getByLabelText(/Display name/u), { target: { value: "Carol" } });
+    fireEvent.change(screen.getByLabelText(/Username/u), { target: { value: "carol" } });
+    fireEvent.change(screen.getByLabelText(/Phone/u), { target: { value: "carol@example.com" } });
+
+    // The invalid phone is reported while typing, not on submit.
+    expect(await screen.findByText("Enter a valid phone number")).toBeTruthy();
+
+    const submit = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(createUser).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Phone/u), { target: { value: "13800138000" } });
+    fireEvent.change(screen.getByLabelText(/Initial password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/Confirm password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(createUser).toHaveBeenCalledWith({
+      displayName: "Carol",
+      initialPassword: "Passw0rd!",
+      phone: "13800138000",
+      username: "carol",
+    }));
+  });
+
+  // A taken username must be reported on the field before the operator submits,
+  // so a clash never becomes a silent "reuse the existing account".
+  it("blocks submit when the host reports a taken identity", async () => {
+    const createUser = vi.fn();
+    const checkIdentity = vi.fn().mockResolvedValue({ field: "username", message: "This username is taken" });
+    renderDialog({ checkIdentity, createUser, selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "New user" }));
+    fireEvent.change(screen.getByLabelText(/Display name/u), { target: { value: "Carol" } });
+    fireEvent.change(screen.getByLabelText(/Username/u), { target: { value: "carol" } });
+    fireEvent.change(screen.getByLabelText(/Initial password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/Confirm password/u), { target: { value: "Passw0rd!" } });
+
+    expect(await screen.findByText("This username is taken")).toBeTruthy();
+
+    // The reported clash is already spelled out under the field, so the action
+    // must not look live: an enabled button that silently refuses to submit
+    // reads as a broken form.
+    const submit = screen.getByRole("button", { name: "Create" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(submit);
+    expect(createUser).not.toHaveBeenCalled();
+  });
+
+  // The dialog owns no i18n catalog. Without a host describer an unexpected
+  // backend failure reaches a zh-CN operator as the server's English detail.
+  it("shows the host's localized wording for an unclassified create failure", async () => {
+    const createUser = vi.fn().mockRejectedValue(Object.assign(new Error("Forbidden"), { code: 40301 }));
+    const describeCreateError = vi.fn().mockReturnValue("没有创建成员的权限");
+    renderDialog({ createUser, describeCreateError, selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "New user" }));
+    fireEvent.change(screen.getByLabelText(/Display name/u), { target: { value: "Carol" } });
+    fireEvent.change(screen.getByLabelText(/Username/u), { target: { value: "carol" } });
+    fireEvent.change(screen.getByLabelText(/Initial password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/Confirm password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(await screen.findByText("没有创建成员的权限")).toBeTruthy();
+    expect(describeCreateError).toHaveBeenCalled();
+  });
+  // A verdict that arrives after the field changed must be discarded.
+  //
+  // The debounced check used to keep matching the previous run, so clearing the
+  // username after a slow "already taken" answer left that error attached to an
+  // empty field — and the submit button stayed disabled for a value the operator
+  // had already removed.
+  it("discards a duplicate verdict that arrives after the field is cleared", async () => {
+    let release: ((issue: { field: "username"; message: string } | undefined) => void) | undefined;
+    const checkIdentity = vi.fn().mockImplementation(() => new Promise((resolve) => {
+      release = resolve;
+    }));
+    renderDialog({ checkIdentity, createUser: vi.fn(), selectionMode: "multiple" });
+
+    fireEvent.click(await screen.findByRole("button", { name: "New user" }));
+    fireEvent.change(screen.getByLabelText(/Display name/u), { target: { value: "Carol" } });
+    fireEvent.change(screen.getByLabelText(/Initial password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/Confirm password/u), { target: { value: "Passw0rd!" } });
+    fireEvent.change(screen.getByLabelText(/Username/u), { target: { value: "carol" } });
+
+    // Wait for the debounce to fire, then clear the field while the call hangs.
+    await waitFor(() => expect(checkIdentity).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText(/Username/u), { target: { value: "" } });
+    await waitFor(() => expect(screen.queryByText("This username is taken")).toBeNull());
+
+    // The stale answer lands now; it must not resurrect the error.
+    release?.({ field: "username", message: "This username is taken" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByText("This username is taken")).toBeNull();
   });
 });

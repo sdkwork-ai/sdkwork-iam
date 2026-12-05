@@ -5431,3 +5431,615 @@ async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
         .await
         .expect("clean duplicate assignment department fixture");
 }
+
+/// A created member must be able to sign in, and a malformed or duplicated
+/// identity must be refused with a code the console can localise.
+///
+/// The console's "new member" form produces an account the operator hands out, so
+/// "created" has to mean "has a password credential". This also pins the identity
+/// validation: an email in the phone box used to be stored as a phone number and
+/// produced an account nobody could reach.
+#[tokio::test]
+async fn backend_postgres_created_user_is_login_capable_and_identity_is_validated() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_created_user_is_login_capable_and_identity_is_validated: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let router = build_backend_integration_business_router().await;
+
+    let username = format!("login-capable-{unique}");
+    let email = format!("login-capable-{unique}@example.com");
+    let password = "Passw0rd!Admin";
+
+    // 1. A well-formed draft with a password creates a usable account.
+    let body = json!({
+        "displayName": "Login Capable",
+        "email": email,
+        "initialPassword": password,
+        "username": username,
+    })
+    .to_string();
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&body),
+    )
+    .await;
+    assert!(status.is_success(), "creating a member must succeed: {text}");
+    let user_id = payload["data"]["item"]["userId"]
+        .as_str()
+        .or_else(|| payload["data"]["userId"].as_str())
+        .expect("created user id")
+        .to_owned();
+
+    let credential_types: Vec<String> = sqlx::query_scalar(
+        "SELECT credential_type FROM iam_credential \
+         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_all(&pg)
+    .await
+    .expect("read created credentials");
+    assert!(
+        credential_types.iter().any(|kind| kind == "password"),
+        "a created member must carry a password credential so it can sign in: {credential_types:?}"
+    );
+
+    // The credential has to verify against the password the operator typed —
+    // that is exactly what the login handler does (`verify_password` on the
+    // active `password` row), so this is the difference between "a row exists"
+    // and "this person can actually sign in".
+    let password_hash: String = sqlx::query_scalar(
+        "SELECT credential_hash FROM iam_credential \
+         WHERE tenant_id = $1 AND user_id = $2 AND credential_type = 'password' AND status = 'active'",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read created password credential");
+    {
+        use argon2::password_hash::{PasswordHash, PasswordVerifier};
+        let parsed =
+            PasswordHash::new(&password_hash).expect("stored credential must be an argon2 hash");
+        argon2::Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .expect("the issued password must verify, or the member cannot sign in");
+        assert!(
+            argon2::Argon2::default()
+                .verify_password(b"definitely-not-the-password", &parsed)
+                .is_err(),
+            "an unrelated password must not verify against the credential"
+        );
+    }
+
+    // 1b. The directory search must find that account by phone, or the console's
+    //     "is this taken?" pre-check can never report a duplicate phone number
+    //     while the operator types.
+    let phone_owner = format!("phone-owner-{unique}");
+    // Unique per run: a fixed number would collide with the row a previous
+    // (possibly panicked) run left behind and make the suite non-rerunnable.
+    let phone_digits: String = unique
+        .chars()
+        .take(10)
+        .map(|character| {
+            let value = character.to_digit(16).unwrap_or(0);
+            char::from(b'0' + (value % 10) as u8)
+        })
+        .collect();
+    let owned_phone = format!("1{phone_digits}");
+    let phone_body = json!({
+        "displayName": "Phone Owner",
+        "initialPassword": password,
+        "phone": owned_phone,
+        "username": phone_owner,
+    })
+    .to_string();
+    let (status, text, phone_payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&phone_body),
+    )
+    .await;
+    assert!(status.is_success(), "creating a member with a phone must succeed: {text}");
+    let phone_user_id = phone_payload["data"]["item"]["userId"]
+        .as_str()
+        .or_else(|| phone_payload["data"]["userId"].as_str())
+        .expect("created phone user id")
+        .to_owned();
+
+    let (status, text, page, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!("/backend/v3/api/iam/users?q={owned_phone}"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "directory search must succeed: {text}");
+    let found = page["data"]["items"]
+        .as_array()
+        .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(phone_user_id.as_str())))
+        .unwrap_or(false);
+    assert!(
+        found,
+        "the directory search must match a phone number, otherwise duplicates go undetected: {text}"
+    );
+
+    sqlx::query("DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&phone_user_id)
+        .execute(&pg)
+        .await
+        .expect("clean phone owner credential");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&phone_user_id)
+        .execute(&pg)
+        .await
+        .expect("clean phone owner");
+
+    // 2. An identity that is not a phone number is refused, not stored.
+    let bad_phone = json!({
+        "displayName": "Bad Phone",
+        "initialPassword": password,
+        "phone": format!("bad-{unique}@example.com"),
+        "username": format!("bad-phone-{unique}"),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&bad_phone),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "an email is not a phone number: {text}");
+
+    // 3. A duplicate email is a conflict naming that identity.
+    let duplicate_email = json!({
+        "displayName": "Duplicate Email",
+        "email": email,
+        "initialPassword": password,
+        "username": format!("dup-email-{unique}"),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&duplicate_email),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status, "a duplicate email must conflict: {text}");
+    // The problem envelope carries the numeric platform code (`40901`) and the
+    // human detail; the per-field wire code is not projected onto the wire. The
+    // console therefore identifies the field from this detail, which is why the
+    // wording must keep naming the identity.
+    assert!(
+        text.contains("a user with this email already exists"),
+        "the conflict detail must name the email identity: {text}"
+    );
+
+    // 4. No password and no contact would be an unreachable account.
+    let unreachable = json!({
+        "displayName": "No Login Path",
+        "username": format!("no-login-{unique}"),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&unreachable),
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "an account with no sign-in path must be refused: {text}");
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query("DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean created credential");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND username LIKE $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(format!("%-{unique}"))
+        .execute(&pg)
+        .await
+        .expect("clean created users");
+}
+
+/// Sign-in resolves accounts case-insensitively (`LOWER(username)`), so a
+/// case-variant duplicate would make login ambiguous: one human, two rows.
+///
+/// The unique indexes are case-sensitive, so this is enforced by the handler.
+/// Both the username and the email variant must be refused, and the detail must
+/// name the field the console should point at.
+#[tokio::test]
+async fn backend_postgres_case_variant_identity_is_refused() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_case_variant_identity_is_refused: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let router = build_backend_integration_business_router().await;
+    let password = "Passw0rd!Admin";
+
+    let base_username = format!("CaseGuard{unique}");
+    let base_email = format!("CaseGuard{unique}@example.com");
+
+    let first = json!({
+        "displayName": "Case Guard",
+        "email": base_email,
+        "initialPassword": password,
+        "username": base_username,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&first),
+    )
+    .await;
+    assert!(status.is_success(), "the first account must be created: {text}");
+
+    // Same username, different case.
+    let username_variant = json!({
+        "displayName": "Case Guard Twin",
+        "email": format!("twin-{unique}@example.com"),
+        "initialPassword": password,
+        "username": base_username.to_lowercase(),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&username_variant),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a case variant of an existing username must be refused: {text}"
+    );
+    assert!(
+        text.contains("a user with this username already exists"),
+        "the conflict must name the username: {text}"
+    );
+
+    // Same email, different case.
+    let email_variant = json!({
+        "displayName": "Case Guard Email Twin",
+        "email": base_email.to_uppercase(),
+        "initialPassword": password,
+        "username": format!("caseguardemail{unique}"),
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router,
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&email_variant),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a case variant of an existing email must be refused: {text}"
+    );
+    assert!(
+        text.contains("a user with this email already exists"),
+        "the conflict must name the email: {text}"
+    );
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query(
+        "DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(username) = LOWER($2))",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&base_username)
+    .execute(&pg)
+    .await
+    .expect("clean case guard credential");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND LOWER(username) = LOWER($2)")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&base_username)
+        .execute(&pg)
+        .await
+        .expect("clean case guard user");
+}
+
+/// The whole "add a member to a department" journey, through the API only.
+///
+/// The console performs this as four calls: create the account, join the
+/// organization, assign the department, then read the roster back. Each piece was
+/// covered separately; this pins the sequence, because a break in the middle is
+/// what produces the state the operator reported — "the member exists in the
+/// organization but there is no user".
+#[tokio::test]
+async fn backend_postgres_add_member_journey_creates_login_capable_member_in_department() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_add_member_journey_creates_login_capable_member_in_department: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let router = build_backend_integration_business_router().await;
+    let password = "Passw0rd!Journey";
+    let username = format!("journey-{unique}");
+    let email = format!("journey-{unique}@example.com");
+    // Unique per run so the phone probe does not collide with a previous run.
+    let phone_digits: String = unique
+        .chars()
+        .take(10)
+        .map(|character| char::from(b'0' + (character.to_digit(16).unwrap_or(0) % 10) as u8))
+        .collect();
+    let owned_phone = format!("1{phone_digits}");
+    let department_id = format!("iamd_journey_{unique}");
+
+    sqlx::query(
+        "INSERT INTO iam_department \
+            (id, tenant_id, organization_id, code, name, department_kind, path, status, \
+             created_at, updated_at) \
+         VALUES ($1, $2, $3, $1, 'Journey Department', 'department', $1, 'active', $4, $4)",
+    )
+    .bind(&department_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert journey department fixture");
+
+    // 1. Create the account.
+    let create_body = json!({
+        "displayName": "Journey Member",
+        "email": email,
+        "initialPassword": password,
+        "phone": owned_phone,
+        "username": username,
+    })
+    .to_string();
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&create_body),
+    )
+    .await;
+    assert!(status.is_success(), "step 1 create account failed: {text}");
+    let user_id = payload["data"]["item"]["userId"]
+        .as_str()
+        .or_else(|| payload["data"]["userId"].as_str())
+        .expect("created user id")
+        .to_owned();
+
+    // 2. Join the organization.
+    let join_body = json!({
+        "membershipKind": "employee",
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "userId": user_id,
+    })
+    .to_string();
+    let (status, text, join_payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/organization_memberships",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&join_body),
+    )
+    .await;
+    assert!(status.is_success(), "step 2 join organization failed: {text}");
+    let membership_id = join_payload["data"]["item"]["membershipId"]
+        .as_str()
+        .or_else(|| join_payload["data"]["membershipId"].as_str())
+        .expect("created membership id")
+        .to_owned();
+
+    // 3. Assign the department.
+    let assign_body = json!({
+        "departmentId": department_id,
+        "organizationId": INTEGRATION_ORGANIZATION_ID,
+        "organizationMembershipId": membership_id,
+        "userId": user_id,
+    })
+    .to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/department_assignments",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&assign_body),
+    )
+    .await;
+    assert!(status.is_success(), "step 3 assign department failed: {text}");
+
+    // 4. The roster the member table renders must show that person in that
+    //    department — this is what the operator sees after the dialog closes.
+    let (status, text, roster, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/organization_memberships/roster?organization_id={INTEGRATION_ORGANIZATION_ID}&department_id={department_id}&page=1&page_size=20"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "step 4 roster read failed: {text}");
+    let listed = roster["data"]["items"]
+        .as_array()
+        .map(|items| {
+            items.iter().any(|item| {
+                item["userId"].as_str() == Some(user_id.as_str())
+                    && item["departments"]
+                        .as_array()
+                        .is_some_and(|departments| {
+                            departments
+                                .iter()
+                                .any(|entry| entry["departmentId"].as_str() == Some(department_id.as_str()))
+                        })
+            })
+        })
+        .unwrap_or(false);
+    assert!(
+        listed,
+        "the assigned member must appear in the department roster: {text}"
+    );
+
+    // The roster's free-text search must match the username, email, and phone.
+    // The console's "this identity is already a member" check queries the roster
+    // by exactly those values, so narrowing this to display name only would make
+    // that check silently answer "not a member" and send the operator down a
+    // duplicate-account path.
+    for probe in [username.clone(), email.clone(), owned_phone.clone()] {
+        let (status, text, found_page, _) = backend_request_with_context(
+            router.clone(),
+            Method::GET,
+            &format!(
+                "/backend/v3/api/iam/organization_memberships/roster?organization_id={INTEGRATION_ORGANIZATION_ID}&q={probe}&page=1&page_size=20"
+            ),
+            Some(INTEGRATION_ORGANIZATION_ID),
+            None,
+        )
+        .await;
+        assert!(status.is_success(), "roster search for {probe} failed: {text}");
+        let hit = found_page["data"]["items"]
+            .as_array()
+            .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(user_id.as_str())))
+            .unwrap_or(false);
+        assert!(
+            hit,
+            "the roster search must match `{probe}`, or the console cannot tell an existing member from an unknown identity: {text}"
+        );
+    }
+
+    // A keyword nobody matches must exclude the member. Without this a server that
+    // simply ignored `q` would make the probes above pass for the wrong reason.
+    let (status, text, miss_page, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/organization_memberships/roster?organization_id={INTEGRATION_ORGANIZATION_ID}&q=nobody-{unique}-matches&page=1&page_size=20"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "roster search (miss) failed: {text}");
+    let leaked = miss_page["data"]["items"]
+        .as_array()
+        .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(user_id.as_str())))
+        .unwrap_or(false);
+    assert!(
+        !leaked,
+        "an unrelated keyword must not return the member — the roster filter has to be applied: {text}"
+    );
+
+    // 5. And the account must still be usable: the issued password verifies.
+    let password_hash: String = sqlx::query_scalar(
+        "SELECT credential_hash FROM iam_credential \
+         WHERE tenant_id = $1 AND user_id = $2 AND credential_type = 'password' AND status = 'active'",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_one(&pg)
+    .await
+    .expect("read journey password credential");
+    {
+        use argon2::password_hash::{PasswordHash, PasswordVerifier};
+        let parsed = PasswordHash::new(&password_hash).expect("argon2 hash");
+        argon2::Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .expect("the member must be able to sign in with the issued password");
+    }
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey assignment");
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&membership_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey membership");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey department");
+    sqlx::query("DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey credential");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey user");
+}

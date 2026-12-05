@@ -348,6 +348,24 @@ export interface SdkworkIamOrganizationAdminMessages {
         createTitle: string;
         createUsername: string;
         createUsernameRequired: string;
+        /** Malformed identity values, reported while typing. */
+        usernameInvalid: string;
+        emailInvalid: string;
+        phoneInvalid: string;
+        /** Identities already owned by another account in this tenant. */
+        usernameTaken: string;
+        emailTaken: string;
+        phoneTaken: string;
+        /** Identity clash where the person is already a member of this organization. */
+        usernameMemberExists: string;
+        /** Identity clash where the account exists but never joined this organization. */
+        usernameAccountNotJoined: string;
+        /** Shown under the field while the duplicate check runs. */
+        identityChecking: string;
+        /** Create failures the picker cannot classify on its own. */
+        createPermissionDenied: string;
+        createPasswordRejected: string;
+        createServiceUnavailable: string;
         descriptionTemplate: string;
         emptyDescription: string;
         emptyTitle: string;

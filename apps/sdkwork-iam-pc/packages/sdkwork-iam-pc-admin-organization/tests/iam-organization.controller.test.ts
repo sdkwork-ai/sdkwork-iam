@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { buildSdkworkIamOrganizationTree, createSdkworkIamOrganizationController } from "../src/index";
+import { describeMemberCreateError } from "../src/pages/OrganizationStructureWorkspace";
 
 describe("@sdkwork/iam-pc-admin-organization", () => {
   it("lists organization hierarchy, memberships, departments, and department assignments through the mature Organization system", async () => {
@@ -583,12 +584,18 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
 
   // A join failure leaves the account behind, so the retry from the picker must
   // adopt that same account instead of failing with "username already exists".
-  it("adopts the account that already owns the identity when the join is retried", async () => {
-    const createUser = vi.fn().mockRejectedValue(new Error("a user with this username already exists"));
+  // An identity that is already taken is refused, not silently reused.
+  //
+  // This used to adopt the existing account: the organization membership was
+  // created for the *other* person, the password the operator had just typed was
+  // discarded, and the "new member" could not sign in. The error carries the
+  // field so the console can say which value to change.
+  it("refuses a taken identity instead of reusing the existing account", async () => {
+    const createUser = vi.fn();
+    const createMembership = vi.fn();
     const listUsers = vi.fn().mockResolvedValue({
       items: [{ displayName: "Carol", email: "carol@sdkwork.com", userId: "user-9", username: "carol" }],
     });
-    const createMembership = vi.fn().mockResolvedValue({ membershipId: "mem-9" });
     const controller = createSdkworkIamOrganizationController({
       service: {
         iam: {
@@ -603,18 +610,45 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
       } as never,
     });
 
-    const membership = await controller.createMemberCandidate("org-1", {
+    await expect(controller.createMemberCandidate("org-1", {
       displayName: "Carol",
       username: "carol",
+    })).rejects.toMatchObject({ field: "username" });
+
+    // Nothing was written: no account, and no membership for an existing one.
+    expect(createUser).not.toHaveBeenCalled();
+    expect(createMembership).not.toHaveBeenCalled();
+  });
+
+  it("reports which identity field is taken", async () => {
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: { create: vi.fn(), list: vi.fn() },
+          organizations: { list: vi.fn().mockResolvedValue([]) },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: {
+            create: vi.fn(),
+            list: vi.fn().mockImplementation(({ q }: { q: string }) => Promise.resolve({
+              items: q === "taken@example.com"
+                ? [{ email: "taken@example.com", userId: "user-2", username: "someone" }]
+                : [],
+            })),
+          },
+        },
+      } as never,
     });
 
-    expect(listUsers).toHaveBeenCalledWith({ page: 1, page_size: 20, q: "carol" });
-    expect(createMembership).toHaveBeenCalledWith({
-      membershipKind: "employee",
-      organizationId: "org-1",
-      userId: "user-9",
-    });
-    expect(membership).toMatchObject({ membershipId: "mem-9", userId: "user-9" });
+    await expect(controller.checkMemberIdentity({ displayName: "X", username: "fresh" }))
+      .resolves.toBeUndefined();
+    await expect(controller.checkMemberIdentity({
+      displayName: "X",
+      email: "taken@example.com",
+      username: "fresh",
+    })).resolves.toBe("email");
   });
 
   // The member picker reads `listMemberships`, which goes through a different
@@ -707,5 +741,99 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     // The row handed back is the real existing membership, not a fabricated one.
     expect(membership).toMatchObject({ membershipId: "mem-existing", userId: "user-9" });
     expect(rosterList).toHaveBeenCalledWith({ organizationId: "org-1", page: 1, pageSize: 200 });
+  });
+});
+
+// Classification of member-create failures.
+//
+// The console must not show a zh-CN operator the server's English detail, and it
+// must not mislabel the cause: "no permission" shown for a password-policy
+// rejection sends the operator to the wrong fix. Anything unrecognized stays
+// `undefined` so the raw detail survives.
+describe("describeMemberCreateError", () => {
+  const copy = {
+    createPasswordRejected: "PASSWORD_REJECTED",
+    createPermissionDenied: "PERMISSION_DENIED",
+    createServiceUnavailable: "SERVICE_UNAVAILABLE",
+  };
+
+  it("classifies platform codes", () => {
+    for (const code of [40101, 40301, 40303]) {
+      expect(describeMemberCreateError(Object.assign(new Error("x"), { code }), copy))
+        .toBe("PERMISSION_DENIED");
+    }
+    expect(describeMemberCreateError(Object.assign(new Error("x"), { code: 50301 }), copy))
+      .toBe("SERVICE_UNAVAILABLE");
+  });
+
+  it("falls back to the wording when the transport dropped the code", () => {
+    expect(describeMemberCreateError(new Error("Forbidden"), copy)).toBe("PERMISSION_DENIED");
+    expect(describeMemberCreateError(new Error("permission denied"), copy)).toBe("PERMISSION_DENIED");
+    expect(describeMemberCreateError(new Error("the service is temporarily unavailable"), copy))
+      .toBe("SERVICE_UNAVAILABLE");
+    expect(describeMemberCreateError(new Error("initialPassword must be 8-64 characters"), copy))
+      .toBe("PASSWORD_REJECTED");
+  });
+
+  it("leaves an unclassified failure alone", () => {
+    expect(describeMemberCreateError(new Error("socket hang up"), copy)).toBeUndefined();
+    expect(describeMemberCreateError(undefined, copy)).toBeUndefined();
+    expect(describeMemberCreateError("plain string", copy)).toBeUndefined();
+  });
+});
+
+// The advice attached to an identity clash depends on why the value is unusable.
+describe("identity clash reason", () => {
+  function controllerWithRoster(rosterItems: unknown[]) {
+    return createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          departmentAssignments: { list: vi.fn() },
+          departments: { list: vi.fn() },
+          organizationMemberships: {
+            create: vi.fn(),
+            list: vi.fn(),
+            roster: {
+              list: vi.fn().mockResolvedValue({
+                items: rosterItems,
+                pageInfo: { mode: "offset", page: 1, pageSize: 200, totalItems: "1" },
+              }),
+            },
+          },
+          organizations: { list: vi.fn().mockResolvedValue([]) },
+          positions: { list: vi.fn() },
+          roleBindings: { list: vi.fn() },
+          users: {
+            create: vi.fn(),
+            list: vi.fn().mockResolvedValue({
+              items: [{ email: "carol@example.com", userId: "user-9", username: "carol" }],
+            }),
+          },
+        },
+      } as never,
+    });
+  }
+
+  it("reports an existing member as such, so the operator picks them instead", async () => {
+    const controller = controllerWithRoster([
+      { displayName: "Carol", membershipId: "mem-9", organizationId: "org-1", userId: "user-9", username: "carol" },
+    ]);
+
+    await expect(controller.createMemberCandidate("org-1", {
+      displayName: "Carol",
+      username: "carol",
+    })).rejects.toMatchObject({ field: "username", reason: "member" });
+  });
+
+  // What a create-then-failed-join leaves behind: the account exists but never
+  // joined. Saying "choose another username" here would create a second account
+  // for the same person.
+  it("reports an unjoined account as an orphan rather than a plain clash", async () => {
+    const controller = controllerWithRoster([]);
+
+    await expect(controller.createMemberCandidate("org-1", {
+      displayName: "Carol",
+      username: "carol",
+    })).rejects.toMatchObject({ field: "username", reason: "orphan" });
   });
 });

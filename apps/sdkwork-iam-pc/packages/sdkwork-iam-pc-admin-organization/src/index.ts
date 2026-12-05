@@ -3,6 +3,7 @@ export {
   buildSdkworkIamDepartmentTree,
   buildSdkworkIamOrganizationTree,
   createSdkworkIamOrganizationController,
+  SdkworkIamUserIdentityConflictError,
 } from "./services/organization-admin-controller";
 export { SdkworkIamOrganizationAdminWorkspace } from "./pages/OrganizationAdminWorkspace";
 export { SdkworkIamOrganizationStructureWorkspace } from "./pages/OrganizationStructureWorkspace";

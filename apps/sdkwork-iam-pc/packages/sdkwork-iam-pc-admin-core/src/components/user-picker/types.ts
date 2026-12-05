@@ -89,6 +89,21 @@ export interface SdkworkIamUserPickerCreateDraft {
   phone?: string;
 }
 
+/** Identity field that made a create draft unacceptable. */
+export type SdkworkIamUserPickerIdentityField = "username" | "email" | "phone";
+
+/**
+ * A rejected identity, ready to render.
+ *
+ * `message` is already resolved by the host (which owns the i18n catalog), so
+ * the picker never has to know whether the clash is a username, an email, or a
+ * phone number.
+ */
+export interface SdkworkIamUserPickerIdentityIssue {
+  field: SdkworkIamUserPickerIdentityField;
+  message: string;
+}
+
 /**
  * Every string the dialog renders.
  *
@@ -149,6 +164,16 @@ export interface SdkworkIamUserPickerCopy {
   passwordOutOfRange: string;
   createNameRequired: string;
   createUsernameRequired: string;
+  /** Malformed identities, reported while typing rather than on submit. */
+  usernameInvalid: string;
+  emailInvalid: string;
+  phoneInvalid: string;
+  /** An identity that already belongs to an account in this tenant. */
+  usernameTaken: string;
+  emailTaken: string;
+  phoneTaken: string;
+  /** Shown under the field while the host is checking an identity. */
+  identityChecking: string;
   createFailed: string;
   pagination: CatalogPaginationCopy;
 }

@@ -19,6 +19,8 @@ import {
   formatUserPickerTemplate,
   type SdkworkIamUserPickerCopy,
   type SdkworkIamUserPickerCreateDraft,
+  type SdkworkIamUserPickerIdentityField,
+  type SdkworkIamUserPickerIdentityIssue,
   type SdkworkIamUserPickerOutcome,
   type SdkworkIamUserPickerPage,
   type SdkworkIamUserPickerQuery,
@@ -72,12 +74,34 @@ export interface SdkworkIamUserPickerDialogProps {
    * resolved user is exactly what the picker then selects.
    */
   createUser?: (draft: SdkworkIamUserPickerCreateDraft) => Promise<SdkworkIamUserPickerUser>;
+  /**
+   * Pre-checks the draft's identities against the tenant directory.
+   *
+   * Returning an issue blocks submission and renders the host's own localized
+   * message under the offending field, so a clash is caught while typing rather
+   * than as an opaque failure after submit.
+   */
+  checkIdentity?: (
+    draft: SdkworkIamUserPickerCreateDraft,
+  ) => Promise<SdkworkIamUserPickerIdentityIssue | undefined>;
+  /**
+   * Localizes a create failure the picker cannot classify itself.
+   *
+   * The dialog owns no i18n catalog, so without this an unexpected backend error
+   * (no permission, password rejected by policy, service unavailable) reaches the
+   * operator as the server's English `detail` — untranslated in a zh-CN console.
+   * Returning `undefined` falls back to the raw message so the cause is not lost.
+   */
+  describeCreateError?: (error: unknown) => string | undefined;
 }
 
 const DEFAULT_PAGE_SIZE = 20;
 
 /** Debounce for search-as-you-type; long enough to skip per-keystroke requests. */
 const SEARCH_DEBOUNCE_MS = 300;
+
+/** Debounce for the create form's identity pre-check. */
+const IDENTITY_CHECK_DEBOUNCE_MS = 450;
 
 /**
  * Searchable, paged, multi- or single-select user picker.
@@ -101,6 +125,8 @@ export function SdkworkIamUserPickerDialog({
   confirmLoading = false,
   outcome,
   createUser,
+  checkIdentity,
+  describeCreateError,
 }: SdkworkIamUserPickerDialogProps) {
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
@@ -304,12 +330,17 @@ export function SdkworkIamUserPickerDialog({
     setCreatePasswordConfirm("");
     setCreateError(undefined);
     setCreateSubmitAttempted(false);
+    setIdentityIssue(undefined);
+    setIdentityChecking(false);
     setCreateOpen(true);
   };
 
   const nameMissing = createDraft.displayName.trim().length === 0;
   const usernameMissing = createDraft.username.trim().length === 0;
   const password = createDraft.initialPassword?.trim() ?? "";
+  const normalizedUsername = createDraft.username.trim();
+  const normalizedEmail = createDraft.email?.trim() ?? "";
+  const normalizedPhone = createDraft.phone?.trim() ?? "";
   // The credential only exists when a password is issued, so a passwordless
   // account needs a code-login contact (email or phone) to be able to sign in at
   // all. Blocking that combination is what keeps a created member from becoming
@@ -317,12 +348,107 @@ export function SdkworkIamUserPickerDialog({
   const passwordOutOfRange = password.length > 0 && (password.length < 8 || password.length > 64);
   const passwordMismatch = password.length > 0 && createPasswordConfirm !== password;
   const loginCapabilityMissing = password.length === 0
-    && !(createDraft.email?.trim() || createDraft.phone?.trim());
+    && !(normalizedEmail || normalizedPhone);
 
+  /**
+   * Format checks, evaluated while typing.
+   *
+   * Without them any string was accepted as any field — an email pasted into the
+   * phone box was happily submitted as a phone number, and the account was
+   * created unreachable. A username may itself be an email-style identity (this
+   * console issues them), so it only requires a sane character set and length.
+   */
+  const usernameInvalid = normalizedUsername.length > 0
+    && !/^[A-Za-z0-9._@+-]{3,64}$/u.test(normalizedUsername);
+  const emailInvalid = normalizedEmail.length > 0
+    && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(normalizedEmail);
+  const phoneInvalid = normalizedPhone.length > 0
+    && !/^\+?\d{6,15}$/u.test(normalizedPhone);
+
+  /**
+   * Identity clash, reported by the host.
+   *
+   * The check runs whenever the identity fields settle, so an operator learns
+   * "this email is already used" before submitting instead of receiving a
+   * server conflict — and, critically, instead of the previous behaviour where a
+   * conflict silently attached the new membership to the *existing* account.
+   */
+  const [identityIssue, setIdentityIssue] = useState<SdkworkIamUserPickerIdentityIssue>();
+  const [identityChecking, setIdentityChecking] = useState(false);
+  const createSequenceRef = useRef(0);
+
+  useEffect(() => {
+    // Bump the sequence before any early return. Otherwise a request already in
+    // flight from the previous inputs keeps matching `createSequenceRef` and
+    // writes its verdict back after the field was changed or the form closed —
+    // leaving a stale "already taken" that keeps submit disabled for a value that
+    // no longer exists in the form.
+    const sequence = createSequenceRef.current + 1;
+    createSequenceRef.current = sequence;
+    if (!createOpen || !checkIdentity) {
+      setIdentityIssue(undefined);
+      setIdentityChecking(false);
+      return;
+    }
+    if (usernameInvalid || emailInvalid || phoneInvalid || (!normalizedUsername && !normalizedEmail && !normalizedPhone)) {
+      setIdentityIssue(undefined);
+      setIdentityChecking(false);
+      return;
+    }
+    setIdentityChecking(true);
+    const timer = setTimeout(() => {
+      void checkIdentity({
+        displayName: createDraft.displayName.trim(),
+        ...(normalizedEmail ? { email: normalizedEmail } : {}),
+        ...(password ? { initialPassword: password } : {}),
+        ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+        username: normalizedUsername,
+      })
+        .then((issue) => {
+          if (sequence === createSequenceRef.current) setIdentityIssue(issue);
+        })
+        .catch(() => {
+          // A failed pre-check must not block the operator: submission re-checks
+          // server-side and reports the real conflict.
+          if (sequence === createSequenceRef.current) setIdentityIssue(undefined);
+        })
+        .finally(() => {
+          if (sequence === createSequenceRef.current) setIdentityChecking(false);
+        });
+    }, IDENTITY_CHECK_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // Only identity inputs re-arm the check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createOpen, checkIdentity, normalizedUsername, normalizedEmail, normalizedPhone]);
+
+  /**
+   * Draft problems the form already shows under their own field.
+   *
+   * These disable the submit action so it never looks like a live button that
+   * does nothing. Required-but-empty checks stay on submit: the form should not
+   * scold an operator for fields they have not reached yet.
+   */
+  const createBlocked = usernameInvalid
+    || emailInvalid
+    || phoneInvalid
+    || passwordOutOfRange
+    || passwordMismatch
+    || identityIssue !== undefined;
   const submitCreate = async () => {
     setCreateSubmitAttempted(true);
     setCreateError(undefined);
-    if (nameMissing || usernameMissing || passwordOutOfRange || passwordMismatch || loginCapabilityMissing || !createUser) {
+    if (
+      nameMissing
+      || usernameMissing
+      || usernameInvalid
+      || emailInvalid
+      || phoneInvalid
+      || passwordOutOfRange
+      || passwordMismatch
+      || loginCapabilityMissing
+      || identityIssue !== undefined
+      || !createUser
+    ) {
       return;
     }
     setCreating(true);
@@ -342,7 +468,19 @@ export function SdkworkIamUserPickerDialog({
       });
       setCreateOpen(false);
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : copy.createFailed);
+      // A server-side conflict is re-attached to its field so the operator sees
+      // it in the same place the pre-check reports it.
+      const field = resolveIdentityFieldOf(error);
+      // The host gets first refusal on the wording so its catalog decides the
+      // language; the raw message stays the fallback rather than being discarded.
+      const message = describeCreateError?.(error)
+        ?? (error instanceof Error ? error.message : copy.createFailed);
+      if (field) {
+        setIdentityIssue({ field, message });
+        setCreateError(undefined);
+      } else {
+        setCreateError(message);
+      }
     } finally {
       setCreating(false);
     }
@@ -607,18 +745,42 @@ export function SdkworkIamUserPickerDialog({
                 value={createDraft.displayName}
               />
               <PickerTextField
-                error={(createSubmitAttempted || createDraft.username.length > 0) && usernameMissing ? copy.createUsernameRequired : undefined}
+                error={
+                  (createSubmitAttempted || createDraft.username.length > 0) && usernameMissing
+                    ? copy.createUsernameRequired
+                    : usernameInvalid
+                      ? copy.usernameInvalid
+                      : identityIssue?.field === "username"
+                        ? identityIssue.message
+                        : identityChecking && createDraft.username.trim().length > 0
+                          ? copy.identityChecking
+                          : undefined
+                }
                 label={copy.createUsername}
                 onChange={(username) => setCreateDraft((current) => ({ ...current, username }))}
                 required
                 value={createDraft.username}
               />
               <PickerTextField
+                error={
+                  emailInvalid
+                    ? copy.emailInvalid
+                    : identityIssue?.field === "email"
+                      ? identityIssue.message
+                      : undefined
+                }
                 label={copy.createEmail}
                 onChange={(email) => setCreateDraft((current) => ({ ...current, email }))}
                 value={createDraft.email ?? ""}
               />
               <PickerTextField
+                error={
+                  phoneInvalid
+                    ? copy.phoneInvalid
+                    : identityIssue?.field === "phone"
+                      ? identityIssue.message
+                      : undefined
+                }
                 label={copy.createPhone}
                 onChange={(phone) => setCreateDraft((current) => ({ ...current, phone }))}
                 value={createDraft.phone ?? ""}
@@ -651,7 +813,15 @@ export function SdkworkIamUserPickerDialog({
               <Button disabled={creating} onClick={() => setCreateOpen(false)} type="button" variant="secondary">
                 {copy.createCancel}
               </Button>
-              <Button disabled={creating} loading={creating} onClick={() => void submitCreate()} type="button">
+            <Button
+              // A definite error is already spelled out under its field, so the
+              // action is disabled to match: an enabled button that silently
+              // refuses to submit reads as a broken form.
+              disabled={creating || createBlocked}
+              loading={creating}
+              onClick={() => void submitCreate()}
+              type="button"
+            >
                 {copy.createSubmit}
               </Button>
             </ModalFooter>
@@ -747,6 +917,21 @@ function UserPickerRow({
       ) : null}
     </div>
   );
+}
+
+/**
+ * Reads the identity field a create error is about, when the host tagged it.
+ *
+ * The host attaches `field` to a duplicate-identity error so the picker can put
+ * the message under the right input instead of in a generic banner above the
+ * form, where the operator has to guess which value was rejected.
+ */
+function resolveIdentityFieldOf(error: unknown): SdkworkIamUserPickerIdentityField | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+  const field = (error as { field?: unknown }).field;
+  return field === "username" || field === "email" || field === "phone" ? field : undefined;
 }
 
 function PickerTextField({

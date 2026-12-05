@@ -88,6 +88,8 @@ export interface SdkworkIamOrganizationMemberCandidateDraft {
   phone?: string;
 }
 
+/** Which identity field a create conflict is about. */
+export type SdkworkIamUserIdentityField = "username" | "email" | "phone";
 export interface SdkworkIamDepartmentAssignmentDraft {
   departmentId: string;
   isPrimary?: boolean;
@@ -365,6 +367,15 @@ export interface SdkworkIamOrganizationController {
     organizationId: string,
     draft: SdkworkIamOrganizationMemberCandidateDraft,
   ): Promise<SdkworkIamOrganizationMembership>;
+  /**
+   * Reports which identity value in `draft` is already taken, if any.
+   *
+   * The member picker calls this while the operator types so a clash is shown on
+   * the field itself instead of surfacing after submit.
+   */
+  checkMemberIdentity(
+    draft: SdkworkIamOrganizationMemberCandidateDraft,
+  ): Promise<SdkworkIamUserIdentityField | undefined>;
   buildDepartmentTree(departments?: readonly SdkworkIamDepartment[]): readonly SdkworkIamDepartmentNode[];
   buildOrganizationTree(organizations?: readonly SdkworkIamOrganization[]): readonly SdkworkIamOrganizationNode[];
   createDepartment(body: SdkworkIamDepartmentDraft): Promise<SdkworkIamDepartment>;

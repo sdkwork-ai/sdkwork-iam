@@ -273,7 +273,8 @@ async fn list_users(
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_user \
          WHERE tenant_id = $1 AND COALESCE(is_deleted, 0) = 0 \
-           AND ($4::text IS NULL OR LOWER(username) LIKE $4 OR LOWER(display_name) LIKE $4 OR LOWER(COALESCE(email, '')) LIKE $4) \
+           AND ($4::text IS NULL OR LOWER(username) LIKE $4 OR LOWER(display_name) LIKE $4 \
+                OR LOWER(COALESCE(email, '')) LIKE $4 OR LOWER(COALESCE(phone, '')) LIKE $4) \
            AND ($5::text IS NULL OR status = $5) \
          ORDER BY username, id \
          LIMIT $2 OFFSET $3"
