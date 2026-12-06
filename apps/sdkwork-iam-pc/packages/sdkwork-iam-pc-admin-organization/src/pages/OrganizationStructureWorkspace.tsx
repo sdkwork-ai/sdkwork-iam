@@ -1253,6 +1253,7 @@ function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, o
                 searchPlaceholder: messages.structure.departmentDrawer.parentPickerSearchPlaceholder,
                 title: messages.structure.departmentDrawer.parentPickerTitle,
               },
+              pathPlaceholder: messages.structure.departmentDrawer.pathNew,
               pathAriaLabel: messages.structure.departmentDrawer.pathLabel,
               pathRootLabel: messages.structure.departmentDrawer.pathRoot,
             }}

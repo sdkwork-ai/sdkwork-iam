@@ -209,6 +209,8 @@ describe("organization structure workspace", () => {
     // longer asks the same question again in a second parent field.
     expect(screen.queryByText("上级部门")).toBeNull();
     expect(screen.queryByText("上级部门 ID")).toBeNull();
+    // The trailing node names the department being created until a name is typed.
+    expect(screen.getByText("新建部门")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "修改上级部门：组织根目录" }));
 
     const picker = await screen.findByRole("listbox", { name: "选择上级部门" });

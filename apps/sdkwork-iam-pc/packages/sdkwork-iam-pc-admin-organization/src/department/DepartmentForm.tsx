@@ -35,7 +35,12 @@ export interface SdkworkIamDepartmentFormCopy {
   pathAriaLabel?: string;
   /** Node name for the organization root. */
   pathRootLabel: string;
-  /** Final breadcrumb node while creating; defaults to the name field value or the create title. */
+  /**
+   * Final breadcrumb node while creating, used until the operator types a name.
+   *
+   * The typed name always wins: the node exists to show the department being
+   * created, so a fixed label must not hide what the operator just entered.
+   */
   pathPlaceholder?: string;
   /**
    * Copy for the interactive parent picker.
@@ -148,7 +153,7 @@ export function SdkworkIamDepartmentForm({
     if (pathNodes) {
       return pathNodes;
     }
-    const placeholder = copy.pathPlaceholder ?? (draft.name.trim() || copy.nameLabel);
+    const placeholder = draft.name.trim() || copy.pathPlaceholder || copy.nameLabel;
     return mode === "edit"
       ? resolveSdkworkIamDepartmentEditPath(departments, editingDepartment, copy.pathRootLabel)
       : resolveSdkworkIamDepartmentCreatePath(

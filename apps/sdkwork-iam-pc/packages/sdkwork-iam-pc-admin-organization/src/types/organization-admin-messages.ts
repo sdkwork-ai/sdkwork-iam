@@ -273,6 +273,8 @@ export interface SdkworkIamOrganizationAdminMessages {
       pathLabel: string;
       /** Node name used for the organization root inside the breadcrumb. */
       pathRoot: string;
+      /** Final breadcrumb node while creating, before the operator names the department. */
+      pathNew: string;
       /** Validation message for a department code that violates the wire pattern. */
       codeInvalid: string;
       status: string;

@@ -175,7 +175,7 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
       parentPickerTitle: "选择上级部门", parentPickerSearchPlaceholder: "搜索部门名称或编码", parentPickerEmptyTitle: "没有匹配的部门",
       pathEditLabelTemplate: "修改上级部门：{path}",
       codeInvalid: "编码需为 2-64 位小写字母、数字、连字符或下划线，且以字母或数字开头。",
-      pathLabel: "部门位置", pathRoot: "组织根目录",
+      pathLabel: "部门位置", pathRoot: "组织根目录", pathNew: "新建部门",
     },
     members: {
       actions: "操作", add: "添加部门成员", addDescriptionTemplate: "将{name}已有的组织成员分配到当前部门。", addTitle: "添加部门成员",

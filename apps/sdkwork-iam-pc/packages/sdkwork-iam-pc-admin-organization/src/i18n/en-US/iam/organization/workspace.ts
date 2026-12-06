@@ -187,7 +187,7 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
       parentPickerTitle: "Choose parent department", parentPickerSearchPlaceholder: "Search department name or code", parentPickerEmptyTitle: "No matching departments",
       pathEditLabelTemplate: "Change parent department: {path}",
       codeInvalid: "Use 2-64 lowercase letters, digits, hyphens, or underscores, starting with a letter or digit.",
-      pathLabel: "Department location", pathRoot: "Organization root",
+      pathLabel: "Department location", pathRoot: "Organization root", pathNew: "New department",
     },
     members: {
       actions: "Actions", add: "Add department member", addDescriptionTemplate: "Assign an existing {name} organization member to this department.", addTitle: "Add department member",
