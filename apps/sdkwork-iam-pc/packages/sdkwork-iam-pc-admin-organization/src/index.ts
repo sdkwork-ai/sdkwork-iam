@@ -18,6 +18,11 @@ export {
 } from "./department/DepartmentForm";
 export { SdkworkIamDepartmentPathBreadcrumb } from "./department/DepartmentPathBreadcrumb";
 export {
+  SdkworkIamDepartmentParentPicker,
+  type SdkworkIamDepartmentParentPickerCopy,
+  type SdkworkIamDepartmentParentPickerProps,
+} from "./department/DepartmentParentPicker";
+export {
   resolveSdkworkIamDepartmentCreatePath,
   resolveSdkworkIamDepartmentEditPath,
   resolveSdkworkIamDepartmentPath,

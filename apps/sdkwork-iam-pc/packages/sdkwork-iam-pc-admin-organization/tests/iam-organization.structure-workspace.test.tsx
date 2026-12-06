@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SdkworkIamOrganizationStructureWorkspace } from "../src";
@@ -205,10 +205,19 @@ describe("organization structure workspace", () => {
 
     // Name and code are the two required identifiers of a department.
     expect(screen.getAllByText("*")).toHaveLength(2);
-    // The parent is picked by name from a list, not typed as a raw id.
-    expect(screen.getByText("上级部门")).toBeTruthy();
+    // The landing position is edited through the breadcrumb, so the form no
+    // longer asks the same question again in a second parent field.
+    expect(screen.queryByText("上级部门")).toBeNull();
     expect(screen.queryByText("上级部门 ID")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "修改上级部门：组织根目录" }));
+
+    const picker = await screen.findByRole("listbox", { name: "选择上级部门" });
     expect(screen.getByText(/选择父部门即可创建为其下级/u)).toBeTruthy();
+    // Departments are offered by name, in hierarchy order, not typed as raw ids.
+    fireEvent.click(within(picker).getByRole("option", { name: "产品研发" }));
+    expect(
+      screen.getByRole("button", { name: "修改上级部门：产品研发" }),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "创建" }));
 

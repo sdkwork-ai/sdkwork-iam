@@ -173,11 +173,21 @@ export function SdkworkIamOrganizationStructureWorkspace({
     [departmentMembers],
   );
 
+  /*
+   * The controller's projected tree, only when it actually holds one.
+   *
+   * A rejected organization read must not take the department tree with it, and
+   * a host-supplied controller may not have projected a tree yet; reading
+   * `[0]` through an absent projection throws instead of falling back to the
+   * departments that were just fetched.
+   */
+  const stateDepartmentTree = () => {
+    const tree = controller.getState().departmentTree;
+    return tree && tree.length > 0 ? tree : undefined;
+  };
+
   const syncTree = (items: readonly SdkworkIamDepartment[]) => {
-    // A rejected organization read must not take the department tree with it, so
-    // the controller's projection is only consulted when it is actually a tree.
-    const stateTree = controller.getState().departmentTree;
-    setDepartmentTree(stateTree && stateTree.length > 0 ? stateTree : controller.buildDepartmentTree(items));
+    setDepartmentTree(stateDepartmentTree() ?? controller.buildDepartmentTree(items));
   };
 
   const refreshDepartments = async () => {
@@ -186,7 +196,7 @@ export function SdkworkIamOrganizationStructureWorkspace({
     syncTree(items);
     setSelectedDepartmentId((current) => current && items.some((item) => item.departmentId === current)
       ? current
-      : controller.getState().departmentTree[0]?.departmentId ?? items[0]?.departmentId);
+      : stateDepartmentTree()?.[0]?.departmentId ?? items[0]?.departmentId);
     return items;
   };
 
@@ -447,7 +457,7 @@ export function SdkworkIamOrganizationStructureWorkspace({
       setOrganizationMembers(membersRead.ok ? membersRead.value : []);
       syncTree(resolvedDepartments);
 
-      const firstDepartmentId = controller.getState().departmentTree[0]?.departmentId ?? resolvedDepartments[0]?.departmentId;
+      const firstDepartmentId = stateDepartmentTree()?.[0]?.departmentId ?? resolvedDepartments[0]?.departmentId;
       setSelectedDepartmentId(firstDepartmentId);
 
       // The department directory is the page's primary data, so its failure is
@@ -1120,7 +1130,7 @@ export function SdkworkIamOrganizationStructureWorkspace({
         void runAction(async () => {
           await controller.deleteDepartment(deleteDepartmentTarget.departmentId);
           const remainingDepartments = await refreshDepartments();
-          const nextDepartmentId = controller.getState().departmentTree[0]?.departmentId ?? remainingDepartments[0]?.departmentId;
+          const nextDepartmentId = stateDepartmentTree()?.[0]?.departmentId ?? remainingDepartments[0]?.departmentId;
           setDepartmentMembers([]);
           if (nextDepartmentId && permissions.assignments.read) {
             setSelectedDepartmentId(nextDepartmentId);
@@ -1208,8 +1218,9 @@ function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, o
   /*
    * The shared form owns field validation (it mirrors what
    * `POST /backend/v3/api/iam/departments` requires) and the ancestor
-   * breadcrumb. The dialog contributes only what is genuinely its own: the
-   * parent selector, the edit-only status field, and the dialog chrome.
+   * breadcrumb, including picking the parent through that breadcrumb. The
+   * dialog contributes only what is genuinely its own: the edit-only status
+   * field and the dialog chrome.
    */
   const submit = () => {
     setSubmitAttempted(true);
@@ -1235,6 +1246,13 @@ function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, o
               codeRequired: messages.structure.departmentDrawer.codeRequired,
               nameLabel: messages.structure.departmentDrawer.name,
               nameRequired: messages.structure.departmentDrawer.nameRequired,
+              parentPicker: {
+                editLabelTemplate: messages.structure.departmentDrawer.pathEditLabelTemplate,
+                emptyTitle: messages.structure.departmentDrawer.parentPickerEmptyTitle,
+                hint: messages.structure.departmentDrawer.parentHint,
+                searchPlaceholder: messages.structure.departmentDrawer.parentPickerSearchPlaceholder,
+                title: messages.structure.departmentDrawer.parentPickerTitle,
+              },
               pathAriaLabel: messages.structure.departmentDrawer.pathLabel,
               pathRootLabel: messages.structure.departmentDrawer.pathRoot,
             }}
@@ -1243,21 +1261,10 @@ function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, o
             editingDepartment={editingDepartment}
             mode={editing ? "edit" : "create"}
             onDraftChange={onDraftChange}
+            onParentChange={createMode ? (parentDepartmentId) => onDraftChange({ ...draft, parentDepartmentId }) : undefined}
             onValidationChange={(error) => setFormInvalid(Boolean(error))}
             submitAttempted={submitAttempted}
-          >
-            {createMode ? (
-              <DepartmentParentSelect
-                departments={departments}
-                excludedDepartmentId={editingDepartment?.departmentId}
-                hint={messages.structure.departmentDrawer.parentHint}
-                label={messages.structure.departmentDrawer.parent}
-                onChange={(parentDepartmentId) => onDraftChange({ ...draft, parentDepartmentId })}
-                rootLabel={messages.structure.departmentDrawer.pathRoot}
-                value={draft.parentDepartmentId ?? ""}
-              />
-            ) : null}
-          </SdkworkIamDepartmentForm>
+          />
           {editing ? <StatusSelectField label={messages.structure.departmentDrawer.status} onChange={(status) => onDraftChange({ ...draft, status })} statuses={messages.departments.statuses} value={draft.status ?? ""} /> : null}
         </ModalBody>
         <ModalFooter>
@@ -1273,93 +1280,6 @@ function DepartmentDialog({ busy, departments, draft, editingDepartment, mode, o
       </ModalContent>
     </Modal>
   );
-}
-
-/**
- * Parent picker for department creation.
- *
- * The parent is chosen by name, never by typing a raw id: operators know the
- * hierarchy they are looking at, not its snowflake ids. The chosen position is
- * also echoed in the breadcrumb above the fields, so this list only has to be
- * scannable — hence the indented, depth-ordered option labels.
- *
- * `excludedDepartmentId` keeps a department from being offered as its own
- * parent; the server rejects that too, but the list should not propose it.
- */
-function DepartmentParentSelect({ departments, excludedDepartmentId, hint, label, onChange, rootLabel, value }: {
-  departments: readonly SdkworkIamDepartment[];
-  excludedDepartmentId?: string;
-  hint?: string;
-  label: string;
-  onChange: (value: string) => void;
-  rootLabel: string;
-  value: string;
-}) {
-  const options = useMemo(
-    () => buildDepartmentParentOptions(departments, excludedDepartmentId),
-    [departments, excludedDepartmentId],
-  );
-  // Radix Select cannot hold an empty string value, so the root choice uses a
-  // sentinel that is mapped back to "" (the wire value for "no parent").
-  const rootValue = "__department_root__";
-  return (
-    <div className="block space-y-1.5 text-sm" data-sdkwork-department-parent-select>
-      <span className="flex items-center gap-1 font-medium text-[var(--sdk-color-text-primary)]">{label}</span>
-      <Select onValueChange={(next) => onChange(next === rootValue ? "" : next)} value={value || rootValue}>
-        <SelectTrigger><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value={rootValue}>{rootLabel}</SelectItem>
-          {options.map((option) => (
-            <SelectItem key={option.departmentId} value={option.departmentId}>
-              <span style={{ paddingLeft: `${option.depth * 14}px` }}>{option.label}</span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {hint ? <span className="block text-xs text-[var(--sdk-color-text-muted)]">{hint}</span> : null}
-    </div>
-  );
-}
-
-/**
- * Flattens the department forest into indented options for the parent picker.
- *
- * Ordering is depth-first with siblings sorted by name, so the list reads like
- * the tree beside it. The department record carries no `sortOrder` on this
- * surface, so name order is the stable tiebreak available here.
- * `excludedDepartmentId` removes a node together with its subtree: a
- * department is never a valid parent of itself or of its descendants.
- */
-function buildDepartmentParentOptions(departments: readonly SdkworkIamDepartment[], excludedDepartmentId?: string) {
-  const byParent = new Map<string, SdkworkIamDepartment[]>();
-  for (const department of departments) {
-    const key = department.parentDepartmentId ?? "";
-    const siblings = byParent.get(key) ?? [];
-    siblings.push(department);
-    byParent.set(key, siblings);
-  }
-  for (const siblings of byParent.values()) {
-    siblings.sort((left, right) => left.name.localeCompare(right.name));
-  }
-  const options: { departmentId: string; depth: number; label: string }[] = [];
-  const visited = new Set<string>();
-  const visit = (parent: string, depth: number) => {
-    for (const department of byParent.get(parent) ?? []) {
-      if (visited.has(department.departmentId) || department.departmentId === excludedDepartmentId) continue;
-      visited.add(department.departmentId);
-      options.push({ departmentId: department.departmentId, depth, label: department.name || department.code || department.departmentId });
-      visit(department.departmentId, depth + 1);
-    }
-  };
-  visit("", 0);
-  // Departments whose parent is outside this page still stay reachable.
-  for (const department of departments) {
-    if (visited.has(department.departmentId) || department.departmentId === excludedDepartmentId) continue;
-    visited.add(department.departmentId);
-    options.push({ departmentId: department.departmentId, depth: 0, label: department.name || department.code || department.departmentId });
-    visit(department.departmentId, 1);
-  }
-  return options;
 }
 
 function StatusSelectField({ label, onChange, statuses, value }: { label: string; onChange: (value: string) => void; statuses: { active: string; disabled: string; unknown: string }; value: string }) {

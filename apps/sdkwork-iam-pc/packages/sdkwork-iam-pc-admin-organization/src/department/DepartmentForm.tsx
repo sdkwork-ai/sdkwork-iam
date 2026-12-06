@@ -9,6 +9,10 @@ import {
   type SdkworkIamDepartmentPathNode,
 } from "./department-path";
 import { SdkworkIamDepartmentPathBreadcrumb } from "./DepartmentPathBreadcrumb";
+import {
+  SdkworkIamDepartmentParentPicker,
+  type SdkworkIamDepartmentParentPickerCopy,
+} from "./DepartmentParentPicker";
 
 export type SdkworkIamDepartmentFormMode = "create" | "edit";
 
@@ -33,6 +37,13 @@ export interface SdkworkIamDepartmentFormCopy {
   pathRootLabel: string;
   /** Final breadcrumb node while creating; defaults to the name field value or the create title. */
   pathPlaceholder?: string;
+  /**
+   * Copy for the interactive parent picker.
+   *
+   * Supplying it (together with `onParentChange`) turns the breadcrumb into the
+   * control that picks where the department lands.
+   */
+  parentPicker?: SdkworkIamDepartmentParentPickerCopy;
   nameLabel: string;
   namePlaceholder?: string;
   nameRequired: string;
@@ -62,7 +73,16 @@ export interface SdkworkIamDepartmentFormProps {
    * the form derive the chain from `departments` and the draft.
    */
   pathNodes?: readonly SdkworkIamDepartmentPathNode[];
-  /** Rendered between the breadcrumb and the first field; hosts put the parent selector here. */
+  /**
+   * Called when the operator picks a different parent for a department being
+   * created.
+   *
+   * With this handler (and `copy.parentPicker`) the breadcrumb is the parent
+   * selector: clicking it opens a chooser instead of rendering a second control
+   * below the fields.
+   */
+  onParentChange?: (parentDepartmentId: string) => void;
+  /** Rendered after the code field, for fields this form does not own. */
   children?: ReactNode;
   /** Reports the first validation failure, or `undefined` once the form is valid. */
   onValidationChange?: (error: SdkworkIamDepartmentFormErrorKey | undefined) => void;
@@ -94,6 +114,7 @@ export function SdkworkIamDepartmentForm({
   departments,
   copy,
   pathNodes,
+  onParentChange,
   children,
   onValidationChange,
   disabled,
@@ -161,10 +182,27 @@ export function SdkworkIamDepartmentForm({
 
   return (
     <div className="space-y-4" data-sdkwork-department-form={mode}>
-      <SdkworkIamDepartmentPathBreadcrumb
-        ariaLabel={copy.pathAriaLabel}
-        nodes={resolvedPathNodes}
-      />
+      {/*
+       * Where the department lands is one fact, so it has one control: the
+       * breadcrumb itself opens the parent chooser, and the pencil signals that
+       * the position is editable. A second parent field below the name would ask
+       * the same question twice and let the two answers drift apart.
+       */}
+      {mode === "create" && onParentChange && copy.parentPicker ? (
+        <SdkworkIamDepartmentParentPicker
+          copy={copy.parentPicker}
+          departments={departments}
+          onChange={onParentChange}
+          pathNodes={resolvedPathNodes}
+          rootLabel={copy.pathRootLabel}
+          value={draft.parentDepartmentId ?? ""}
+        />
+      ) : (
+        <SdkworkIamDepartmentPathBreadcrumb
+          ariaLabel={copy.pathAriaLabel}
+          nodes={resolvedPathNodes}
+        />
+      )}
 
       <label className="block space-y-1.5 text-sm">
         <span className="flex items-center gap-1 font-medium text-[var(--sdk-color-text-primary)]">

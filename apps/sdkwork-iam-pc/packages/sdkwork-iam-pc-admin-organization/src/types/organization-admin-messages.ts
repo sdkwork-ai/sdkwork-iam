@@ -256,8 +256,19 @@ export interface SdkworkIamOrganizationAdminMessages {
       editTitle: string;
       name: string;
       nameRequired: string;
-      parent: string;
+      /** Behaviour note shown inside the parent picker. */
       parentHint: string;
+      /** Shown inside the parent picker when the search term matches nothing. */
+      parentPickerEmptyTitle: string;
+      /** Placeholder and accessible name of the parent picker's search field. */
+      parentPickerSearchPlaceholder: string;
+      /** Heading of the parent picker. */
+      parentPickerTitle: string;
+      /**
+       * Accessible name of the breadcrumb that opens the parent picker;
+       * `{path}` is the current parent chain.
+       */
+      pathEditLabelTemplate: string;
       /** Label of the ancestor breadcrumb above the department form. */
       pathLabel: string;
       /** Node name used for the organization root inside the breadcrumb. */
