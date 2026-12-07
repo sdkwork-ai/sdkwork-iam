@@ -189,7 +189,25 @@ export function createOfficialAccountOperatorOperations(
       // Both models describe the same `provider_config_json` document; the
       // shared model keeps provider-owned keys open, the backend model names
       // the ones it interprets.
-      await controller.updateAccountConfig(id, config as unknown as SdkworkIamOauthAccountConfig);
+      // The backend replaces `provider_config_json` wholesale, so a partial
+      // group (for example only `customMenu`) must be merged onto the stored
+      // document or it would erase the domains, notify secrets, and the
+      // message-automation policy (agent binding + reply rules).
+      const stored = toAccount(recordOf(id))?.providerConfig ?? {};
+      const merged = {
+        ...stored,
+        ...config,
+        ...(config.notify === undefined
+          ? {}
+          : { notify: { ...(stored.notify ?? {}), ...config.notify } }),
+        ...(config.messageAutomation === undefined
+          ? {}
+          : { messageAutomation: config.messageAutomation }),
+      };
+      await controller.updateAccountConfig(
+        id,
+        merged as unknown as SdkworkIamOauthAccountConfig,
+      );
     },
     async remove(id) {
       await controller.deleteResourceAccount(id);

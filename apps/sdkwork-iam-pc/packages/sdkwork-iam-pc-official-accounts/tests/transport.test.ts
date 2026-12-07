@@ -95,6 +95,30 @@ describe("self-service transport", () => {
     });
   });
 
+  it("forwards the message automation policy on the self-service update", async () => {
+    const api = memoryApi();
+    const transport = createSelfServiceTransport(api);
+    const messageAutomation = {
+      enabled: true,
+      agent: {
+        agentId: "agent-1",
+        enabled: true,
+        replyViaCustomerService: true,
+        responseTimeoutSeconds: 30,
+        fallbackText: "later",
+      },
+      reply: {
+        welcomeEnabled: false,
+        welcomeText: "",
+        defaultEnabled: true,
+        defaultText: "working on it",
+        keywordRules: [],
+      },
+    };
+    await transport.updateConfig("acc-1", { messageAutomation });
+    expect(api.update).toHaveBeenCalledWith("acc-1", { messageAutomation });
+  });
+
   it("saves a custom-menu draft through the update command", async () => {
     const api = memoryApi();
     const transport = createSelfServiceTransport(api);

@@ -255,3 +255,6 @@ tables:
   - name: iam_invite_reward_grant
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_official_account_message
+    lifecycle_status: active
+    owner: sdkwork-iam

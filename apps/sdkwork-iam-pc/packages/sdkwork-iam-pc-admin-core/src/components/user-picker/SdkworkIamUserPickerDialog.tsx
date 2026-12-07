@@ -130,7 +130,9 @@ export function SdkworkIamUserPickerDialog({
 }: SdkworkIamUserPickerDialogProps) {
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+  // The visible page number is owned by the picker kernel; this caller only
+  // resets the requested page when the search term changes.
+  const [, setPage] = useState(1);
   const [items, setItems] = useState<readonly SdkworkIamUserPickerUser[]>([]);
   const [pageInfo, setPageInfo] = useState<SdkworkIamUserPickerPage["pageInfo"]>(undefined);
   const [loading, setLoading] = useState(false);

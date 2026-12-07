@@ -105,6 +105,8 @@ const CONFIG_CUSTOM_MENU: &str = "customMenu";
 const CONFIG_JS_SECURE_DOMAINS: &str = "jsSecureDomains";
 const CONFIG_WEB_AUTH_DOMAINS: &str = "webAuthDomains";
 const CONFIG_BUSINESS_DOMAINS: &str = "businessDomains";
+/// Official-account message automation policy (agent binding + reply rules).
+const CONFIG_MESSAGE_AUTOMATION: &str = "messageAutomation";
 
 /// `GET` the tenant's official-account server egress IP allowlist.
 pub(crate) const OFFICIAL_ACCOUNT_SETTINGS_PATH: &str =
@@ -193,6 +195,9 @@ pub(crate) struct OfficialAccountCreateCommand {
     /// Message-push encryption mode: `plaintext`, `compatible`, or `safe`.
     #[serde(default)]
     pub(crate) notify_encrypt_mode: Option<String>,
+    /// Message automation policy document (`messageAutomation`).
+    #[serde(default)]
+    pub(crate) message_automation: Option<Value>,
 }
 
 /// Patch payload of `PATCH /app/v3/api/iam/oauth/official_accounts/{id}`.
@@ -234,6 +239,9 @@ pub(crate) struct OfficialAccountUpdateCommand {
     pub(crate) notify_encrypt_mode: Option<String>,
     #[serde(default)]
     pub(crate) enabled: Option<bool>,
+    /// Replacement message automation policy document.
+    #[serde(default)]
+    pub(crate) message_automation: Option<Value>,
 }
 
 /// One stored row, resolved for an update merge.
@@ -551,6 +559,7 @@ fn build_provider_config(
     js_secure_domains: &[String],
     web_auth_domains: &[String],
     business_domains: &[String],
+    message_automation: Option<&Value>,
 ) -> Value {
     let mut config = Map::new();
     config.insert(
@@ -564,6 +573,15 @@ fn build_provider_config(
     );
     config.insert(CONFIG_WEB_AUTH_DOMAINS.to_owned(), json!(web_auth_domains));
     config.insert(CONFIG_BUSINESS_DOMAINS.to_owned(), json!(business_domains));
+    // The policy is an opaque, forward-compatible document: the app API does
+    // not interpret it, but it must survive every account update so a display
+    // name edit never erases the bound agent or the reply rules.
+    if let Some(message_automation) = message_automation.filter(|value| value.is_object()) {
+        config.insert(
+            CONFIG_MESSAGE_AUTOMATION.to_owned(),
+            message_automation.clone(),
+        );
+    }
     Value::Object(config)
 }
 
@@ -656,7 +674,43 @@ fn account_json(row: &sqlx::postgres::PgRow) -> Value {
         "status": row.get::<String, _>("status"),
         "createdAt": row.get::<String, _>("created_at"),
         "updatedAt": row.get::<String, _>("updated_at"),
+        // The provider document lets a self-service host read the message
+        // automation policy (agent binding + reply rules) without a second API.
+        // It is sanitized: write-only wechat secrets never travel to the client.
+        "providerConfig": sanitized_self_service_config(&config),
     })
+}
+
+/// Projects the stored provider document onto the fields a self-service host
+/// may read. Message-push Token / EncodingAESKey / AppSecret are write-only and
+/// are never echoed, even to the account's own maintainer.
+fn sanitized_self_service_config(config: &Value) -> Value {
+    let mut safe = Map::new();
+    for key in [
+        CONFIG_LOGO_URL,
+        CONFIG_CUSTOM_MENU,
+        CONFIG_JS_SECURE_DOMAINS,
+        CONFIG_WEB_AUTH_DOMAINS,
+        CONFIG_BUSINESS_DOMAINS,
+        CONFIG_MESSAGE_AUTOMATION,
+        "redirectUri",
+    ] {
+        if let Some(value) = config.get(key) {
+            safe.insert(key.to_owned(), value.clone());
+        }
+    }
+    if let Some(notify) = config.get("notify").and_then(Value::as_object) {
+        let mut safe_notify = Map::new();
+        for key in ["url", "encryptMode", "dataFormat"] {
+            if let Some(value) = notify.get(key) {
+                safe_notify.insert(key.to_owned(), value.clone());
+            }
+        }
+        if !safe_notify.is_empty() {
+            safe.insert("notify".to_owned(), Value::Object(safe_notify));
+        }
+    }
+    Value::Object(safe)
 }
 
 /// Column list shared by the account reads, with secret references resolved
@@ -1405,6 +1459,7 @@ async fn create_official_account(
         &js_secure_domains,
         &web_auth_domains,
         &business_domains,
+        body.message_automation.as_ref(),
     );
 
     let outcome = create_account_aggregate(
@@ -2422,6 +2477,20 @@ async fn update_official_account(
         },
     };
     let enabled = body.enabled.unwrap_or(current.enabled != 0);
+    // The message policy is read-modify-write: an update that does not carry
+    // `messageAutomation` keeps the stored document, so editing the account
+    // profile or saving the menu never unbinds the agent.
+    let message_automation = match body.message_automation.as_ref() {
+        Some(value) if value.is_object() => value.clone(),
+        Some(_) => {
+            return official_account_invalid("messageAutomation", "a JSON object is required")
+        }
+        None => current
+            .provider_config
+            .get(CONFIG_MESSAGE_AUTOMATION)
+            .cloned()
+            .unwrap_or(Value::Null),
+    };
 
     let provider_config = build_provider_config(
         logo_url.as_deref(),
@@ -2429,6 +2498,7 @@ async fn update_official_account(
         &js_secure_domains,
         &web_auth_domains,
         &business_domains,
+        Some(&message_automation),
     );
     let tenant_id = session.user.tenant_id.clone();
     let user_id = session.user.id.clone();
@@ -2884,6 +2954,7 @@ mod tests {
             &["js.example.com".to_owned()],
             &["web.example.com".to_owned()],
             &["biz.example.com".to_owned()],
+            None,
         );
         assert_eq!(
             config_text(&config, CONFIG_LOGO_URL).as_deref(),
@@ -2907,10 +2978,50 @@ mod tests {
         );
 
         // An absent value degrades to the documented empty shape, never null.
-        let empty = build_provider_config(None, &json!({}), &[], &[], &[]);
+        let empty = build_provider_config(None, &json!({}), &[], &[], &[], None);
         assert_eq!(config_text(&empty, CONFIG_LOGO_URL), None);
         assert_eq!(config_object(&empty, CONFIG_CUSTOM_MENU), json!({}));
         assert_eq!(config_domains(&empty, CONFIG_JS_SECURE_DOMAINS), json!([]));
+
+        // The message policy round-trips untouched, including unknown keys.
+        let policy = json!({ "enabled": true, "agent": { "agentId": "a1" }, "future": 1 });
+        let with_policy = build_provider_config(None, &json!({}), &[], &[], &[], Some(&policy));
+        assert_eq!(with_policy.get(CONFIG_MESSAGE_AUTOMATION), Some(&policy));
+    }
+
+    #[test]
+    fn never_echoes_write_only_secrets_in_the_self_service_provider_document() {
+        let stored = json!({
+            "logoUrl": "https://cdn.example.com/logo.png",
+            "notify": {
+                "url": "https://api.example.com/notify",
+                "token": "VerificationToken",
+                "encodingAesKey": "secret-encoding-key",
+                "encryptMode": "safe"
+            },
+            "messageAutomation": { "enabled": true },
+            "future": "kept-out"
+        });
+        let sanitized = sanitized_self_service_config(&stored);
+        assert_eq!(
+            sanitized.get("messageAutomation"),
+            Some(&json!({ "enabled": true }))
+        );
+        assert_eq!(
+            sanitized.get("notify").and_then(|value| value.get("url")),
+            Some(&json!("https://api.example.com/notify"))
+        );
+        assert_eq!(
+            sanitized.get("notify").and_then(|value| value.get("token")),
+            None
+        );
+        assert_eq!(
+            sanitized
+                .get("notify")
+                .and_then(|value| value.get("encodingAesKey")),
+            None
+        );
+        assert_eq!(sanitized.get("future"), None);
     }
 
     #[test]

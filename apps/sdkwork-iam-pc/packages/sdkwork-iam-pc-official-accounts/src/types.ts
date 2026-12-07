@@ -26,6 +26,73 @@ export type OfficialAccountsAccessMode =
 /** Channel kind of the unified resource account. */
 export type OfficialAccountsResourceAccountKind = "official_account" | "mini_program"
 
+/** Re-export of the host-agnostic agent directory the panel consumes. */
+export type { AgentSelectorDirectory as OfficialAccountsAgentDirectory } from "@sdkwork/agents-pc-agent-selector"
+
+/** Agent bound to an official account's message flow. */
+export interface OfficialAccountsMessageAgentBinding {
+  /** SDKWork agent id (`AgentRecord.agentId`). */
+  agentId: string
+  /** Display name captured at association time. */
+  displayName?: string
+  /** Agent code captured at association time. */
+  code?: string
+  /** Whether unmatched messages are forwarded to the agent. */
+  enabled: boolean
+  /** Whether the answer is delivered through WeChat customer service. */
+  replyViaCustomerService: boolean
+  /** Per-request timeout in seconds (5–120). */
+  responseTimeoutSeconds: number
+  /** Text sent when the agent fails or times out. */
+  fallbackText: string
+}
+
+/** How a keyword rule compares the incoming text. */
+export type OfficialAccountsKeywordMatchMode = "exact" | "contains" | "prefix"
+
+/** One keyword reply rule. */
+export interface OfficialAccountsKeywordReplyRule {
+  /** Stable rule id; echoed in the server ledger. */
+  id: string
+  /** Whether the rule participates in matching. */
+  enabled: boolean
+  /** Comparison mode. */
+  matchMode: OfficialAccountsKeywordMatchMode
+  /** Trigger keywords; any match wins. */
+  keywords: string[]
+  /** Immediate reply text. */
+  replyText: string
+  /** Optional agent id that handles the message instead of replying directly. */
+  replyAgentId?: string
+}
+
+/** Welcome, keyword, and default reply policy. */
+export interface OfficialAccountsMessageReplyPolicy {
+  /** Whether the subscribe welcome message is enabled. */
+  welcomeEnabled: boolean
+  /** Welcome text sent on subscribe. */
+  welcomeText: string
+  /** Whether the fallback default reply is enabled. */
+  defaultEnabled: boolean
+  /** Fallback text sent when no keyword and no agent apply. */
+  defaultText: string
+  /** Keyword rules, evaluated in order. */
+  keywordRules: OfficialAccountsKeywordReplyRule[]
+}
+
+/**
+ * The complete `messageAutomation` policy document stored inside
+ * `provider_config_json` and evaluated by the IAM callback workflow.
+ */
+export interface OfficialAccountsMessageAutomation {
+  /** Master switch; when off the callback is acknowledged only. */
+  enabled: boolean
+  /** Bound agent, when any. */
+  agent?: OfficialAccountsMessageAgentBinding
+  /** Welcome, keyword, and default replies. */
+  reply: OfficialAccountsMessageReplyPolicy
+}
+
 /** What a verification run checks. */
 export type OfficialAccountsVerificationKind = "domain" | "webhook" | "authorization"
 
@@ -117,6 +184,12 @@ export interface OfficialAccountsProviderConfig {
     encryptMode?: string
     dataFormat?: string
   }
+  /**
+   * Official-account message automation policy: the bound agent, the
+   * welcome/keyword/default replies, and whether the agent answers through
+   * customer service. Owned by the account, evaluated by the callback workflow.
+   */
+  messageAutomation?: OfficialAccountsMessageAutomation
   /** Provider-owned keys this package does not interpret. */
   [key: string]: unknown
 }
@@ -438,6 +511,16 @@ export interface OfficialAccountsCapabilities {
    * that implements `rollbackCustomMenu`.
    */
   rollbackMenu?: boolean
+  /**
+   * The message automation editor (welcome/keyword/default replies and agent
+   * forwarding) is available. Defaults on; a read-only host sets it false.
+   */
+  manageMessageAutomation?: boolean
+  /**
+   * The account's agent may be associated. Defaults on; the action additionally
+   * requires the host to inject an agent directory.
+   */
+  manageAgentBinding?: boolean
 }
 
 /** Panel/controller state. */

@@ -258,6 +258,8 @@ pub use oauth_integration_exchange::{
 pub use oauth_login_local::{LocalOAuthAuthority, LocalOAuthProviderProfile};
 #[path = "official_account_notify.rs"]
 mod official_account_notify;
+#[path = "official_account_message.rs"]
+mod official_account_message;
 pub use oauth_provider_callback::{
     handle_provider_callback_get, handle_provider_callback_post, ProviderCallbackHttpResponse,
     ProviderCallbackRequestMeta,
@@ -287,6 +289,22 @@ pub use official_account_notify::{
     load_official_account_notify_config, parse_notification, verify_callback_signature,
     verify_notify_url, OfficialAccountNotifyConfig, WechatNotification, WechatNotifyChannel,
     WechatNotifyError, WechatNotifyHttpResponse, WechatNotifyReplayGuard,
+};
+pub use official_account_message::{
+    build_passive_text_reply, decide_official_account_message,
+    load_official_account_message_context, official_account_message_dedupe_key,
+    parse_agent_reply, record_official_account_message, HttpOfficialAccountAgentReplyClient,
+    KeywordMatchMode, KeywordReplyRule, OfficialAccountAgentBinding,
+    OfficialAccountAgentReply, OfficialAccountAgentReplyClient, OfficialAccountAgentRequest,
+    OfficialAccountCustomerServiceSender, OfficialAccountMessageAutomation,
+    OfficialAccountMessageContext, OfficialAccountMessageDecision, OfficialAccountMessagePolicy,
+    OfficialAccountNotificationEnvelope, OfficialAccountNotificationReceiver,
+    OfficialAccountNotifyOutcome,
+    OfficialAccountReplyPolicy, RecordedOfficialAccountMessage,
+    RuleBasedMessagePolicy, UnconfiguredOfficialAccountAgentReplyClient,
+    WechatMpCustomerServiceSender,
+    WechatOfficialAccountNotificationReceiver, DEFAULT_RULE_ID, MESSAGE_AUTOMATION_CONFIG_KEY,
+    WELCOME_RULE_ID,
 };
 pub use production_runtime::{
     allows_oauth_client_secret_env_override, assert_production_hardening,

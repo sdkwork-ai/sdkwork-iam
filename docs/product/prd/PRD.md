@@ -51,6 +51,7 @@ SDKWork applications require a centralized identity and access management domain
 2. **End user** logs in with password or OAuth, selects organization when required, refreshes session, binds email/phone through messaging-backed verification.
 3. **Third-party RP** completes OAuth authorization code + PKCE flow against IAM AS using tenant application `app_id` as `client_id`.
 4. **Operator** runs OAuth diagnostics that execute synchronously and return succeeded/failed outcomes (not queue-only placeholders).
+5. **Official-account maintainer** associates an agent, configures welcome/keyword/default replies, and has slow agent answers delivered through WeChat customer-service messages (`REQ-2026-0113`).
 
 ## 6. Success Metrics
 
@@ -70,6 +71,7 @@ SDKWork applications require a centralized identity and access management domain
 | Backend admin mutations | `iam_audit_event` writes transactional with directory CRUD and OAuth admin creates/updates/deletes |
 | Operator audit visibility | PC admin `@sdkwork/iam-pc-admin-audit`: typed list/retrieve OpenAPI, debounced `q` search, `detailJson` via retrieve |
 | Organization admin lists | `@sdkwork/iam-pc-admin-organization` and `@sdkwork/iam-pc-admin-user` use `createSdkWorkPagedListSession` for all interactive lists |
+| Official-account messages | Verified callbacks are acknowledged within the 5s window; keyword/welcome/default replies are passive, agent answers are asynchronous customer-service messages, and duplicate deliveries are idempotent through `iam_official_account_message` |
 
 ## 7. Phases
 
@@ -89,6 +91,7 @@ SDKWork applications require a centralized identity and access management domain
 - `../sdkwork-specs/API_SPEC.md` sections 4.5 and 14-16
 - `../sdkwork-specs/PAGINATION_SPEC.md`
 - `../sdkwork-specs/SECURITY_SPEC.md`
+- `../requirements/REQ-2026-0113-official-account-message-automation.md`
 
 ## 9. Open Questions
 

@@ -40,6 +40,8 @@ export const DEFAULT_OPERATOR_CAPABILITIES: OfficialAccountsCapabilities = {
   manageFollowQrCode: true,
   refreshMenu: true,
   rollbackMenu: true,
+  manageMessageAutomation: true,
+  manageAgentBinding: true,
 };
 
 /** Self-service posture: the signed-in maintainer's own accounts. */
@@ -54,6 +56,8 @@ export const DEFAULT_SELF_SERVICE_CAPABILITIES: OfficialAccountsCapabilities = {
   manageFollowQrCode: false,
   refreshMenu: false,
   rollbackMenu: false,
+  manageMessageAutomation: true,
+  manageAgentBinding: true,
 };
 
 /** The host surface forbids the action (see {@link OfficialAccountsCapabilities}). */

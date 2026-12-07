@@ -1,5 +1,10 @@
 import type { OfficialAccountsMenuMessages } from "./menu/messages";
 import { OFFICIAL_ACCOUNTS_MENU_MESSAGES_EN_US, OFFICIAL_ACCOUNTS_MENU_MESSAGES_ZH_CN } from "./menu/messages";
+import {
+  OFFICIAL_ACCOUNTS_AUTOMATION_MESSAGES_EN_US,
+  OFFICIAL_ACCOUNTS_AUTOMATION_MESSAGES_ZH_CN,
+  type OfficialAccountsAutomationMessages,
+} from "./automation-messages";
 import { createSdkworkMessageCatalog, useSdkworkModuleMessages } from "@sdkwork/i18n-pc-react";
 
 /**
@@ -220,6 +225,8 @@ export interface OfficialAccountsMessages {
   };
   /** Full custom-menu workspace copy. */
   menuEditor: OfficialAccountsMenuMessages;
+  /** Message automation and agent association copy. */
+  automation: OfficialAccountsAutomationMessages;
 }
 
 /** Namespace of the official-account message catalog. */
@@ -436,6 +443,7 @@ const zhCN: OfficialAccountsMessages = {
     menuUrlRequired: "跳转网页的菜单需要填写网页地址。",
   },
   menuEditor: OFFICIAL_ACCOUNTS_MENU_MESSAGES_ZH_CN,
+  automation: OFFICIAL_ACCOUNTS_AUTOMATION_MESSAGES_ZH_CN,
 };
 
 const enUS: OfficialAccountsMessages = {
@@ -649,6 +657,7 @@ const enUS: OfficialAccountsMessages = {
     menuUrlRequired: "A URL-opening menu needs a URL.",
   },
   menuEditor: OFFICIAL_ACCOUNTS_MENU_MESSAGES_EN_US,
+  automation: OFFICIAL_ACCOUNTS_AUTOMATION_MESSAGES_EN_US,
 };
 
 /** Message catalog the panel and its host provider register. */

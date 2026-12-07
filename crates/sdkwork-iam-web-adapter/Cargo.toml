@@ -48,6 +48,7 @@ sdkwork-web-bootstrap.workspace = true
 sdkwork-web-core.workspace = true
 tracing = "0.1"
 urlencoding = "2"
+tokio.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

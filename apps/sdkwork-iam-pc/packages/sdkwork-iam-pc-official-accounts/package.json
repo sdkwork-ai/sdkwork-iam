@@ -26,6 +26,7 @@
     "test": "pnpm --dir ../../../.. exec vitest run apps/sdkwork-iam-pc/packages/sdkwork-iam-pc-official-accounts/tests --config vitest.config.ts"
   },
   "dependencies": {
+    "@sdkwork/agents-pc-agent-selector": "workspace:*",
     "@sdkwork/drive-upload-image-core": "workspace:*",
     "@sdkwork/i18n-pc-react": "workspace:*",
     "@sdkwork/ui-pc-react": "workspace:*",

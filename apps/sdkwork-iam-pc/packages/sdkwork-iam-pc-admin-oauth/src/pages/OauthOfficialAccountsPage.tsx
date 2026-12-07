@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { SdkworkOfficialAccountsPanel } from "@sdkwork/iam-pc-official-accounts";
-import type { OfficialAccountsDeployedMiniProgramAppLoader } from "@sdkwork/iam-pc-official-accounts";
+import type {
+  OfficialAccountsAgentDirectory,
+  OfficialAccountsDeployedMiniProgramAppLoader,
+} from "@sdkwork/iam-pc-official-accounts";
 import type { DriveUploadImageService } from "@sdkwork/drive-upload-image-core";
 import type {
   SdkworkIamOauthAdminController,
@@ -33,6 +36,7 @@ import { officialAccountCapabilitiesOf } from "../services/official-account-capa
  * route can provide `onOpenCustomMenu` to take over navigation.
  */
 export function SdkworkIamOauthOfficialAccountsPage({
+  agentDirectory,
   controller,
   customMenuPermissions,
   driveUploadImageService,
@@ -40,6 +44,13 @@ export function SdkworkIamOauthOfficialAccountsPage({
   onOpenCustomMenu,
   permissions,
 }: {
+  /**
+   * Host-injected agent catalog used by the per-account association dialog.
+   * Operator hosts list every managed agent through the agents backend SDK;
+   * self-service hosts list only the caller's own/organization agents through
+   * the app SDK. Omitted: the action is hidden.
+   */
+  agentDirectory?: OfficialAccountsAgentDirectory;
   controller: SdkworkIamOauthAdminController;
   /**
    * Permissions for the custom-menu editor, which answers to its own
@@ -109,6 +120,7 @@ export function SdkworkIamOauthOfficialAccountsPage({
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
       <SdkworkOfficialAccountsPanel
+        agentDirectory={agentDirectory}
         capabilities={capabilities}
         controller={officialAccounts}
         driveUploadImageService={driveUploadImageService}

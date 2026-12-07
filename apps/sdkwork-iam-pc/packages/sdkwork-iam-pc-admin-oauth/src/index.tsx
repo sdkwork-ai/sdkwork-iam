@@ -1,4 +1,8 @@
 export * from "./types/oauth-admin-types";
+export type {
+  OfficialAccountsAgentDirectory,
+  OfficialAccountsMessageAutomation,
+} from "@sdkwork/iam-pc-official-accounts";
 export { createSdkworkIamOauthAdminController } from "./services/oauth-admin-controller";
 export { SdkworkIamOauthAdminSettings } from "./pages/OauthAdminSettings";
 export { SdkworkIamOauthAdminWorkspace } from "./pages/OauthAdminWorkspace";

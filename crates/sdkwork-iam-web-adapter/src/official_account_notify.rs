@@ -407,7 +407,7 @@ impl OfficialAccountNotifyConfig {
 
 /// Maps the canonical encryption mode onto the wire decision, tolerating the
 /// legacy `plain` value written by the pre-unification admin surface.
-fn normalize_encrypt_mode(raw: Option<&str>) -> String {
+pub(crate) fn normalize_encrypt_mode(raw: Option<&str>) -> String {
     match raw.map(str::trim) {
         Some("safe") => "safe".to_owned(),
         Some("compatible") => "compatible".to_owned(),
@@ -418,7 +418,7 @@ fn normalize_encrypt_mode(raw: Option<&str>) -> String {
 /// Maps `iam_oauth_resource_account.resource_account_kind` onto the callback
 /// channel. Official accounts and mini programs share one WeChat message-push
 /// wire, so both kinds are addressable through the standard notify URL.
-fn channel_from_resource_account_kind(kind: &str) -> Option<WechatNotifyChannel> {
+pub(crate) fn channel_from_resource_account_kind(kind: &str) -> Option<WechatNotifyChannel> {
     match kind.trim() {
         "official_account" => Some(WechatNotifyChannel::OfficialAccount),
         "mini_program" => Some(WechatNotifyChannel::MiniProgram),
@@ -727,9 +727,11 @@ pub async fn handle_official_account_notify_get(
 
 /// Handles a POST message receipt on the standard notify URL with the IAM pool.
 ///
-/// The receiver only acks; normalized notifications are the extension point for
-/// passive replies, menu events, and message forwarding. The channel-neutral
-/// shape is what lets official accounts and mini programs share one handler.
+/// The verified delivery is handed to the account message workflow
+/// (`official_account_message`), which evaluates the account's welcome/keyword/
+/// default rules and either answers in this callback or schedules a
+/// customer-service reply from the bound agent. The channel-neutral shape is
+/// what lets official accounts and mini programs share one handler.
 pub async fn handle_official_account_notify_post(
     pool: &PgPool,
     account_id: &str,
@@ -737,17 +739,37 @@ pub async fn handle_official_account_notify_post(
     body: &str,
     guard: &WechatNotifyReplayGuard,
 ) -> Result<WechatNotifyHttpResponse, String> {
-    let config = load_official_account_notify_config(pool, account_id).await?;
+    let context =
+        crate::official_account_message::load_official_account_message_context(pool, account_id)
+            .await?;
     // The channel is a property of the stored aggregate
     // (`resource_account_kind`), not of the caller, so official accounts and
     // mini programs sharing one callback wire stay distinguishable.
-    let channel = config.channel;
-    parse_notification(channel, account_id, &config, query, body, guard)
-        .map_err(|error| error.to_string())?;
-    Ok(WechatNotifyHttpResponse {
-        content_type: "text/plain; charset=utf-8",
-        body: "success".to_string(),
-    })
+    let channel = context.notify_config.channel;
+    let notification = parse_notification(
+        channel,
+        account_id,
+        &context.notify_config,
+        query,
+        body,
+        guard,
+    )
+    .map_err(|error| error.to_string())?;
+    let receiver =
+        crate::official_account_message::WechatOfficialAccountNotificationReceiver::from_env(
+            std::sync::Arc::new(pool.clone()),
+        );
+    let envelope = crate::official_account_message::OfficialAccountNotificationEnvelope {
+        tenant_id: context.tenant_id.clone(),
+        organization_id: context.organization_id.clone(),
+        notification,
+        context,
+    };
+    crate::official_account_message::OfficialAccountNotificationReceiver::receive(
+        &receiver, envelope,
+    )
+    .await
+    .map(|outcome| outcome.response)
 }
 
 fn truncate_chars(value: &str, max_chars: usize) -> String {

@@ -152,6 +152,9 @@ export function createSelfServiceTransport(
       if (config.webAuthDomains !== undefined) body.webAuthDomains = [...config.webAuthDomains];
       if (config.businessDomains !== undefined) body.businessDomains = [...config.businessDomains];
       if (config.customMenu !== undefined) body.customMenu = config.customMenu;
+      if (config.messageAutomation !== undefined) {
+        body.messageAutomation = config.messageAutomation;
+      }
       if (config.notify?.url !== undefined) body.notifyUrl = config.notify.url;
       if (config.notify?.token !== undefined) body.notifyToken = config.notify.token;
       if (config.notify?.encodingAesKey !== undefined) {

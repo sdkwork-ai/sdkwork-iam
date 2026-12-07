@@ -493,6 +493,12 @@
       "owner": "sdkwork-iam",
       "compliance_level": "L2",
       "lifecycle_status": "active"
+    },
+    {
+      "table_name": "iam_official_account_message",
+      "owner": "sdkwork-iam",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
     }
   ]
 }

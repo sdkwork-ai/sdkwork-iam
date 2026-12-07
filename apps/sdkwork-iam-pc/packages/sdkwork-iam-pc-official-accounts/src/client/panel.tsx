@@ -13,6 +13,11 @@ import type {
   DriveUploadImageValue,
 } from "@sdkwork/drive-upload-image-core";
 import {
+  AgentSelector,
+  type AgentSelectorAgent,
+  type AgentSelectorDirectory,
+} from "@sdkwork/agents-pc-agent-selector";
+import {
   Button,
   ConfirmDialog,
   Drawer,
@@ -41,8 +46,13 @@ import type {
   OfficialAccountsCapabilities,
   OfficialAccountsEncryptMode,
   OfficialAccountsFollowQrCode,
+  OfficialAccountsKeywordMatchMode,
+  OfficialAccountsKeywordReplyRule,
   OfficialAccountsMenu,
   OfficialAccountsMenuButton,
+  OfficialAccountsMessageAutomation,
+  OfficialAccountsMessageAgentBinding,
+  OfficialAccountsProviderConfig,
   OfficialAccount,
   OfficialAccountDraft,
 } from "../types";
@@ -84,15 +94,120 @@ const BUSINESS_DOMAIN_LIMIT = 3;
  * the menu column fits its longest copy ("尚未配置菜单。"/"No menu configured.").
  */
 const OPERATOR_ROW_GRID =
-  "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_7rem_minmax(0,1fr)_minmax(0,1fr)_8rem_9rem_13rem]";
+  "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_7rem_minmax(0,1fr)_minmax(0,1fr)_8rem_9rem_17rem]";
 
 /** Self-service list grid: the operator-only owner columns are omitted. */
 const SELF_SERVICE_ROW_GRID =
-  "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_7rem_8rem_9rem_13rem]";
+  "grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_7rem_8rem_9rem_17rem]";
 
 /** Minimum list width, so identity and owner columns never collapse to slivers. */
 const OPERATOR_LIST_MIN_WIDTH = "min-w-[72rem]";
 const SELF_SERVICE_LIST_MIN_WIDTH = "min-w-[60rem]";
+
+/**
+ * Default policy when an account has never configured message automation.
+ * Automation stays enabled so a bound agent can answer immediately, while every
+ * reply body starts empty (an empty body is never sent).
+ */
+const DEFAULT_MESSAGE_AUTOMATION: OfficialAccountsMessageAutomation = {
+  enabled: true,
+  reply: {
+    welcomeEnabled: false,
+    welcomeText: "",
+    defaultEnabled: false,
+    defaultText: "",
+    keywordRules: [],
+  },
+};
+
+/** Agent timeout bounds accepted by the editor (mirrors the server clamp). */
+const MIN_AGENT_TIMEOUT_SECONDS = 5;
+const MAX_AGENT_TIMEOUT_SECONDS = 120;
+/** Default agent timeout when an association starts. */
+const DEFAULT_AGENT_TIMEOUT_SECONDS = 30;
+
+/**
+ * Reads the account's message policy, filling the editor defaults without
+ * mutating the stored document.
+ * @param account - the account row.
+ * @returns a detached, fully populated policy.
+ */
+function messageAutomationOf(account: OfficialAccount): OfficialAccountsMessageAutomation {
+  const stored = account.providerConfig?.messageAutomation;
+  return {
+    enabled: stored?.enabled ?? true,
+    ...(stored?.agent === undefined ? {} : { agent: { ...stored.agent } }),
+    reply: {
+      welcomeEnabled: stored?.reply?.welcomeEnabled ?? false,
+      welcomeText: stored?.reply?.welcomeText ?? "",
+      defaultEnabled: stored?.reply?.defaultEnabled ?? false,
+      defaultText: stored?.reply?.defaultText ?? "",
+      keywordRules: (stored?.reply?.keywordRules ?? []).map((rule) => ({
+        ...rule,
+        keywords: [...rule.keywords],
+      })),
+    },
+  };
+}
+
+/**
+ * Builds the provider-configuration document to persist.
+ *
+ * The backend replaces `provider_config_json` wholesale, so this must carry the
+ * account's existing domains, notify block, logo, and menu as well as the new
+ * message policy; otherwise saving one section would wipe the others.
+ * @param account - the account row.
+ * @returns the complete configuration document.
+ */
+function providerConfigOf(account: OfficialAccount): OfficialAccountsProviderConfig {
+  const stored: OfficialAccountsProviderConfig = { ...(account.providerConfig ?? {}) };
+  if (stored.logoUrl === undefined && account.logoUrl !== undefined) {
+    stored.logoUrl = account.logoUrl;
+  }
+  stored.customMenu = account.customMenu;
+  if (stored.jsSecureDomains === undefined) {
+    stored.jsSecureDomains = [...account.jsSecureDomains];
+  }
+  if (stored.webAuthDomains === undefined) {
+    stored.webAuthDomains = [...account.webAuthDomains];
+  }
+  if (stored.businessDomains === undefined) {
+    stored.businessDomains = [...account.businessDomains];
+  }
+  if (stored.redirectUri === undefined && account.redirectUri !== undefined) {
+    stored.redirectUri = account.redirectUri;
+  }
+  return stored;
+}
+
+/**
+ * Creates a keyword rule with a stable local id.
+ * @returns the new, disabled-by-default rule.
+ */
+function createKeywordRule(): OfficialAccountsKeywordReplyRule {
+  return {
+    id: `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    enabled: true,
+    matchMode: "contains",
+    keywords: [],
+    replyText: "",
+  };
+}
+
+/** Human label of one keyword match mode. */
+function matchModeLabel(
+  mode: OfficialAccountsKeywordMatchMode,
+  messages: OfficialAccountsMessages,
+): string {
+  switch (mode) {
+    case "exact":
+      return messages.automation.matchExact;
+    case "prefix":
+      return messages.automation.matchPrefix;
+    default:
+      return messages.automation.matchContains;
+  }
+}
 
 /** Drawer tabs: account credentials and the WeChat domain/server configuration. */
 type DrawerTab = "basic" | "domains" | "server";
@@ -234,21 +349,31 @@ function toMenu(buttons: readonly MenuButtonDraft[]): OfficialAccountsMenu {
 /** One account row. */
 function AccountRow({
   account,
+  boundAgentName,
+  canAssociateAgent,
+  canConfigureMessages,
   capabilities,
   messages,
+  onAgent,
   onDelete,
   onEdit,
   onFollowQrCode,
   onMenu,
+  onMessages,
   onToggle,
 }: {
   account: OfficialAccount;
+  boundAgentName?: string;
+  canAssociateAgent: boolean;
+  canConfigureMessages: boolean;
   capabilities: OfficialAccountsCapabilities;
   messages: OfficialAccountsMessages;
+  onAgent: () => void;
   onDelete: () => void;
   onEdit: () => void;
   onFollowQrCode: () => void;
   onMenu: () => void;
+  onMessages: () => void;
   onToggle: (enabled: boolean) => void;
 }): ReactNode {
   const typeLabel = account.accountType === "service"
@@ -308,6 +433,16 @@ function AccountRow({
             </span>
           )
           : null}
+        {boundAgentName === undefined
+          ? null
+          : (
+            <span
+              className="max-w-[9rem] shrink-0 truncate rounded-full border border-[var(--sdk-color-border-default)] px-2 py-0.5 text-xs whitespace-nowrap text-[var(--sdk-color-text-secondary)]"
+              title={`${messages.automation.agentBound}: ${boundAgentName}`}
+            >
+              {boundAgentName}
+            </span>
+          )}
       </div>
       <div className="min-w-0 space-y-0.5">
         <span
@@ -369,6 +504,20 @@ function AccountRow({
       </button>
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
         <Button onClick={onEdit} size="sm" variant="ghost">{messages.actions.edit}</Button>
+        {canAssociateAgent
+          ? (
+            <Button onClick={onAgent} size="sm" variant="ghost">
+              {messages.automation.agentAction}
+            </Button>
+          )
+          : null}
+        {canConfigureMessages
+          ? (
+            <Button onClick={onMessages} size="sm" variant="ghost">
+              {messages.automation.settingsAction}
+            </Button>
+          )
+          : null}
         {capabilities.manageFollowQrCode
           ? (
             <Button onClick={onFollowQrCode} size="sm" variant="ghost">
@@ -403,6 +552,7 @@ function AccountRow({
  * action, and `mode` selects the self-service server-information tab.
  */
 export function SdkworkOfficialAccountsPanel({
+  agentDirectory,
   capabilities,
   controller,
   domainVerification,
@@ -414,6 +564,13 @@ export function SdkworkOfficialAccountsPanel({
   onSaveServerIps,
   serverIps = [],
 }: {
+  /**
+   * Host-injected agent catalog. Present: operator surfaces list every managed
+   * agent through the backend SDK, while self-service surfaces list only the
+   * caller's own and organization-visible agents through the app SDK. Absent:
+   * the association action is not rendered.
+   */
+  agentDirectory?: AgentSelectorDirectory;
   /** What the host allows; see {@link OfficialAccountsCapabilities}. */
   capabilities: OfficialAccountsCapabilities;
   controller: OfficialAccountsController;
@@ -485,6 +642,15 @@ export function SdkworkOfficialAccountsPanel({
   const [pendingDelete, setPendingDelete] = useState<OfficialAccount>();
   const [menuAccount, setMenuAccount] = useState<OfficialAccount>();
   const [followQr, setFollowQr] = useState<FollowQrState>();
+  const [agentAccount, setAgentAccount] = useState<OfficialAccount>();
+  const [agentSelection, setAgentSelection] = useState<AgentSelectorAgent | null>(null);
+  const [agentSaving, setAgentSaving] = useState(false);
+  const [agentError, setAgentError] = useState<string>();
+  const [messageAccount, setMessageAccount] = useState<OfficialAccount>();
+  const [automationDraft, setAutomationDraft] = useState<OfficialAccountsMessageAutomation>();
+  const [automationSaving, setAutomationSaving] = useState(false);
+  const [automationError, setAutomationError] = useState<string>();
+  const [automationFieldErrors, setAutomationFieldErrors] = useState<Record<string, string>>({});
   // Create mode has no account id at pick time: the field parks the pick and
   // the submit flushes it once `controller.create` returns an id.
   const logoFieldRef = useRef<DriveUploadImageHandle | null>(null);
@@ -544,6 +710,212 @@ export function SdkworkOfficialAccountsPanel({
             : messages.followQrCode.failure,
         });
       });
+  };
+  /**
+   * Opens the agent association dialog with the account's current binding.
+   * @param account - the account row the action was invoked from.
+   */
+  const openAgent = (account: OfficialAccount): void => {
+    const agent = messageAutomationOf(account).agent;
+    setAgentSelection(agent === undefined ? null : {
+      id: agent.agentId,
+      displayName: agent.displayName?.trim() || agent.agentId,
+      ...(agent.code === undefined || agent.code.trim() === "" ? {} : { code: agent.code }),
+    });
+    setAgentError(undefined);
+    setAgentAccount(account);
+  };
+  const closeAgent = (): void => {
+    if (agentSaving) return;
+    setAgentAccount(undefined);
+    setAgentSelection(null);
+    setAgentError(undefined);
+  };
+  /**
+   * Writes the provider configuration document after merging the message
+   * policy, keeping every other provider key intact.
+   * @param account - the account row.
+   * @param automation - the complete policy to persist.
+   */
+  const persistAutomation = async (
+    account: OfficialAccount,
+    automation: OfficialAccountsMessageAutomation,
+  ): Promise<void> => {
+    const config: OfficialAccountsProviderConfig = {
+      ...providerConfigOf(account),
+      messageAutomation: automation,
+    };
+    await controller.updateConfig(account, config);
+  };
+  /** Persists the selected agent (or the cleared selection). */
+  const saveAgent = async (selection: AgentSelectorAgent | null): Promise<void> => {
+    if (agentAccount === undefined) return;
+    setAgentSaving(true);
+    setAgentError(undefined);
+    try {
+      const automation = messageAutomationOf(agentAccount);
+      if (selection === null) {
+        delete automation.agent;
+      } else {
+        const existing = automation.agent;
+        const binding: OfficialAccountsMessageAgentBinding = {
+          agentId: selection.agentId?.trim() || selection.id,
+          ...(selection.displayName.trim() === "" ? {} : { displayName: selection.displayName.trim() }),
+          ...(selection.code === undefined || selection.code.trim() === "" ? {} : { code: selection.code.trim() }),
+          enabled: existing?.enabled ?? true,
+          replyViaCustomerService: existing?.replyViaCustomerService ?? true,
+          responseTimeoutSeconds: existing?.responseTimeoutSeconds ?? DEFAULT_AGENT_TIMEOUT_SECONDS,
+          fallbackText: existing?.fallbackText ?? "",
+        };
+        automation.agent = binding;
+        automation.enabled = true;
+      }
+      await persistAutomation(agentAccount, automation);
+      setAgentAccount(undefined);
+      setAgentSelection(null);
+    } catch (error) {
+      setAgentError(error instanceof Error && error.message.trim() !== ""
+        ? `${messages.automation.agentSaveFailed} (${error.message})`
+        : messages.automation.agentSaveFailed);
+    } finally {
+      setAgentSaving(false);
+    }
+  };
+  /**
+   * Opens the message automation dialog with a detached copy of the policy.
+   * @param account - the account row.
+   */
+  const openMessageSettings = (account: OfficialAccount): void => {
+    setAutomationDraft(messageAutomationOf(account));
+    setAutomationFieldErrors({});
+    setAutomationError(undefined);
+    setMessageAccount(account);
+  };
+  const closeMessageSettings = (): void => {
+    if (automationSaving) return;
+    setMessageAccount(undefined);
+    setAutomationDraft(undefined);
+    setAutomationError(undefined);
+    setAutomationFieldErrors({});
+  };
+  /**
+   * Applies a patch to the open automation draft.
+   * @param patch - changed top-level fields.
+   */
+  const updateAutomation = (patch: Partial<OfficialAccountsMessageAutomation>): void => {
+    setAutomationDraft((current) => (current === undefined ? current : { ...current, ...patch }));
+  };
+  const updateReplyPolicy = (
+    patch: Partial<OfficialAccountsMessageAutomation["reply"]>,
+  ): void => {
+    setAutomationFieldErrors((current) => {
+      const next = { ...current };
+      for (const key of Object.keys(next)) {
+        if (key.includes(":")) delete next[key];
+      }
+      return next;
+    });
+    setAutomationDraft((current) => (current === undefined
+      ? current
+      : { ...current, reply: { ...current.reply, ...patch } }));
+  };
+  const updateAgentBinding = (
+    patch: Partial<OfficialAccountsMessageAgentBinding>,
+  ): void => {
+    setAutomationFieldErrors((current) => {
+      const next = { ...current };
+      delete next.agent;
+      delete next.customerService;
+      delete next.timeout;
+      return next;
+    });
+    setAutomationDraft((current) => (current === undefined || current.agent === undefined
+      ? current
+      : { ...current, agent: { ...current.agent, ...patch } }));
+  };
+  const updateKeywordRule = (
+    ruleId: string,
+    patch: Partial<OfficialAccountsKeywordReplyRule>,
+  ): void => {
+    setAutomationFieldErrors((current) => {
+      const next = { ...current };
+      delete next[`${ruleId}:keywords`];
+      delete next[`${ruleId}:reply`];
+      return next;
+    });
+    setAutomationDraft((current) => {
+      if (current === undefined) return current;
+      return {
+        ...current,
+        reply: {
+          ...current.reply,
+          keywordRules: current.reply.keywordRules.map((rule) => (
+            rule.id === ruleId ? { ...rule, ...patch } : rule
+          )),
+        },
+      };
+    });
+  };
+  const removeKeywordRule = (ruleId: string): void => {
+    setAutomationDraft((current) => {
+      if (current === undefined) return current;
+      return {
+        ...current,
+        reply: {
+          ...current.reply,
+          keywordRules: current.reply.keywordRules.filter((rule) => rule.id !== ruleId),
+        },
+      };
+    });
+  };
+  /** Validates and saves the open message policy. */
+  const saveMessageSettings = async (): Promise<void> => {
+    if (messageAccount === undefined || automationDraft === undefined) return;
+    const errors: Record<string, string> = {};
+    const automation = automationDraft;
+    if (automation.enabled && automation.agent?.enabled === true) {
+      if (automation.agent.agentId.trim() === "") {
+        errors.agent = messages.automation.validationAgent;
+      }
+      const timeout = automation.agent.responseTimeoutSeconds;
+      if (
+        !Number.isFinite(timeout)
+        || timeout < MIN_AGENT_TIMEOUT_SECONDS
+        || timeout > MAX_AGENT_TIMEOUT_SECONDS
+      ) {
+        errors.timeout = messages.automation.validationTimeout;
+      }
+      if (!automation.agent.replyViaCustomerService) {
+        errors.customerService = messages.automation.validationCustomerService;
+      }
+    }
+    for (const rule of automation.reply.keywordRules) {
+      if (!rule.enabled) continue;
+      if (rule.keywords.every((keyword) => keyword.trim() === "")) {
+        errors[`${rule.id}:keywords`] = messages.automation.validationKeywords;
+      }
+      if (rule.replyText.trim() === "") {
+        errors[`${rule.id}:reply`] = messages.automation.validationReply;
+      }
+    }
+    if (Object.keys(errors).length > 0) {
+      setAutomationFieldErrors(errors);
+      setAutomationError(undefined);
+      return;
+    }
+    setAutomationSaving(true);
+    setAutomationError(undefined);
+    try {
+      await persistAutomation(messageAccount, automation);
+      setMessageAccount(undefined);
+      setAutomationDraft(undefined);
+    } catch (error) {
+      setAutomationError(error instanceof Error && error.message.trim() !== ""
+        ? `${messages.automation.saveFailed} (${error.message})`
+        : messages.automation.saveFailed);
+    } finally {
+      setAutomationSaving(false);
+    }
   };
   const closeForm = (): void => {
     if (saving || publishing) return;
@@ -761,19 +1133,28 @@ export function SdkworkOfficialAccountsPanel({
                 {state.status === "loading" ? messages.panel.loading : messages.panel.empty}
               </p>
             )
-            : state.accounts.map((account) => (
-              <AccountRow
-                account={account}
-                capabilities={capabilities}
-                key={account.id}
-                messages={messages}
-                onDelete={() => setPendingDelete(account)}
-                onEdit={() => openEdit(account)}
-                onFollowQrCode={() => openFollowQrCode(account)}
-                onMenu={() => openMenu(account)}
-                onToggle={(enabled) => { void controller.setEnabled(account, enabled); }}
-              />
-            ))}
+            : state.accounts.map((account) => {
+              const automation = messageAutomationOf(account);
+              return (
+                <AccountRow
+                  account={account}
+                  boundAgentName={automation.agent?.displayName ?? automation.agent?.agentId}
+                  canAssociateAgent={agentDirectory !== undefined
+                    && capabilities.manageAgentBinding !== false}
+                  canConfigureMessages={capabilities.manageMessageAutomation !== false}
+                  capabilities={capabilities}
+                  key={account.id}
+                  messages={messages}
+                  onAgent={() => openAgent(account)}
+                  onDelete={() => setPendingDelete(account)}
+                  onEdit={() => openEdit(account)}
+                  onFollowQrCode={() => openFollowQrCode(account)}
+                  onMenu={() => openMenu(account)}
+                  onMessages={() => openMessageSettings(account)}
+                  onToggle={(enabled) => { void controller.setEnabled(account, enabled); }}
+                />
+              );
+            })}
         </div>
       </div>
 
@@ -1046,6 +1427,371 @@ export function SdkworkOfficialAccountsPanel({
         }}
         open={menuAccount !== undefined}
       />
+
+      <Modal onOpenChange={(open) => { if (!open) closeAgent(); }} open={agentAccount !== undefined}>
+        <ModalContent size="md">
+          <ModalHeader>
+            <ModalTitle>{messages.automation.agentTitle}</ModalTitle>
+            <ModalDescription>{messages.automation.agentDescription}</ModalDescription>
+          </ModalHeader>
+          <ModalBody className="space-y-3">
+            {agentError !== undefined
+              ? <StatusNotice tone="danger">{agentError}</StatusNotice>
+              : null}
+            {agentAccount !== undefined && agentDirectory !== undefined
+              ? (
+                <AgentSelector
+                  disabled={agentSaving}
+                  directory={agentDirectory}
+                  labels={messages.automation.selector}
+                  onChange={setAgentSelection}
+                  value={agentSelection}
+                />
+              )
+              : null}
+          </ModalBody>
+          <ModalFooter>
+            <Button onClick={closeAgent} variant="outline">
+              {messages.automation.cancel}
+            </Button>
+            <Button
+              disabled={agentSaving || agentSelection === null}
+              onClick={() => { void saveAgent(null); }}
+              variant="secondary"
+            >
+              {messages.automation.agentUnbind}
+            </Button>
+            <Button
+              disabled={agentSaving || agentSelection === null}
+              loading={agentSaving}
+              onClick={() => { void saveAgent(agentSelection); }}
+            >
+              {agentSaving ? messages.automation.agentSaving : messages.automation.agentSave}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        onOpenChange={(open) => { if (!open) closeMessageSettings(); }}
+        open={messageAccount !== undefined}
+      >
+        <ModalContent size="lg">
+          <ModalHeader>
+            <ModalTitle>
+              {messages.automation.settingsTitle}
+              {messageAccount === undefined ? "" : ` · ${messageAccount.displayName}`}
+            </ModalTitle>
+            <ModalDescription>{messages.automation.settingsDescription}</ModalDescription>
+          </ModalHeader>
+          <ModalBody className="max-h-[70vh] space-y-5 overflow-y-auto">
+            {automationError !== undefined
+              ? <StatusNotice tone="danger">{automationError}</StatusNotice>
+              : null}
+            {automationDraft === undefined
+              ? null
+              : (
+                <>
+                  <section className="space-y-2">
+                    <label className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-medium">{messages.automation.enabled}</span>
+                      <Switch
+                        aria-label={messages.automation.enabled}
+                        checked={automationDraft.enabled}
+                        onCheckedChange={(enabled) => updateAutomation({ enabled })}
+                      />
+                    </label>
+                    <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                      {messages.automation.enabledHint}
+                    </p>
+                  </section>
+
+                  <section className="space-y-3 rounded-[0.75rem] border border-[var(--sdk-color-border-subtle)] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-medium">{messages.automation.sectionAgent}</h3>
+                        <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                          {messages.automation.sectionAgentHint}
+                        </p>
+                      </div>
+                      {messageAccount !== undefined
+                        ? (
+                          <Button
+                            onClick={() => { closeMessageSettings(); openAgent(messageAccount); }}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {messages.automation.agentAction}
+                          </Button>
+                        )
+                        : null}
+                    </div>
+                    {automationDraft.agent === undefined
+                      ? (
+                        <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                          {messages.automation.agentNone}
+                        </p>
+                      )
+                      : (
+                        <>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-sm">
+                              {messages.automation.agentBound}:{" "}
+                              <strong className="font-medium">
+                                {automationDraft.agent.displayName ?? automationDraft.agent.agentId}
+                              </strong>
+                            </span>
+                            <label className="flex items-center gap-2 text-sm">
+                              <Switch
+                                aria-label={messages.automation.forwardEnabled}
+                                checked={automationDraft.agent.enabled}
+                                onCheckedChange={(enabled) => updateAgentBinding({ enabled })}
+                              />
+                              {messages.automation.forwardEnabled}
+                            </label>
+                          </div>
+                          <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                            {messages.automation.forwardEnabledHint}
+                          </p>
+                          <label className="flex items-center gap-2 text-sm">
+                            <Switch
+                              aria-label={messages.automation.customerServiceEnabled}
+                              checked={automationDraft.agent.replyViaCustomerService}
+                              onCheckedChange={(replyViaCustomerService) => (
+                                updateAgentBinding({ replyViaCustomerService })
+                              )}
+                            />
+                            {messages.automation.customerServiceEnabled}
+                          </label>
+                          <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                            {messages.automation.customerServiceEnabledHint}
+                          </p>
+                          {automationFieldErrors.customerService === undefined
+                            ? null
+                            : (
+                              <p className="text-xs text-[var(--sdk-color-text-danger)]">
+                                {automationFieldErrors.customerService}
+                              </p>
+                            )}
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="space-y-1 text-sm">
+                              <span>{messages.automation.timeout}</span>
+                              <Input
+                                max={MAX_AGENT_TIMEOUT_SECONDS}
+                                min={MIN_AGENT_TIMEOUT_SECONDS}
+                                onChange={(event) => {
+                                  const parsed = Number.parseInt(event.target.value, 10);
+                                  updateAgentBinding({
+                                    responseTimeoutSeconds: Number.isFinite(parsed)
+                                      ? parsed
+                                      : DEFAULT_AGENT_TIMEOUT_SECONDS,
+                                  });
+                                }}
+                                type="number"
+                                value={String(automationDraft.agent.responseTimeoutSeconds)}
+                              />
+                              {automationFieldErrors.timeout === undefined
+                                ? null
+                                : (
+                                  <span className="text-xs text-[var(--sdk-color-text-danger)]">
+                                    {automationFieldErrors.timeout}
+                                  </span>
+                                )}
+                              <span className="block text-xs text-[var(--sdk-color-text-muted)]">
+                                {messages.automation.timeoutHint}
+                              </span>
+                            </label>
+                            <label className="space-y-1 text-sm">
+                              <span>{messages.automation.fallbackText}</span>
+                              <Input
+                                onChange={(event) => (
+                                  updateAgentBinding({ fallbackText: event.target.value })
+                                )}
+                                placeholder={messages.automation.fallbackPlaceholder}
+                                value={automationDraft.agent.fallbackText}
+                              />
+                            </label>
+                          </div>
+                        </>
+                      )}
+                    {automationFieldErrors.agent === undefined
+                      ? null
+                      : (
+                        <p className="text-xs text-[var(--sdk-color-text-danger)]">
+                          {automationFieldErrors.agent}
+                        </p>
+                      )}
+                  </section>
+
+                  <section className="space-y-2 rounded-[0.75rem] border border-[var(--sdk-color-border-subtle)] p-3">
+                    <h3 className="text-sm font-medium">{messages.automation.sectionWelcome}</h3>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Switch
+                        aria-label={messages.automation.welcomeEnabled}
+                        checked={automationDraft.reply.welcomeEnabled}
+                        onCheckedChange={(welcomeEnabled) => updateReplyPolicy({ welcomeEnabled })}
+                      />
+                      {messages.automation.welcomeEnabled}
+                    </label>
+                    <Label htmlFor="official-account-welcome-text">
+                      {messages.automation.welcomeText}
+                    </Label>
+                    <Textarea
+                      id="official-account-welcome-text"
+                      onChange={(event) => updateReplyPolicy({ welcomeText: event.target.value })}
+                      placeholder={messages.automation.welcomePlaceholder}
+                      rows={3}
+                      value={automationDraft.reply.welcomeText}
+                    />
+                  </section>
+
+                  <section className="space-y-2 rounded-[0.75rem] border border-[var(--sdk-color-border-subtle)] p-3">
+                    <h3 className="text-sm font-medium">{messages.automation.sectionDefault}</h3>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Switch
+                        aria-label={messages.automation.defaultEnabled}
+                        checked={automationDraft.reply.defaultEnabled}
+                        onCheckedChange={(defaultEnabled) => updateReplyPolicy({ defaultEnabled })}
+                      />
+                      {messages.automation.defaultEnabled}
+                    </label>
+                    <Label htmlFor="official-account-default-text">
+                      {messages.automation.defaultText}
+                    </Label>
+                    <Textarea
+                      id="official-account-default-text"
+                      onChange={(event) => updateReplyPolicy({ defaultText: event.target.value })}
+                      placeholder={messages.automation.defaultPlaceholder}
+                      rows={3}
+                      value={automationDraft.reply.defaultText}
+                    />
+                  </section>
+
+                  <section className="space-y-3 rounded-[0.75rem] border border-[var(--sdk-color-border-subtle)] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-medium">{messages.automation.sectionKeywords}</h3>
+                        <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                          {messages.automation.keywordsHint}
+                        </p>
+                      </div>
+                      <Button
+                        onClick={() => updateReplyPolicy({
+                          keywordRules: [
+                            ...automationDraft.reply.keywordRules,
+                            createKeywordRule(),
+                          ],
+                        })}
+                        size="sm"
+                        variant="outline"
+                      >
+                        {messages.automation.addRule}
+                      </Button>
+                    </div>
+                    {automationDraft.reply.keywordRules.length === 0
+                      ? (
+                        <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                          {messages.automation.emptyRules}
+                        </p>
+                      )
+                      : automationDraft.reply.keywordRules.map((rule) => (
+                        <div
+                          className="space-y-2 rounded-[0.75rem] border border-[var(--sdk-color-border-subtle)] p-3"
+                          key={rule.id}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <label className="flex items-center gap-2 text-sm">
+                              <Switch
+                                aria-label={messages.automation.ruleEnabled}
+                                checked={rule.enabled}
+                                onCheckedChange={(enabled) => updateKeywordRule(rule.id, { enabled })}
+                              />
+                              {messages.automation.ruleEnabled}
+                            </label>
+                            <Button
+                              onClick={() => removeKeywordRule(rule.id)}
+                              size="sm"
+                              variant="ghost"
+                            >
+                              {messages.automation.removeRule}
+                            </Button>
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="space-y-1 text-sm">
+                              <span>{messages.automation.ruleMatchMode}</span>
+                              <select
+                                className={FIELD_CLASS_NAME}
+                                onChange={(event) => updateKeywordRule(rule.id, {
+                                  matchMode: event.target.value as OfficialAccountsKeywordMatchMode,
+                                })}
+                                value={rule.matchMode}
+                              >
+                                <option value="contains">
+                                  {matchModeLabel("contains", messages)}
+                                </option>
+                                <option value="exact">{matchModeLabel("exact", messages)}</option>
+                                <option value="prefix">{matchModeLabel("prefix", messages)}</option>
+                              </select>
+                            </label>
+                            <label className="space-y-1 text-sm">
+                              <span>{messages.automation.ruleKeywords}</span>
+                              <Input
+                                onChange={(event) => updateKeywordRule(rule.id, {
+                                  keywords: event.target.value
+                                    .split(/[,，]/u)
+                                    .map((keyword) => keyword.trim())
+                                    .filter((keyword) => keyword !== ""),
+                                })}
+                                placeholder={messages.automation.ruleKeywordsPlaceholder}
+                                value={rule.keywords.join(", ")}
+                              />
+                              {automationFieldErrors[`${rule.id}:keywords`] === undefined
+                                ? null
+                                : (
+                                  <span className="text-xs text-[var(--sdk-color-text-danger)]">
+                                    {automationFieldErrors[`${rule.id}:keywords`]}
+                                  </span>
+                                )}
+                            </label>
+                          </div>
+                          <label className="block space-y-1 text-sm">
+                            <span>{messages.automation.ruleReply}</span>
+                            <Textarea
+                              onChange={(event) => updateKeywordRule(rule.id, {
+                                replyText: event.target.value,
+                              })}
+                              placeholder={messages.automation.ruleReplyPlaceholder}
+                              rows={2}
+                              value={rule.replyText}
+                            />
+                            {automationFieldErrors[`${rule.id}:reply`] === undefined
+                              ? null
+                              : (
+                                <span className="text-xs text-[var(--sdk-color-text-danger)]">
+                                  {automationFieldErrors[`${rule.id}:reply`]}
+                                </span>
+                              )}
+                          </label>
+                        </div>
+                      ))}
+                  </section>
+                </>
+              )}
+          </ModalBody>
+          <ModalFooter>
+            <Button onClick={closeMessageSettings} variant="outline">
+              {messages.automation.cancel}
+            </Button>
+            <Button
+              disabled={automationSaving}
+              loading={automationSaving}
+              onClick={() => { void saveMessageSettings(); }}
+            >
+              {automationSaving ? messages.automation.saving : messages.automation.save}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
     </div>
   );
 }

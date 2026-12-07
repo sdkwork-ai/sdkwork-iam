@@ -11,6 +11,7 @@ import {
   createOfficialAccountsController,
 } from "../src";
 import type {
+  OfficialAccountsAgentDirectory,
   OfficialAccountsCapabilities,
   OfficialAccountsTransport,
   OfficialAccount,
@@ -332,6 +333,87 @@ describe("official accounts panel", () => {
     );
     expect(await screen.findByRole("heading", { name: "Add official account" })).toBeTruthy();
     expect(screen.getByLabelText("AppID")).toBeTruthy();
+  });
+
+  it("associates an agent through the shared selector and persists the policy", async () => {
+    const directory: OfficialAccountsAgentDirectory = {
+      list: vi.fn(async (query) => ({
+        items: [{ id: "agent-1", agentId: "agent-1", displayName: "Support Agent" }],
+        totalItems: 1,
+        page: query.page ?? 1,
+        pageSize: query.pageSize ?? 20,
+      })),
+    };
+    const transport = memoryTransport();
+    const controller = createOfficialAccountsController(
+      transport,
+      DEFAULT_OPERATOR_CAPABILITIES,
+    );
+    render(
+      <SdkworkThemeProvider themeColor="tech-blue" themeSelection="dark">
+        <SdkworkI18nProvider catalogs={[SDKWORK_OFFICIAL_ACCOUNTS_I18N_CATALOG]} locale="en-US">
+          <SdkworkOfficialAccountsPanel
+            agentDirectory={directory}
+            capabilities={DEFAULT_OPERATOR_CAPABILITIES}
+            controller={controller}
+          />
+        </SdkworkI18nProvider>
+      </SdkworkThemeProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Associate agent" }));
+    const option = await screen.findByRole("option", { name: /Support Agent/ });
+    fireEvent.click(option);
+    fireEvent.click(screen.getByRole("button", { name: "Save association" }));
+    await waitFor(() => {
+      expect(transport.updateConfig).toHaveBeenCalled();
+    });
+    const config = vi.mocked(transport.updateConfig).mock.calls.at(-1)?.[1];
+    expect(config?.messageAutomation?.agent?.agentId).toBe("agent-1");
+    expect(config?.messageAutomation?.enabled).toBe(true);
+  });
+
+  it("edits welcome, default, and keyword replies in the message settings dialog", async () => {
+    const transport = memoryTransport();
+    const controller = createOfficialAccountsController(
+      transport,
+      DEFAULT_OPERATOR_CAPABILITIES,
+    );
+    render(
+      <SdkworkThemeProvider themeColor="tech-blue" themeSelection="dark">
+        <SdkworkI18nProvider catalogs={[SDKWORK_OFFICIAL_ACCOUNTS_I18N_CATALOG]} locale="en-US">
+          <SdkworkOfficialAccountsPanel
+            capabilities={DEFAULT_OPERATOR_CAPABILITIES}
+            controller={controller}
+          />
+        </SdkworkI18nProvider>
+      </SdkworkThemeProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Message settings" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Enable the default reply" }));
+    fireEvent.change(screen.getByLabelText("Default reply text"), {
+      target: { value: "Please wait a moment." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add keyword rule" }));
+    fireEvent.change(screen.getByPlaceholderText("Comma-separated, for example: price, plans"), {
+      target: { value: "price, plans" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Sent immediately when the keyword matches."), {
+      target: { value: "See the pricing page." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => {
+      expect(transport.updateConfig).toHaveBeenCalled();
+    });
+    const config = vi.mocked(transport.updateConfig).mock.calls.at(-1)?.[1];
+    expect(config?.messageAutomation?.reply.defaultEnabled).toBe(true);
+    expect(config?.messageAutomation?.reply.defaultText).toBe("Please wait a moment.");
+    expect(config?.messageAutomation?.reply.keywordRules[0]?.keywords).toEqual([
+      "price",
+      "plans",
+    ]);
+    expect(config?.messageAutomation?.reply.keywordRules[0]?.replyText).toBe(
+      "See the pricing page.",
+    );
   });
 });
 
