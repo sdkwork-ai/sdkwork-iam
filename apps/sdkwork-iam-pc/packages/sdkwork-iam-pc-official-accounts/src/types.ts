@@ -149,6 +149,8 @@ export interface OfficialAccount {
   jsSecureDomains: readonly string[]
   /** WeChat web-authorization callback domains. */
   webAuthDomains: readonly string[]
+  /** Effective provider callback URL of the account's login surface, when set. */
+  redirectUri?: string
   /** WeChat business domains. */
   businessDomains: readonly string[]
   /** Current custom-menu draft. */

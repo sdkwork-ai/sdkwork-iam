@@ -128,6 +128,9 @@ export interface OfficialAccountsMessages {
     jsSecureDomainsHint: string;
     webAuthDomains: string;
     webAuthDomainsHint: string;
+    redirectUri: string;
+    redirectUriHint: string;
+    redirectUriPlaceholder: string;
     businessDomains: string;
     businessDomainsHint: string;
     domainAdd: string;
@@ -211,6 +214,7 @@ export interface OfficialAccountsMessages {
     notifyUrlInvalid: string;
     notifyTokenInvalid: string;
     notifyEncodingAesKeyInvalid: string;
+    redirectUriInvalid: string;
     menuNameRequired: string;
     menuUrlRequired: string;
   };
@@ -341,6 +345,9 @@ const zhCN: OfficialAccountsMessages = {
     jsSecureDomainsHint: "微信 JS-SDK 调用页面所在的域名；填写父级域名后，其合法子域名同样生效。",
     webAuthDomains: "网页授权域名",
     webAuthDomainsHint: "网页授权回调页所在域名，回调页必须位于该域名下。",
+    redirectUri: "登录授权回调地址",
+    redirectUriHint: "可选。留空时使用默认回调（登录入口 /oauth/callback）；配置网页授权域名后自动使用 https://第一个域名/oauth/callback，各应用也可用自己的 /oauth/callback。",
+    redirectUriPlaceholder: "https://app.example.com/oauth/callback",
     businessDomains: "业务域名",
     businessDomainsHint: "配置后微信内打开该域名页面不会被重新排版；需按公众平台提示上传 MP_verify_*.txt 校验文件。",
     domainAdd: "添加",
@@ -424,6 +431,7 @@ const zhCN: OfficialAccountsMessages = {
     notifyUrlInvalid: "回调地址必须以 http://（80 端口）或 https://（443 端口）开头。",
     notifyTokenInvalid: "Token 必须为 3–32 位字母或数字。",
     notifyEncodingAesKeyInvalid: "EncodingAESKey 必须为 43 位字母或数字。",
+    redirectUriInvalid: "回调地址必须是 http(s) 开头的绝对地址，例如 https://app.example.com/oauth/callback。",
     menuNameRequired: "请填写菜单名称。",
     menuUrlRequired: "跳转网页的菜单需要填写网页地址。",
   },
@@ -550,6 +558,9 @@ const enUS: OfficialAccountsMessages = {
     jsSecureDomainsHint: "Domains of pages that call the WeChat JS-SDK; a parent domain covers its valid subdomains.",
     webAuthDomains: "Web-authorization domains",
     webAuthDomainsHint: "Domains of the web-authorization callback pages; the callback must live on one of them.",
+    redirectUri: "Login authorization callback URL",
+    redirectUriHint: "Optional. When empty, the default callback (the login entry's /oauth/callback) is used; configuring a web-authorization domain derives https://{first domain}/oauth/callback, and each application may return to its own /oauth/callback.",
+    redirectUriPlaceholder: "https://app.example.com/oauth/callback",
     businessDomains: "Business domains",
     businessDomainsHint: "Pages on these domains open without WeChat re-layout; upload the MP_verify_*.txt file the console provides.",
     domainAdd: "Add",
@@ -633,6 +644,7 @@ const enUS: OfficialAccountsMessages = {
     notifyUrlInvalid: "The callback URL must start with http:// (port 80) or https:// (port 443).",
     notifyTokenInvalid: "The Token must be 3-32 letters or digits.",
     notifyEncodingAesKeyInvalid: "The EncodingAESKey must be 43 letters or digits.",
+    redirectUriInvalid: "The callback URL must be an absolute http(s) URL such as https://app.example.com/oauth/callback.",
     menuNameRequired: "Enter the menu name.",
     menuUrlRequired: "A URL-opening menu needs a URL.",
   },

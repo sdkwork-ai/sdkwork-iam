@@ -89,6 +89,7 @@ const CONFIG_FIELDS = [
   "customMenu",
   "jsSecureDomains",
   "webAuthDomains",
+  "redirectUri",
   "businessDomains",
 ] as const;
 
@@ -160,6 +161,7 @@ export function createOperatorTransport(
         if (patch.customMenu !== undefined) config.customMenu = patch.customMenu;
         if (patch.jsSecureDomains !== undefined) config.jsSecureDomains = [...patch.jsSecureDomains];
         if (patch.webAuthDomains !== undefined) config.webAuthDomains = [...patch.webAuthDomains];
+        if (patch.redirectUri !== undefined) config.redirectUri = patch.redirectUri;
         if (patch.businessDomains !== undefined) config.businessDomains = [...patch.businessDomains];
         if (
           patch.notifyUrl !== undefined

@@ -268,8 +268,10 @@ pub use oauth_provider_catalog::{
     OauthProviderRegionGroup,
 };
 pub use oauth_redirect::{
-    load_oauth_redirect_policy, validate_oauth_redirect_uri,
-    validate_oauth_redirect_uri_for_provider,
+    default_oauth_callback_uri, load_oauth_redirect_policy,
+    load_runtime_application_redirect_hosts, platform_redirect_base_domains,
+    validate_oauth_redirect_uri, validate_oauth_redirect_uri_for_provider,
+    validate_oauth_redirect_uri_for_runtime_app,
 };
 pub use oauth_relying_party_registration::{
     auto_registration_enabled, hash_oauth_client_secret, merge_relying_party_registration,

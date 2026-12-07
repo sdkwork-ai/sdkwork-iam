@@ -103,7 +103,8 @@ type FieldKey =
   | "appId"
   | "notifyUrl"
   | "notifyToken"
-  | "notifyEncodingAesKey";
+  | "notifyEncodingAesKey"
+  | "redirectUri";
 
 /** One field-level validation failure. */
 interface FormIssue {
@@ -870,6 +871,7 @@ export function SdkworkOfficialAccountsPanel({
                           <DomainsTab
                             domainVerification={domainVerification}
                             draft={form.draft}
+                            fieldErrors={fieldErrors}
                             messages={messages}
                             onDraftChange={updateDraft}
                           />
@@ -1076,6 +1078,7 @@ interface FormDraft {
   notifyEncryptMode: OfficialAccountsEncryptMode;
   jsSecureDomains: string[];
   webAuthDomains: string[];
+  redirectUri: string;
   businessDomains: string[];
   enabled: boolean;
   qrDefaultEnabled: boolean;
@@ -1095,6 +1098,7 @@ function emptyDraft(): FormDraft {
     notifyEncryptMode: "plaintext",
     jsSecureDomains: [],
     webAuthDomains: [],
+    redirectUri: "",
     businessDomains: [],
     enabled: true,
     qrDefaultEnabled: false,
@@ -1115,6 +1119,7 @@ function draftOf(account: OfficialAccount): FormDraft {
     notifyEncryptMode: account.notifyEncryptMode,
     jsSecureDomains: [...account.jsSecureDomains],
     webAuthDomains: [...account.webAuthDomains],
+    redirectUri: account.redirectUri ?? "",
     businessDomains: [...account.businessDomains],
     enabled: account.enabled,
     qrDefaultEnabled: account.qrDefaultEnabled ?? false,
@@ -1135,6 +1140,7 @@ function toDraft(form: FormDraft): OfficialAccountDraft {
     notifyEncryptMode: form.notifyEncryptMode,
     jsSecureDomains: [...form.jsSecureDomains],
     webAuthDomains: [...form.webAuthDomains],
+    redirectUri: form.redirectUri.trim() || undefined,
     businessDomains: [...form.businessDomains],
     enabled: form.enabled,
     qrDefaultEnabled: form.qrDefaultEnabled,
@@ -1217,7 +1223,29 @@ function validateForm(
       message: messages.validation.notifyEncodingAesKeyInvalid,
     });
   }
+  const redirectUri = form.draft.redirectUri.trim();
+  if (redirectUri !== "" && !isAbsoluteHttpUrl(redirectUri)) {
+    issues.push({
+      tab: "domains",
+      field: "redirectUri",
+      message: messages.validation.redirectUriInvalid,
+    });
+  }
   return issues;
+}
+
+/**
+ * Checks that a callback override is an absolute http(s) URL.
+ * @param value - the operator-entered callback URL.
+ * @returns whether the URL can be handed to a provider redirect.
+ */
+function isAbsoluteHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.host !== "";
+  } catch {
+    return false;
+  }
 }
 
 /** Inline field error under one control. */
@@ -2077,11 +2105,13 @@ function BasicInfoTab({
 function DomainsTab({
   domainVerification,
   draft,
+  fieldErrors,
   messages,
   onDraftChange,
 }: {
   domainVerification?: OfficialAccountsDomainVerification;
   draft: FormDraft;
+  fieldErrors?: Partial<Record<FieldKey, string>>;
   messages: OfficialAccountsMessages;
   onDraftChange: (patch: Partial<FormDraft>) => void;
 }): ReactNode {
@@ -2110,6 +2140,19 @@ function DomainsTab({
         placeholder={messages.form.domainPlaceholder}
         value={draft.webAuthDomains}
       />
+      <div className="space-y-1.5">
+        <Label htmlFor="official-account-redirect-uri">{messages.form.redirectUri}</Label>
+        <Input
+          aria-invalid={fieldErrors?.redirectUri !== undefined}
+          className={`${FIELD_CLASS_NAME} font-mono`}
+          id="official-account-redirect-uri"
+          onChange={(event) => onDraftChange({ redirectUri: event.target.value })}
+          placeholder={messages.form.redirectUriPlaceholder}
+          value={draft.redirectUri}
+        />
+        <p className="text-xs text-[var(--sdk-color-text-muted)]">{messages.form.redirectUriHint}</p>
+        <FieldError message={fieldErrors?.redirectUri} />
+      </div>
       <DomainListField
         addLabel={messages.form.domainAdd}
         domainVerification={domainVerification}

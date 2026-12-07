@@ -228,6 +228,9 @@ export function toOfficialAccount(value: Record<string, unknown>): OfficialAccou
   const qrDefaultRaw = value.qrDefaultEnabled ?? value.qr_default_enabled;
   const kind = readKind(value);
   const authorizationStatus = readRecordString(value, "authorizationStatus", "authorization_status");
+  const configRedirectUri =
+    typeof providerConfig?.redirectUri === "string" ? providerConfig.redirectUri : undefined;
+  const redirectUri = readRecordString(value, "redirectUri", "redirect_uri") ?? configRedirectUri;
   return {
     id,
     appId,
@@ -259,6 +262,7 @@ export function toOfficialAccount(value: Record<string, unknown>): OfficialAccou
     webAuthDomains: readRecordDomains(value, "webAuthDomains", "web_auth_domains").length > 0
       ? readRecordDomains(value, "webAuthDomains", "web_auth_domains")
       : configDomains("webAuthDomains") ?? [],
+    ...(redirectUri === undefined ? {} : { redirectUri }),
     businessDomains: readRecordDomains(value, "businessDomains", "business_domains").length > 0
       ? readRecordDomains(value, "businessDomains", "business_domains")
       : configDomains("businessDomains") ?? [],
@@ -348,6 +352,9 @@ export function toOfficialAccountCommand(draft: OfficialAccountsDraftInput): Rec
   }
   if (draft.webAuthDomains !== undefined) {
     command.webAuthDomains = [...draft.webAuthDomains];
+  }
+  if (draft.redirectUri !== undefined) {
+    command.redirectUri = draft.redirectUri.trim();
   }
   if (draft.businessDomains !== undefined) {
     command.businessDomains = [...draft.businessDomains];

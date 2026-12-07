@@ -575,12 +575,48 @@ async fn enrich_resource_account_client_secrets(
             }
         }
     }
-    for item in items {
+    for item in items.iter_mut() {
         let Some(account_id) = item.get("resourceAccountId").and_then(Value::as_str) else {
             continue;
         };
         if let (Some(secret), Value::Object(map)) = (secrets_by_account.get(account_id), item) {
             map.insert("providerClientSecret".to_owned(), json!(secret));
+        }
+    }
+    // The provider callback lives on the web login surface; surface it on the
+    // account row so the drawer can show the effective callback an operator may
+    // later override or clear.
+    let redirect_rows = sqlx::query(
+        "SELECT ra.id, s.redirect_uri \
+         FROM iam_oauth_resource_account ra \
+         JOIN iam_oauth_surface s \
+           ON s.tenant_id = ra.tenant_id AND s.integration_id = ra.integration_id \
+          AND s.surface_kind = 'web' AND s.status = 'active' \
+         WHERE ra.tenant_id = $1 AND ra.id = ANY($2) \
+           AND s.redirect_uri IS NOT NULL AND s.redirect_uri <> '' \
+         ORDER BY ra.id, s.updated_at DESC",
+    )
+    .bind(tenant_id)
+    .bind(&account_ids)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| format!("load oauth surface redirect uris failed: {error}"))?;
+    let mut redirect_by_account: HashMap<String, String> = HashMap::new();
+    for row in redirect_rows {
+        let account_id: String = row.get(0);
+        let redirect_uri: String = row.get(1);
+        redirect_by_account
+            .entry(account_id)
+            .or_insert(redirect_uri);
+    }
+    for item in items.iter_mut() {
+        let Some(account_id) = item.get("resourceAccountId").and_then(Value::as_str) else {
+            continue;
+        };
+        if let (Some(redirect_uri), Value::Object(map)) =
+            (redirect_by_account.get(account_id), item)
+        {
+            map.insert("redirectUri".to_owned(), json!(redirect_uri));
         }
     }
     Ok(())
@@ -865,6 +901,40 @@ async fn tenant_patch(
     } else {
         None
     };
+    // The account's web-authorization domains are the domains WeChat is told to
+    // return to. Saving them must also provision the provider callback: the
+    // first domain owns `https://{domain}/oauth/callback`, and every configured
+    // domain is an allowed callback host. This keeps "fill the domains later"
+    // equivalent to filling them during creation.
+    let cascade_domain_callback = if is_resource_account {
+        body.get("config")
+            .filter(|value| value.is_object())
+            .and_then(|config| {
+                let domains = config
+                    .get("webAuthDomains")
+                    .or_else(|| config.get("web_auth_domains"))
+                    .and_then(Value::as_array)
+                    .map(|values| {
+                        let mut domains = Vec::new();
+                        for value in values.iter().filter_map(Value::as_str) {
+                            if let Some(domain) = normalize_official_domain(value) {
+                                if !domains.contains(&domain) {
+                                    domains.push(domain);
+                                }
+                            }
+                        }
+                        domains
+                    })
+                    .unwrap_or_default();
+                if domains.is_empty() {
+                    None
+                } else {
+                    Some(domains)
+                }
+            })
+    } else {
+        None
+    };
     // Webhook callback URLs carry a one-way integrity hash; recalculate it
     // whenever the URL is patched so the fingerprint stays truthful.
     let cascade_webhook_callback_url = if spec.table == "iam_oauth_webhook_config" {
@@ -889,6 +959,9 @@ async fn tenant_patch(
         .filter(|column| *column != "updated_at")
         .collect::<Vec<_>>();
     if cascade_redirect_uri.is_some() {
+        updated_fields.push("redirect_uri");
+    }
+    if cascade_domain_callback.is_some() {
         updated_fields.push("redirect_uri");
     }
     if cascade_provider_account_id.is_some() {
@@ -1184,17 +1257,58 @@ async fn tenant_patch(
                             .await?;
                         }
                     }
+                    // The resource account's integration anchors the surface
+                    // rows; resolve it once so both the web domain and the
+                    // provider callback land on the right integration.
+                    let resource_account_integration_id =
+                        if is_resource_account
+                            && (cascade_web_domain.is_some() || cascade_domain_callback.is_some())
+                        {
+                            sqlx::query_scalar::<_, String>(
+                                "SELECT integration_id FROM iam_oauth_resource_account \
+                                 WHERE tenant_id = $1 AND id = $2",
+                            )
+                            .bind(&tenant_id)
+                            .bind(&id)
+                            .fetch_optional(&mut **tx)
+                            .await?
+                        } else {
+                            None
+                        };
+                    if let Some(domains) = cascade_domain_callback {
+                        if let (Some(integration_id), Some(first)) = (
+                            resource_account_integration_id.as_deref(),
+                            domains.first(),
+                        ) {
+                            let redirect_uri = format!("https://{first}/oauth/callback");
+                            let allowed_hosts = json!(domains).to_string();
+                            sqlx::query(
+                                "UPDATE iam_oauth_surface SET redirect_uri = $1, \
+                                        allowed_redirect_hosts_json = $2, updated_at = $3 \
+                                 WHERE tenant_id = $4 AND integration_id = $5 AND surface_kind = 'web'",
+                            )
+                            .bind(&redirect_uri)
+                            .bind(&allowed_hosts)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .execute(&mut **tx)
+                            .await?;
+                        }
+                    }
                     if let Some(web_domain) = cascade_web_domain {
-                        sqlx::query(
-                            "UPDATE iam_oauth_surface SET web_domain = $1, updated_at = $2 \
-                             WHERE tenant_id = $3 AND integration_id = $4 AND surface_kind = 'web'",
-                        )
-                        .bind(&web_domain)
-                        .bind(&now)
-                        .bind(&tenant_id)
-                        .bind(&id)
-                        .execute(&mut **tx)
-                        .await?;
+                        if let Some(integration_id) = resource_account_integration_id.as_deref() {
+                            sqlx::query(
+                                "UPDATE iam_oauth_surface SET web_domain = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND integration_id = $4 AND surface_kind = 'web'",
+                            )
+                            .bind(&web_domain)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .execute(&mut **tx)
+                            .await?;
+                        }
                     }
                     if let Some(callback_url) = cascade_webhook_callback_url {
                         let callback_url_hash =
@@ -1300,6 +1414,33 @@ fn base_patch_columns(table: &str) -> &'static [(&'static str, &'static [&'stati
         // handled by `update_provider_catalog` itself.
         "iam_oauth_provider_catalog" => &[("status", &["status"])],
         _ => &[],
+    }
+}
+
+/// Normalizes one operator-entered domain (`App.Example.COM`, `https://x/y`)
+/// into the bare lower-case host used by callbacks and allowlists.
+fn normalize_official_domain(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(trimmed);
+    let host = without_scheme
+        .split(['/', '?', '#'])
+        .next()?
+        .split(':')
+        .next()?
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() || host.contains(' ') || host.contains('\\') {
+        None
+    } else {
+        Some(host)
     }
 }
 
@@ -1948,23 +2089,22 @@ async fn create_integration(
     let redirect_uri = read_string_field(&body, &["redirectUri", "redirect_uri"]);
     let surface_kind = read_string_field(&body, &["surfaceKind", "surface_kind"])
         .unwrap_or_else(|| "web".to_owned());
-    let has_connection_details =
-        provider_client_id.is_some() || provider_client_secret.is_some() || redirect_uri.is_some();
-    // WeChat mini programs sign in through `jscode2session` and never go
-    // through an OAuth redirect, so the callback URL is optional for them;
-    // every other provider connection still requires all three fields.
-    let requires_redirect_uri = provider_code.as_deref() != Some("wechat_mini_program");
-    if has_connection_details
-        && (provider_client_id.as_deref().unwrap_or("").is_empty()
-            || provider_client_secret.as_deref().unwrap_or("").is_empty()
-            || (requires_redirect_uri && redirect_uri.as_deref().unwrap_or("").is_empty()))
-    {
+    // Connection details are provisioning data, not a completeness gate: an
+    // official account is created first and its AppSecret, web-authorization
+    // domains, and callback are completed later from the same drawer. The only
+    // combination that cannot be stored is a secret without its client id,
+    // because nothing would own it.
+    if provider_client_secret.is_some() && provider_client_id.is_none() {
         return appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_oauth_connection_invalid",
-            "providerClientId, providerClientSecret, and redirectUri are required when provisioning a provider connection",
+            "providerClientId is required when providerClientSecret is provided",
         );
     }
+    // Provider redirects return to the IAM login entry's callback page, so an
+    // omitted callback is filed under `<login origin>/oauth/callback` instead
+    // of leaving the web surface without one.
+    let redirect_uri = redirect_uri.or_else(sdkwork_iam_web_adapter::default_oauth_callback_uri);
     let catalog_row = sqlx::query(
         "SELECT id, region_group, protocol_family FROM iam_oauth_provider_catalog \
          WHERE provider_code = $1 AND status = 'active' \
@@ -2059,10 +2199,16 @@ async fn create_integration(
                 .await
                 .map(|_| ())?;
 
-            if let (Some(provider_client_id), Some(provider_client_secret)) = (
-                provider_client_id,
-                provider_client_secret,
-            ) {
+            // A provider connection is provisioned incrementally: the client
+            // exists as soon as an AppID is known, the secret arrives with (or
+            // after) it, and the web surface always exists so the callback can
+            // be filled in later.
+            if let Some(provider_client_id) = provider_client_id {
+                let secret_config_status = if provider_client_secret.is_some() {
+                    "configured"
+                } else {
+                    "missing"
+                };
                 let client_auth_method = if provider_code_value == "twitter" {
                     "client_secret_basic"
                 } else {
@@ -2079,7 +2225,7 @@ async fn create_integration(
                          provider_client_id, provider_tenant_id, client_auth_method, pkce_default_mode, \
                          secret_config_status, enabled, status, created_at, updated_at) \
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
-                             'configured', $13, 'active', $14, $14)",
+                             $13, $14, 'active', $15, $15)",
                 )
                 .bind(&oauth_client_id)
                 .bind(Uuid::new_v4().to_string())
@@ -2093,31 +2239,35 @@ async fn create_integration(
                 .bind(provider_tenant_id)
                 .bind(client_auth_method)
                 .bind(pkce_mode)
+                .bind(secret_config_status)
                 .bind(enabled)
                 .bind(&now)
                 .execute(&mut **tx)
                 .await?;
 
-                let secret_ref =
-                    sdkwork_iam_bootstrap::encode_signing_secret_ref(provider_client_secret.as_bytes());
-                let secret_hash = sdkwork_iam_bootstrap::hash_secret_ref(&secret_ref);
-                sqlx::query(
-                    "INSERT INTO iam_oauth_secret \
-                        (id, uuid, tenant_id, organization_id, secret_owner_kind, secret_owner_id, oauth_client_id, \
-                         secret_kind, secret_ref, secret_hash, active_from, status, created_at, updated_at) \
-                     VALUES ($1, $2, $3, $4, 'oauth_client', $5, $5, 'client_secret', $6, $7, $8, \
-                             'active', $8, $8)",
-                )
-                .bind(&oauth_secret_id)
-                .bind(Uuid::new_v4().to_string())
-                .bind(&tenant_id)
-                .bind(&organization_id)
-                .bind(&oauth_client_id)
-                .bind(secret_ref)
-                .bind(secret_hash)
-                .bind(&now)
-                .execute(&mut **tx)
-                .await?;
+                if let Some(provider_client_secret) = provider_client_secret {
+                    let secret_ref = sdkwork_iam_bootstrap::encode_signing_secret_ref(
+                        provider_client_secret.as_bytes(),
+                    );
+                    let secret_hash = sdkwork_iam_bootstrap::hash_secret_ref(&secret_ref);
+                    sqlx::query(
+                        "INSERT INTO iam_oauth_secret \
+                            (id, uuid, tenant_id, organization_id, secret_owner_kind, secret_owner_id, oauth_client_id, \
+                             secret_kind, secret_ref, secret_hash, active_from, status, created_at, updated_at) \
+                         VALUES ($1, $2, $3, $4, 'oauth_client', $5, $5, 'client_secret', $6, $7, $8, \
+                                 'active', $8, $8)",
+                    )
+                    .bind(&oauth_secret_id)
+                    .bind(Uuid::new_v4().to_string())
+                    .bind(&tenant_id)
+                    .bind(&organization_id)
+                    .bind(&oauth_client_id)
+                    .bind(secret_ref)
+                    .bind(secret_hash)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
+                }
 
                 sqlx::query(
                     "INSERT INTO iam_oauth_surface \
@@ -7196,5 +7346,28 @@ mod scan_login_settings_json_tests {
             }
         }
         pool.close().await;
+    }
+}
+
+#[cfg(test)]
+mod oauth_connection_detail_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_operator_web_auth_domains() {
+        assert_eq!(
+            normalize_official_domain("App.Example.COM"),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(
+            normalize_official_domain("https://app.example.com/oauth"),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(
+            normalize_official_domain(" app.example.com:8443 "),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(normalize_official_domain("   "), None);
+        assert_eq!(normalize_official_domain("bad domain"), None);
     }
 }

@@ -2599,13 +2599,6 @@ async fn create_oauth_authorization_url(
     let redirect_uri = optional_string(body.get("redirectUri"))
         .or_else(|| optional_string(body.get("redirect_uri")))
         .or_else(|| optional_string(body.get("redirectURL")));
-    let Some(redirect_uri) = redirect_uri else {
-        return appbase_error(
-            StatusCode::BAD_REQUEST,
-            "iam_oauth_redirect_uri_required",
-            "OAuth redirectUri is required",
-        );
-    };
 
     let pg = match postgres_pool_or_error(&state) {
         Ok(pg) => pg,
@@ -2614,6 +2607,22 @@ async fn create_oauth_authorization_url(
     let runtime_app_id = match resolve_credential_entry_runtime_app(pg, &ctx, tenant_id).await {
         Ok(app_id) => app_id,
         Err(response) => return response,
+    };
+    // The caller's own origin is optional: an omitted callback falls back to
+    // the deployment's login entry page so an official account with only a
+    // default callback still completes the authorization round trip.
+    let redirect_uri = match redirect_uri {
+        Some(value) => value,
+        None => match sdkwork_iam_web_adapter::default_oauth_callback_uri() {
+            Some(value) => value,
+            None => {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_oauth_redirect_uri_required",
+                    "OAuth redirectUri is required",
+                )
+            }
+        },
     };
     if let Some(response) = enforce_rate_limit(
         &state,
@@ -2686,11 +2695,12 @@ async fn create_oauth_authorization_url(
             );
         }
     };
-    if let Err(error) = sdkwork_iam_web_adapter::validate_oauth_redirect_uri_for_provider(
+    if let Err(error) = sdkwork_iam_web_adapter::validate_oauth_redirect_uri_for_runtime_app(
         Some(pg),
         integration_tenant.as_deref(),
         &provider,
         &redirect_uri,
+        Some(runtime_app_id.as_str()),
     )
     .await
     {
