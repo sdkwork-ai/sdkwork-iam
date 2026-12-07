@@ -198,6 +198,8 @@ describe("operator transport", () => {
       appSecret: "s3cret",
       logoUrl: "drive://logo",
       jsSecureDomains: ["api.example.com"],
+      webAuthDomains: ["auth.example.com"],
+      redirectUri: "https://auth.example.com/oauth/callback",
       notifyUrl: "https://example.test/notify",
       notifyToken: "abc",
       notifyEncryptMode: "safe",
@@ -214,6 +216,8 @@ describe("operator transport", () => {
     expect(operations.updateConfig).toHaveBeenCalledWith("iamora-1", {
       logoUrl: "drive://logo",
       jsSecureDomains: ["api.example.com"],
+      webAuthDomains: ["auth.example.com"],
+      redirectUri: "https://auth.example.com/oauth/callback",
       customMenu: { buttons: [] },
       notify: { url: "https://example.test/notify", token: "abc", encryptMode: "safe" },
     });
