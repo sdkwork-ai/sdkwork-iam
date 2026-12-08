@@ -63,6 +63,57 @@ struct OAuthTokenResponse {
 /// response is authoritative; when WeChat does not echo it, the scope
 /// requested at authorization time decides; providers without a scope
 /// concept keep fetching userinfo.
+/// Decodes and validates the claims of an OIDC id_token payload.
+///
+/// @param id_token - compact JWT returned by the provider's token endpoint.
+/// @param provider_code - the normalized provider, used for issuer rules.
+/// @param client_id - the OAuth client the token must be issued to.
+/// @returns the claims, or `Ok(None)` when the token carries no payload.
+fn decode_oidc_id_token_claims(
+    id_token: &str,
+    provider_code: &str,
+    client_id: &str,
+) -> Result<Option<Value>, String> {
+    let mut segments = id_token.trim().split('.');
+    let Some(_header) = segments.next() else {
+        return Ok(None);
+    };
+    let Some(payload) = segments.next() else {
+        return Err("OIDC id_token is malformed: missing payload".to_string());
+    };
+    if payload.is_empty() {
+        return Err("OIDC id_token is malformed: empty payload".to_string());
+    }
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .map_err(|_| "OIDC id_token payload is not valid base64url".to_string())?;
+    let claims: Value = serde_json::from_slice(&decoded)
+        .map_err(|_| "OIDC id_token payload is not valid JSON".to_string())?;
+    if !claims.is_object() {
+        return Err("OIDC id_token payload is not a JSON object".to_string());
+    }
+    if provider_code == "apple"
+        && claims.get("iss").and_then(Value::as_str) != Some("https://appleid.apple.com")
+    {
+        return Err("Apple id_token issuer is invalid".to_string());
+    }
+    let audience_matches = match claims.get("aud") {
+        Some(Value::String(value)) => value == client_id,
+        Some(Value::Array(values)) => values.iter().any(|value| value.as_str() == Some(client_id)),
+        _ => false,
+    };
+    if !client_id.trim().is_empty() && !audience_matches {
+        return Err("OIDC id_token audience does not match the OAuth client".to_string());
+    }
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    match claims.get("exp").and_then(Value::as_u64) {
+        Some(exp) if exp > now => {}
+        Some(_) => return Err("OIDC id_token has expired".to_string()),
+        None => return Err("OIDC id_token is missing its expiry".to_string()),
+    }
+    Ok(Some(claims))
+}
+
 fn should_fetch_userinfo(
     provider_code: &str,
     requested_scope: Option<&str>,
@@ -1136,6 +1187,19 @@ async fn resolve_identity_claims(
             }
         }
 
+        // Providers that return an OIDC id_token instead of hosting a userinfo
+        // endpoint (Apple) are resolved from that token's payload. It arrives
+        // directly from the provider's TLS token endpoint, so the standard
+        // issuer/audience/expiry claims are validated here; verifying the JWT
+        // signature would require fetching the provider JWKS.
+        if let Some(id_token) = token.id_token.as_deref() {
+            if let Some(claims) =
+                decode_oidc_id_token_claims(id_token, &ctx.provider_code, &ctx.provider_client_id)?
+            {
+                return Ok(claims);
+            }
+        }
+
         if ctx.protocol_family.eq_ignore_ascii_case("oidc") {
             return Err(
                 "OAuth provider userinfo is required for OIDC identity resolution".to_string(),
@@ -1798,6 +1862,60 @@ mod tests {
     use super::*;
 
     use serde_json::json;
+
+    fn oidc_id_token(payload: serde_json::Value) -> String {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        format!(
+            "{}.{}.{}",
+            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256"}"#),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).expect("payload")),
+            URL_SAFE_NO_PAD.encode(b"signature")
+        )
+    }
+
+    #[test]
+    fn decodes_and_validates_oidc_id_token_claims() {
+        let exp = chrono::Utc::now().timestamp().max(0) as u64 + 300;
+        let token = oidc_id_token(json!({
+            "iss": "https://appleid.apple.com",
+            "aud": "com.example.web",
+            "sub": "apple-sub-1",
+            "email": "user@example.com",
+            "exp": exp
+        }));
+        let claims = decode_oidc_id_token_claims(&token, "apple", "com.example.web")
+            .expect("decodes")
+            .expect("claims");
+        assert_eq!(claims["sub"], "apple-sub-1");
+        assert_eq!(claims["email"], "user@example.com");
+    }
+
+    #[test]
+    fn rejects_apple_id_tokens_with_wrong_claims() {
+        let exp = chrono::Utc::now().timestamp().max(0) as u64 + 300;
+        let wrong_issuer = oidc_id_token(json!({
+            "iss": "https://evil.example", "aud": "com.example.web", "sub": "s", "exp": exp
+        }));
+        assert!(decode_oidc_id_token_claims(&wrong_issuer, "apple", "com.example.web")
+            .expect_err("issuer")
+            .contains("issuer"));
+
+        let wrong_audience = oidc_id_token(json!({
+            "iss": "https://appleid.apple.com", "aud": "com.other.app", "sub": "s", "exp": exp
+        }));
+        assert!(decode_oidc_id_token_claims(&wrong_audience, "apple", "com.example.web")
+            .expect_err("audience")
+            .contains("audience"));
+
+        let expired = oidc_id_token(json!({
+            "iss": "https://appleid.apple.com", "aud": "com.example.web", "sub": "s", "exp": 1
+        }));
+        assert!(decode_oidc_id_token_claims(&expired, "apple", "com.example.web")
+            .expect_err("expiry")
+            .contains("expired"));
+
+        assert!(decode_oidc_id_token_claims("not-a-jwt", "apple", "com.example.web").is_err());
+    }
 
     /// Pins the provider matrix: every browser-based provider IAM advertises
     /// must resolve an authorization page and a token endpoint, and every
