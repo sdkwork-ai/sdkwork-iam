@@ -906,30 +906,34 @@ async fn tenant_patch(
     // first domain owns `https://{domain}/oauth/callback`, and every configured
     // domain is an allowed callback host. This keeps "fill the domains later"
     // equivalent to filling them during creation.
-    let cascade_domain_callback = if is_resource_account {
+    let cascade_domain_callback: Option<DomainCallbackPlan> = if is_resource_account {
         body.get("config")
             .filter(|value| value.is_object())
             .and_then(|config| {
-                let domains = config
+                // An explicitly entered callback wins over the derived one; the
+                // admin controller writes that value onto the login surface.
+                if read_string_field(config, &["redirectUri", "redirect_uri"]).is_some() {
+                    return None;
+                }
+                let values = config
                     .get("webAuthDomains")
                     .or_else(|| config.get("web_auth_domains"))
-                    .and_then(Value::as_array)
-                    .map(|values| {
-                        let mut domains = Vec::new();
-                        for value in values.iter().filter_map(Value::as_str) {
-                            if let Some(domain) = normalize_official_domain(value) {
-                                if !domains.contains(&domain) {
-                                    domains.push(domain);
-                                }
-                            }
+                    .and_then(Value::as_array)?;
+                let mut domains = Vec::new();
+                for value in values.iter().filter_map(Value::as_str) {
+                    if let Some(domain) = normalize_official_domain(value) {
+                        if !domains.contains(&domain) {
+                            domains.push(domain);
                         }
-                        domains
-                    })
-                    .unwrap_or_default();
+                    }
+                }
                 if domains.is_empty() {
-                    None
+                    // The list was cleared: revert to the deployment default
+                    // callback instead of keeping a callback whose domain the
+                    // operator just removed.
+                    Some(DomainCallbackPlan::Clear)
                 } else {
-                    Some(domains)
+                    Some(DomainCallbackPlan::Set(domains))
                 }
             })
     } else {
@@ -1275,19 +1279,26 @@ async fn tenant_patch(
                         } else {
                             None
                         };
-                    if let Some(domains) = cascade_domain_callback {
-                        if let (Some(integration_id), Some(first)) = (
-                            resource_account_integration_id.as_deref(),
-                            domains.first(),
-                        ) {
-                            let redirect_uri = format!("https://{first}/oauth/callback");
-                            let allowed_hosts = json!(domains).to_string();
+                    if let Some(plan) = cascade_domain_callback {
+                        if let Some(integration_id) = resource_account_integration_id.as_deref() {
+                            let (redirect_uri, allowed_hosts) = match plan {
+                                DomainCallbackPlan::Set(domains) => (
+                                    domains
+                                        .first()
+                                        .map(|domain| format!("https://{domain}/oauth/callback")),
+                                    json!(domains).to_string(),
+                                ),
+                                DomainCallbackPlan::Clear => (
+                                    sdkwork_iam_web_adapter::default_oauth_callback_uri(),
+                                    "[]".to_string(),
+                                ),
+                            };
                             sqlx::query(
                                 "UPDATE iam_oauth_surface SET redirect_uri = $1, \
                                         allowed_redirect_hosts_json = $2, updated_at = $3 \
                                  WHERE tenant_id = $4 AND integration_id = $5 AND surface_kind = 'web'",
                             )
-                            .bind(&redirect_uri)
+                            .bind(redirect_uri)
                             .bind(&allowed_hosts)
                             .bind(&now)
                             .bind(&tenant_id)
@@ -1419,6 +1430,16 @@ fn base_patch_columns(table: &str) -> &'static [(&'static str, &'static [&'stati
 
 /// Normalizes one operator-entered domain (`App.Example.COM`, `https://x/y`)
 /// into the bare lower-case host used by callbacks and allowlists.
+/// What saving the account configuration says about the provider callback.
+#[derive(Clone, Debug)]
+enum DomainCallbackPlan {
+    /// Configured web-authorization domains: the first owns the callback and
+    /// every domain becomes an allowed callback host.
+    Set(Vec<String>),
+    /// The domain list was cleared: revert to the deployment default callback.
+    Clear,
+}
+
 fn normalize_official_domain(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {

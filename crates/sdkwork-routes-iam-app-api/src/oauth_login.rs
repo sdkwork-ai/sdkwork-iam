@@ -498,7 +498,8 @@ pub(crate) async fn resolve_oauth_login_identity(
             if oauth_link_conflicts_with_current_user(current_user_id, &user.id) {
                 return Ok(OAuthLoginResolution::AccountConflict);
             }
-            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
+            let user =
+                reload_user_after_profile_sync(pg, tenant_id, user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "oauth_login").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -516,7 +517,8 @@ pub(crate) async fn resolve_oauth_login_identity(
         }
         if let Some(user) = load_user_by_id(pg, tenant_id, &identity_user_id).await? {
             link_oauth_identity(pg, &user, profile).await?;
-            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
+            let user =
+                reload_user_after_profile_sync(pg, tenant_id, user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "identity_link").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -528,7 +530,8 @@ pub(crate) async fn resolve_oauth_login_identity(
     if let Some(current_user_id) = current_user_id {
         if let Some(user) = load_user_by_id(pg, tenant_id, current_user_id).await? {
             link_oauth_identity(pg, &user, profile).await?;
-            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
+            let user =
+                reload_user_after_profile_sync(pg, tenant_id, user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "signed_in_link").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -564,7 +567,8 @@ pub(crate) async fn resolve_oauth_login_identity(
                     "OAuth account association target account is unavailable".to_string()
                 })?;
             link_oauth_identity(pg, &user, profile).await?;
-            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
+            let user =
+                reload_user_after_profile_sync(pg, tenant_id, user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "phone_association")
                 .await?;
             Ok(OAuthLoginResolution::User(Box::new(user)))
@@ -1160,17 +1164,17 @@ async fn sync_oauth_display_name(
     user: &LocalIamUser,
     profile: &LocalOAuthProviderProfile,
     integration_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let Some(provider_name) = profile
         .name
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        return Ok(());
+        return Ok(false);
     };
     if provider_name == user.display_name {
-        return Ok(());
+        return Ok(false);
     }
     let link_id = oauth_account_link_id(
         &user.tenant_id,
@@ -1197,7 +1201,7 @@ async fn sync_oauth_display_name(
                 .map(str::to_owned)
         });
     if !should_apply_synced_name(previously_synced.as_deref(), &user.display_name, provider_name) {
-        return Ok(());
+        return Ok(false);
     }
     sqlx::query(
         "UPDATE iam_user SET display_name = $1, updated_at = $2 \
@@ -1210,7 +1214,27 @@ async fn sync_oauth_display_name(
     .execute(pg)
     .await
     .map_err(|error| format!("sync oauth display name failed: {error}"))?;
-    Ok(())
+    Ok(true)
+}
+
+/// Applies the provider name and returns the refreshed user row when it changed.
+///
+/// The session is issued from the returned struct, so a stale display name
+/// would otherwise reach the access-token profile until the next user load.
+async fn reload_user_after_profile_sync(
+    pg: &PgPool,
+    tenant_id: &str,
+    user: LocalIamUser,
+    profile: &LocalOAuthProviderProfile,
+    integration_id: &str,
+) -> Result<LocalIamUser, String> {
+    if !sync_oauth_display_name(pg, &user, profile, integration_id).await? {
+        return Ok(user);
+    }
+    match load_user_by_id(pg, tenant_id, &user.id).await? {
+        Some(updated) => Ok(updated),
+        None => Ok(user),
+    }
 }
 
 pub(crate) async fn upsert_oauth_account_link(
