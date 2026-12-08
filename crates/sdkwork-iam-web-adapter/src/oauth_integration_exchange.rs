@@ -42,12 +42,14 @@ struct ResolvedOAuthClientSecret {
 struct OAuthTokenResponse {
     access_token: String,
     open_id: Option<String>,
+    /// Weibo's token response carries the account id that its userinfo
+    /// endpoint needs as a query parameter.
+    uid: Option<String>,
     union_id: Option<String>,
     /// The scope the provider actually granted for this token (WeChat echoes
     /// `snsapi_base` or `snsapi_userinfo`). Missing for providers that do not
     /// echo a scope; the requested scope is used then.
     granted_scope: Option<String>,
-    #[allow(dead_code)]
     id_token: Option<String>,
     #[allow(dead_code)]
     token_type: Option<String>,
@@ -1202,6 +1204,7 @@ async fn resolve_identity_claims(
                     &token.access_token,
                     &ctx.provider_code,
                     token.open_id.as_deref(),
+                    token.uid.as_deref(),
                 )
                 .await?;
                 if let Some(object) = claims.as_object_mut() {
@@ -1263,27 +1266,72 @@ async fn fetch_userinfo_claims(
     access_token: &str,
     provider_code: &str,
     open_id: Option<&str>,
+    uid: Option<&str>,
 ) -> Result<Value, String> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|error| format!("create oauth http client failed: {error}"))?;
 
-    let mut request = client.get(endpoint).header(ACCEPT, "application/json");
+    // Alipay's user info is a signed gateway method, not a bearer call.
+    if provider_code == "alipay" {
+        return Err("Alipay user info requires the signed gateway request path".to_string());
+    }
 
-    if matches!(provider_code, "wechat" | "wechat_open" | "douyin") {
+    // Douyin's userinfo endpoint takes the token in a JSON body.
+    if provider_code == "douyin" {
+        let response = client
+            .post(endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json")
+            .json(&serde_json::json!({
+                "access_token": access_token,
+                "open_id": open_id.unwrap_or_default(),
+            }))
+            .send()
+            .await
+            .map_err(|error| format!("oauth userinfo request failed: {error}"))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|error| format!("read oauth userinfo response failed: {error}"))?;
+        return parse_userinfo_body(&body, status);
+    }
+
+    // Huawei's account service rejects a bearer header; the token travels in a
+    // form body.
+    if provider_code == "huawei" {
+        let response = client
+            .post(endpoint)
+            .header(ACCEPT, "application/json")
+            .form(&[("access_token", access_token)])
+            .send()
+            .await
+            .map_err(|error| format!("oauth userinfo request failed: {error}"))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|error| format!("read oauth userinfo response failed: {error}"))?;
+        return parse_userinfo_body(&body, status);
+    }
+
+    let mut request = client.get(endpoint).header(ACCEPT, "application/json");
+    if matches!(provider_code, "wechat" | "wechat_open") {
         request = request.query(&[
             ("access_token", access_token),
             ("openid", open_id.unwrap_or_default()),
-            (
-                "lang",
-                if provider_code == "douyin" {
-                    "zh-CN"
-                } else {
-                    "zh_CN"
-                },
-            ),
+            ("lang", "zh_CN"),
         ]);
+    } else if provider_code == "weibo" {
+        let Some(uid) = uid.filter(|value| !value.trim().is_empty()) else {
+            return Err("Weibo user info requires the token uid".to_string());
+        };
+        request = request.query(&[("access_token", access_token), ("uid", uid)]);
+    } else if provider_code == "baidu" {
+        // Baidu expects the access token as a query parameter.
+        request = request.query(&[("access_token", access_token)]);
     } else {
         request = request.header(AUTHORIZATION, format!("Bearer {access_token}"));
     }
@@ -1315,6 +1363,18 @@ async fn fetch_userinfo_claims(
     }
 
     serde_json::from_str(&body)
+        .map_err(|error| format!("parse oauth userinfo response failed: {error}"))
+}
+
+fn parse_userinfo_body(body: &str, status: reqwest::StatusCode) -> Result<Value, String> {
+    if !status.is_success() {
+        return Err(format!(
+            "oauth userinfo failed with status {}: {}",
+            status.as_u16(),
+            summarize_oauth_error_body(body)
+        ));
+    }
+    serde_json::from_str(body)
         .map_err(|error| format!("parse oauth userinfo response failed: {error}"))
 }
 
@@ -1429,6 +1489,7 @@ fn parse_token_response(body: &str, provider_code: &str) -> Result<OAuthTokenRes
                 access_token,
                 granted_scope,
                 open_id: None,
+                uid: None,
                 union_id: None,
                 id_token: None,
                 token_type: Some("bearer".to_string()),
@@ -1464,6 +1525,10 @@ fn extract_token_response(value: Value) -> Result<OAuthTokenResponse, String> {
         open_id: value
             .get("openid")
             .or_else(|| value.get("open_id"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        uid: value
+            .get("uid")
             .and_then(Value::as_str)
             .map(str::to_string),
         union_id: value
@@ -2148,6 +2213,16 @@ mod tests {
         .expect("token");
         assert_eq!(token.access_token, "ghs_123");
         assert_eq!(token.granted_scope.as_deref(), Some("read:user"));
+    }
+
+    #[test]
+    fn keeps_the_weibo_uid_needed_for_userinfo() {
+        let token = parse_token_response(
+            r#"{"access_token":"token-1","uid":"2088000000000000"}"#,
+            "weibo",
+        )
+        .expect("token");
+        assert_eq!(token.uid.as_deref(), Some("2088000000000000"));
     }
 
     #[test]
