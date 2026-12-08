@@ -1,8 +1,14 @@
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use std::collections::BTreeMap;
+
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool, Row};
 
+use crate::alipay_signature::{build_signed_request, parse_oauth_token_response};
+use crate::apple_client_secret::{
+    generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
+};
 use crate::oauth_login_local::LocalOAuthProviderProfile;
 use crate::oauth_provider_catalog::normalize_oauth_provider_code;
 use crate::signing_secrets::decode_signing_secret_ref;
@@ -19,6 +25,11 @@ pub struct OAuthIntegrationExchangeContext {
     pub oauth_client_row_id: String,
     pub provider_code: String,
     pub provider_client_id: String,
+    /// Provider-side application reference the connection carries.
+    ///
+    /// Apple stores its signing-key reference here as `teamId:keyId`; other
+    /// providers leave it unused.
+    pub provider_app_id: Option<String>,
     pub provider_union_scope_id: Option<String>,
     pub client_auth_method: String,
     pub client_secret: String,
@@ -159,7 +170,8 @@ pub async fn load_oauth_integration_exchange_context_for_app(
                 COALESCE(c.token_endpoint_override, cat.token_endpoint) AS token_endpoint, \
                 COALESCE(c.userinfo_endpoint_override, cat.userinfo_endpoint) AS userinfo_endpoint, \
                 COALESCE(i.protocol_family, cat.protocol_family) AS protocol_family, \
-                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo \
+                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo, \
+                c.provider_app_id \
          FROM iam_oauth_integration i \
          JOIN iam_oauth_client c ON c.integration_id = i.id AND c.enabled = 1 AND c.status = 'active' \
          LEFT JOIN iam_oauth_provider_catalog cat \
@@ -455,7 +467,8 @@ pub async fn load_oauth_integration_exchange_context_for_integration_any_state(
                 COALESCE(c.token_endpoint_override, cat.token_endpoint) AS token_endpoint, \
                 COALESCE(c.userinfo_endpoint_override, cat.userinfo_endpoint) AS userinfo_endpoint, \
                 COALESCE(i.protocol_family, cat.protocol_family) AS protocol_family, \
-                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo \
+                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo, \
+                c.provider_app_id \
          FROM iam_oauth_integration i \
          JOIN iam_oauth_client c ON c.integration_id = i.id AND c.provider_client_id = $3 \
          LEFT JOIN iam_oauth_provider_catalog cat \
@@ -497,7 +510,8 @@ pub async fn load_oauth_integration_exchange_context_for_client_any_state(
                 COALESCE(c.token_endpoint_override, cat.token_endpoint) AS token_endpoint, \
                 COALESCE(c.userinfo_endpoint_override, cat.userinfo_endpoint) AS userinfo_endpoint, \
                 COALESCE(i.protocol_family, cat.protocol_family) AS protocol_family, \
-                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo \
+                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo, \
+                c.provider_app_id \
          FROM iam_oauth_integration i \
          JOIN iam_oauth_client c \
            ON c.tenant_id = i.tenant_id AND c.integration_id = i.id \
@@ -559,7 +573,8 @@ async fn load_oauth_integration_exchange_context_for_integration_with_state(
                 COALESCE(c.token_endpoint_override, cat.token_endpoint) AS token_endpoint, \
                 COALESCE(c.userinfo_endpoint_override, cat.userinfo_endpoint) AS userinfo_endpoint, \
                 COALESCE(i.protocol_family, cat.protocol_family) AS protocol_family, \
-                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo \
+                COALESCE(cat.supports_userinfo, 0) AS supports_userinfo, \
+                c.provider_app_id \
          FROM iam_oauth_integration i \
          JOIN iam_oauth_client c ON c.integration_id = i.id AND c.status = 'active' \
          LEFT JOIN iam_oauth_provider_catalog cat \
@@ -608,6 +623,7 @@ async fn finish_exchange_context_with_secret_policy(
     let integration_id: String = row.get(0);
     let oauth_client_row_id: String = row.get(1);
     let provider_client_id: String = row.get(2);
+    let provider_app_id: Option<String> = row.try_get(9).unwrap_or(None);
     let provider_union_scope_id: Option<String> = row.get(3);
     let client_auth_method: String = row.get(4);
     let token_endpoint: Option<String> = row.get(5);
@@ -649,6 +665,7 @@ async fn finish_exchange_context_with_secret_policy(
         oauth_client_row_id,
         provider_code: normalized.to_string(),
         provider_client_id,
+        provider_app_id,
         provider_union_scope_id,
         client_auth_method,
         client_secret: client_secret.value,
@@ -1056,6 +1073,38 @@ pub async fn oauth_integration_exchange_credentials_match(
     Ok(false)
 }
 
+/// Splits the Apple signing-key reference stored on the provider connection.
+fn parse_apple_key_reference(value: Option<&str>) -> Result<(&str, &str), String> {
+    let reference = value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "Apple connection requires providerAppId to carry `teamId:keyId`".to_string()
+        })?;
+    let (team_id, key_id) = reference
+        .split_once(':')
+        .ok_or_else(|| "Apple providerAppId must be `teamId:keyId`".to_string())?;
+    let team_id = team_id.trim();
+    let key_id = key_id.trim();
+    if team_id.is_empty() || key_id.is_empty() {
+        return Err("Apple providerAppId must be `teamId:keyId`".to_string());
+    }
+    Ok((team_id, key_id))
+}
+
+/// Alipay request timestamp (`yyyy-MM-dd HH:mm:ss` in GMT+8).
+fn alipay_request_timestamp() -> String {
+    use chrono::{FixedOffset, Utc};
+    let now = Utc::now();
+    match FixedOffset::east_opt(8 * 3600) {
+        Some(offset) => now
+            .with_timezone(&offset)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string(),
+        None => now.format("%Y-%m-%d %H:%M:%S").to_string(),
+    }
+}
+
 async fn request_oauth_token(
     ctx: &OAuthIntegrationExchangeContext,
     code: &str,
@@ -1069,6 +1118,69 @@ async fn request_oauth_token(
 
     let mut request = client.post(&ctx.token_endpoint);
     let auth_method = ctx.client_auth_method.trim().to_ascii_lowercase();
+
+    // Apple's client secret is a short-lived ES256 JWT signed with the `.p8`
+    // key the connection stores as its secret; `providerAppId` carries the
+    // `teamId:keyId` reference. A pre-signed JWT is passed through unchanged.
+    let effective_client_secret =
+        if ctx.provider_code == "apple" && is_apple_private_key(&ctx.client_secret) {
+            let (team_id, key_id) = parse_apple_key_reference(ctx.provider_app_id.as_deref())?;
+            generate_apple_client_secret(
+                &AppleClientSecretConfig {
+                    client_id: &ctx.provider_client_id,
+                    team_id,
+                    key_id,
+                    private_key_pem: &ctx.client_secret,
+                },
+                chrono::Utc::now().timestamp().max(0) as u64,
+            )?
+        } else {
+            ctx.client_secret.clone()
+        };
+
+    // Alipay's OAuth methods are RSA2-signed gateway calls, not a plain token
+    // endpoint; the connection's secret is the application private key.
+    if ctx.provider_code == "alipay" {
+        let mut params = BTreeMap::new();
+        params.insert("grant_type".to_string(), "authorization_code".to_string());
+        params.insert("code".to_string(), code.to_string());
+        let signed = build_signed_request(
+            "alipay.system.oauth.token",
+            &ctx.provider_client_id,
+            params,
+            &ctx.client_secret,
+            &alipay_request_timestamp(),
+        )?;
+        let response = client
+            .post(&ctx.token_endpoint)
+            .header(ACCEPT, "application/json")
+            .form(&signed)
+            .send()
+            .await
+            .map_err(|error| format!("Alipay OAuth token exchange request failed: {error}"))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|error| format!("read Alipay OAuth token response failed: {error}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "Alipay OAuth token exchange failed with status {}: {}",
+                status.as_u16(),
+                summarize_oauth_error_body(&body)
+            ));
+        }
+        let token = parse_oauth_token_response(&body)?;
+        return Ok(OAuthTokenResponse {
+            access_token: token.access_token,
+            open_id: None,
+            uid: Some(token.user_id),
+            union_id: None,
+            granted_scope: None,
+            id_token: None,
+            token_type: Some("bearer".to_string()),
+        });
+    }
 
     if matches!(ctx.provider_code.as_str(), "wechat" | "wechat_open") {
         let response = client
@@ -1103,7 +1215,7 @@ async fn request_oauth_token(
     if ctx.provider_code == "douyin" {
         let body = serde_json::json!({
             "client_key": ctx.provider_client_id.clone(),
-            "client_secret": ctx.client_secret.clone(),
+            "client_secret": effective_client_secret.clone(),
             "code": code,
             "grant_type": "authorization_code",
         });
@@ -1132,7 +1244,10 @@ async fn request_oauth_token(
 
     if auth_method == "client_secret_basic" {
         let credentials =
-            BASE64_STANDARD.encode(format!("{}:{}", ctx.provider_client_id, ctx.client_secret));
+            BASE64_STANDARD.encode(format!(
+                "{}:{}",
+                ctx.provider_client_id, effective_client_secret
+            ));
         request = request.header(AUTHORIZATION, format!("Basic {credentials}"));
     }
 
@@ -1150,7 +1265,7 @@ async fn request_oauth_token(
         ),
     ];
     if auth_method != "client_secret_basic" && auth_method != "none" {
-        form.push(("client_secret".to_string(), ctx.client_secret.clone()));
+        form.push(("client_secret".to_string(), effective_client_secret.clone()));
     }
     if let Some(verifier) = pkce_verifier
         .map(str::trim)
@@ -1191,6 +1306,9 @@ async fn resolve_identity_claims(
 ) -> Result<Value, String> {
     if ctx.provider_code == "qq" {
         return fetch_qq_userinfo_claims(ctx, token).await;
+    }
+    if ctx.provider_code == "alipay" {
+        return fetch_alipay_userinfo_claims(ctx, token).await;
     }
     if should_fetch_userinfo(
         &ctx.provider_code,
@@ -1364,6 +1482,59 @@ async fn fetch_userinfo_claims(
 
     serde_json::from_str(&body)
         .map_err(|error| format!("parse oauth userinfo response failed: {error}"))
+}
+
+async fn fetch_alipay_userinfo_claims(
+    ctx: &OAuthIntegrationExchangeContext,
+    token: &OAuthTokenResponse,
+) -> Result<Value, String> {
+    let mut params = BTreeMap::new();
+    params.insert("auth_token".to_string(), token.access_token.clone());
+    let signed = build_signed_request(
+        "alipay.user.info.share",
+        &ctx.provider_client_id,
+        params,
+        &ctx.client_secret,
+        &alipay_request_timestamp(),
+    )?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| format!("create Alipay OAuth client failed: {error}"))?;
+    let response = client
+        .post(&ctx.token_endpoint)
+        .header(ACCEPT, "application/json")
+        .form(&signed)
+        .send()
+        .await
+        .map_err(|error| format!("Alipay user info request failed: {error}"))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| format!("read Alipay user info response failed: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "Alipay user info failed with status {}: {}",
+            status.as_u16(),
+            summarize_oauth_error_body(&body)
+        ));
+    }
+    let value: Value = serde_json::from_str(&body)
+        .map_err(|_| "Alipay user info response is not valid JSON".to_string())?;
+    if let Some(error) = value.get("error_response") {
+        let code = error.get("code").and_then(Value::as_str).unwrap_or("unknown");
+        let message = error
+            .get("sub_msg")
+            .or_else(|| error.get("msg"))
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
+        return Err(format!("Alipay user info failed ({code}: {message})"));
+    }
+    value
+        .get("alipay_user_info_share_response")
+        .cloned()
+        .ok_or_else(|| "Alipay user info response is missing its payload".to_string())
 }
 
 fn parse_userinfo_body(body: &str, status: reqwest::StatusCode) -> Result<Value, String> {
@@ -1581,6 +1752,7 @@ fn map_claims_to_profile(
             "display_name",
             "displayName",
             "nickname",
+            "nick_name",
             "login",
             "username",
         ],
@@ -2223,6 +2395,17 @@ mod tests {
         )
         .expect("token");
         assert_eq!(token.uid.as_deref(), Some("2088000000000000"));
+    }
+
+    #[test]
+    fn parses_the_apple_signing_key_reference() {
+        assert_eq!(
+            parse_apple_key_reference(Some("TEAM123456:KEY1234567")).expect("reference"),
+            ("TEAM123456", "KEY1234567")
+        );
+        assert!(parse_apple_key_reference(None).is_err());
+        assert!(parse_apple_key_reference(Some("TEAM123456")).is_err());
+        assert!(parse_apple_key_reference(Some(":KEY1234567")).is_err());
     }
 
     #[test]
