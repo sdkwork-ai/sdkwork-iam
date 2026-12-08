@@ -2033,6 +2033,10 @@ pub fn builtin_default_scopes(provider_code: &str) -> Vec<String> {
         "qq" => vec!["get_user_info".to_string()],
         "weibo" => vec!["email".to_string()],
         "douyin" => vec!["user_info".to_string()],
+        "amazon" => vec!["profile".to_string()],
+        "alipay" => vec!["auth_user".to_string()],
+        "huawei" => vec!["openid".to_string(), "profile".to_string()],
+        "baidu" => vec!["basic".to_string()],
         "sdkwork" => vec![
             "openid".to_string(),
             "profile".to_string(),

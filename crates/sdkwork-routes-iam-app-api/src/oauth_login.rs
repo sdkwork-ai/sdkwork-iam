@@ -881,9 +881,17 @@ fn build_provider_authorization_url(
 
     let requested_scope = resolve_wechat_mp_scope(provider_code, scope)?;
     let scope = requested_scope.unwrap_or_else(|| {
-        serde_json::from_str::<Vec<String>>(default_scopes_json)
-            .unwrap_or_else(|_| sdkwork_iam_web_adapter::builtin_default_scopes(provider_code))
-            .join(" ")
+        let catalog_scopes =
+            serde_json::from_str::<Vec<String>>(default_scopes_json).unwrap_or_default();
+        // A catalog row may exist with an empty scope list (it was seeded
+        // before the provider's scopes were known); fall back to the builtin
+        // defaults instead of sending an empty scope the provider rejects.
+        let scopes = if catalog_scopes.is_empty() {
+            sdkwork_iam_web_adapter::builtin_default_scopes(provider_code)
+        } else {
+            catalog_scopes
+        };
+        scopes.join(" ")
     });
     let client_id_parameter = match provider_code {
         "wechat" | "wechat_open" => "appid",
@@ -1439,6 +1447,22 @@ mod tests {
         )
         .expect("douyin url");
         assert!(douyin.contains("client_key=aw1234567890"), "{douyin}");
+    }
+
+    #[test]
+    fn empty_catalog_scopes_fall_back_to_builtin_defaults() {
+        let url = build_provider_authorization_url(
+            "amazon",
+            "amzn1.application-oa2-client",
+            None,
+            "[]",
+            "https://app.example.com/oauth/callback",
+            None,
+            None,
+            None,
+        )
+        .expect("amazon url");
+        assert!(url.contains("scope=profile"), "{url}");
     }
 
     #[test]
