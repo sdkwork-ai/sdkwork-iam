@@ -7800,7 +7800,9 @@ mod organization_super_admin_contract_tests {
 mod membership_roster_scope_tests {
     #[test]
     fn roster_binds_the_requested_organization_to_live_authorization() {
-        let source = include_str!("directory_crud.impl.rs");
+        // `include_str!` preserves the checkout's line endings; normalize CRLF
+        // so the source assertions match on both Windows and Linux checkouts.
+        let source = include_str!("directory_crud.impl.rs").replace("\r\n", "\n");
         let roster = source
             .split_once("async fn organization_membership_roster")
             .expect("membership roster")
