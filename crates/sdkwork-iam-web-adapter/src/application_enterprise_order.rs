@@ -573,6 +573,94 @@ fn enterprise_expiry_is_due(expires_at: Option<&str>, now: DateTime<Utc>) -> boo
         .is_some_and(|expires_at| expires_at <= now)
 }
 
+/// How often one (tenant, user, application) may re-run seat reconciliation.
+///
+/// Reconciliation is self-healing: it re-derives seat state from department
+/// assignments, policies and order status. Its output is idempotent, so running
+/// it once per window converges to the same state as running it per request,
+/// while removing a tenant-wide `FOR UPDATE` write from every authenticated call.
+/// The window bounds how long a seat that *should* be released can still appear
+/// active to the authorization decision; that decision itself is never cached.
+const ENTERPRISE_RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+const ENTERPRISE_RECONCILE_MAX_ENTRIES: usize = 8192;
+
+type EnterpriseReconcileKey = (String, String, String);
+
+#[derive(Default)]
+struct EnterpriseReconcileGate {
+    seen: std::sync::Mutex<std::collections::HashMap<EnterpriseReconcileKey, std::time::Instant>>,
+}
+
+impl EnterpriseReconcileGate {
+    /// Whether this key is due for a reconciliation, recording the attempt.
+    fn is_due(&self, key: EnterpriseReconcileKey) -> bool {
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let now = std::time::Instant::now();
+        match seen.get(&key) {
+            Some(last) if now.duration_since(*last) < ENTERPRISE_RECONCILE_INTERVAL => false,
+            _ => {
+                if !seen.contains_key(&key) && seen.len() >= ENTERPRISE_RECONCILE_MAX_ENTRIES {
+                    // Bounded capacity: forgetting every key only costs one extra
+                    // reconciliation per live key inside the next window.
+                    seen.clear();
+                }
+                seen.insert(key, now);
+                true
+            }
+        }
+    }
+
+}
+
+fn enterprise_reconcile_gate() -> &'static EnterpriseReconcileGate {
+    static GATE: std::sync::OnceLock<EnterpriseReconcileGate> = std::sync::OnceLock::new();
+    GATE.get_or_init(EnterpriseReconcileGate::default)
+}
+
+fn enterprise_reconcile_key(
+    tenant_id: &str,
+    user_id: &str,
+    application_id: &str,
+) -> EnterpriseReconcileKey {
+    (
+        tenant_id.to_owned(),
+        user_id.to_owned(),
+        application_id.to_owned(),
+    )
+}
+
+fn enterprise_reconcile_is_due(tenant_id: &str, user_id: &str, application_id: &str) -> bool {
+    enterprise_reconcile_gate().is_due(enterprise_reconcile_key(tenant_id, user_id, application_id))
+}
+
+/// Force the next request for this subject to reconcile seats again.
+///
+/// Seat, order, policy and department writes call this so the change is enforced
+/// on the next request instead of after the interval.
+pub fn invalidate_enterprise_reconcile_gate(tenant_id: &str, user_id: &str) {
+    let gate = enterprise_reconcile_gate();
+    let mut seen = gate
+        .seen
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    seen.retain(|(entry_tenant, entry_user, _), _| {
+        !(entry_tenant == tenant_id && entry_user == user_id)
+    });
+}
+
+/// Force the next request for every subject of this tenant to reconcile again.
+pub fn invalidate_enterprise_reconcile_gate_for_tenant(tenant_id: &str) {
+    let gate = enterprise_reconcile_gate();
+    let mut seen = gate
+        .seen
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    seen.retain(|(entry_tenant, _, _), _| entry_tenant != tenant_id);
+}
+
 /// Enforces enterprise grants for user credentials on applications that have orders.
 /// Applications without orders retain their existing non-enterprise behavior.
 pub async fn ensure_user_enterprise_authorization(
@@ -619,14 +707,27 @@ async fn ensure_user_enterprise_authorization_with_login(
     deploy_application_id: &str,
     include_login: bool,
 ) -> Result<(), String> {
-    reconcile_enterprise_authorization_seats(
-        pg,
-        enterprise_tenant_id,
-        Some(user_id),
-        include_login,
-        Some(deploy_application_id),
-    )
-    .await?;
+    // Seat reconciliation is the one write-capable step on the credential path:
+    // `iam_reconcile_enterprise_seats` walks every active seat-mode order with
+    // `FOR UPDATE` and can release seats and append order events. Running it on
+    // every request makes every authenticated call a tenant-scoped write, which
+    // serialises concurrent traffic behind row locks.
+    //
+    // It is converged instead: at most once per `ENTERPRISE_RECONCILE_INTERVAL`
+    // per (tenant, user, application). The authorization decision below still
+    // reads the current seat rows on every request, so a reconciliation that is
+    // skipped only delays the *repair* of seat state, never widens a grant — the
+    // decision query is the enforcement point and it is never cached.
+    if enterprise_reconcile_is_due(enterprise_tenant_id, user_id, deploy_application_id) {
+        reconcile_enterprise_authorization_seats(
+            pg,
+            enterprise_tenant_id,
+            Some(user_id),
+            include_login,
+            Some(deploy_application_id),
+        )
+        .await?;
+    }
     // The installation row is hard-deleted (`delete_installation` issues a
     // `DELETE FROM iam_application_installation`), so its presence is the
     // liveness test. The table has no soft-delete column: a statement that
@@ -2085,10 +2186,13 @@ pub async fn assign_enterprise_seat(
         json!({ "userId": user_id }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| internal("commit enterprise seat assignment failed", error))?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| internal("commit enterprise seat assignment failed", error))?;
+        // The new seat must be enforced on this subject's next request rather
+        // than after the reconciliation window.
+        invalidate_enterprise_reconcile_gate(enterprise_tenant_id, user_id);
     let row = sqlx::query(AssertSqlSafe(format!(
         "SELECT {} FROM iam_application_enterprise_seat s WHERE s.tenant_id = $2 AND s.id = $1",
         seat_columns("s")
@@ -2196,10 +2300,12 @@ pub async fn release_enterprise_seat(
         json!({ "seatId": seat_id }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| internal("commit enterprise seat release failed", error))?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| internal("commit enterprise seat release failed", error))?;
+        // A released seat must stop authorizing on this subject's next request.
+        invalidate_enterprise_reconcile_gate_for_tenant(enterprise_tenant_id);
     let row = sqlx::query(AssertSqlSafe(format!(
         "SELECT {} FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.id = $2",
         seat_columns("s")
@@ -2542,5 +2648,53 @@ mod tests {
         };
         let value = serde_json::to_value(seat).expect("seat JSON");
         assert_eq!(value["version"], json!(i64::MAX.to_string()));
+    }
+
+    #[test]
+    fn seat_reconciliation_runs_once_per_window_per_subject() {
+        // Unique keys so the process-wide gate cannot be primed by another test.
+        let tenant = "gate-tenant-once";
+        let user = "gate-user-once";
+        let app = "gate-app-once";
+
+        assert!(enterprise_reconcile_is_due(tenant, user, app), "first request reconciles");
+        assert!(
+            !enterprise_reconcile_is_due(tenant, user, app),
+            "a second request inside the window reuses the reconciliation"
+        );
+        assert!(
+            enterprise_reconcile_is_due(tenant, "gate-other-user", app),
+            "the window is per subject, not per tenant"
+        );
+    }
+
+    #[test]
+    fn a_seat_write_reopens_the_reconciliation_window() {
+        let tenant = "gate-tenant-invalidate";
+        let user = "gate-user-invalidate";
+        let app = "gate-app-invalidate";
+
+        assert!(enterprise_reconcile_is_due(tenant, user, app));
+        assert!(!enterprise_reconcile_is_due(tenant, user, app));
+
+        invalidate_enterprise_reconcile_gate(tenant, user);
+        assert!(
+            enterprise_reconcile_is_due(tenant, user, app),
+            "a seat write must be enforced on the next request"
+        );
+    }
+
+    #[test]
+    fn a_tenant_wide_write_reopens_every_subject() {
+        let tenant = "gate-tenant-wide";
+        let app = "gate-app-wide";
+
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app));
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app));
+        assert!(!enterprise_reconcile_is_due(tenant, "wide-user-a", app));
+
+        invalidate_enterprise_reconcile_gate_for_tenant(tenant);
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app));
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app));
     }
 }

@@ -111,6 +111,7 @@ pub use application_enterprise_order::{
     enterprise_order_error_detail, enterprise_order_to_json, enterprise_order_with_link_to_json,
     expire_all_due_enterprise_orders, expire_due_enterprise_orders,
     expire_stale_pending_terminations, list_enterprise_order_events, list_enterprise_orders,
+    invalidate_enterprise_reconcile_gate, invalidate_enterprise_reconcile_gate_for_tenant,
     list_enterprise_orders_for_enterprise, list_enterprise_seats, load_enterprise_order_for_scope,
     normalize_enterprise_order_cancel_reason, parse_enterprise_order_cancel_command,
     parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
