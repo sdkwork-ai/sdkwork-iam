@@ -31,6 +31,7 @@ mod oauth_integration_exchange;
 mod oauth_login_local;
 mod oauth_provider_callback;
 mod oauth_provider_catalog;
+mod oidc_jwks;
 mod oauth_redirect;
 mod oauth_relying_party_registration;
 mod oauth_token_lookup;
