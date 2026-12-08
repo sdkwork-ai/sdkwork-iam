@@ -51,11 +51,14 @@ test("IAM database contract check runs framework validation and table alignment"
     pathToFileURL(path.join(iamRoot, "scripts/run-database-contract-check.mjs")).href
   );
   const plan = module.createDatabaseContractCheckPlan({ cwd: iamRoot });
-  assert.equal(plan.length, 4);
+  assert.equal(plan.length, 5);
   assert.match(plan[0].args.join(" "), /check-database-framework-standard\.mjs/u);
   assert.match(plan[1].args[0], /iam-database-contract-alignment\.test\.mjs/u);
   assert.match(plan[2].args.join(" "), /check-sql-tenant-scope\.mjs/u);
   assert.match(plan[3].args[0], /sql-scope\.contract\.test\.mjs/u);
+  // The OAuth column-drift gate guards baseline+migration coverage for the
+  // columns the OAuth handlers reference.
+  assert.match(plan[4].args[0], /check-oauth-column-drift\.mjs/u);
 });
 
 test("IAM database host integrates sdkwork-database lifecycle orchestrator", () => {
