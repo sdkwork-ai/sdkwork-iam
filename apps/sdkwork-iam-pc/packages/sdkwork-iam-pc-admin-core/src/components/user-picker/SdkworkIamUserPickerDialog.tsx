@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type Key } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type Key,
+} from "react";
 import { Check, Plus, Search, UserRound, X } from "lucide-react";
 import {
   Button,
@@ -102,6 +111,26 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 /** Debounce for the create form's identity pre-check. */
 const IDENTITY_CHECK_DEBOUNCE_MS = 450;
+
+/**
+ * Vertical share of the viewport this picker claims for itself.
+ *
+ * The shared `EntityPickerDialog` kernel defaults to 80% × 80%. At that share
+ * the member roster reads as a short box: the page shows far fewer members than
+ * the screen could hold, and the list area sits visibly compressed between the
+ * header and the pinned footer on a laptop display.
+ *
+ * The value stays a *share* rather than a pixel height on purpose — the dialog
+ * has to grow with the display (a 1080p monitor and a 2K monitor should each get
+ * a proportionally tall dialog, not the same fixed box), and a percentage height
+ * is also what makes the body scroll while the footer stays pinned. 90% leaves a
+ * 5% gutter above and below, which is the largest share that still reads as a
+ * dialog rather than a full-screen page.
+ */
+const PICKER_CONTENT_VIEWPORT_SHARE: CSSProperties = {
+  height: "90vh",
+  maxHeight: "90vh",
+};
 
 /**
  * Searchable, paged, multi- or single-select user picker.
@@ -632,6 +661,11 @@ export function SdkworkIamUserPickerDialog({
         // the confirm action stayed pinned at the bottom — two different
         // controls for one paged list living in two different regions.
         slotProps={{
+          // The kernel sizes the content box for every picker; this surface asks
+          // for the taller share it needs (see `PICKER_CONTENT_VIEWPORT_SHARE`).
+          // Only height/maxHeight are overridden, so the kernel keeps owning the
+          // width share, the border and the background.
+          content: { style: PICKER_CONTENT_VIEWPORT_SHARE },
           footer: {
             // The kernel footer is replaced, not decorated: the pager needs its
             // own full-width row above the summary/actions row, and the kernel's

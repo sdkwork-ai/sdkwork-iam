@@ -331,7 +331,15 @@ describe("SdkworkIamUserPickerDialog", () => {
   // phone box was submitted as a phone number and the account was created
   // unreachable.
   it("rejects a malformed identity before submitting", async () => {
-    const createUser = vi.fn();
+    // The resolved user is not optional: after a successful submit the dialog
+    // inserts the created row and selects it, so a mock that resolves
+    // `undefined` throws inside the state updater and only shows up as an
+    // unhandled exception rather than a failing assertion.
+    const createUser = vi.fn().mockResolvedValue({
+      displayName: "Carol",
+      id: "user-10",
+      username: "carol",
+    });
     renderDialog({ createUser, selectionMode: "multiple" });
 
     fireEvent.click(await screen.findByRole("button", { name: "New user" }));
@@ -430,5 +438,25 @@ describe("SdkworkIamUserPickerDialog", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(screen.queryByText("This username is taken")).toBeNull();
+  });
+
+  // The roster is the point of the dialog, so it has to claim a taller share of
+  // the screen than the kernel's 80% default: at 80% the list read as a
+  // compressed strip between the header and the pinned footer.
+  it("claims a taller, viewport-relative share of the screen", async () => {
+    renderDialog({ selectionMode: "multiple" });
+
+    const content = await waitFor(() => {
+      const element = document.querySelector('[data-sdk-region="picker-dialog-content"]');
+      expect(element).toBeTruthy();
+      return element as HTMLElement;
+    });
+
+    // A share of the viewport, not a pixel height: the dialog has to keep
+    // scaling with the display it is opened on.
+    expect(content.style.height).toBe("90vh");
+    expect(content.style.maxHeight).toBe("90vh");
+    // The kernel still owns the horizontal share and the chrome.
+    expect(content.style.width).toBe("80vw");
   });
 });
