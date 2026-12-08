@@ -1095,6 +1095,39 @@ async fn request_oauth_token(
         return parse_token_response(&body, &ctx.provider_code);
     }
 
+    // Douyin's OAuth 2.0 token endpoint takes a JSON body (`client_key` /
+    // `client_secret`); the shared form encoding is rejected with a parameter
+    // error, so this provider gets its own request shape.
+    if ctx.provider_code == "douyin" {
+        let body = serde_json::json!({
+            "client_key": ctx.provider_client_id.clone(),
+            "client_secret": ctx.client_secret.clone(),
+            "code": code,
+            "grant_type": "authorization_code",
+        });
+        let response = client
+            .post(&ctx.token_endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| format!("Douyin OAuth token exchange request failed: {error}"))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .map_err(|error| format!("read Douyin OAuth token response failed: {error}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "Douyin OAuth token exchange failed with status {}: {}",
+                status.as_u16(),
+                summarize_oauth_error_body(&body)
+            ));
+        }
+        return parse_token_response(&body, &ctx.provider_code);
+    }
+
     if auth_method == "client_secret_basic" {
         let credentials =
             BASE64_STANDARD.encode(format!("{}:{}", ctx.provider_client_id, ctx.client_secret));

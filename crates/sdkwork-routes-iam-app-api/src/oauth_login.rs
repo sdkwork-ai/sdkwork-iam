@@ -888,6 +888,8 @@ fn build_provider_authorization_url(
     let client_id_parameter = match provider_code {
         "wechat" | "wechat_open" => "appid",
         "douyin" | "tiktok" => "client_key",
+        // Alipay's public-app authorization page names the application `app_id`.
+        "alipay" => "app_id",
         _ => "client_id",
     };
     let mut params = vec![
@@ -1393,6 +1395,50 @@ mod tests {
             oauth_account_link_id("100001", "iamoi-1", "wechat", "openid-1"),
             "100001:iamoi-1:wechat:openid-1"
         );
+    }
+
+    #[test]
+    fn provider_authorization_urls_use_each_platforms_client_parameter() {
+        let url = build_provider_authorization_url(
+            "alipay",
+            "2021000000000000",
+            None,
+            "[]",
+            "https://app.example.com/oauth/callback",
+            Some("state-1"),
+            None,
+            Some("auth_user"),
+        )
+        .expect("alipay url");
+        assert!(url.contains("app_id=2021000000000000"), "{url}");
+        assert!(!url.contains("client_id="), "{url}");
+
+        let wechat = build_provider_authorization_url(
+            "wechat",
+            "wx1234567890",
+            None,
+            "[]",
+            "https://app.example.com/oauth/callback",
+            None,
+            None,
+            Some("snsapi_base"),
+        )
+        .expect("wechat url");
+        assert!(wechat.contains("appid=wx1234567890"), "{wechat}");
+        assert!(wechat.ends_with("#wechat_redirect"), "{wechat}");
+
+        let douyin = build_provider_authorization_url(
+            "douyin",
+            "aw1234567890",
+            None,
+            "[]",
+            "https://app.example.com/oauth/callback",
+            None,
+            None,
+            None,
+        )
+        .expect("douyin url");
+        assert!(douyin.contains("client_key=aw1234567890"), "{douyin}");
     }
 
     #[test]
