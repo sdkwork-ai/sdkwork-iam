@@ -1,6 +1,7 @@
 mod access_token_issue;
 mod account_binding_policy;
 mod active_enterprise_seat;
+mod alipay_signature;
 mod api_key_lookup;
 mod apple_client_secret;
 mod app_manifest;
@@ -86,6 +87,10 @@ pub use account_binding_policy::{
 };
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
 pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
+pub use alipay_signature::{
+    build_signed_request, canonical_sign_content, load_alipay_private_key,
+    parse_oauth_token_response, sign_request, AlipayOAuthToken, ALIPAY_GATEWAY,
+};
 pub use apple_client_secret::{
     generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
 };
