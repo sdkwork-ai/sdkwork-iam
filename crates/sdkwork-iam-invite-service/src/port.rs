@@ -28,7 +28,8 @@ use crate::model::{
 use crate::policy::InvitePolicySnapshot;
 
 /// Boxed future used by the simple (non-async-trait) ports.
-pub type InvitePortFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, InviteDomainError>> + Send + 'a>>;
+pub type InvitePortFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, InviteDomainError>> + Send + 'a>>;
 
 /// Resolved tenant/organization scope every port operation is bound to.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -417,8 +418,11 @@ pub trait RewardRuleStore: Send + Sync {
     async fn update_rule(&self, rule: RewardRule) -> Result<RewardRule, InviteDomainError>;
 
     /// Deletes a rule.
-    async fn delete_rule(&self, scope: &InviteScope, rule_id: &str)
-        -> Result<(), InviteDomainError>;
+    async fn delete_rule(
+        &self,
+        scope: &InviteScope,
+        rule_id: &str,
+    ) -> Result<(), InviteDomainError>;
 }
 
 /// Reads and writes the reward grant ledger.

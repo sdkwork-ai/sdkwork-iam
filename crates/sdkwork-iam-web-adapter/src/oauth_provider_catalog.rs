@@ -456,7 +456,10 @@ mod tests {
             );
         }
         for required in ["apple", "alipay", "douyin", "wechat", "wechat_mini_program"] {
-            assert!(codes.contains(&required), "{required} must stay in the catalog");
+            assert!(
+                codes.contains(&required),
+                "{required} must stay in the catalog"
+            );
         }
     }
 

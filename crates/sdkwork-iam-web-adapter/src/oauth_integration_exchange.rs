@@ -1255,11 +1255,10 @@ async fn request_oauth_token(
     }
 
     if auth_method == "client_secret_basic" {
-        let credentials =
-            BASE64_STANDARD.encode(format!(
-                "{}:{}",
-                ctx.provider_client_id, effective_client_secret
-            ));
+        let credentials = BASE64_STANDARD.encode(format!(
+            "{}:{}",
+            ctx.provider_client_id, effective_client_secret
+        ));
         request = request.header(AUTHORIZATION, format!("Basic {credentials}"));
     }
 
@@ -1540,7 +1539,10 @@ async fn fetch_alipay_userinfo_claims(
     let value: Value = serde_json::from_str(&body)
         .map_err(|_| "Alipay user info response is not valid JSON".to_string())?;
     if let Some(error) = value.get("error_response") {
-        let code = error.get("code").and_then(Value::as_str).unwrap_or("unknown");
+        let code = error
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
         let message = error
             .get("sub_msg")
             .or_else(|| error.get("msg"))
@@ -1715,10 +1717,7 @@ fn extract_token_response(value: Value) -> Result<OAuthTokenResponse, String> {
             .or_else(|| value.get("open_id"))
             .and_then(Value::as_str)
             .map(str::to_string),
-        uid: value
-            .get("uid")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+        uid: value.get("uid").and_then(Value::as_str).map(str::to_string),
         union_id: value
             .get("unionid")
             .or_else(|| value.get("union_id"))
@@ -2187,23 +2186,29 @@ mod tests {
         let wrong_issuer = oidc_id_token(json!({
             "iss": "https://evil.example", "aud": "com.example.web", "sub": "s", "exp": exp
         }));
-        assert!(decode_oidc_id_token_claims(&wrong_issuer, "apple", "com.example.web")
-            .expect_err("issuer")
-            .contains("issuer"));
+        assert!(
+            decode_oidc_id_token_claims(&wrong_issuer, "apple", "com.example.web")
+                .expect_err("issuer")
+                .contains("issuer")
+        );
 
         let wrong_audience = oidc_id_token(json!({
             "iss": "https://appleid.apple.com", "aud": "com.other.app", "sub": "s", "exp": exp
         }));
-        assert!(decode_oidc_id_token_claims(&wrong_audience, "apple", "com.example.web")
-            .expect_err("audience")
-            .contains("audience"));
+        assert!(
+            decode_oidc_id_token_claims(&wrong_audience, "apple", "com.example.web")
+                .expect_err("audience")
+                .contains("audience")
+        );
 
         let expired = oidc_id_token(json!({
             "iss": "https://appleid.apple.com", "aud": "com.example.web", "sub": "s", "exp": 1
         }));
-        assert!(decode_oidc_id_token_claims(&expired, "apple", "com.example.web")
-            .expect_err("expiry")
-            .contains("expired"));
+        assert!(
+            decode_oidc_id_token_claims(&expired, "apple", "com.example.web")
+                .expect_err("expiry")
+                .contains("expired")
+        );
 
         assert!(decode_oidc_id_token_claims("not-a-jwt", "apple", "com.example.web").is_err());
     }

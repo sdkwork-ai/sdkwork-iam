@@ -14,8 +14,8 @@ use sdkwork_iam_invite_service::{
 use sqlx::PgPool;
 
 use crate::error::InviteRepositoryError;
-use crate::sql_builder::audited;
 use crate::rows::{reward_grant_from_row, REWARD_GRANT_COLUMNS};
+use crate::sql_builder::audited;
 
 /// PostgreSQL implementation of [`RewardGrantStore`].
 #[derive(Debug, Clone)]

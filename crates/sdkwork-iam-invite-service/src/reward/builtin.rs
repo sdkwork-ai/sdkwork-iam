@@ -239,7 +239,8 @@ impl RewardDispatcher for NativeRewardDispatcher {
 pub struct RuleDecoratorPolicyProvider {
     name: String,
     priority: i32,
-    decorate: Arc<dyn Fn(&RewardRule, &RewardContext) -> Option<Option<RewardRequest>> + Send + Sync>,
+    decorate:
+        Arc<dyn Fn(&RewardRule, &RewardContext) -> Option<Option<RewardRequest>> + Send + Sync>,
 }
 
 impl RuleDecoratorPolicyProvider {
@@ -596,9 +597,8 @@ mod tests {
 
     #[tokio::test]
     async fn decorator_suppression_claims_the_rule_without_granting() {
-        let provider = RuleDecoratorPolicyProvider::new("first-hour-hold", |_rule, _context| {
-            Some(None)
-        });
+        let provider =
+            RuleDecoratorPolicyProvider::new("first-hour-hold", |_rule, _context| Some(None));
         let resolution = provider
             .resolve(&context(vec![rule("7", "100", RewardTarget::Inviter)]))
             .await
@@ -607,7 +607,9 @@ mod tests {
         // in place of a real payee.
         assert_eq!(1, resolution.requests.len());
         assert!(
-            resolution.requests[0].rule_id.starts_with("__suppressed__:"),
+            resolution.requests[0]
+                .rule_id
+                .starts_with("__suppressed__:"),
             "suppression must be encoded as a claim, got {}",
             resolution.requests[0].rule_id
         );
@@ -619,13 +621,11 @@ mod tests {
         // A decorator with a strictly higher priority than the built-in provider
         // vetoes rule 7; the registry must not re-add the built-in grant.
         let registry = crate::reward::RewardRegistry::builder()
-            .with_policy_provider(Arc::new(
-                RuleDecoratorPolicyProvider::with_priority(
-                    "veto",
-                    DEFAULT_POLICY_PROVIDER_PRIORITY + 100,
-                    |_rule, _context| Some(None),
-                ),
-            ))
+            .with_policy_provider(Arc::new(RuleDecoratorPolicyProvider::with_priority(
+                "veto",
+                DEFAULT_POLICY_PROVIDER_PRIORITY + 100,
+                |_rule, _context| Some(None),
+            )))
             .build();
         let resolution = registry
             .resolve(&context(vec![rule("7", "100", RewardTarget::Inviter)]))
@@ -640,13 +640,11 @@ mod tests {
     #[tokio::test]
     async fn lower_priority_decorator_does_not_veto_builtin_grant() {
         let registry = crate::reward::RewardRegistry::builder()
-            .with_policy_provider(Arc::new(
-                RuleDecoratorPolicyProvider::with_priority(
-                    "late-veto",
-                    DEFAULT_POLICY_PROVIDER_PRIORITY - 100,
-                    |_rule, _context| Some(None),
-                ),
-            ))
+            .with_policy_provider(Arc::new(RuleDecoratorPolicyProvider::with_priority(
+                "late-veto",
+                DEFAULT_POLICY_PROVIDER_PRIORITY - 100,
+                |_rule, _context| Some(None),
+            )))
             .build();
         let resolution = registry
             .resolve(&context(vec![rule("7", "100", RewardTarget::Inviter)]))

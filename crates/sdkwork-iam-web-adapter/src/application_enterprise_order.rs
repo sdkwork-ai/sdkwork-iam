@@ -612,7 +612,6 @@ impl EnterpriseReconcileGate {
             }
         }
     }
-
 }
 
 fn enterprise_reconcile_gate() -> &'static EnterpriseReconcileGate {
@@ -2186,13 +2185,13 @@ pub async fn assign_enterprise_seat(
         json!({ "userId": user_id }),
     )
     .await?;
-        transaction
-            .commit()
-            .await
-            .map_err(|error| internal("commit enterprise seat assignment failed", error))?;
-        // The new seat must be enforced on this subject's next request rather
-        // than after the reconciliation window.
-        invalidate_enterprise_reconcile_gate(enterprise_tenant_id, user_id);
+    transaction
+        .commit()
+        .await
+        .map_err(|error| internal("commit enterprise seat assignment failed", error))?;
+    // The new seat must be enforced on this subject's next request rather
+    // than after the reconciliation window.
+    invalidate_enterprise_reconcile_gate(enterprise_tenant_id, user_id);
     let row = sqlx::query(AssertSqlSafe(format!(
         "SELECT {} FROM iam_application_enterprise_seat s WHERE s.tenant_id = $2 AND s.id = $1",
         seat_columns("s")
@@ -2300,12 +2299,12 @@ pub async fn release_enterprise_seat(
         json!({ "seatId": seat_id }),
     )
     .await?;
-        transaction
-            .commit()
-            .await
-            .map_err(|error| internal("commit enterprise seat release failed", error))?;
-        // A released seat must stop authorizing on this subject's next request.
-        invalidate_enterprise_reconcile_gate_for_tenant(enterprise_tenant_id);
+    transaction
+        .commit()
+        .await
+        .map_err(|error| internal("commit enterprise seat release failed", error))?;
+    // A released seat must stop authorizing on this subject's next request.
+    invalidate_enterprise_reconcile_gate_for_tenant(enterprise_tenant_id);
     let row = sqlx::query(AssertSqlSafe(format!(
         "SELECT {} FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.id = $2",
         seat_columns("s")
@@ -2657,7 +2656,10 @@ mod tests {
         let user = "gate-user-once";
         let app = "gate-app-once";
 
-        assert!(enterprise_reconcile_is_due(tenant, user, app), "first request reconciles");
+        assert!(
+            enterprise_reconcile_is_due(tenant, user, app),
+            "first request reconciles"
+        );
         assert!(
             !enterprise_reconcile_is_due(tenant, user, app),
             "a second request inside the window reuses the reconciliation"

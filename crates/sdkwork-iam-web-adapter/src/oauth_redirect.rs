@@ -394,10 +394,7 @@ fn oauth_callback_path_matches(redirect_uri: &str) -> bool {
         Some((_, tail)) => format!("/{tail}"),
         None => "/".to_string(),
     };
-    let path = path_and_query
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("/");
+    let path = path_and_query.split(['?', '#']).next().unwrap_or("/");
     path == OAUTH_CALLBACK_PATH
 }
 

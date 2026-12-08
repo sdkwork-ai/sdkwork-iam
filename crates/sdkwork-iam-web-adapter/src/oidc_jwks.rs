@@ -152,7 +152,10 @@ pub fn verify_rs256_id_token(token: &str, keys: &[Jwk]) -> Result<Value, String>
     decode_json(&engine, payload_segment)
 }
 
-fn decode_json(engine: &base64::engine::general_purpose::GeneralPurpose, segment: &str) -> Result<Value, String> {
+fn decode_json(
+    engine: &base64::engine::general_purpose::GeneralPurpose,
+    segment: &str,
+) -> Result<Value, String> {
     let decoded = engine
         .decode(segment)
         .map_err(|_| "id_token segment is not valid base64url".to_string())?;
@@ -191,10 +194,7 @@ mod tests {
         let signing_input = format!("{header_segment}.{payload_segment}");
         let key = rsa::pkcs1v15::SigningKey::<Sha256>::new(private.clone());
         let signature = key.sign(signing_input.as_bytes());
-        format!(
-            "{signing_input}.{}",
-            engine.encode(signature.to_bytes())
-        )
+        format!("{signing_input}.{}", engine.encode(signature.to_bytes()))
     }
 
     fn jwks_for(private: &RsaPrivateKey, kid: &str) -> Value {

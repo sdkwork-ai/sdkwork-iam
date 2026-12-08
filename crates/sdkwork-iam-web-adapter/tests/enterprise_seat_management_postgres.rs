@@ -436,7 +436,9 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
     .expect("load login seat");
     let release_error = release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
         .await
-        .expect_err("login-policy seats cannot be released by hand: reconciliation would re-grant them");
+        .expect_err(
+            "login-policy seats cannot be released by hand: reconciliation would re-grant them",
+        );
     assert!(
         release_error.contains("department-policy"),
         "unexpected release error: {release_error}"

@@ -32,8 +32,8 @@ use sqlx::{PgPool, Row};
 use sdkwork_web_core::WebRequestContext;
 
 use crate::backend_audit::record_backend_mutation_audit_tx;
-use crate::handlers::{appbase_error, appbase_ok, postgres_pool_or_error, tenant_id_from_context};
 use crate::handlers::BackendIamState;
+use crate::handlers::{appbase_error, appbase_ok, postgres_pool_or_error, tenant_id_from_context};
 
 /// `GET /backend/v3/api/iam/enterprise_certifications`
 pub(crate) const CERTIFICATION_QUEUE_PATH: &str = "/backend/v3/api/iam/enterprise_certifications";
@@ -492,8 +492,13 @@ pub(crate) async fn approve_attempt_tx(
     certification_id: &str,
     validity_days: Option<i64>,
 ) -> Result<(), String> {
-    let days = validity_days.unwrap_or(DEFAULT_VALIDITY_DAYS).clamp(1, 1095);
-    let mut tx = pg.begin().await.map_err(|_| "the approval could not be started".to_owned())?;
+    let days = validity_days
+        .unwrap_or(DEFAULT_VALIDITY_DAYS)
+        .clamp(1, 1095);
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|_| "the approval could not be started".to_owned())?;
     let row = sqlx::query(
         "UPDATE iam_enterprise_certification SET status = 'verified', \
          decided_at = CURRENT_TIMESTAMP, reviewed_by = $1, valid_from = CURRENT_TIMESTAMP, \
@@ -538,7 +543,10 @@ pub(crate) async fn reject_attempt_tx(
     reason: &str,
     reviewer_comment: Option<&str>,
 ) -> Result<(), String> {
-    let mut tx = pg.begin().await.map_err(|_| "the rejection could not be started".to_owned())?;
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|_| "the rejection could not be started".to_owned())?;
     let row = sqlx::query(
         "UPDATE iam_enterprise_certification SET status = 'rejected', \
          decided_at = CURRENT_TIMESTAMP, reviewed_by = $1, rejection_reason = $2, \

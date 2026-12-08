@@ -46,10 +46,11 @@ pub use policy::{AuthSurface, InvitePolicy, InvitePolicySnapshot, VerificationPo
 pub use port::{
     AcceptInviteAtomicallyCommand, AcceptInviteAtomicallyResult, AdminListInviteCodesFilter,
     AdminListRewardRulesFilter, FindInviteCodeQuery, InsertInviteCodeCommand,
-    InsertRewardGrantCommand, InviteAcceptanceStore, InviteBindingStore, InviteClock, InviteCodePage,
-    InviteCodeStore, InviteIdGenerator, InvitePolicyStore, InviteScope, InviteStatisticsStore,
-    ListOwnerInviteCodesQuery, ListRewardGrantsFilter, PendingBinding, PendingGrant,
-    RewardGrantStore, RewardRuleStore, ScopedPage, SystemInviteClock, UpdateInviteCodeStatusCommand,
+    InsertRewardGrantCommand, InviteAcceptanceStore, InviteBindingStore, InviteClock,
+    InviteCodePage, InviteCodeStore, InviteIdGenerator, InvitePolicyStore, InviteScope,
+    InviteStatisticsStore, ListOwnerInviteCodesQuery, ListRewardGrantsFilter, PendingBinding,
+    PendingGrant, RewardGrantStore, RewardRuleStore, ScopedPage, SystemInviteClock,
+    UpdateInviteCodeStatusCommand,
 };
 pub use reward::{
     suppressed_claim_rule_id, DispatchOutcome, NativeRewardDispatcher, ResolvedRulePolicyProvider,

@@ -30,14 +30,14 @@ use uuid::Uuid;
 
 use sdkwork_iam_invite_service::{
     AdminListInviteCodesFilter, AdminListRewardRulesFilter, InviteCodeStatus, InviteDomainError,
-    InvitePolicy, InviteRejectReason, InviteScope, InviteService, InviteServiceBuilder,
-    InviteIdGenerator, ListRewardGrantsFilter, RewardGrantStatus, RewardRule, RewardRuleStatus,
+    InviteIdGenerator, InvitePolicy, InviteRejectReason, InviteScope, InviteService,
+    InviteServiceBuilder, ListRewardGrantsFilter, RewardGrantStatus, RewardRule, RewardRuleStatus,
     RewardTarget, RewardTrigger, RewardType,
 };
 
 use crate::handlers::{
-    actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,
-    postgres_pool_or_error, tenant_id_from_context, BackendIamState,
+    actor_user_id_from_context, appbase_created, appbase_error, appbase_ok, postgres_pool_or_error,
+    tenant_id_from_context, BackendIamState,
 };
 
 /// Longest accepted rule name, matching the column width.
@@ -216,7 +216,11 @@ async fn update_invite_settings(
     };
     let merged = merge_policy(current, request);
     if let Err(message) = validate_policy(&merged) {
-        return appbase_error(StatusCode::BAD_REQUEST, "iam_invite_policy_invalid", &message);
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_invite_policy_invalid",
+            &message,
+        );
     }
     match service
         .save_policy(&scope, merged, actor_user_id_from_context(&ctx))
@@ -231,10 +235,7 @@ async fn update_invite_settings(
     }
 }
 
-fn merge_policy(
-    mut policy: InvitePolicy,
-    request: InviteSettingsUpdateRequest,
-) -> InvitePolicy {
+fn merge_policy(mut policy: InvitePolicy, request: InviteSettingsUpdateRequest) -> InvitePolicy {
     if let Some(value) = request.enabled {
         policy.enabled = value;
     }
@@ -279,9 +280,7 @@ fn validate_policy(policy: &InvitePolicy) -> Result<(), String> {
         // Login-by-invitation only makes sense when a successful acceptance
         // records a binding; otherwise no account can ever be admitted and the
         // tenant locks itself out.
-        return Err(
-            "loginRequired cannot be enabled while bindInvitee is disabled".to_owned(),
-        );
+        return Err("loginRequired cannot be enabled while bindInvitee is disabled".to_owned());
     }
     Ok(())
 }
@@ -430,7 +429,11 @@ async fn issue_invite_code(
     let expires_at = match request.expires_at.as_deref().map(parse_timestamp) {
         Some(Ok(value)) => value,
         Some(Err(message)) => {
-            return appbase_error(StatusCode::BAD_REQUEST, "iam_invite_expiry_invalid", &message)
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_invite_expiry_invalid",
+                &message,
+            )
         }
         None => None,
     };
@@ -614,7 +617,12 @@ async fn create_reward_rule(
         Ok(request) => request,
         Err(response) => return response,
     };
-    let Some(name) = request.name.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
+    let Some(name) = request
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_invite_reward_rule_name_required",
@@ -755,8 +763,7 @@ async fn delete_reward_rule(
         Err(response) => return response,
     };
     let store = sdkwork_iam_invite_repository_sqlx::PostgresRewardRuleStore::new(pg.clone());
-    match sdkwork_iam_invite_service::RewardRuleStore::delete_rule(&store, &scope, &rule_id).await
-    {
+    match sdkwork_iam_invite_service::RewardRuleStore::delete_rule(&store, &scope, &rule_id).await {
         // `204 No Content` for a delete (`API_SPEC.md` §15.4).
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => invite_error_response(error),
@@ -976,10 +983,7 @@ async fn hold_reward_grant(
         return response;
     }
     let reason: GrantActionRequest = parse_body(&body).unwrap_or_default();
-    match service
-        .hold_grant(&scope, &grant_id, reason.reason)
-        .await
-    {
+    match service.hold_grant(&scope, &grant_id, reason.reason).await {
         Ok(grant) => appbase_ok(json!({ "item": reward_grant_to_json(grant) })),
         Err(error) => invite_error_response(error),
     }
@@ -1027,9 +1031,7 @@ fn reward_grant_to_json(grant: sdkwork_iam_invite_service::RewardGrant) -> Value
 
 // ── Shared helpers ──────────────────────────────────────────────
 
-fn scope_from_context(
-    ctx: &sdkwork_web_core::WebRequestContext,
-) -> Result<InviteScope, Response> {
+fn scope_from_context(ctx: &sdkwork_web_core::WebRequestContext) -> Result<InviteScope, Response> {
     let tenant_id = tenant_id_from_context(ctx)?;
     Ok(InviteScope::new(
         tenant_id,
@@ -1100,7 +1102,9 @@ fn is_positive_decimal(value: &str) -> bool {
         }
     }
     // At least one non-zero digit anywhere means the amount is above zero.
-    value.bytes().any(|byte| byte.is_ascii_digit() && byte != b'0')
+    value
+        .bytes()
+        .any(|byte| byte.is_ascii_digit() && byte != b'0')
 }
 
 fn admin_invite_service(state: &BackendIamState) -> Option<Arc<InviteService>> {
@@ -1223,14 +1227,27 @@ mod tests {
 
     #[test]
     fn positive_decimal_rejects_invalid_amounts() {
-        for value in ["", "0", "0.000000", "-1", "+1", "1e3", "1.", ".5", "1.1234567", "abc"] {
+        for value in [
+            "",
+            "0",
+            "0.000000",
+            "-1",
+            "+1",
+            "1e3",
+            "1.",
+            ".5",
+            "1.1234567",
+            "abc",
+        ] {
             assert!(!is_positive_decimal(value), "{value} must be rejected");
         }
     }
 
     #[test]
     fn timestamps_must_be_rfc3339() {
-        assert!(parse_timestamp("2026-01-01T00:00:00Z").expect("parse").is_some());
+        assert!(parse_timestamp("2026-01-01T00:00:00Z")
+            .expect("parse")
+            .is_some());
         assert!(parse_timestamp("").expect("empty").is_none());
         assert!(parse_timestamp("2026-01-01").is_err());
     }

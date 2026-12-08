@@ -24,10 +24,7 @@ pub fn organization_scope(ctx: &sdkwork_web_core::WebRequestContext) -> String {
 #[must_use]
 pub fn normalize_page(page: Option<i64>, page_size: Option<i64>) -> (i64, i64) {
     let page = page.filter(|value| *value >= 1).unwrap_or(1).min(100_000);
-    let page_size = page_size
-        .filter(|value| *value >= 1)
-        .unwrap_or(20)
-        .min(200);
+    let page_size = page_size.filter(|value| *value >= 1).unwrap_or(20).min(200);
     (page, page_size)
 }
 

@@ -246,7 +246,11 @@ pub fn is_valid_unified_social_credit_code(code: &str) -> bool {
         sum += (value as u32) * USCC_WEIGHTS[index];
     }
     let remainder = sum % 31;
-    let expected: usize = if remainder == 0 { 0 } else { (31 - remainder) as usize };
+    let expected: usize = if remainder == 0 {
+        0
+    } else {
+        (31 - remainder) as usize
+    };
     expected == check
 }
 
@@ -638,11 +642,7 @@ pub(crate) async fn create_certification_evidence(
 ) -> Response {
     let Some(organization_id) = crate::utils::optional_query_string(&query, &["organizationId"])
     else {
-        return certification_invalid(
-            "organizationId",
-            "required",
-            "organizationId is required",
-        );
+        return certification_invalid("organizationId", "required", "organizationId is required");
     };
     let (pg, session) = match require_certifying_session(&state, &ctx, &organization_id).await {
         Ok(value) => value,
@@ -844,8 +844,9 @@ async fn store_evidence_object(object_key: &str, bytes: &[u8]) -> Result<(), Str
     };
     let path = std::path::Path::new(&root).join(object_key);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|_| "enterprise certification evidence directory is not writable".to_owned())?;
+        std::fs::create_dir_all(parent).map_err(|_| {
+            "enterprise certification evidence directory is not writable".to_owned()
+        })?;
     }
     std::fs::write(&path, bytes)
         .map_err(|_| "enterprise certification evidence could not be written".to_owned())
@@ -1141,8 +1142,10 @@ fn validate_representative(
                 "the identity document number failed its check digit",
             ));
         }
-        id_document_type =
-            Some(normalize_text(command.id_document_type.as_deref()).unwrap_or_else(|| "ID_CARD".to_owned()));
+        id_document_type = Some(
+            normalize_text(command.id_document_type.as_deref())
+                .unwrap_or_else(|| "ID_CARD".to_owned()),
+        );
         id_document_number = Some(document);
     } else if let Some(document) = normalize_text(command.id_document_number.as_deref()) {
         // Overseas, and any non-legal-representative contact: a document is
@@ -1342,7 +1345,9 @@ async fn submit_certification(
     .bind(&submission.trading_name)
     .bind(&submission.registered_address)
     .bind(&submission.license_evidence_id)
-    .bind(serde_json::to_string(&submission.supporting_evidence_ids).unwrap_or_else(|_| "[]".into()))
+    .bind(
+        serde_json::to_string(&submission.supporting_evidence_ids).unwrap_or_else(|_| "[]".into()),
+    )
     .bind(&submission.verification_method)
     .bind(now)
     .bind(&session.user.id)
@@ -1640,7 +1645,9 @@ async fn read_latest_attempt(
         verification_method: row
             .try_get("verification_method")
             .unwrap_or_else(|_| "manual".to_owned()),
-        status: row.try_get("status").unwrap_or_else(|_| "pending".to_owned()),
+        status: row
+            .try_get("status")
+            .unwrap_or_else(|_| "pending".to_owned()),
         submitted_at: row.try_get("submitted_at").ok().flatten(),
         decided_at: row.try_get("decided_at").ok().flatten(),
         rejection_reason: row.try_get("rejection_reason").ok().flatten(),
@@ -1774,7 +1781,9 @@ pub async fn approve_attempt(
     reviewer_id: &str,
     validity_days: Option<i64>,
 ) -> Result<(), String> {
-    let days = validity_days.unwrap_or(DEFAULT_VALIDITY_DAYS).clamp(1, 1095);
+    let days = validity_days
+        .unwrap_or(DEFAULT_VALIDITY_DAYS)
+        .clamp(1, 1095);
     let mut tx = pg
         .begin()
         .await
@@ -1885,9 +1894,9 @@ pub async fn expire_lapsed_certifications(pg: &PgPool) -> Result<u64, String> {
 /// Detects a PostgreSQL unique-constraint violation.
 fn unique_violation(error: &sqlx::Error) -> Option<String> {
     match error {
-        sqlx::Error::Database(database_error) => {
-            database_error.constraint().map(|constraint| constraint.to_owned())
-        }
+        sqlx::Error::Database(database_error) => database_error
+            .constraint()
+            .map(|constraint| constraint.to_owned()),
         _ => None,
     }
 }

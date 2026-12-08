@@ -3,9 +3,9 @@ mod account_binding_policy;
 mod active_enterprise_seat;
 mod alipay_signature;
 mod api_key_lookup;
-mod apple_client_secret;
 mod app_manifest;
 mod app_token_exchange;
+mod apple_client_secret;
 mod application_access_token;
 mod application_enterprise_order;
 mod application_enterprise_seat_admin;
@@ -31,10 +31,10 @@ mod oauth_integration_exchange;
 mod oauth_login_local;
 mod oauth_provider_callback;
 mod oauth_provider_catalog;
-mod oidc_jwks;
 mod oauth_redirect;
 mod oauth_relying_party_registration;
 mod oauth_token_lookup;
+mod oidc_jwks;
 mod production_runtime;
 mod resolver;
 mod runtime_auth_metadata;
@@ -87,14 +87,11 @@ pub use account_binding_policy::{
     OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
 };
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
-pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
 pub use alipay_signature::{
     build_signed_request, canonical_sign_content, load_alipay_private_key,
     parse_oauth_token_response, sign_request, AlipayOAuthToken, ALIPAY_GATEWAY,
 };
-pub use apple_client_secret::{
-    generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
-};
+pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
 pub use app_manifest::{
     load_manifest_from_app_root, load_manifest_from_path, manifest_runtime_bindings,
     manifest_to_ensure_command, manifest_to_ensure_commands, normalize_bootstrap_environment,
@@ -108,6 +105,9 @@ pub use app_token_exchange::{
     resolve_scope_declaration, AppTokenExchangeError, UserApplicationTokenRequest,
     IAM_APP_TOKENS_ADMIN_PERMISSION, IAM_APP_TOKENS_AUDIT_ACTION, IAM_APP_TOKENS_CREATE_PERMISSION,
 };
+pub use apple_client_secret::{
+    generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
+};
 pub use application_access_token::{
     parse_public_application_access_token, resolve_application_access_token_context,
     try_resolve_application_access_token_context, validate_public_application_access_token,
@@ -120,17 +120,16 @@ pub use application_enterprise_order::{
     ensure_user_enterprise_authorization, ensure_user_enterprise_authorization_on_login,
     enterprise_order_error_detail, enterprise_order_to_json, enterprise_order_with_link_to_json,
     expire_all_due_enterprise_orders, expire_due_enterprise_orders,
-    expire_stale_pending_terminations, list_enterprise_order_events, list_enterprise_orders,
-    invalidate_enterprise_reconcile_gate, invalidate_enterprise_reconcile_gate_for_tenant,
-    list_enterprise_orders_for_enterprise, list_enterprise_seats, load_enterprise_order_for_scope,
-    normalize_enterprise_order_cancel_reason, parse_enterprise_order_cancel_command,
-    parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
-    parse_enterprise_seat_assign_command, release_enterprise_seat,
-    request_enterprise_order_termination, resolve_enterprise_management_scope,
-    retrieve_enterprise_order, EnterpriseManagementScope, EnterpriseOrder,
-    sweep_enterprise_orders,
-    EnterpriseOrderCancelCommand, EnterpriseOrderErrorKind, EnterpriseOrderUpdateCommand,
-    MAX_CANCEL_REASON_CHARS,
+    expire_stale_pending_terminations, invalidate_enterprise_reconcile_gate,
+    invalidate_enterprise_reconcile_gate_for_tenant, list_enterprise_order_events,
+    list_enterprise_orders, list_enterprise_orders_for_enterprise, list_enterprise_seats,
+    load_enterprise_order_for_scope, normalize_enterprise_order_cancel_reason,
+    parse_enterprise_order_cancel_command, parse_enterprise_order_create_command,
+    parse_enterprise_order_terminate_command, parse_enterprise_seat_assign_command,
+    release_enterprise_seat, request_enterprise_order_termination,
+    resolve_enterprise_management_scope, retrieve_enterprise_order, sweep_enterprise_orders,
+    EnterpriseManagementScope, EnterpriseOrder, EnterpriseOrderCancelCommand,
+    EnterpriseOrderErrorKind, EnterpriseOrderUpdateCommand, MAX_CANCEL_REASON_CHARS,
 };
 pub use application_enterprise_seat_admin::{
     bulk_release_enterprise_seats, create_enterprise_seat_blacklist, create_enterprise_seat_policy,
@@ -267,10 +266,10 @@ pub use oauth_integration_exchange::{
     seed_builtin_oauth_provider_catalog, OAuthIntegrationExchangeContext,
 };
 pub use oauth_login_local::{LocalOAuthAuthority, LocalOAuthProviderProfile};
-#[path = "official_account_notify.rs"]
-mod official_account_notify;
 #[path = "official_account_message.rs"]
 mod official_account_message;
+#[path = "official_account_notify.rs"]
+mod official_account_notify;
 pub use oauth_provider_callback::{
     handle_provider_callback_get, handle_provider_callback_post, ProviderCallbackHttpResponse,
     ProviderCallbackRequestMeta,
@@ -294,28 +293,26 @@ pub use oauth_relying_party_registration::{
     OAUTH_SUPPORTED_SCOPES,
 };
 pub use oauth_token_lookup::IamOAuthTokenLookupService;
+pub use official_account_message::{
+    build_passive_text_reply, decide_official_account_message,
+    load_official_account_message_context, official_account_message_dedupe_key, parse_agent_reply,
+    record_official_account_message, HttpOfficialAccountAgentReplyClient, KeywordMatchMode,
+    KeywordReplyRule, OfficialAccountAgentBinding, OfficialAccountAgentReply,
+    OfficialAccountAgentReplyClient, OfficialAccountAgentRequest,
+    OfficialAccountCustomerServiceSender, OfficialAccountMessageAutomation,
+    OfficialAccountMessageContext, OfficialAccountMessageDecision, OfficialAccountMessagePolicy,
+    OfficialAccountNotificationEnvelope, OfficialAccountNotificationReceiver,
+    OfficialAccountNotifyOutcome, OfficialAccountReplyPolicy, RecordedOfficialAccountMessage,
+    RuleBasedMessagePolicy, UnconfiguredOfficialAccountAgentReplyClient,
+    WechatMpCustomerServiceSender, WechatOfficialAccountNotificationReceiver, DEFAULT_RULE_ID,
+    MESSAGE_AUTOMATION_CONFIG_KEY, WELCOME_RULE_ID,
+};
 pub use official_account_notify::{
     callback_signature, decrypt_wechat_blob, extract_encrypted_payload,
     handle_official_account_notify_get, handle_official_account_notify_post,
     load_official_account_notify_config, parse_notification, verify_callback_signature,
     verify_notify_url, OfficialAccountNotifyConfig, WechatNotification, WechatNotifyChannel,
     WechatNotifyError, WechatNotifyHttpResponse, WechatNotifyReplayGuard,
-};
-pub use official_account_message::{
-    build_passive_text_reply, decide_official_account_message,
-    load_official_account_message_context, official_account_message_dedupe_key,
-    parse_agent_reply, record_official_account_message, HttpOfficialAccountAgentReplyClient,
-    KeywordMatchMode, KeywordReplyRule, OfficialAccountAgentBinding,
-    OfficialAccountAgentReply, OfficialAccountAgentReplyClient, OfficialAccountAgentRequest,
-    OfficialAccountCustomerServiceSender, OfficialAccountMessageAutomation,
-    OfficialAccountMessageContext, OfficialAccountMessageDecision, OfficialAccountMessagePolicy,
-    OfficialAccountNotificationEnvelope, OfficialAccountNotificationReceiver,
-    OfficialAccountNotifyOutcome,
-    OfficialAccountReplyPolicy, RecordedOfficialAccountMessage,
-    RuleBasedMessagePolicy, UnconfiguredOfficialAccountAgentReplyClient,
-    WechatMpCustomerServiceSender,
-    WechatOfficialAccountNotificationReceiver, DEFAULT_RULE_ID, MESSAGE_AUTOMATION_CONFIG_KEY,
-    WELCOME_RULE_ID,
 };
 pub use production_runtime::{
     allows_oauth_client_secret_env_override, assert_production_hardening,

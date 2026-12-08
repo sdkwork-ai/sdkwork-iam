@@ -38,11 +38,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::InviteDomainError;
-use crate::model::{InviteBinding, RewardGrant, RewardRule, RewardTarget, RewardTrigger, RewardType};
+use crate::model::{
+    InviteBinding, RewardGrant, RewardRule, RewardTarget, RewardTrigger, RewardType,
+};
 
 pub mod builtin;
 
-pub use builtin::{NativeRewardDispatcher, ResolvedRulePolicyProvider, RuleDecoratorPolicyProvider};
+pub use builtin::{
+    NativeRewardDispatcher, ResolvedRulePolicyProvider, RuleDecoratorPolicyProvider,
+};
 
 /// Failure raised by a reward SPI implementation.
 #[derive(Debug, thiserror::Error)]
@@ -402,7 +406,8 @@ impl RewardRegistry {
             match provider.resolve(context).await {
                 Ok(resolution) => {
                     for mut request in resolution.requests {
-                        let claim_id = suppressed_target(&request.rule_id).unwrap_or(&request.rule_id);
+                        let claim_id =
+                            suppressed_target(&request.rule_id).unwrap_or(&request.rule_id);
                         let is_suppression = suppressed_target(&request.rule_id).is_some();
                         if claimed.iter().any(|id| id == claim_id) {
                             merged.notes.push(format!(
@@ -421,9 +426,10 @@ impl RewardRegistry {
                     }
                     merged.notes.extend(resolution.notes);
                 }
-                Err(error) => merged
-                    .notes
-                    .push(format!("policy provider {} failed: {error}", provider.name())),
+                Err(error) => merged.notes.push(format!(
+                    "policy provider {} failed: {error}",
+                    provider.name()
+                )),
             }
         }
         merged
@@ -447,11 +453,7 @@ impl RewardRegistry {
     ///
     /// Never returns an error; failures are returned as notes so the caller can
     /// log them without affecting the grant's durability.
-    pub async fn notify(
-        &self,
-        event: RewardLifecycleEvent,
-        grant: &RewardGrant,
-    ) -> Vec<String> {
+    pub async fn notify(&self, event: RewardLifecycleEvent, grant: &RewardGrant) -> Vec<String> {
         let mut failures = Vec::new();
         for hook in &self.hooks {
             if let Err(error) = hook.on_event(event, grant).await {
@@ -555,7 +557,7 @@ impl RewardRegistryBuilder {
 mod tests {
     use super::*;
     use crate::model::{
-        InviteBindingStatus, InviteChannel, InviteIssuer, InviteCodeStatus, InviteCodeUsage,
+        InviteBindingStatus, InviteChannel, InviteCodeStatus, InviteCodeUsage, InviteIssuer,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -716,16 +718,18 @@ mod tests {
             .build();
         let resolution = registry.resolve(&context()).await;
         assert_eq!(1, resolution.requests.len());
-        assert!(registry
-            .provider_names()
-            .iter()
-            .position(|name| *name == "product")
-            .expect("registered")
-            < registry
+        assert!(
+            registry
                 .provider_names()
                 .iter()
-                .position(|name| *name == "builtin-like")
-                .expect("registered"));
+                .position(|name| *name == "product")
+                .expect("registered")
+                < registry
+                    .provider_names()
+                    .iter()
+                    .position(|name| *name == "builtin-like")
+                    .expect("registered")
+        );
     }
 
     #[tokio::test]

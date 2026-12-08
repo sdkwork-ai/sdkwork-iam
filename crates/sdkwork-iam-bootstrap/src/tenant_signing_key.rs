@@ -303,7 +303,9 @@ impl SigningKeyCache {
             .unwrap_or_else(|poison| poison.into_inner());
         let now = std::time::Instant::now();
         match entries.get(kid) {
-            Some((inserted_at, material)) if now.duration_since(*inserted_at) <= SIGNING_KEY_CACHE_TTL => {
+            Some((inserted_at, material))
+                if now.duration_since(*inserted_at) <= SIGNING_KEY_CACHE_TTL =>
+            {
                 Some(material.clone())
             }
             Some(_) => {

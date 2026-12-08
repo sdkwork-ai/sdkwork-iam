@@ -96,7 +96,9 @@ async fn accept_within(
         .try_get("status")
         .map_err(|_| InviteRepositoryError::decode(LOCK_OPERATION, "status"))?;
     if status != "active" {
-        return Err(InviteDomainError::rejected(InviteRejectReason::CodeInactive));
+        return Err(InviteDomainError::rejected(
+            InviteRejectReason::CodeInactive,
+        ));
     }
     let max_uses: i64 = code_row
         .try_get("max_uses")
@@ -108,7 +110,9 @@ async fn accept_within(
         .try_get("expires_at")
         .map_err(|_| InviteRepositoryError::decode(LOCK_OPERATION, "expires_at"))?;
     if expires_at.is_some_and(|expires_at| expires_at <= command.accepted_at) {
-        return Err(InviteDomainError::rejected(InviteRejectReason::CodeInactive));
+        return Err(InviteDomainError::rejected(
+            InviteRejectReason::CodeInactive,
+        ));
     }
 
     // Idempotency check inside the transaction: an existing binding for the same

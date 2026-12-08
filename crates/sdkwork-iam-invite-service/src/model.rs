@@ -591,9 +591,15 @@ impl InviteCode {
         Ok(next)
     }
 
-    fn transition(mut self, status: InviteCodeStatus, now: DateTime<Utc>) -> InviteDomainResult<Self> {
+    fn transition(
+        mut self,
+        status: InviteCodeStatus,
+        now: DateTime<Utc>,
+    ) -> InviteDomainResult<Self> {
         if self.status == InviteCodeStatus::Revoked {
-            return Err(InviteDomainError::rejected(InviteRejectReason::CodeInactive));
+            return Err(InviteDomainError::rejected(
+                InviteRejectReason::CodeInactive,
+            ));
         }
         self.status = status;
         self.updated_at = now;
@@ -866,7 +872,10 @@ mod tests {
         code.expires_at = Some(Utc.with_ymd_and_hms(2026, 1, 31, 0, 0, 0).unwrap());
         let now = Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap();
         assert!(!code.is_acceptable_at(now));
-        assert_eq!(Some(InviteRejectReason::CodeInactive), code.reject_reason_at(now));
+        assert_eq!(
+            Some(InviteRejectReason::CodeInactive),
+            code.reject_reason_at(now)
+        );
     }
 
     #[test]

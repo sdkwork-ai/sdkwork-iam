@@ -126,9 +126,7 @@ fn invite_routes_never_declare_a_permission_that_does_not_exist_yet() {
             route.required_permission.is_none(),
             "{} must not require a permission: {}",
             route.path,
-            route
-                .required_permission
-                .unwrap_or_default()
+            route.required_permission.unwrap_or_default()
         );
     }
 }

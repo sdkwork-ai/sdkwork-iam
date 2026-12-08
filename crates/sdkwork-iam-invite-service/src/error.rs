@@ -219,7 +219,10 @@ mod tests {
             InviteRejectReason::RewardDispatchFailed,
             InviteRejectReason::FeatureUnavailable,
         ];
-        let mut tokens = reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>();
+        let mut tokens = reasons
+            .iter()
+            .map(|reason| reason.as_str())
+            .collect::<Vec<_>>();
         tokens.sort_unstable();
         let total = tokens.len();
         tokens.dedup();

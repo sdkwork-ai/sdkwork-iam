@@ -555,9 +555,7 @@ async fn create_session(
     // Invite-code admission runs before any credential is read, so a scope that
     // requires an invitation cannot be probed for valid passwords or issued
     // sessions by someone who was never invited.
-    if let Some(response) =
-        enforce_login_invite_admission(&state, &ctx, &body, tenant_id).await
-    {
+    if let Some(response) = enforce_login_invite_admission(&state, &ctx, &body, tenant_id).await {
         return response;
     }
     // A credential-entry client that omits `grantType` means the default

@@ -353,7 +353,10 @@ mod tests {
         let replacement = if current == b'A' { b'B' } else { b'A' };
         bytes[0] = replacement;
         let typo = String::from_utf8(bytes).expect("ascii");
-        assert_eq!(Err(InviteCodeFormat::ChecksumMismatch), parse_invite_code(&typo));
+        assert_eq!(
+            Err(InviteCodeFormat::ChecksumMismatch),
+            parse_invite_code(&typo)
+        );
     }
 
     #[test]
@@ -386,10 +389,7 @@ mod tests {
 
     #[test]
     fn too_short_and_too_long_are_rejected() {
-        assert_eq!(
-            Err(InviteCodeFormat::TooShort),
-            parse_invite_code("ABCD")
-        );
+        assert_eq!(Err(InviteCodeFormat::TooShort), parse_invite_code("ABCD"));
         let long = "A".repeat(MAX_PAYLOAD_LEN + CHECKSUM_WIDTH + 1);
         assert_eq!(Err(InviteCodeFormat::TooLong), parse_invite_code(&long));
     }

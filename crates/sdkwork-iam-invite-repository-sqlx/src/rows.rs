@@ -23,8 +23,7 @@ fn parse_enum<T>(
     raw: &str,
     parse: impl Fn(&str) -> Option<T>,
 ) -> RowResult<T> {
-    parse(raw)
-        .ok_or_else(|| InviteRepositoryError::decode(operation, column))
+    parse(raw).ok_or_else(|| InviteRepositoryError::decode(operation, column))
 }
 
 /// Decodes one invite code row.
@@ -75,7 +74,8 @@ pub(crate) fn invite_code_from_row(
 }
 
 /// Columns selected by every invite code query.
-pub(crate) const INVITE_CODE_COLUMNS: &str = "id, code, tenant_id, organization_id, owner_user_id, \
+pub(crate) const INVITE_CODE_COLUMNS: &str =
+    "id, code, tenant_id, organization_id, owner_user_id, \
      campaign_id, issuer, status, max_uses, usage_count, expires_at, label, created_at, updated_at";
 
 /// Decodes one campaign row.
@@ -150,12 +150,7 @@ pub(crate) fn invite_binding_from_row(
         code: row.try_get("code").map_err(|_| missing(operation))?,
         campaign_id: row.try_get("campaign_id").map_err(|_| missing(operation))?,
         channel: InviteChannel::parse_or_unknown(&channel_raw),
-        status: parse_enum(
-            operation,
-            "status",
-            &status_raw,
-            InviteBindingStatus::parse,
-        )?,
+        status: parse_enum(operation, "status", &status_raw, InviteBindingStatus::parse)?,
         bound_at: row
             .try_get::<DateTime<Utc>, _>("bound_at")
             .map_err(|_| missing(operation))?,
@@ -190,12 +185,7 @@ pub(crate) fn reward_rule_from_row(
             .map_err(|_| missing(operation))?,
         name: row.try_get("name").map_err(|_| missing(operation))?,
         description: row.try_get("description").map_err(|_| missing(operation))?,
-        status: parse_enum(
-            operation,
-            "status",
-            &status_raw,
-            RewardRuleStatus::parse,
-        )?,
+        status: parse_enum(operation, "status", &status_raw, RewardRuleStatus::parse)?,
         reward_type: RewardType::parse(&reward_type_raw),
         amount: row.try_get("amount_text").map_err(|_| missing(operation))?,
         target: parse_enum(operation, "target", &target_raw, RewardTarget::parse)?,
@@ -257,12 +247,7 @@ pub(crate) fn reward_grant_from_row(
         target: parse_enum(operation, "target", &target_raw, RewardTarget::parse)?,
         reward_type: RewardType::parse(&reward_type_raw),
         amount: row.try_get("amount_text").map_err(|_| missing(operation))?,
-        status: parse_enum(
-            operation,
-            "status",
-            &status_raw,
-            RewardGrantStatus::parse,
-        )?,
+        status: parse_enum(operation, "status", &status_raw, RewardGrantStatus::parse)?,
         attempt_count: row
             .try_get::<i32, _>("attempt_count")
             .map_err(|_| missing(operation))?,
@@ -333,7 +318,8 @@ mod tests {
         );
         assert_eq!(
             InviteBindingStatus::Suspended,
-            parse_enum("op", "status", "suspended", InviteBindingStatus::parse).expect("known token")
+            parse_enum("op", "status", "suspended", InviteBindingStatus::parse)
+                .expect("known token")
         );
         assert_eq!(
             InviteIssuer::Operator,
@@ -341,8 +327,7 @@ mod tests {
         );
         assert_eq!(
             InviteCampaignStatus::Paused,
-            parse_enum("op", "status", "paused", InviteCampaignStatus::parse)
-                .expect("known token")
+            parse_enum("op", "status", "paused", InviteCampaignStatus::parse).expect("known token")
         );
     }
 

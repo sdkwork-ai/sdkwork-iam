@@ -83,19 +83,15 @@ async fn load(
         oauth_signup_required: row
             .try_get("oauth_signup_required")
             .map_err(|_| InviteRepositoryError::decode(OPERATION, "oauth_signup_required"))?,
-        reject_invalid_supplied_code: row
-            .try_get("reject_invalid_supplied_code")
-            .map_err(|_| {
-                InviteRepositoryError::decode(OPERATION, "reject_invalid_supplied_code")
-            })?,
+        reject_invalid_supplied_code: row.try_get("reject_invalid_supplied_code").map_err(
+            |_| InviteRepositoryError::decode(OPERATION, "reject_invalid_supplied_code"),
+        )?,
         self_service_codes: row
             .try_get("self_service_codes")
             .map_err(|_| InviteRepositoryError::decode(OPERATION, "self_service_codes"))?,
         max_active_codes_per_user: row
             .try_get("max_active_codes_per_user")
-            .map_err(|_| {
-                InviteRepositoryError::decode(OPERATION, "max_active_codes_per_user")
-            })?,
+            .map_err(|_| InviteRepositoryError::decode(OPERATION, "max_active_codes_per_user"))?,
         default_code_max_uses: row
             .try_get("default_code_max_uses")
             .map_err(|_| InviteRepositoryError::decode(OPERATION, "default_code_max_uses"))?,
@@ -191,25 +187,21 @@ async fn save(
             login_required: row
                 .try_get("login_required")
                 .map_err(|_| InviteRepositoryError::decode(OPERATION, "login_required"))?,
-            oauth_signup_required: row.try_get("oauth_signup_required").map_err(|_| {
-                InviteRepositoryError::decode(OPERATION, "oauth_signup_required")
-            })?,
-            reject_invalid_supplied_code: row
-                .try_get("reject_invalid_supplied_code")
-                .map_err(|_| {
-                    InviteRepositoryError::decode(OPERATION, "reject_invalid_supplied_code")
-                })?,
+            oauth_signup_required: row
+                .try_get("oauth_signup_required")
+                .map_err(|_| InviteRepositoryError::decode(OPERATION, "oauth_signup_required"))?,
+            reject_invalid_supplied_code: row.try_get("reject_invalid_supplied_code").map_err(
+                |_| InviteRepositoryError::decode(OPERATION, "reject_invalid_supplied_code"),
+            )?,
             self_service_codes: row
                 .try_get("self_service_codes")
                 .map_err(|_| InviteRepositoryError::decode(OPERATION, "self_service_codes"))?,
-            max_active_codes_per_user: row
-                .try_get("max_active_codes_per_user")
-                .map_err(|_| {
-                    InviteRepositoryError::decode(OPERATION, "max_active_codes_per_user")
-                })?,
-            default_code_max_uses: row.try_get("default_code_max_uses").map_err(|_| {
-                InviteRepositoryError::decode(OPERATION, "default_code_max_uses")
+            max_active_codes_per_user: row.try_get("max_active_codes_per_user").map_err(|_| {
+                InviteRepositoryError::decode(OPERATION, "max_active_codes_per_user")
             })?,
+            default_code_max_uses: row
+                .try_get("default_code_max_uses")
+                .map_err(|_| InviteRepositoryError::decode(OPERATION, "default_code_max_uses"))?,
             bind_invitee: row
                 .try_get("bind_invitee")
                 .map_err(|_| InviteRepositoryError::decode(OPERATION, "bind_invitee"))?,

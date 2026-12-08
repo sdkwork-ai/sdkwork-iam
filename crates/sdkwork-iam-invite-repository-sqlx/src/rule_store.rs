@@ -9,8 +9,8 @@ use sdkwork_iam_invite_service::{
 use sqlx::PgPool;
 
 use crate::error::InviteRepositoryError;
-use crate::sql_builder::audited;
 use crate::rows::{reward_rule_from_row, REWARD_RULE_COLUMNS};
+use crate::sql_builder::audited;
 
 /// PostgreSQL implementation of [`RewardRuleStore`].
 #[derive(Debug, Clone)]
@@ -201,15 +201,14 @@ impl RewardRuleStore for PostgresRewardRuleStore {
         rule_id: &str,
     ) -> Result<(), InviteDomainError> {
         const OPERATION: &str = "delete_reward_rule";
-        let affected = sqlx::query(
-            r#"DELETE FROM iam_invite_reward_rule WHERE tenant_id = $1 AND id = $2"#,
-        )
-        .bind(&scope.tenant_id)
-        .bind(rule_id)
-        .execute(&self.pool)
-        .await
-        .map_err(|error| InviteRepositoryError::storage(OPERATION, error))?
-        .rows_affected();
+        let affected =
+            sqlx::query(r#"DELETE FROM iam_invite_reward_rule WHERE tenant_id = $1 AND id = $2"#)
+                .bind(&scope.tenant_id)
+                .bind(rule_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|error| InviteRepositoryError::storage(OPERATION, error))?
+                .rows_affected();
         if affected == 0 {
             return Err(InviteDomainError::rejected(
                 InviteRejectReason::RewardRuleInvalid,

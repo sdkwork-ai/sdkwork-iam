@@ -13,10 +13,10 @@ use sdkwork_iam_invite_service::{
 use sqlx::PgPool;
 
 use crate::error::InviteRepositoryError;
-use crate::sql_builder::audited;
 use crate::rows::{
     invite_campaign_from_row, invite_code_from_row, INVITE_CAMPAIGN_COLUMNS, INVITE_CODE_COLUMNS,
 };
+use crate::sql_builder::audited;
 
 /// Unique index that reports an invite code collision.
 const CODE_UNIQUE_INDEX: &str = "ux_iam_invite_code_tenant_code";

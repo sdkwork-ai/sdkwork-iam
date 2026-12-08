@@ -13,8 +13,8 @@ use sdkwork_iam_invite_service::{
 use sqlx::PgPool;
 
 use crate::error::InviteRepositoryError;
-use crate::sql_builder::audited;
 use crate::rows::{invite_binding_from_row, INVITE_BINDING_COLUMNS};
+use crate::sql_builder::audited;
 
 /// PostgreSQL implementation of [`InviteBindingStore`].
 #[derive(Debug, Clone)]

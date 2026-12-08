@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "sdkwork.iam.module",
   "moduleId": "appstore",
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.1.0",
   "domain": "appstore",
   "owner": "sdkwork-appstore",
   "displayName": "appstore",
@@ -42,6 +42,15 @@
         "action": "admin",
         "status": "active",
         "since": "1.0.0",
+        "replacementCode": null
+      },
+      {
+        "code": "appstore.listings.admin.read",
+        "name": "Read the operator listing and release inventory",
+        "resource": "appstore.listings.admin",
+        "action": "read",
+        "status": "active",
+        "since": "1.1.0",
         "replacementCode": null
       },
       {
@@ -152,6 +161,7 @@
           "appstore.analytics.publisher",
           "appstore.catalog.admin",
           "appstore.listings.admin",
+          "appstore.listings.admin.read",
           "appstore.market_channels.read",
           "appstore.market_channels.write",
           "appstore.market_releases.read",

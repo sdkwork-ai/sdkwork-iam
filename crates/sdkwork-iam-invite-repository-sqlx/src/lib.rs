@@ -25,8 +25,8 @@ mod code_store;
 mod error;
 mod grant_store;
 mod policy_store;
-mod rule_store;
 mod rows;
+mod rule_store;
 mod sql_builder;
 
 pub use acceptance_store::PostgresInviteAcceptanceStore;

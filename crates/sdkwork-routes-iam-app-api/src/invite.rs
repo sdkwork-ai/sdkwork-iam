@@ -175,13 +175,15 @@ async fn fetch_invite_policy(
     match service.policy_for_scope(&scope).await {
         Ok(policy) => {
             let surface = AuthSurface::Registration;
-            appbase_ok(serde_json::to_value(InvitePolicyResponse {
-                enabled: policy.enabled,
-                code_required: policy.requires_code(surface),
-                self_service_codes: policy.allows_self_service_codes(),
-                rewards_enabled: policy.allows_rewards(),
-            })
-            .unwrap_or(Value::Null))
+            appbase_ok(
+                serde_json::to_value(InvitePolicyResponse {
+                    enabled: policy.enabled,
+                    code_required: policy.requires_code(surface),
+                    self_service_codes: policy.allows_self_service_codes(),
+                    rewards_enabled: policy.allows_rewards(),
+                })
+                .unwrap_or(Value::Null),
+            )
             .into_response()
         }
         Err(error) => invite_error_response(error),
@@ -218,20 +220,22 @@ async fn validate_invite_code(
     match service.validate_code(&scope, &code).await {
         Ok(validation) => {
             let normalized = sdkwork_iam_invite_service::normalize_invite_code(&code);
-            appbase_created(serde_json::to_value(InviteValidateResponse {
-                valid: validation.valid,
-                normalized_code: if validation.valid || validation.reason.is_some() {
-                    normalized
-                } else {
-                    String::new()
-                },
-                reason: validation
-                    .reason
-                    .map_or_else(String::new, |reason| reason.as_str().to_owned()),
-                remaining_uses: validation.remaining_uses,
-                campaign_id: validation.campaign_id,
-            })
-            .unwrap_or(Value::Null))
+            appbase_created(
+                serde_json::to_value(InviteValidateResponse {
+                    valid: validation.valid,
+                    normalized_code: if validation.valid || validation.reason.is_some() {
+                        normalized
+                    } else {
+                        String::new()
+                    },
+                    reason: validation
+                        .reason
+                        .map_or_else(String::new, |reason| reason.as_str().to_owned()),
+                    remaining_uses: validation.remaining_uses,
+                    campaign_id: validation.campaign_id,
+                })
+                .unwrap_or(Value::Null),
+            )
             .into_response()
         }
         Err(error) => invite_error_response(error),
@@ -252,15 +256,17 @@ async fn fetch_my_invite_code(
         .personal_code(&subject.scope, &subject.user_id)
         .await
     {
-        Ok(code) => appbase_ok(serde_json::to_value(MyInviteCodeResponse {
-            invite_code: code.code.clone(),
-            status: code.status.as_str().to_owned(),
-            max_uses: code.usage.max_uses,
-            used_count: code.usage.accepted_count,
-            remaining_uses: code.usage.remaining(),
-            expires_at: code.expires_at.map(|at| at.to_rfc3339()),
-        })
-        .unwrap_or(Value::Null))
+        Ok(code) => appbase_ok(
+            serde_json::to_value(MyInviteCodeResponse {
+                invite_code: code.code.clone(),
+                status: code.status.as_str().to_owned(),
+                max_uses: code.usage.max_uses,
+                used_count: code.usage.accepted_count,
+                remaining_uses: code.usage.remaining(),
+                expires_at: code.expires_at.map(|at| at.to_rfc3339()),
+            })
+            .unwrap_or(Value::Null),
+        )
         .into_response(),
         Err(error) => invite_error_response(error),
     }
@@ -329,12 +335,14 @@ async fn claim_invite_relation(
                     .collect(),
                 Err(_) => Vec::new(),
             };
-            appbase_created(serde_json::to_value(ClaimInviteResponse {
-                bound: true,
-                already_bound: accepted.already_bound,
-                grants,
-            })
-            .unwrap_or(Value::Null))
+            appbase_created(
+                serde_json::to_value(ClaimInviteResponse {
+                    bound: true,
+                    already_bound: accepted.already_bound,
+                    grants,
+                })
+                .unwrap_or(Value::Null),
+            )
             .into_response()
         }
         Err(error) => invite_error_response(error),
@@ -386,23 +394,25 @@ async fn list_invite_records(
         )
         .await
     {
-        Ok(result) => appbase_ok(serde_json::to_value(InviteRecordPage {
-            items: result
-                .items
-                .into_iter()
-                .map(|binding| InviteRecordItem {
-                    binding_id: binding.id,
-                    invitee_user_id: binding.invitee_user_id,
-                    channel: binding.channel.as_str().to_owned(),
-                    status: binding.status.as_str().to_owned(),
-                    bound_at: binding.bound_at.to_rfc3339(),
-                })
-                .collect(),
-            page,
-            page_size,
-            total: result.total,
-        })
-        .unwrap_or(Value::Null))
+        Ok(result) => appbase_ok(
+            serde_json::to_value(InviteRecordPage {
+                items: result
+                    .items
+                    .into_iter()
+                    .map(|binding| InviteRecordItem {
+                        binding_id: binding.id,
+                        invitee_user_id: binding.invitee_user_id,
+                        channel: binding.channel.as_str().to_owned(),
+                        status: binding.status.as_str().to_owned(),
+                        bound_at: binding.bound_at.to_rfc3339(),
+                    })
+                    .collect(),
+                page,
+                page_size,
+                total: result.total,
+            })
+            .unwrap_or(Value::Null),
+        )
         .into_response(),
         Err(error) => invite_error_response(error),
     }
@@ -626,5 +636,4 @@ mod tests {
             response.status()
         );
     }
-
 }

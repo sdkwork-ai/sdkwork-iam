@@ -25,13 +25,12 @@ use crate::backend_audit::{
     retry_postgres_transaction_result,
 };
 use crate::backend_sql::{
-    cursor_page_json, encode_timeline_keyset_cursor, internal_handler_error,
-    list_page_invalid_parameter_error, list_page_params_or_error, list_search_pattern,
-    list_tenant_rows, optional_query_value, optional_query_value_any, page_json_from_rows,
-    patch_tenant_row_tx,
-    read_i32_field, read_patch_text, read_string_field, retrieve_tenant_row,
-    role_binding_list_filter_sql, role_binding_list_filter_values, timeline_cursor_page_from_rows,
-    timeline_list_params_or_error, tree_resource_json, foreign_key_violation_detail,
+    cursor_page_json, encode_timeline_keyset_cursor, foreign_key_violation_detail,
+    internal_handler_error, list_page_invalid_parameter_error, list_page_params_or_error,
+    list_search_pattern, list_tenant_rows, optional_query_value, optional_query_value_any,
+    page_json_from_rows, patch_tenant_row_tx, read_i32_field, read_patch_text, read_string_field,
+    retrieve_tenant_row, role_binding_list_filter_sql, role_binding_list_filter_values,
+    timeline_cursor_page_from_rows, timeline_list_params_or_error, tree_resource_json,
     unique_violation_detail, PatchValue, TimelineListParams, LIST_TOTAL_COLUMN,
 };
 use crate::handlers::{
@@ -278,7 +277,7 @@ async fn list_users(
            AND ($5::text IS NULL OR status = $5) \
          ORDER BY username, id \
          LIMIT $2 OFFSET $3"
- )   ))
+    )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)

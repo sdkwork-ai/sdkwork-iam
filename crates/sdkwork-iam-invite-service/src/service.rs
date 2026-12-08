@@ -15,7 +15,9 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use tracing::warn;
 
-use crate::codec::{generate_invite_code_with, parse_invite_code, InviteCodeFormat, InviteCodeSpec};
+use crate::codec::{
+    generate_invite_code_with, parse_invite_code, InviteCodeFormat, InviteCodeSpec,
+};
 use crate::error::{InviteDomainError, InviteDomainResult, InviteRejectReason};
 use crate::model::{
     AcceptInviteCommand, AcceptedInvite, InviteBinding, InviteCode, InviteCodeStatus, InviteIssuer,
@@ -23,14 +25,12 @@ use crate::model::{
 };
 use crate::policy::{AuthSurface, InvitePolicy, InvitePolicySnapshot};
 use crate::port::{
-    AcceptInviteAtomicallyCommand, FindInviteCodeQuery, InsertInviteCodeCommand, InsertRewardGrantCommand,
-    InviteAcceptanceStore, InviteBindingStore, InviteClock, InviteCodeStore, InviteIdGenerator,
-    InvitePolicyStore, InviteScope, InviteStatisticsStore, ListRewardGrantsFilter,
-    RewardGrantStore, RewardRuleStore, UpdateInviteCodeStatusCommand,
+    AcceptInviteAtomicallyCommand, FindInviteCodeQuery, InsertInviteCodeCommand,
+    InsertRewardGrantCommand, InviteAcceptanceStore, InviteBindingStore, InviteClock,
+    InviteCodeStore, InviteIdGenerator, InvitePolicyStore, InviteScope, InviteStatisticsStore,
+    ListRewardGrantsFilter, RewardGrantStore, RewardRuleStore, UpdateInviteCodeStatusCommand,
 };
-use crate::reward::{
-    DispatchOutcome, RewardContext, RewardLifecycleEvent, RewardRegistry,
-};
+use crate::reward::{DispatchOutcome, RewardContext, RewardLifecycleEvent, RewardRegistry};
 
 /// How many times fulfilment retries a transient dispatcher failure.
 const MAX_DISPATCH_ATTEMPTS: i32 = 3;
@@ -219,8 +219,12 @@ impl InviteServiceBuilder {
             rule_store,
             grant_store,
             statistics_store,
-            rewards: self.rewards.unwrap_or_else(|| Arc::new(RewardRegistry::builder().build())),
-            clock: self.clock.unwrap_or_else(|| Arc::new(crate::port::SystemInviteClock)),
+            rewards: self
+                .rewards
+                .unwrap_or_else(|| Arc::new(RewardRegistry::builder().build())),
+            clock: self
+                .clock
+                .unwrap_or_else(|| Arc::new(crate::port::SystemInviteClock)),
             ids,
             code_spec: self.code_spec,
         })
@@ -277,7 +281,9 @@ impl InviteService {
     ) -> InviteDomainResult<InvitePolicySnapshot> {
         validate_policy(&policy)?;
         let previous = self.policy_store.load_policy(scope).await?;
-        let revision = previous.as_ref().map_or(1, |snapshot| snapshot.revision + 1);
+        let revision = previous
+            .as_ref()
+            .map_or(1, |snapshot| snapshot.revision + 1);
         let submitted = InvitePolicySnapshot {
             policy,
             updated_at: self.clock.now(),
@@ -307,11 +313,15 @@ impl InviteService {
         surface: AuthSurface,
         supplied_code: Option<&str>,
     ) -> InviteDomainResult<InviteAdmission> {
-        let has_code = supplied_code.map(str::trim).is_some_and(|value| !value.is_empty());
+        let has_code = supplied_code
+            .map(str::trim)
+            .is_some_and(|value| !value.is_empty());
         if !has_code {
             let policy = self.policy_for_scope(scope).await?;
             if policy.requires_code(surface) {
-                return Err(InviteDomainError::rejected(InviteRejectReason::CodeRequired));
+                return Err(InviteDomainError::rejected(
+                    InviteRejectReason::CodeRequired,
+                ));
             }
             return Ok(InviteAdmission {
                 code_required: false,
@@ -328,7 +338,9 @@ impl InviteService {
                 accepted: true,
             });
         }
-        let code = self.resolve_acceptable_code(scope, supplied_code.unwrap_or_default()).await?;
+        let code = self
+            .resolve_acceptable_code(scope, supplied_code.unwrap_or_default())
+            .await?;
         // An invalid code on an optional surface is ignored rather than fatal so
         // a stray query parameter cannot block a legitimate signup.
         if !policy.requires_code(surface) && !code.is_acceptable_at(self.clock.now()) {
@@ -428,7 +440,9 @@ impl InviteService {
         let scope = InviteScope::new(command.tenant_id.clone(), command.organization_id.clone());
         let policy = self.policy_for_scope(&scope).await?;
         if !policy.binds_invitee() {
-            return Err(InviteDomainError::rejected(InviteRejectReason::ProgramDisabled));
+            return Err(InviteDomainError::rejected(
+                InviteRejectReason::ProgramDisabled,
+            ));
         }
         let now = command.accepted_at;
         let code = self.resolve_acceptable_code(&scope, &command.code).await?;
@@ -501,10 +515,7 @@ impl InviteService {
         if candidate_rules.is_empty() {
             return Ok(Vec::new());
         }
-        let rule_ids: Vec<String> = candidate_rules
-            .iter()
-            .map(|rule| rule.id.clone())
-            .collect();
+        let rule_ids: Vec<String> = candidate_rules.iter().map(|rule| rule.id.clone()).collect();
         let granted_count_for_rule = self
             .grant_store
             .count_grants_per_rule_for_beneficiary(scope, &binding.inviter_user_id, &rule_ids)
@@ -609,7 +620,8 @@ impl InviteService {
                     self.clock.now(),
                 )
                 .await?;
-            self.notify_hooks(RewardLifecycleEvent::Failed, &failed).await;
+            self.notify_hooks(RewardLifecycleEvent::Failed, &failed)
+                .await;
             return Ok(failed);
         };
 
@@ -686,7 +698,8 @@ impl InviteService {
                             self.clock.now(),
                         )
                         .await?;
-                    self.notify_hooks(RewardLifecycleEvent::Failed, &failed).await;
+                    self.notify_hooks(RewardLifecycleEvent::Failed, &failed)
+                        .await;
                     return Ok(failed);
                 }
             }
@@ -715,18 +728,14 @@ impl InviteService {
                         now,
                     )
                     .await?;
-                self.notify_hooks(RewardLifecycleEvent::Settled, &settled).await;
+                self.notify_hooks(RewardLifecycleEvent::Settled, &settled)
+                    .await;
                 Ok(settled)
             }
             DispatchOutcome::Accepted { external_reference } => {
                 let accepted = self
                     .grant_store
-                    .record_dispatch_attempt(
-                        scope,
-                        &grant.id,
-                        None,
-                        now,
-                    )
+                    .record_dispatch_attempt(scope, &grant.id, None, now)
                     .await
                     .unwrap_or(grant);
                 let accepted = RewardGrant {
@@ -796,7 +805,9 @@ impl InviteService {
     ) -> InviteDomainResult<InviteCode> {
         let policy = self.policy_for_scope(scope).await?;
         if !policy.allows_self_service_codes() {
-            return Err(InviteDomainError::rejected(InviteRejectReason::ProgramDisabled));
+            return Err(InviteDomainError::rejected(
+                InviteRejectReason::ProgramDisabled,
+            ));
         }
         if let Some(existing) = self
             .code_store
@@ -858,8 +869,9 @@ impl InviteService {
         let now = self.clock.now();
         let mut last_collision = false;
         for _ in 0..5 {
-            let code = generate_invite_code_with(self.code_spec)
-                .map_err(|error| InviteDomainError::infrastructure("generate_invite_code", error))?;
+            let code = generate_invite_code_with(self.code_spec).map_err(|error| {
+                InviteDomainError::infrastructure("generate_invite_code", error)
+            })?;
             let command = InsertInviteCodeCommand {
                 id: self.ids.next_id("iam_invite_code")?,
                 scope: scope.clone(),
@@ -874,9 +886,7 @@ impl InviteService {
             };
             match self.code_store.insert_code(command).await {
                 Ok(stored) => return Ok(stored),
-                Err(error)
-                    if error.reason() == Some(InviteRejectReason::CodeMalformed) =>
-                {
+                Err(error) if error.reason() == Some(InviteRejectReason::CodeMalformed) => {
                     last_collision = true;
                 }
                 Err(error) => return Err(error),
@@ -1011,7 +1021,8 @@ impl InviteService {
                 self.clock.now(),
             )
             .await?;
-        self.notify_hooks(RewardLifecycleEvent::Reversed, &reversed).await;
+        self.notify_hooks(RewardLifecycleEvent::Reversed, &reversed)
+            .await;
         Ok(reversed)
     }
 
@@ -1092,7 +1103,10 @@ impl InviteService {
     /// # Errors
     ///
     /// Propagates storage failures.
-    pub async fn effective_rules(&self, scope: &InviteScope) -> InviteDomainResult<Vec<RewardRule>> {
+    pub async fn effective_rules(
+        &self,
+        scope: &InviteScope,
+    ) -> InviteDomainResult<Vec<RewardRule>> {
         let now = self.clock.now();
         self.rule_store.list_effective_rules(scope, now).await
     }

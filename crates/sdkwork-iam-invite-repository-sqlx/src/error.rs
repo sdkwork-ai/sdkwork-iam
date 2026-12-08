@@ -68,10 +68,7 @@ impl From<InviteRepositoryError> for InviteDomainError {
     fn from(error: InviteRepositoryError) -> Self {
         // Preserve the retryable classification: a storage failure is always
         // retryable, so the API layer can answer 503 rather than 400.
-        Self::infrastructure(
-            error.operation(),
-            std::io::Error::other(error.to_string()),
-        )
+        Self::infrastructure(error.operation(), std::io::Error::other(error.to_string()))
     }
 }
 
@@ -95,10 +92,8 @@ mod tests {
 
     #[test]
     fn storage_error_keeps_a_stable_operation_label() {
-        let error = InviteRepositoryError::storage(
-            "insert_code",
-            sqlx::Error::Protocol("boom".to_owned()),
-        );
+        let error =
+            InviteRepositoryError::storage("insert_code", sqlx::Error::Protocol("boom".to_owned()));
         assert_eq!("insert_code", error.operation());
     }
 }

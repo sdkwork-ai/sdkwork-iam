@@ -61,12 +61,9 @@ pub fn generate_apple_client_secret(
         return Err("Apple client id, team id, and key id are required".to_string());
     }
     let der = decode_pem_private_key(config.private_key_pem)?;
-    let key_pair = EcdsaKeyPair::from_pkcs8(
-        &ECDSA_P256_SHA256_FIXED_SIGNING,
-        &der,
-        &SystemRandom::new(),
-    )
-    .map_err(|_| "Apple private key is not a valid P-256 PKCS#8 key".to_string())?;
+    let key_pair =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &der, &SystemRandom::new())
+            .map_err(|_| "Apple private key is not a valid P-256 PKCS#8 key".to_string())?;
 
     let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let header = serde_json::json!({ "alg": "ES256", "kid": config.key_id });

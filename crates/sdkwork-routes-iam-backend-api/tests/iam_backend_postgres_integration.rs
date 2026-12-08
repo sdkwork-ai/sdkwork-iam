@@ -5130,7 +5130,10 @@ async fn backend_postgres_department_assignment_requires_the_membership_organiza
     .fetch_one(&pg)
     .await
     .expect("count assignments after rejection");
-    assert_eq!(0, assignments_after_rejection, "a rejected write must insert nothing");
+    assert_eq!(
+        0, assignments_after_rejection,
+        "a rejected write must insert nothing"
+    );
 
     // 2. The membership's own organization is accepted.
     let accepted_body = json!({
@@ -5148,7 +5151,10 @@ async fn backend_postgres_department_assignment_requires_the_membership_organiza
         Some(&accepted_body),
     )
     .await;
-    assert!(status.is_success(), "the membership organization must be accepted: {text}");
+    assert!(
+        status.is_success(),
+        "the membership organization must be accepted: {text}"
+    );
 
     let assignment_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM iam_department_assignment \
@@ -5163,12 +5169,14 @@ async fn backend_postgres_department_assignment_requires_the_membership_organiza
 
     // Cleanup runs before the assertion so a failing run never leaves fixtures
     // behind to collide with the next run's ids.
-    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&department_id)
-        .execute(&pg)
-        .await
-        .expect("clean assignment fixture");
+    sqlx::query(
+        "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .execute(&pg)
+    .await
+    .expect("clean assignment fixture");
     sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&membership_id)
@@ -5182,7 +5190,10 @@ async fn backend_postgres_department_assignment_requires_the_membership_organiza
         .await
         .expect("clean department fixture");
 
-    assert_eq!(1, assignment_count, "the membership's own organization must create the assignment");
+    assert_eq!(
+        1, assignment_count,
+        "the membership's own organization must create the assignment"
+    );
 }
 
 /// Regression for the member picker's "join the organization" step.
@@ -5301,12 +5312,14 @@ async fn backend_postgres_organization_membership_create_reports_a_duplicate_joi
     );
 
     // Cleanup before asserting so a failing run leaves nothing behind.
-    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND organization_id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&organization_id)
-        .execute(&pg)
-        .await
-        .expect("clean membership duplicate fixture");
+    sqlx::query(
+        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND organization_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&organization_id)
+    .execute(&pg)
+    .await
+    .expect("clean membership duplicate fixture");
     sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&organization_id)
@@ -5395,7 +5408,10 @@ async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
         Some(&body),
     )
     .await;
-    assert!(first_status.is_success(), "the first assignment must succeed: {first_text}");
+    assert!(
+        first_status.is_success(),
+        "the first assignment must succeed: {first_text}"
+    );
 
     let (second_status, second_text, _, _) = backend_request_with_context(
         router,
@@ -5412,12 +5428,14 @@ async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
     );
 
     // Cleanup before asserting so a failing run leaves nothing behind.
-    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&department_id)
-        .execute(&pg)
-        .await
-        .expect("clean duplicate assignment fixture");
+    sqlx::query(
+        "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .execute(&pg)
+    .await
+    .expect("clean duplicate assignment fixture");
     sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&membership_id)
@@ -5481,7 +5499,10 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         Some(&body),
     )
     .await;
-    assert!(status.is_success(), "creating a member must succeed: {text}");
+    assert!(
+        status.is_success(),
+        "creating a member must succeed: {text}"
+    );
     let user_id = payload["data"]["item"]["userId"]
         .as_str()
         .or_else(|| payload["data"]["userId"].as_str())
@@ -5560,7 +5581,10 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         Some(&phone_body),
     )
     .await;
-    assert!(status.is_success(), "creating a member with a phone must succeed: {text}");
+    assert!(
+        status.is_success(),
+        "creating a member with a phone must succeed: {text}"
+    );
     let phone_user_id = phone_payload["data"]["item"]["userId"]
         .as_str()
         .or_else(|| phone_payload["data"]["userId"].as_str())
@@ -5578,7 +5602,11 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
     assert!(status.is_success(), "directory search must succeed: {text}");
     let found = page["data"]["items"]
         .as_array()
-        .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(phone_user_id.as_str())))
+        .map(|items| {
+            items
+                .iter()
+                .any(|item| item["userId"].as_str() == Some(phone_user_id.as_str()))
+        })
         .unwrap_or(false);
     assert!(
         found,
@@ -5614,7 +5642,11 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         Some(&bad_phone),
     )
     .await;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "an email is not a phone number: {text}");
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "an email is not a phone number: {text}"
+    );
 
     // 3. A duplicate email is a conflict naming that identity.
     let duplicate_email = json!({
@@ -5632,7 +5664,11 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         Some(&duplicate_email),
     )
     .await;
-    assert_eq!(StatusCode::CONFLICT, status, "a duplicate email must conflict: {text}");
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "a duplicate email must conflict: {text}"
+    );
     // The problem envelope carries the numeric platform code (`40901`) and the
     // human detail; the per-field wire code is not projected onto the wire. The
     // console therefore identifies the field from this detail, which is why the
@@ -5656,7 +5692,11 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         Some(&unreachable),
     )
     .await;
-    assert_eq!(StatusCode::BAD_REQUEST, status, "an account with no sign-in path must be refused: {text}");
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        status,
+        "an account with no sign-in path must be refused: {text}"
+    );
 
     // Cleanup before asserting so a failing run leaves nothing behind.
     sqlx::query("DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2")
@@ -5720,7 +5760,10 @@ async fn backend_postgres_case_variant_identity_is_refused() {
         Some(&first),
     )
     .await;
-    assert!(status.is_success(), "the first account must be created: {text}");
+    assert!(
+        status.is_success(),
+        "the first account must be created: {text}"
+    );
 
     // Same username, different case.
     let username_variant = json!({
@@ -5886,7 +5929,10 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
         Some(&join_body),
     )
     .await;
-    assert!(status.is_success(), "step 2 join organization failed: {text}");
+    assert!(
+        status.is_success(),
+        "step 2 join organization failed: {text}"
+    );
     let membership_id = join_payload["data"]["item"]["membershipId"]
         .as_str()
         .or_else(|| join_payload["data"]["membershipId"].as_str())
@@ -5909,7 +5955,10 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
         Some(&assign_body),
     )
     .await;
-    assert!(status.is_success(), "step 3 assign department failed: {text}");
+    assert!(
+        status.is_success(),
+        "step 3 assign department failed: {text}"
+    );
 
     // 4. The roster the member table renders must show that person in that
     //    department — this is what the operator sees after the dialog closes.
@@ -5929,13 +5978,11 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
         .map(|items| {
             items.iter().any(|item| {
                 item["userId"].as_str() == Some(user_id.as_str())
-                    && item["departments"]
-                        .as_array()
-                        .is_some_and(|departments| {
-                            departments
-                                .iter()
-                                .any(|entry| entry["departmentId"].as_str() == Some(department_id.as_str()))
+                    && item["departments"].as_array().is_some_and(|departments| {
+                        departments.iter().any(|entry| {
+                            entry["departmentId"].as_str() == Some(department_id.as_str())
                         })
+                    })
             })
         })
         .unwrap_or(false);
@@ -5960,10 +6007,17 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
             None,
         )
         .await;
-        assert!(status.is_success(), "roster search for {probe} failed: {text}");
+        assert!(
+            status.is_success(),
+            "roster search for {probe} failed: {text}"
+        );
         let hit = found_page["data"]["items"]
             .as_array()
-            .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(user_id.as_str())))
+            .map(|items| {
+                items
+                    .iter()
+                    .any(|item| item["userId"].as_str() == Some(user_id.as_str()))
+            })
             .unwrap_or(false);
         assert!(
             hit,
@@ -5986,7 +6040,11 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
     assert!(status.is_success(), "roster search (miss) failed: {text}");
     let leaked = miss_page["data"]["items"]
         .as_array()
-        .map(|items| items.iter().any(|item| item["userId"].as_str() == Some(user_id.as_str())))
+        .map(|items| {
+            items
+                .iter()
+                .any(|item| item["userId"].as_str() == Some(user_id.as_str()))
+        })
         .unwrap_or(false);
     assert!(
         !leaked,
@@ -6012,12 +6070,14 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
     }
 
     // Cleanup before asserting so a failing run leaves nothing behind.
-    sqlx::query("DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&department_id)
-        .execute(&pg)
-        .await
-        .expect("clean journey assignment");
+    sqlx::query(
+        "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&department_id)
+    .execute(&pg)
+    .await
+    .expect("clean journey assignment");
     sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&membership_id)
