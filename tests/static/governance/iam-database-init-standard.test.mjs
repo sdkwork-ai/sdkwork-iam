@@ -527,10 +527,14 @@ function foldedBlocks() {
     path: match[1],
     lineStart: match.index,
   }));
+  // Authored baseline DDL may follow the last folded migration; the sentinel
+  // keeps it out of the previous block instead of silently extending it.
+  const sentinel = lf.match(/^-- end folded migrations$/m);
+  const blocksEnd = sentinel ? sentinel.index : lf.length;
   return markers.map((marker, index) => {
     const start = marker.lineStart + `-- folded migration: ${marker.path}`.length + 1;
     const next = markers[index + 1];
-    const end = next ? next.lineStart : lf.length;
+    const end = next ? next.lineStart : blocksEnd;
     return { path: marker.path, body: lf.slice(start, end) };
   });
 }

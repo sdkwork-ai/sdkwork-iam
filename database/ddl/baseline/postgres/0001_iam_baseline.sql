@@ -5000,6 +5000,13 @@ BEGIN
 END;
 $$;
 
+-- end folded migrations
+-- Authored baseline DDL after this marker is not a byte-for-byte fold of a
+-- migration file: it is part of the greenfield snapshot (for example the
+-- enterprise-certification tables, which are also shipped by migration 0063
+-- for databases initialized earlier). Keeping it outside the folded-block
+-- range stops the fold tool from absorbing it into the previous block.
+
 -- Enterprise (company) certification, added by migration
 -- 0063_iam_enterprise_certification. The coarse state lives on
 -- iam_organization.verification_status; these tables own the review attempts,
@@ -5007,7 +5014,7 @@ $$;
 CREATE TABLE IF NOT EXISTS iam_enterprise_certification (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
     jurisdiction TEXT NOT NULL,
     entity_type TEXT NOT NULL,
     subject_id_type TEXT NOT NULL,
@@ -5051,7 +5058,7 @@ CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_review_queue
 CREATE TABLE IF NOT EXISTS iam_organization_representative (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
     certification_id TEXT,
     role TEXT NOT NULL,
     full_name TEXT NOT NULL,
@@ -5079,7 +5086,7 @@ CREATE INDEX IF NOT EXISTS ix_iam_organization_representative_certification
 CREATE TABLE IF NOT EXISTS iam_enterprise_certification_evidence (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
     certification_id TEXT,
     evidence_kind TEXT NOT NULL,
     mime_type TEXT NOT NULL,

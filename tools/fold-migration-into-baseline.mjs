@@ -53,20 +53,25 @@ function splitBlocks(lf) {
     path: match[1],
     lineStart: match.index,
   }));
+  // Authored baseline DDL after this sentinel is not a folded block; keep it
+  // verbatim so a fold never absorbs it into the previous migration's body.
+  const sentinel = lf.match(/^-- end folded migrations$/m);
+  const blocksEnd = sentinel ? sentinel.index : lf.length;
   const preamble =
     markers.length > 0 ? lf.slice(0, markers[0].lineStart) : `${lf.replace(/\n+$/, '\n')}\n`;
   const blocks = markers.map((marker, index) => {
     const next = markers[index + 1];
     const start = marker.lineStart + `-- folded migration: ${marker.path}`.length + 1;
-    const end = next ? next.lineStart : lf.length;
+    const end = next ? next.lineStart : blocksEnd;
     return { path: marker.path, body: `${lf.slice(start, end).replace(/\n+$/, '')}\n` };
   });
-  return { preamble, blocks };
+  const tail = sentinel ? lf.slice(sentinel.index) : "";
+  return { preamble, blocks, tail };
 }
 
 const raw = readFileSync(baselinePath, 'utf8');
 const eol = dominantEol(raw);
-const { preamble, blocks } = splitBlocks(raw.replace(/\r\n/g, '\n'));
+const { preamble, blocks, tail } = splitBlocks(raw.replace(/\r\n/g, '\n'));
 
 const rebuilt = [...blocks.filter((block) => block.path !== migrationRelative), {
   path: migrationRelative,
@@ -75,7 +80,7 @@ const rebuilt = [...blocks.filter((block) => block.path !== migrationRelative), 
 
 const rebuiltLf = `${preamble.replace(/\n+$/, '\n')}${rebuilt
   .map((block) => `\n-- folded migration: ${block.path}\n${block.body}`)
-  .join('')}`;
+  .join('')}${tail}`;
 const text = eol === '\r\n' ? rebuiltLf.replace(/\n/g, '\r\n') : rebuiltLf;
 writeFileSync(baselinePath, text);
 console.log(
