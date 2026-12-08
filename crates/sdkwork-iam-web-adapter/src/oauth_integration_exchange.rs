@@ -30,6 +30,13 @@ pub struct OAuthIntegrationExchangeContext {
     /// Apple stores its signing-key reference here as `teamId:keyId`; other
     /// providers leave it unused.
     pub provider_app_id: Option<String>,
+    /// The connection's provider tenant identifier (column
+    /// `iam_oauth_client.provider_tenant_id`).
+    ///
+    /// Apple may also carry its `teamId:keyId` reference here through the
+    /// existing provider-tenant field, so an operator can configure Apple
+    /// without a dedicated credential field.
+    pub provider_tenant_id: Option<String>,
     pub provider_union_scope_id: Option<String>,
     pub client_auth_method: String,
     pub client_secret: String,
@@ -666,6 +673,7 @@ async fn finish_exchange_context_with_secret_policy(
         provider_code: normalized.to_string(),
         provider_client_id,
         provider_app_id,
+        provider_tenant_id: provider_union_scope_id.clone(),
         provider_union_scope_id,
         client_auth_method,
         client_secret: client_secret.value,
@@ -1124,7 +1132,11 @@ async fn request_oauth_token(
     // `teamId:keyId` reference. A pre-signed JWT is passed through unchanged.
     let effective_client_secret =
         if ctx.provider_code == "apple" && is_apple_private_key(&ctx.client_secret) {
-            let (team_id, key_id) = parse_apple_key_reference(ctx.provider_app_id.as_deref())?;
+            let (team_id, key_id) = parse_apple_key_reference(
+                ctx.provider_app_id
+                    .as_deref()
+                    .or(ctx.provider_tenant_id.as_deref()),
+            )?;
             generate_apple_client_secret(
                 &AppleClientSecretConfig {
                     client_id: &ctx.provider_client_id,
