@@ -240,6 +240,9 @@ pub async fn resolve_postgres_tenant_signing_key_by_kid(
     pool: &PgPool,
     kid: &str,
 ) -> Result<Option<TenantSigningKeyMaterial>, sqlx::Error> {
+    if let Some(cached) = signing_key_cache().get(kid) {
+        return Ok(Some(cached));
+    }
     let now = chrono::Utc::now();
     let tenant_hint = kid.split(':').next().filter(|value| !value.is_empty());
     let row = sqlx::query(
@@ -266,11 +269,97 @@ pub async fn resolve_postgres_tenant_signing_key_by_kid(
     let kid: String = row.get(1);
     let secret_ref: String = row.get(2);
     let secret = decode_signing_secret_ref(&secret_ref).map_err(sqlx::Error::Protocol)?;
-    Ok(Some(TenantSigningKeyMaterial {
+    let material = TenantSigningKeyMaterial {
         tenant_id,
         kid,
         secret,
-    }))
+    };
+    signing_key_cache().insert(material.clone());
+    Ok(Some(material))
+}
+
+/// How long a resolved signing key may serve without another database read.
+///
+/// Every request resolves its key id before it can verify the token, so this
+/// read sits on the authentication path of every authenticated call. Keys
+/// rotate on the order of days, so a short TTL removes the read from the steady
+/// state while bounding how long a key retired by an operator can still verify a
+/// token — the same staleness budget the session-scope and viewer-role caches
+/// already accept.
+const SIGNING_KEY_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+const SIGNING_KEY_CACHE_MAX_ENTRIES: usize = 256;
+
+struct SigningKeyCache {
+    entries: std::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, TenantSigningKeyMaterial)>,
+    >,
+}
+
+impl SigningKeyCache {
+    fn get(&self, kid: &str) -> Option<TenantSigningKeyMaterial> {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let now = std::time::Instant::now();
+        match entries.get(kid) {
+            Some((inserted_at, material)) if now.duration_since(*inserted_at) <= SIGNING_KEY_CACHE_TTL => {
+                Some(material.clone())
+            }
+            Some(_) => {
+                entries.remove(kid);
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn insert(&self, material: TenantSigningKeyMaterial) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if !entries.contains_key(&material.kid) && entries.len() >= SIGNING_KEY_CACHE_MAX_ENTRIES {
+            // Bounded capacity: dropping the whole cache costs one re-read per
+            // live key id, which is cheaper than an eviction policy nobody reads.
+            entries.clear();
+        }
+        entries.insert(material.kid.clone(), (std::time::Instant::now(), material));
+    }
+
+    /// Forget one key id, so a rotation the caller just performed is visible at once.
+    pub fn invalidate(&self, kid: &str) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        entries.remove(kid);
+    }
+}
+
+/// The process-wide signing-key cache, owning the one map every resolution reads.
+fn signing_key_cache() -> &'static SigningKeyCache {
+    static CACHE: std::sync::OnceLock<SigningKeyCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| SigningKeyCache {
+        entries: std::sync::Mutex::new(std::collections::HashMap::new()),
+    })
+}
+
+/// Drop one cached signing key after a rotation or retirement.
+///
+/// Rotation write paths call this so the new key is used immediately instead of
+/// after the TTL; a key retired without this call stops verifying within the TTL.
+pub fn invalidate_signing_key_cache(kid: &str) {
+    signing_key_cache().invalidate(kid);
+}
+
+/// Drop every cached signing key.
+pub fn clear_signing_key_cache() {
+    signing_key_cache()
+        .entries
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clear();
 }
 
 fn hash_signing_secret_ref(secret_ref: &str) -> String {
