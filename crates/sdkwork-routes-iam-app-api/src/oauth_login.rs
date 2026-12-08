@@ -498,6 +498,7 @@ pub(crate) async fn resolve_oauth_login_identity(
             if oauth_link_conflicts_with_current_user(current_user_id, &user.id) {
                 return Ok(OAuthLoginResolution::AccountConflict);
             }
+            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "oauth_login").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -515,6 +516,7 @@ pub(crate) async fn resolve_oauth_login_identity(
         }
         if let Some(user) = load_user_by_id(pg, tenant_id, &identity_user_id).await? {
             link_oauth_identity(pg, &user, profile).await?;
+            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "identity_link").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -526,6 +528,7 @@ pub(crate) async fn resolve_oauth_login_identity(
     if let Some(current_user_id) = current_user_id {
         if let Some(user) = load_user_by_id(pg, tenant_id, current_user_id).await? {
             link_oauth_identity(pg, &user, profile).await?;
+            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "signed_in_link").await?;
             return Ok(OAuthLoginResolution::User(Box::new(user)));
         }
@@ -561,6 +564,7 @@ pub(crate) async fn resolve_oauth_login_identity(
                     "OAuth account association target account is unavailable".to_string()
                 })?;
             link_oauth_identity(pg, &user, profile).await?;
+            sync_oauth_display_name(pg, &user, profile, integration_id).await?;
             upsert_oauth_account_link(pg, &user, profile, integration_id, "phone_association")
                 .await?;
             Ok(OAuthLoginResolution::User(Box::new(user)))
@@ -1122,6 +1126,93 @@ pub(crate) async fn link_oauth_identity(
     Ok(())
 }
 
+/// Stable account-link id for one (tenant, integration, provider, subject).
+fn oauth_account_link_id(
+    tenant_id: &str,
+    integration_id: &str,
+    provider: &str,
+    subject: &str,
+) -> String {
+    format!("{tenant_id}:{integration_id}:{provider}:{subject}")
+}
+
+/// Whether a provider name may replace the user's current display name.
+///
+/// Only a name the previous synchronization itself put there is updated, so a
+/// user or operator rename is never clobbered by a later provider value.
+fn should_apply_synced_name(
+    previously_synced: Option<&str>,
+    current: &str,
+    provider_name: &str,
+) -> bool {
+    let provider_name = provider_name.trim();
+    !provider_name.is_empty()
+        && provider_name != current
+        && previously_synced == Some(current)
+}
+
+/// Synchronizes the provider profile's display name onto the linked account.
+///
+/// Runs before the link snapshot is rewritten: the snapshot holds the provider
+/// name applied last time, which is the baseline this policy compares against.
+async fn sync_oauth_display_name(
+    pg: &PgPool,
+    user: &LocalIamUser,
+    profile: &LocalOAuthProviderProfile,
+    integration_id: &str,
+) -> Result<(), String> {
+    let Some(provider_name) = profile
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
+    };
+    if provider_name == user.display_name {
+        return Ok(());
+    }
+    let link_id = oauth_account_link_id(
+        &user.tenant_id,
+        integration_id,
+        &profile.provider,
+        &profile.subject,
+    );
+    let previous = sqlx::query_scalar::<_, String>(
+        "SELECT claim_snapshot_json FROM iam_oauth_account_link \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(&user.tenant_id)
+    .bind(&link_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load oauth link snapshot failed: {error}"))?;
+    let previously_synced = previous
+        .as_deref()
+        .and_then(|snapshot| serde_json::from_str::<serde_json::Value>(snapshot).ok())
+        .and_then(|snapshot| {
+            snapshot
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        });
+    if !should_apply_synced_name(previously_synced.as_deref(), &user.display_name, provider_name) {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE iam_user SET display_name = $1, updated_at = $2 \
+         WHERE tenant_id = $3 AND id = $4",
+    )
+    .bind(provider_name)
+    .bind(current_timestamp_utc())
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .execute(pg)
+    .await
+    .map_err(|error| format!("sync oauth display name failed: {error}"))?;
+    Ok(())
+}
+
 pub(crate) async fn upsert_oauth_account_link(
     pg: &PgPool,
     user: &LocalIamUser,
@@ -1133,9 +1224,11 @@ pub(crate) async fn upsert_oauth_account_link(
     let organization_id = primary_organization_id(pg, &user.tenant_id)
         .await
         .unwrap_or_else(|| format!("org_{}", user.tenant_id));
-    let link_id = format!(
-        "{}:{}:{}:{}",
-        user.tenant_id, integration_id, profile.provider, profile.subject
+    let link_id = oauth_account_link_id(
+        &user.tenant_id,
+        integration_id,
+        &profile.provider,
+        &profile.subject,
     );
     let subject_hash = hash_subject(&profile.subject);
     let open_id_hash = profile.open_id.as_deref().map(hash_subject);
@@ -1251,6 +1344,32 @@ fn canonical_oauth_account(provider: &str, subject: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_name_replaces_only_a_previously_synced_name() {
+        // The name still equals the value the provider wrote last time.
+        assert!(should_apply_synced_name(
+            Some("小明"),
+            "小明",
+            "小明明"
+        ));
+        // First link: the current name may be an operator choice.
+        assert!(!should_apply_synced_name(None, "小明", "小明明"));
+        // The person renamed the account after the last synchronization.
+        assert!(!should_apply_synced_name(Some("小明"), "我的昵称", "小明明"));
+        // A blank provider name is never applied.
+        assert!(!should_apply_synced_name(Some("小明"), "小明", "  "));
+        // Identical names need no write.
+        assert!(!should_apply_synced_name(Some("小明"), "小明", "小明"));
+    }
+
+    #[test]
+    fn account_link_id_is_stable_per_tenant_integration_subject() {
+        assert_eq!(
+            oauth_account_link_id("100001", "iamoi-1", "wechat", "openid-1"),
+            "100001:iamoi-1:wechat:openid-1"
+        );
+    }
 
     #[test]
     fn twitter_uses_pkce_and_other_featured_providers_keep_standard_flow() {

@@ -1799,6 +1799,70 @@ mod tests {
 
     use serde_json::json;
 
+    /// Pins the provider matrix: every browser-based provider IAM advertises
+    /// must resolve an authorization page and a token endpoint, and every
+    /// profile-carrying provider must resolve a userinfo endpoint. Apple is the
+    /// documented exception: it returns the profile through the verified
+    /// `id_token` and exposes no userinfo endpoint.
+    #[test]
+    fn every_oauth_provider_resolves_its_endpoints() {
+        for provider in [
+            "google",
+            "github",
+            "twitter",
+            "facebook",
+            "microsoft",
+            "linkedin",
+            "line",
+            "discord",
+            "slack",
+            "tiktok",
+            "amazon",
+            "yahoo",
+            "reddit",
+            "paypal",
+            "wechat",
+            "wechat_open",
+            "qq",
+            "weibo",
+            "baidu",
+            "huawei",
+            "douyin",
+        ] {
+            assert!(
+                builtin_authorization_endpoint(provider).is_some(),
+                "{provider} authorization endpoint"
+            );
+            assert!(
+                builtin_token_endpoint(provider).is_some(),
+                "{provider} token endpoint"
+            );
+            assert!(
+                builtin_userinfo_endpoint(provider).is_some(),
+                "{provider} userinfo endpoint"
+            );
+        }
+
+        // Apple: authorization + token, profile from the id_token only.
+        assert!(builtin_authorization_endpoint("apple").is_some());
+        assert!(builtin_token_endpoint("apple").is_some());
+        assert!(builtin_userinfo_endpoint("apple").is_none());
+
+        // Alipay: authorization page and gateway token method are declared, but
+        // the RSA2-signed gateway request path (token call and
+        // `alipay.user.info.share`) is not implemented yet. Pinning the gap
+        // makes the missing capability visible and forces this test to change
+        // when the signing path lands.
+        assert!(builtin_authorization_endpoint("alipay").is_some());
+        assert!(builtin_token_endpoint("alipay").is_some());
+        assert!(builtin_userinfo_endpoint("alipay").is_none());
+
+        // Mini programs sign in through jscode2session, not a browser redirect.
+        assert!(builtin_token_endpoint("wechat_mini_program").is_some());
+        assert!(builtin_authorization_endpoint("wechat_mini_program").is_none());
+        assert!(builtin_userinfo_endpoint("wechat_mini_program").is_none());
+    }
+
     #[test]
     fn bound_account_metadata_reads_console_and_backfill_ids() {
         assert_eq!(
