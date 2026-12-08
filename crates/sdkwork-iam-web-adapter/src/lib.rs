@@ -2,6 +2,7 @@ mod access_token_issue;
 mod account_binding_policy;
 mod active_enterprise_seat;
 mod api_key_lookup;
+mod apple_client_secret;
 mod app_manifest;
 mod app_token_exchange;
 mod application_access_token;
@@ -85,6 +86,9 @@ pub use account_binding_policy::{
 };
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
 pub use api_key_lookup::{hash_api_key_secret, IamApiKeyLookupService};
+pub use apple_client_secret::{
+    generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
+};
 pub use app_manifest::{
     load_manifest_from_app_root, load_manifest_from_path, manifest_runtime_bindings,
     manifest_to_ensure_command, manifest_to_ensure_commands, normalize_bootstrap_environment,
