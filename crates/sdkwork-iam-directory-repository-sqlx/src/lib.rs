@@ -89,6 +89,17 @@ impl IamTables {
         "iam_application_enterprise_seat_policy";
     pub const APPLICATION_ENTERPRISE_SEAT_BLACKLIST: &'static str =
         "iam_application_enterprise_seat_blacklist";
+    pub const ENTERPRISE_CERTIFICATION: &'static str = "iam_enterprise_certification";
+    pub const ENTERPRISE_CERTIFICATION_EVIDENCE: &'static str =
+        "iam_enterprise_certification_evidence";
+    pub const ORGANIZATION_REPRESENTATIVE: &'static str = "iam_organization_representative";
+    pub const INVITE_POLICY: &'static str = "iam_invite_policy";
+    pub const INVITE_CODE: &'static str = "iam_invite_code";
+    pub const INVITE_BINDING: &'static str = "iam_invite_binding";
+    pub const INVITE_CAMPAIGN: &'static str = "iam_invite_campaign";
+    pub const INVITE_REWARD_RULE: &'static str = "iam_invite_reward_rule";
+    pub const INVITE_REWARD_GRANT: &'static str = "iam_invite_reward_grant";
+    pub const OFFICIAL_ACCOUNT_MESSAGE: &'static str = "iam_official_account_message";
 }
 
 pub fn iam_database_tables() -> Vec<&'static str> {
@@ -141,6 +152,8 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::OAUTH_CALLBACK_EVENT,
         IamTables::OAUTH_DIAGNOSTIC_RUN,
         IamTables::OAUTH_SCAN_LOGIN_CONFIG,
+        IamTables::OAUTH_AUTHORIZER_INBOX,
+        IamTables::OAUTH_CHANNEL_CALLBACK_EVENT,
         IamTables::EPHEMERAL_ARTIFACT,
         IamTables::APPLICATION_INSTALLATION,
         IamTables::APPLICATION_INSTALLATION_ENVIRONMENT,
@@ -164,6 +177,16 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::USER_PERSONA,
         IamTables::PERSONA_ROLE,
         IamTables::PERSONA_INTEREST,
+        IamTables::ENTERPRISE_CERTIFICATION,
+        IamTables::ENTERPRISE_CERTIFICATION_EVIDENCE,
+        IamTables::ORGANIZATION_REPRESENTATIVE,
+        IamTables::INVITE_POLICY,
+        IamTables::INVITE_CODE,
+        IamTables::INVITE_BINDING,
+        IamTables::INVITE_CAMPAIGN,
+        IamTables::INVITE_REWARD_RULE,
+        IamTables::INVITE_REWARD_GRANT,
+        IamTables::OFFICIAL_ACCOUNT_MESSAGE,
     ]
 }
 

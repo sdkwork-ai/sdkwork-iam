@@ -8157,8 +8157,9 @@ mod organization_code_constraint_tests {
 
         // A different failure on the same statement (missing column) must stay
         // an internal failure instead of being reported as a code clash.
-        let unrelated = sqlx::query("INSERT INTO iam_organization (id) VALUES ($1)")
+        let unrelated = sqlx::query("INSERT INTO iam_organization (id, tenant_id) VALUES ($1, $2)")
             .bind("iamorg-conflict-c")
+            .bind(TEST_TENANT_ID)
             .execute(&pool)
             .await
             .expect_err("an incomplete INSERT must fail");

@@ -99,8 +99,10 @@ impl RewardGrantStore for PostgresRewardGrantStore {
                 // load and return it so a retried acceptance is idempotent.
                 let existing = sqlx::query(audited(format!(
                     "SELECT {REWARD_GRANT_COLUMNS} FROM iam_invite_reward_grant \
-                     WHERE binding_id = $1 AND rule_id = $2 AND target = $3 LIMIT 1"
+                     WHERE tenant_id = $1 AND binding_id = $2 AND rule_id = $3 AND target = $4 \
+                     LIMIT 1"
                 )))
+                .bind(&scope.tenant_id)
                 .bind(binding_id)
                 .bind(&grant.rule_id)
                 .bind(grant.target.as_str())

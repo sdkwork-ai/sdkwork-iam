@@ -60,6 +60,7 @@
     "iam_oauth_tenant_binding": "tenant",
     "iam_oauth_webhook_config": "tenant",
     "iam_official_account_migration_orphan": "tenant",
+    "iam_official_account_message": "tenant",
     "iam_organization": "tenant",
     "iam_organization_closure": "tenant",
     "iam_organization_membership": "organization",

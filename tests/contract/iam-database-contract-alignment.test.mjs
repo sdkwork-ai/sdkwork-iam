@@ -132,6 +132,21 @@ assert.deepEqual(
   registryTables.filter((tableName) => !NON_CATALOG_TABLES.includes(tableName)),
   'IamTables Rust catalog must match the active database contract registries',
 );
+const listedTableConstants = [
+  ...new Set([...rustLibSource.matchAll(/IamTables::([A-Z0-9_]+),/g)].map((match) => match[1])),
+].sort();
+const declaredTableConstants = [
+  ...new Set(
+    [...rustLibSource.matchAll(/pub const ([A-Z0-9_]+): &'static str =\s*"(iam_[a-z0-9_]+)";/g)].map(
+      (match) => match[1],
+    ),
+  ),
+].sort();
+assert.deepEqual(
+  listedTableConstants,
+  declaredTableConstants,
+  'every IamTables constant must be returned by iam_database_tables()',
+);
 // Tables a historical folded block still creates so a replay of the migration
 // history is faithful, but that a later approved migration drops. They must stay
 // out of the active contract registries; the materialized set is compared after
@@ -146,7 +161,7 @@ assert.deepEqual(
   registryTables,
   'baseline + postgres migrations must materialize the same IAM tables as contract registries',
 );
-assert.equal(registryTables.length, 73, 'IAM database contract must currently own 73 tables');
+assert.equal(registryTables.length, 83, 'IAM database contract must currently own 83 tables');
 
 const enterpriseSeatUp = fs
   .readFileSync(
@@ -414,8 +429,24 @@ const rolePrincipalMarker =
 const rolePrincipalBody = rolePrincipalUp
   .slice(rolePrincipalUp.indexOf('BEGIN;') + 'BEGIN;'.length, rolePrincipalUp.lastIndexOf('COMMIT;'))
   .trim();
+// The 0059 block ends at the next folded marker (0064/0065 follow it); authored
+// baseline DDL after the sentinel is never part of any folded block.
+const rolePrincipalStart =
+  normalizedBaseline.indexOf(rolePrincipalMarker) + rolePrincipalMarker.length;
+const nextFoldedBlockMarker = normalizedBaseline.indexOf(
+  "\n-- folded migration: ",
+  rolePrincipalStart,
+);
+const foldedBlocksEnd = normalizedBaseline.search(/^-- end folded migrations$/m);
 const foldedRolePrincipalBody = normalizedBaseline
-  .slice(normalizedBaseline.indexOf(rolePrincipalMarker) + rolePrincipalMarker.length)
+  .slice(
+    rolePrincipalStart,
+    nextFoldedBlockMarker >= 0
+      ? nextFoldedBlockMarker
+      : foldedBlocksEnd >= 0
+        ? foldedBlocksEnd
+        : undefined,
+  )
   .trim();
 assert.equal(foldedRolePrincipalBody, rolePrincipalBody, '0059 baseline fold must exactly match the upgrade migration');
 
