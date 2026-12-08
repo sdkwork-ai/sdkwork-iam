@@ -77,6 +77,12 @@ pub fn normalize_oauth_provider_code(provider: &str) -> Option<String> {
 }
 
 pub fn builtin_oauth_provider_catalog() -> Vec<OauthProviderCatalogEntry> {
+    // Only providers whose authorization, token, and userinfo endpoints are
+    // implemented are advertised. Instagram, Snapchat, and Xiaomi were removed
+    // after the OAuth walkthrough: the seeded rows carried no endpoints, so
+    // selecting them could only fail (Snapchat's userinfo is a GraphQL POST the
+    // generic transport does not support). Migration 0066 deactivates the rows
+    // that older deployments already seeded.
     vec![
         entry(
             "sdkwork",
@@ -187,17 +193,6 @@ pub fn builtin_oauth_provider_catalog() -> Vec<OauthProviderCatalogEntry> {
             true,
             false,
             70,
-        ),
-        entry(
-            "xiaomi",
-            "Xiaomi",
-            "小米",
-            OauthProviderRegionGroup::Mainland,
-            "oauth2",
-            true,
-            true,
-            false,
-            80,
         ),
         entry(
             "google",
@@ -354,28 +349,6 @@ pub fn builtin_oauth_provider_catalog() -> Vec<OauthProviderCatalogEntry> {
             240,
         ),
         entry(
-            "instagram",
-            "Instagram",
-            "Instagram",
-            OauthProviderRegionGroup::Overseas,
-            "oauth2",
-            true,
-            true,
-            false,
-            250,
-        ),
-        entry(
-            "snapchat",
-            "Snapchat",
-            "Snapchat",
-            OauthProviderRegionGroup::Overseas,
-            "oauth2",
-            true,
-            true,
-            false,
-            260,
-        ),
-        entry(
             "paypal",
             "PayPal",
             "PayPal",
@@ -467,6 +440,25 @@ fn region_group_to_str(region_group: OauthProviderRegionGroup) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[test]
+    fn unsupported_placeholder_providers_are_not_advertised() {
+        let catalog = builtin_oauth_provider_catalog();
+        let codes: Vec<&str> = catalog
+            .iter()
+            .map(|entry| entry.provider_code.as_str())
+            .collect();
+        for removed in ["instagram", "snapchat", "xiaomi"] {
+            assert!(
+                !codes.contains(&removed),
+                "{removed} has no endpoints and must not be advertised"
+            );
+        }
+        for required in ["apple", "alipay", "douyin", "wechat", "wechat_mini_program"] {
+            assert!(codes.contains(&required), "{required} must stay in the catalog");
+        }
+    }
 
     #[test]
     fn normalizes_common_provider_aliases() {
