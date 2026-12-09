@@ -5,6 +5,33 @@ export type SdkworkAuthRegisterMethod = "email" | "phone" | "username";
 export type SdkworkAuthRecoveryMethod = "email" | "phone";
 export type SdkworkAuthOAuthProviderRegion = "mainland" | "overseas";
 
+/**
+ * The two account types the authentication surface can offer.
+ *
+ * `personal` is the platform (tenant-level) account. `enterprise` is an
+ * organization-scoped account: the person signs in as a member of a verified
+ * organization.
+ */
+export type SdkworkAuthAccountType = "personal" | "enterprise";
+
+/**
+ * Which account types this deployment offers for login and registration.
+ *
+ * A product runtime supplies this from its saved authentication settings. All
+ * fields are optional in the source metadata so a product that never configured
+ * the policy keeps the historical behavior (every channel open).
+ */
+export interface SdkworkAuthAccountScopePolicyConfig {
+  personalLoginEnabled?: boolean;
+  enterpriseLoginEnabled?: boolean;
+  personalRegistrationEnabled?: boolean;
+  enterpriseRegistrationEnabled?: boolean;
+}
+
+/** The resolved, always-present account-type policy. */
+export interface SdkworkAuthResolvedAccountScopePolicy
+  extends Required<SdkworkAuthAccountScopePolicyConfig> {}
+
 export interface SdkworkAuthVerificationPolicyConfig {
   emailCodeLoginEnabled?: boolean;
   emailRegistrationVerificationRequired?: boolean;
@@ -14,6 +41,7 @@ export interface SdkworkAuthVerificationPolicyConfig {
 }
 
 export interface SdkworkAuthRuntimeConfig {
+  accountScopePolicy?: SdkworkAuthResolvedAccountScopePolicy;
   loginMethods?: SdkworkAuthLoginMethod[];
   oauthLoginEnabled?: boolean;
   oauthProviderRegion?: SdkworkAuthOAuthProviderRegion;
@@ -27,6 +55,7 @@ export interface SdkworkAuthRuntimeConfig {
 }
 
 export interface SdkworkCanonicalAuthMetadataLike {
+  accountScopePolicy?: SdkworkAuthAccountScopePolicyConfig;
   emailCodeLoginEnabled?: boolean;
   emailRegistrationVerificationRequired?: boolean;
   loginMethods?: readonly (string | undefined)[];
@@ -123,6 +152,12 @@ export function resolveSdkworkAuthRuntimeConfigFromMetadata<
   const requiredLoginScope = normalizeIamLoginScope(authConfig?.requiredLoginScope);
 
   return {
+    // Only a product that actually saved a policy gets one here: the presence of
+    // the field is what makes the login page render the personal/enterprise
+    // selector, and an unconfigured product must keep its historical surface.
+    ...(authConfig?.accountScopePolicy
+      ? { accountScopePolicy: resolveMetadataAccountScopePolicy(authConfig) }
+      : {}),
     loginMethods,
     ...(requiredLoginScope ? { requiredLoginScope } : {}),
     oauthLoginEnabled: authConfig?.oauthLoginEnabled ?? false,
@@ -140,6 +175,46 @@ export function resolveSdkworkAuthRuntimeConfigFromMetadata<
     registerMethods,
     ...(Object.keys(verificationPolicy).length > 0 ? { verificationPolicy } : {}),
   };
+}
+
+const DEFAULT_ACCOUNT_SCOPE_POLICY: SdkworkAuthResolvedAccountScopePolicy = {
+  personalLoginEnabled: true,
+  enterpriseLoginEnabled: true,
+  personalRegistrationEnabled: true,
+  enterpriseRegistrationEnabled: true,
+};
+
+/**
+ * Resolves the account-type policy from canonical auth metadata.
+ *
+ * A missing or partially-specified policy falls back to "enabled" per field.
+ * The one invalid combination — every login channel disabled, which would make
+ * the login page unreachable — self-heals by keeping personal login open.
+ */
+export function resolveSdkworkAuthAccountScopePolicy(
+  value?: SdkworkAuthAccountScopePolicyConfig | null,
+): SdkworkAuthResolvedAccountScopePolicy {
+  const resolved: SdkworkAuthResolvedAccountScopePolicy = {
+    personalLoginEnabled:
+      value?.personalLoginEnabled ?? DEFAULT_ACCOUNT_SCOPE_POLICY.personalLoginEnabled,
+    enterpriseLoginEnabled:
+      value?.enterpriseLoginEnabled ?? DEFAULT_ACCOUNT_SCOPE_POLICY.enterpriseLoginEnabled,
+    personalRegistrationEnabled:
+      value?.personalRegistrationEnabled ?? DEFAULT_ACCOUNT_SCOPE_POLICY.personalRegistrationEnabled,
+    enterpriseRegistrationEnabled:
+      value?.enterpriseRegistrationEnabled
+      ?? DEFAULT_ACCOUNT_SCOPE_POLICY.enterpriseRegistrationEnabled,
+  };
+  if (!resolved.personalLoginEnabled && !resolved.enterpriseLoginEnabled) {
+    resolved.personalLoginEnabled = true;
+  }
+  return resolved;
+}
+
+function resolveMetadataAccountScopePolicy<TMetadata extends SdkworkCanonicalAuthMetadataLike>(
+  authConfig?: TMetadata | null,
+): SdkworkAuthResolvedAccountScopePolicy {
+  return resolveSdkworkAuthAccountScopePolicy(authConfig?.accountScopePolicy ?? null);
 }
 
 function resolveMetadataVerificationPolicy<TMetadata extends SdkworkCanonicalAuthMetadataLike>(

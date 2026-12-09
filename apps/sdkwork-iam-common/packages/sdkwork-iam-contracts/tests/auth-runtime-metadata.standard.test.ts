@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveSdkworkAuthRuntimeConfigFromMetadata } from "../src/auth-runtime-metadata.ts";
+import {
+  resolveSdkworkAuthAccountScopePolicy,
+  resolveSdkworkAuthRuntimeConfigFromMetadata,
+} from "../src/auth-runtime-metadata.ts";
 
 describe("SDKWork IAM auth runtime metadata", () => {
   it("preserves OAuth provider region from canonical auth metadata", () => {
@@ -55,6 +58,45 @@ describe("SDKWork IAM auth runtime metadata", () => {
     ).toMatchObject({
       sdkworkOAuthProviderEnabled: true,
       oauthLoginEnabled: false,
+    });
+  });
+
+  it("leaves the account scope policy absent when a product never configured one", () => {
+    expect(
+      resolveSdkworkAuthRuntimeConfigFromMetadata({
+        supportsLocalCredentials: true,
+      }).accountScopePolicy,
+    ).toBeUndefined();
+  });
+
+  it("carries the configured personal and enterprise channels", () => {
+    expect(
+      resolveSdkworkAuthRuntimeConfigFromMetadata({
+        accountScopePolicy: {
+          personalLoginEnabled: false,
+          enterpriseLoginEnabled: true,
+          personalRegistrationEnabled: false,
+          enterpriseRegistrationEnabled: true,
+        },
+        supportsLocalCredentials: true,
+      }).accountScopePolicy,
+    ).toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: true,
+    });
+  });
+
+  it("self-heals a policy that disables every login channel", () => {
+    expect(
+      resolveSdkworkAuthAccountScopePolicy({
+        personalLoginEnabled: false,
+        enterpriseLoginEnabled: false,
+      }),
+    ).toMatchObject({
+      personalLoginEnabled: true,
+      enterpriseLoginEnabled: false,
     });
   });
 });

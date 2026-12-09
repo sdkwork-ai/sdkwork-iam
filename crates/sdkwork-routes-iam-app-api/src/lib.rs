@@ -55,6 +55,7 @@ pub use routes::{
     build_sdkwork_iam_app_api_business_router_with_initialized_pool,
     build_sdkwork_iam_app_api_business_router_with_pool, build_sdkwork_iam_app_api_router,
     build_sdkwork_iam_app_api_router_with_initialized_pool,
+    build_sdkwork_iam_app_api_router_with_initialized_pool_and_auth_policies,
     build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_ttl_policy,
     build_sdkwork_iam_app_api_router_with_local_directory,
     build_sdkwork_iam_app_api_router_with_pool, build_sdkwork_iam_app_api_router_with_web_resolver,
@@ -64,7 +65,8 @@ pub use routes::{
 pub use sdkwork_iam_web_adapter::{web_request_principal_from_iam, IamWebRequestContextResolver};
 pub use sdkwork_web_contract::{HttpMethod, HttpRoute, HttpRoute as IamHttpRoute, RouteAuth};
 pub use state::{
-    SessionTtlPolicy, DEFAULT_SESSION_TTL_SECONDS, MAX_SESSION_TTL_SECONDS, MIN_SESSION_TTL_SECONDS,
+    AccountScopePolicy, AuthAccountScopePolicy, LoginAccountScope, SessionTtlPolicy,
+    DEFAULT_SESSION_TTL_SECONDS, MAX_SESSION_TTL_SECONDS, MIN_SESSION_TTL_SECONDS,
 };
 pub use tokens::resolve_iam_app_context_from_dual_tokens;
 

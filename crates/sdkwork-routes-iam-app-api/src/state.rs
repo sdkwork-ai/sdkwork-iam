@@ -30,6 +30,83 @@ pub trait SessionTtlPolicy: Send + Sync {
     async fn session_ttl_seconds(&self, tenant_id: &str) -> Option<u64>;
 }
 
+/// Which account types a deployment's login and registration surfaces offer.
+///
+/// A product runtime embeds the IAM App API but owns its own auth policy. The
+/// product supplies this snapshot so "personal login / enterprise login" and
+/// "personal registration / enterprise registration" are decided by the
+/// operator's saved authentication settings instead of being hard-coded here.
+///
+/// The platform default enables every channel: a deployment that never saved a
+/// policy keeps the historical behavior, and a policy lookup failure must never
+/// lock users out of their own login page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthAccountScopePolicy {
+    pub personal_login_enabled: bool,
+    pub enterprise_login_enabled: bool,
+    pub personal_registration_enabled: bool,
+    pub enterprise_registration_enabled: bool,
+}
+
+impl Default for AuthAccountScopePolicy {
+    fn default() -> Self {
+        Self {
+            personal_login_enabled: true,
+            enterprise_login_enabled: true,
+            personal_registration_enabled: true,
+            enterprise_registration_enabled: true,
+        }
+    }
+}
+
+impl AuthAccountScopePolicy {
+    pub fn login_enabled(self, scope: LoginAccountScope) -> bool {
+        match scope {
+            LoginAccountScope::Personal => self.personal_login_enabled,
+            LoginAccountScope::Enterprise => self.enterprise_login_enabled,
+        }
+    }
+
+    pub fn registration_enabled(self, scope: LoginAccountScope) -> bool {
+        match scope {
+            LoginAccountScope::Personal => self.personal_registration_enabled,
+            LoginAccountScope::Enterprise => self.enterprise_registration_enabled,
+        }
+    }
+}
+
+/// The account type a credential-entry request targets.
+///
+/// `Personal` is the platform (tenant-level) context. `Enterprise` is an
+/// organization-scoped context: the signed-in person acts as a member of a
+/// verified organization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginAccountScope {
+    Personal,
+    Enterprise,
+}
+
+impl LoginAccountScope {
+    /// Parses the wire vocabulary clients send on login/registration bodies.
+    ///
+    /// Both the operator-facing `personal`/`enterprise` words and the session
+    /// `TENANT`/`ORGANIZATION` scope names are accepted, so a client that
+    /// already holds a session scope does not have to translate it.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_uppercase().as_str() {
+            "PERSONAL" | "TENANT" => Some(Self::Personal),
+            "ENTERPRISE" | "ORGANIZATION" | "ORGANISATION" => Some(Self::Enterprise),
+            _ => None,
+        }
+    }
+}
+
+/// Per-tenant account-type policy resolver.
+#[async_trait::async_trait]
+pub trait AccountScopePolicy: Send + Sync {
+    async fn account_scope_policy(&self, tenant_id: &str) -> AuthAccountScopePolicy;
+}
+
 /// Deployment configuration for the embedded local IAM router.
 #[derive(Clone)]
 pub(crate) struct LocalIamConfig {
@@ -277,6 +354,7 @@ pub(crate) struct LocalIamState {
     pub(crate) oauth_login: crate::oauth_login::OAuthLoginContext,
     pub(crate) password_session_bridge: Option<Arc<dyn PasswordSessionBridge>>,
     pub(crate) session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    pub(crate) account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
 }
 
 impl LocalIamState {
@@ -285,6 +363,7 @@ impl LocalIamState {
         config: LocalIamConfig,
         password_session_bridge: Option<Arc<dyn PasswordSessionBridge>>,
         session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+        account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
     ) -> Self {
         let oauth_login = crate::oauth_login::OAuthLoginContext::new();
         Self {
@@ -293,6 +372,7 @@ impl LocalIamState {
             oauth_login,
             password_session_bridge,
             session_ttl_policy,
+            account_scope_policy,
         }
     }
 
@@ -314,6 +394,16 @@ impl LocalIamState {
         pool: DatabasePool,
         session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
     ) -> Result<Self, String> {
+        Self::from_initialized_pool_with_auth_policies(pool, session_ttl_policy, None).await
+    }
+
+    /// Same as [`Self::from_initialized_pool_with_session_ttl_policy`] plus the
+    /// account-type policy the product's admin settings own.
+    pub async fn from_initialized_pool_with_auth_policies(
+        pool: DatabasePool,
+        session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+        account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
+    ) -> Result<Self, String> {
         sdkwork_iam_database_host::ensure_iam_id_generator_initialized(&pool).await?;
         backfill_tenant_members(&pool).await?;
         repair_legacy_opaque_user_ids(&pool).await?;
@@ -322,6 +412,7 @@ impl LocalIamState {
             LocalIamConfig::from_env(),
             None,
             session_ttl_policy,
+            account_scope_policy,
         ))
     }
 
@@ -331,6 +422,19 @@ impl LocalIamState {
         let host = sdkwork_iam_database_host::bootstrap_iam_database_from_env().await?;
         Self::from_initialized_pool_with_session_ttl_policy(host.pool().clone(), session_ttl_policy)
             .await
+    }
+
+    pub async fn from_env_with_auth_policies(
+        session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+        account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
+    ) -> Result<Self, String> {
+        let host = sdkwork_iam_database_host::bootstrap_iam_database_from_env().await?;
+        Self::from_initialized_pool_with_auth_policies(
+            host.pool().clone(),
+            session_ttl_policy,
+            account_scope_policy,
+        )
+        .await
     }
 
     /// Lightweight IAM state for product runtimes that already installed IAM schema
@@ -349,6 +453,7 @@ impl LocalIamState {
             LocalIamConfig::from_env(),
             password_session_bridge,
             None,
+            None,
         ))
     }
 
@@ -363,6 +468,17 @@ impl LocalIamState {
             None => None,
         };
         clamp_session_ttl_seconds(requested)
+    }
+
+    /// Resolves the account-type policy to enforce for `tenant_id`.
+    ///
+    /// A missing resolver (or a resolver that cannot read the product's
+    /// snapshot) yields the platform default, which keeps every channel open.
+    pub(crate) async fn account_scope_policy(&self, tenant_id: &str) -> AuthAccountScopePolicy {
+        match self.account_scope_policy.as_ref() {
+            Some(policy) => policy.account_scope_policy(tenant_id).await,
+            None => AuthAccountScopePolicy::default(),
+        }
     }
 }
 
@@ -431,6 +547,49 @@ mod tests {
                 clamp_session_ttl_seconds(Some(seconds))
             );
         }
+    }
+
+    #[test]
+    fn default_account_scope_policy_opens_every_channel() {
+        let policy = super::AuthAccountScopePolicy::default();
+        assert!(policy.login_enabled(super::LoginAccountScope::Personal));
+        assert!(policy.login_enabled(super::LoginAccountScope::Enterprise));
+        assert!(policy.registration_enabled(super::LoginAccountScope::Personal));
+        assert!(policy.registration_enabled(super::LoginAccountScope::Enterprise));
+    }
+
+    #[test]
+    fn account_scope_policy_reports_closed_channels() {
+        let policy = super::AuthAccountScopePolicy {
+            personal_login_enabled: false,
+            enterprise_login_enabled: true,
+            personal_registration_enabled: false,
+            enterprise_registration_enabled: true,
+        };
+
+        assert!(!policy.login_enabled(super::LoginAccountScope::Personal));
+        assert!(policy.login_enabled(super::LoginAccountScope::Enterprise));
+        assert!(!policy.registration_enabled(super::LoginAccountScope::Personal));
+        assert!(policy.registration_enabled(super::LoginAccountScope::Enterprise));
+    }
+
+    #[test]
+    fn account_scope_wire_vocabulary_accepts_both_naming_systems() {
+        use super::LoginAccountScope;
+
+        for value in ["personal", "PERSONAL", "tenant", "TENANT", " personal "] {
+            assert_eq!(
+                Some(LoginAccountScope::Personal),
+                LoginAccountScope::parse(value)
+            );
+        }
+        for value in ["enterprise", "Enterprise", "organization", "ORGANISATION"] {
+            assert_eq!(
+                Some(LoginAccountScope::Enterprise),
+                LoginAccountScope::parse(value)
+            );
+        }
+        assert_eq!(None, LoginAccountScope::parse("partner"));
     }
 }
 

@@ -6,6 +6,7 @@ import {
 } from "react";
 import {
   ArrowRight,
+  Building2,
   Mail,
   Smartphone,
   UserCircle2,
@@ -22,6 +23,7 @@ import {
   looksLikePhoneNumber,
   readSdkworkIdentityErrorMessage,
   resolveSdkworkAuthRegisterMethods,
+  type SdkworkAuthAccountType,
   type SdkworkAuthRegisterMethod,
   type SdkworkAuthResolvedVerificationPolicy,
 } from "../../auth-config.ts";
@@ -31,6 +33,7 @@ import {
 } from "../../auth-service.ts";
 import { useSdkworkAuthIntl } from "../../auth-intl.tsx";
 import { SdkworkAuthMethodTabs } from "./AuthMethodTabs.tsx";
+import { SdkworkAuthAccountTypeSwitch } from "./AccountTypeSwitch.tsx";
 import { SdkworkAuthFieldError } from "./FieldError.tsx";
 import { SdkworkPasswordField } from "./PasswordField.tsx";
 import {
@@ -49,6 +52,7 @@ import { useSdkworkActionCooldown } from "./useActionCooldown.ts";
 interface SdkworkRegisterFlowErrors {
   confirmPassword?: string;
   email?: string;
+  organizationName?: string;
   password?: string;
   phone?: string;
   username?: string;
@@ -56,8 +60,13 @@ interface SdkworkRegisterFlowErrors {
 }
 
 export interface SdkworkRegisterFlowProps {
+  /** Account types registration offers, driven by the deployment policy. */
+  accountTypes?: SdkworkAuthAccountType[];
+  /** The account type currently selected; defaults to `personal`. */
+  accountType?: SdkworkAuthAccountType;
   developmentVerificationCode?: string;
   methods?: SdkworkAuthRegisterMethod[];
+  onAccountTypeChange?(accountType: SdkworkAuthAccountType): void;
   onSendCode(payload: {
     method: SdkworkAuthRegisterMethod;
     target: string;
@@ -70,8 +79,11 @@ export interface SdkworkRegisterFlowProps {
 }
 
 export function SdkworkRegisterFlow({
+  accountTypes,
+  accountType,
   developmentVerificationCode,
   methods,
+  onAccountTypeChange,
   onSendCode,
   onSubmit,
   verificationPolicy,
@@ -84,6 +96,7 @@ export function SdkworkRegisterFlow({
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
@@ -137,6 +150,10 @@ export function SdkworkRegisterFlow({
   }, [enabledMethods, method]);
 
   const isUsernameMethod = method === "username";
+  // No configured policy means "not configured", not "personal": the request
+  // must keep its historical shape and let the server apply its default.
+  const selectedAccountType = accountType ?? "personal";
+  const isEnterpriseAccount = selectedAccountType === "enterprise";
   const target = method === "email" ? email.trim() : phone.trim();
   const isTargetValid = method === "email"
     ? looksLikeEmailAddress(email)
@@ -178,6 +195,9 @@ export function SdkworkRegisterFlow({
     if (!trimmedUsername) {
       nextErrors.username = copy.validation.usernameRequired;
     }
+    if (isEnterpriseAccount && !organizationName.trim()) {
+      nextErrors.organizationName = copy.accountType.organizationNameLabel;
+    }
     if (method === "email") {
       if (isBlank(email)) {
         nextErrors.email = copy.validation.emailRequired;
@@ -213,9 +233,13 @@ export function SdkworkRegisterFlow({
 
     try {
       const completed = await onSubmit({
+        ...(accountType ? { accountType } : {}),
         ...(isUsernameMethod ? {} : { channel: method === "email" ? "EMAIL" as const : "PHONE" as const }),
         confirmPassword,
         ...(method === "email" ? { email: email.trim() } : {}),
+        ...(isEnterpriseAccount && organizationName.trim()
+          ? { organizationName: organizationName.trim() }
+          : {}),
         password,
         ...(method === "phone" ? { phone: phone.trim() } : {}),
         username: trimmedUsername,
@@ -242,6 +266,13 @@ export function SdkworkRegisterFlow({
 
   return (
     <div className="space-y-6">
+      {accountTypes && accountTypes.length > 1 && onAccountTypeChange ? (
+        <SdkworkAuthAccountTypeSwitch
+          accountTypes={accountTypes}
+          onChange={onAccountTypeChange}
+          value={selectedAccountType}
+        />
+      ) : null}
       {enabledMethods.length > 1 ? (
         <SdkworkAuthMethodTabs
           items={enabledMethods.map((item) => ({
@@ -263,6 +294,50 @@ export function SdkworkRegisterFlow({
       ) : null}
 
       <form className="space-y-5" noValidate onSubmit={handleSubmit}>
+        {isEnterpriseAccount ? (
+          <div className="space-y-2">
+            <Label
+              className="text-[var(--sdkwork-auth-label-color)]"
+              htmlFor="sdkwork-auth-register-organization-name"
+            >
+              {copy.accountType.organizationNameLabel}
+            </Label>
+            <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
+              <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
+                <Building2
+                  aria-hidden="true"
+                  className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
+                  style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
+                />
+              </span>
+              <Input
+                aria-describedby={errors.organizationName
+                  ? "sdkwork-auth-register-organization-name-error"
+                  : undefined}
+                aria-invalid={errors.organizationName ? true : undefined}
+                autoComplete="organization"
+                className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
+                id="sdkwork-auth-register-organization-name"
+                style={SDKWORK_AUTH_ICON_INPUT_STYLE}
+                onChange={(event) => {
+                  setOrganizationName(event.target.value);
+                  setErrors((current) => ({
+                    ...current,
+                    organizationName: undefined,
+                  }));
+                }}
+                placeholder={copy.accountType.organizationNamePlaceholder}
+                type="text"
+                value={organizationName}
+              />
+            </div>
+            <SdkworkAuthFieldError
+              id="sdkwork-auth-register-organization-name-error"
+              message={errors.organizationName}
+            />
+          </div>
+        ) : null}
+
         <div className="space-y-2">
           <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-username">
             {copy.common.usernameLabel}

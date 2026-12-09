@@ -52,6 +52,7 @@ import {
   type SdkworkAuthBrand,
 } from "../auth-brand.ts";
 import { useSdkworkAuthIntl } from "../auth-intl.tsx";
+import { SdkworkAuthAccountTypeSwitch } from "../components/auth/AccountTypeSwitch.tsx";
 import { readSdkworkAuthAppAuthorizeRequest } from "../auth-app-authorize.ts";
 import {
   buildSdkworkAuthOAuthCallbackUri,
@@ -63,6 +64,7 @@ import {
   looksLikePhoneNumber,
   normalizeSdkworkAuthThirdPartyLoginErrorMessage,
   readSdkworkIdentityErrorMessage,
+  resolveSdkworkAuthAccountScopePolicy,
   resolveSdkworkAuthDevelopmentPrefill,
   resolveSdkworkAuthDevelopmentVerificationCode,
   resolveSdkworkAuthLeftRailMode,
@@ -74,6 +76,7 @@ import {
   resolveSdkworkAuthRequiredLoginScope,
   resolveSdkworkAuthVerificationPolicy,
   type SdkworkAuthLoginMethod,
+  type SdkworkAuthAccountType,
   type SdkworkAuthQrPanelState,
   type SdkworkAuthResolvedVerificationPolicy,
   type SdkworkAuthRuntimeConfig,
@@ -751,6 +754,62 @@ function SdkworkAuthPageContent({
   const loginRoutePath = createAuthRouteCatalog(basePath).find((route) => route.id === "login")?.path
     ?? resolveSdkworkAuthRoutePath(basePath, "login");
   const requiredLoginScope = resolveSdkworkAuthRequiredLoginScope(runtimeConfig?.requiredLoginScope);
+  // The deployment's saved authentication settings decide which account types
+  // the login and registration surfaces offer. A product that never configured
+  // the policy keeps the historical behavior: no selector, and no account-type
+  // field on the request (`undefined` here means "not configured", not "all
+  // enabled").
+  const accountScopePolicy = useMemo(
+    () => (runtimeConfig?.accountScopePolicy
+      ? resolveSdkworkAuthAccountScopePolicy(runtimeConfig.accountScopePolicy)
+      : null),
+    [runtimeConfig?.accountScopePolicy],
+  );
+  const loginAccountTypes = useMemo<SdkworkAuthAccountType[]>(
+    () => (accountScopePolicy
+      ? [
+          ...(accountScopePolicy.personalLoginEnabled ? ["personal" as const] : []),
+          ...(accountScopePolicy.enterpriseLoginEnabled ? ["enterprise" as const] : []),
+        ]
+      : []),
+    [accountScopePolicy],
+  );
+  const registerAccountTypes = useMemo<SdkworkAuthAccountType[]>(
+    () => (accountScopePolicy
+      ? [
+          ...(accountScopePolicy.personalRegistrationEnabled ? ["personal" as const] : []),
+          ...(accountScopePolicy.enterpriseRegistrationEnabled ? ["enterprise" as const] : []),
+        ]
+      : []),
+    [accountScopePolicy],
+  );
+  const [accountType, setAccountType] = useState<SdkworkAuthAccountType>(() => {
+    if (requiredLoginScope === "ORGANIZATION") {
+      return "enterprise";
+    }
+    return searchParams.get("accountType") === "enterprise" ? "enterprise" : "personal";
+  });
+  const accountTypesForMode = mode === "register" ? registerAccountTypes : loginAccountTypes;
+  useEffect(() => {
+    if (accountTypesForMode.length === 0 || accountTypesForMode.includes(accountType)) {
+      return;
+    }
+    setAccountType(accountTypesForMode[0]);
+  }, [accountType, accountTypesForMode]);
+  // Resolve the value the forms actually submit on the first render too: a
+  // deployment that offers only the enterprise channel must not post a personal
+  // request just because the state update lands after paint.
+  const effectiveAccountType = accountTypesForMode.includes(accountType)
+    ? accountType
+    : (accountTypesForMode[0] ?? accountType);
+  // The wire field is sent only when it can change the outcome:
+  // - login: only when the deployment offers a choice, because a single open
+  //   channel is already resolved by the server;
+  // - registration: also when enterprise is the only channel, because the
+  //   server's default registration is personal.
+  const includeLoginAccountType = loginAccountTypes.length > 1;
+  const includeRegisterAccountType = registerAccountTypes.length > 1
+    || registerAccountTypes[0] === "enterprise";
   const organizationSelectionCopy = requiredLoginScope === "ORGANIZATION"
     ? {
         ...copy.organizationSelection,
@@ -2021,6 +2080,13 @@ function SdkworkAuthPageContent({
               />
             ) : (
               <>
+            {!qrEntryKey && loginAccountTypes.length > 1 ? (
+              <SdkworkAuthAccountTypeSwitch
+                accountTypes={loginAccountTypes}
+                onChange={setAccountType}
+                value={effectiveAccountType}
+              />
+            ) : null}
             {visibleLoginMethods.length > 1 ? (
               <SdkworkAuthMethodTabs
                 items={visibleLoginMethods.map((item) => ({
@@ -2064,6 +2130,7 @@ function SdkworkAuthPageContent({
 
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signIn({
+                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
                     password: payload.password,
                     username: payload.account,
                   }));
@@ -2083,6 +2150,7 @@ function SdkworkAuthPageContent({
                 onSubmit={async (payload) => {
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signInWithPhoneCode({
+                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
                     code: payload.code,
                     deviceType: "desktop",
                     phone: payload.phone,
@@ -2103,6 +2171,7 @@ function SdkworkAuthPageContent({
                 onSubmit={async (payload) => {
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signInWithEmailCode({
+                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
                     code: payload.code,
                     deviceType: "desktop",
                     email: payload.email,
@@ -2267,8 +2336,11 @@ function SdkworkAuthPageContent({
             ) : (
               <>
             <SdkworkRegisterFlow
+              accountType={includeRegisterAccountType ? effectiveAccountType : undefined}
+              accountTypes={registerAccountTypes}
               developmentVerificationCode={developmentVerificationCode}
               methods={registerMethods}
+              onAccountTypeChange={setAccountType}
               onSendCode={(payload) => controller.sendVerifyCode({
                 scene: "REGISTER",
                 target: payload.target,

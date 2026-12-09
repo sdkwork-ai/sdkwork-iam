@@ -4262,4 +4262,88 @@ describe("sdkwork-auth-pc-react page", () => {
       screen.getByText("\u8bf7\u8f93\u5165\u5bc6\u7801\u3002"),
     ).toBeInTheDocument();
   });
+
+  it("hides the account-type selector when the deployment configured no policy", async () => {
+    renderAuthPage("/auth/login");
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+    expect(screen.queryByText(/enterprise/i)).not.toBeInTheDocument();
+  });
+
+  it("offers personal and enterprise login when both channels are enabled", async () => {
+    const { controller } = renderAuthPage("/auth/login", {
+      runtimeConfig: {
+        accountScopePolicy: {
+          personalLoginEnabled: true,
+          enterpriseLoginEnabled: true,
+          personalRegistrationEnabled: true,
+          enterpriseRegistrationEnabled: false,
+        },
+      },
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+
+    const group = screen.getByRole("radiogroup", { name: /account type/i });
+    expect(group).toBeInTheDocument();
+    fireEvent.click(within(group).getByRole("radio", { name: /enterprise/i }));
+
+    fireEvent.change(screen.getByLabelText(/^account$/i), {
+      target: { value: "operator@sdkwork.ai" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(controller.service.signIn).toHaveBeenCalledWith({
+        accountType: "enterprise",
+        password: "secret",
+        username: "operator@sdkwork.ai",
+      });
+    });
+  });
+
+  it("registers a new enterprise with its organization name when that channel is enabled", async () => {
+    const { controller } = renderAuthPage("/auth/register", {
+      runtimeConfig: {
+        accountScopePolicy: {
+          personalLoginEnabled: true,
+          enterpriseLoginEnabled: true,
+          personalRegistrationEnabled: true,
+          enterpriseRegistrationEnabled: true,
+        },
+        registerMethods: ["username"],
+      },
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /create an account/i });
+    fireEvent.click(screen.getByRole("radio", { name: /enterprise/i }));
+
+    fireEvent.change(screen.getByLabelText(/^username$/i), {
+      target: { value: "owner" },
+    });
+    fireEvent.change(screen.getByLabelText(/organization name/i), {
+      target: { value: "Acme Works" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "Passw0rd!" },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), {
+      target: { value: "Passw0rd!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign up$/i }));
+
+    await waitFor(() => {
+      expect(controller.service.register).toHaveBeenCalledWith(expect.objectContaining({
+        accountType: "enterprise",
+        organizationName: "Acme Works",
+        password: "Passw0rd!",
+        username: "owner",
+      }));
+    });
+  });
 });

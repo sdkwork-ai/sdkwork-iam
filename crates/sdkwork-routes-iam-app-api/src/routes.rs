@@ -4,8 +4,10 @@ use axum::Router;
 use sdkwork_database_sqlx::DatabasePool;
 
 use crate::{
-    directory::SdkworkIamLocalIamDirectory, handlers,
-    password_session_bridge::PasswordSessionBridge, state::LocalIamState, state::SessionTtlPolicy,
+    directory::SdkworkIamLocalIamDirectory,
+    handlers,
+    password_session_bridge::PasswordSessionBridge,
+    state::{AccountScopePolicy, LocalIamState, SessionTtlPolicy},
 };
 
 pub async fn build_sdkwork_iam_app_api_router() -> Result<Router, String> {
@@ -52,6 +54,25 @@ pub async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_
     handlers::build_sdkwork_iam_app_api_router_with_initialized_pool_and_session_ttl_policy(
         pool,
         session_ttl_policy,
+    )
+    .await
+}
+
+/// Builds the IAM App API router with the product's account-type policy, and an
+/// optional login-credential lifetime policy.
+///
+/// `account_scope_policy` decides whether personal and enterprise login and
+/// registration are open. Products that embed IAM own those switches in their
+/// admin surface; a `None` policy keeps every channel available.
+pub async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_auth_policies(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
+) -> Result<Router, String> {
+    handlers::build_sdkwork_iam_app_api_router_with_initialized_pool_and_auth_policies(
+        pool,
+        session_ttl_policy,
+        account_scope_policy,
     )
     .await
 }

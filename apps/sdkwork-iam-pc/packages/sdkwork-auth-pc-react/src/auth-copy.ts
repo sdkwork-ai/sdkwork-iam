@@ -7,6 +7,15 @@ import {
 export type SdkworkAuthLocale = "en-US" | "zh-CN";
 
 export interface SdkworkAuthMessages {
+  accountType: {
+    enterpriseDescription: string;
+    enterpriseLabel: string;
+    label: string;
+    organizationNameLabel: string;
+    organizationNamePlaceholder: string;
+    personalDescription: string;
+    personalLabel: string;
+  };
   account: {
     menuLabel: string;
     signOut: string;
@@ -240,6 +249,15 @@ export function formatSdkworkAuthTemplate(
 }
 
 const EN_US_MESSAGES: SdkworkAuthMessages = {
+  accountType: {
+    enterpriseDescription: "Sign in as a member of your organization.",
+    enterpriseLabel: "Enterprise",
+    label: "Account type",
+    organizationNameLabel: "Organization name",
+    organizationNamePlaceholder: "Your company or team name",
+    personalDescription: "Sign in with your personal account.",
+    personalLabel: "Personal",
+  },
   account: {
     menuLabel: "Account menu",
     signOut: "Sign out",
@@ -475,6 +493,15 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
 };
 
 const ZH_CN_MESSAGES: SdkworkAuthMessages = {
+  accountType: {
+    enterpriseDescription: "\u4ee5\u4f01\u4e1a\u6210\u5458\u8eab\u4efd\u767b\u5f55\u6240\u5c5e\u7ec4\u7ec7\u3002",
+    enterpriseLabel: "\u4f01\u4e1a",
+    label: "\u8d26\u53f7\u7c7b\u578b",
+    organizationNameLabel: "\u4f01\u4e1a\u540d\u79f0",
+    organizationNamePlaceholder: "\u516c\u53f8\u6216\u56e2\u961f\u540d\u79f0",
+    personalDescription: "\u4f7f\u7528\u4e2a\u4eba\u8d26\u53f7\u767b\u5f55\u3002",
+    personalLabel: "\u4e2a\u4eba",
+  },
   account: {
     menuLabel: "\u8d26\u6237\u83dc\u5355",
     signOut: "\u9000\u51fa\u767b\u5f55",

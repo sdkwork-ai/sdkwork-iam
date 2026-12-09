@@ -100,6 +100,23 @@ pub(crate) async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_s
         .map(build_sdkwork_iam_app_api_router_with_state)
 }
 
+/// Builds the IAM App API router from an initialized pool with both product
+/// policies: the per-tenant login-credential lifetime and the personal /
+/// enterprise account-type policy.
+pub(crate) async fn build_sdkwork_iam_app_api_router_with_initialized_pool_and_auth_policies(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    account_scope_policy: Option<Arc<dyn crate::state::AccountScopePolicy>>,
+) -> Result<Router, String> {
+    LocalIamState::from_initialized_pool_with_auth_policies(
+        pool,
+        session_ttl_policy,
+        account_scope_policy,
+    )
+    .await
+    .map(build_sdkwork_iam_app_api_router_with_state)
+}
+
 pub(crate) async fn build_sdkwork_iam_app_api_business_router_with_pool(
     pool: sdkwork_database_sqlx::DatabasePool,
 ) -> Result<Router, String> {
@@ -563,10 +580,25 @@ async fn create_session(
     // without it, and requiring the field would reject a valid sign-in before
     // the credentials are even read. Unknown explicit values still fail closed.
     let grant_type = resolve_login_grant_type(&body).unwrap_or_else(|| "password".to_string());
+    // "Personal vs enterprise" is a policy the product's admin settings own, so
+    // a disabled channel is refused before the credentials are read: nobody can
+    // probe a closed account type for valid passwords or issue a session.
+    let requested_scope = match requested_login_account_scope(&body) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
+    if let Some(scope) = requested_scope {
+        let policy = state.account_scope_policy(tenant_id).await;
+        if !policy.login_enabled(scope) {
+            return account_scope_login_disabled_error(scope);
+        }
+    }
     match grant_type.as_str() {
-        "password" => create_password_login_session(&state, &ctx, &body, &tenant_id).await,
+        "password" => {
+            create_password_login_session(&state, &ctx, &body, &tenant_id, requested_scope).await
+        }
         "phone_code" | "email_code" => {
-            create_code_login_session(&state, &ctx, &body, &tenant_id).await
+            create_code_login_session(&state, &ctx, &body, &tenant_id, requested_scope).await
         }
         _ => appbase_error(
             StatusCode::BAD_REQUEST,
@@ -588,6 +620,62 @@ fn request_invite_code(body: &Value) -> Option<&str> {
         .or_else(|| body.get("invite_code").and_then(Value::as_str))
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// Reads the account type a credential-entry request targets.
+///
+/// `loginScope` / `login_scope` is the session-scope vocabulary and
+/// `accountType` / `account_type` is the registration vocabulary; both name the
+/// same two account types, so either spelling is accepted. An unknown value is
+/// rejected instead of being silently treated as "no preference": a client that
+/// asks for an account type the server does not understand must not receive a
+/// session of a different type.
+fn requested_login_account_scope(body: &Value) -> Result<Option<LoginAccountScope>, Response> {
+    let Some(raw) = optional_string(body.get("loginScope"))
+        .or_else(|| optional_string(body.get("login_scope")))
+        .or_else(|| optional_string(body.get("accountType")))
+        .or_else(|| optional_string(body.get("account_type")))
+    else {
+        return Ok(None);
+    };
+    match LoginAccountScope::parse(&raw) {
+        Some(scope) => Ok(Some(scope)),
+        None => Err(appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_account_type_invalid",
+            "loginScope must be personal or enterprise",
+        )),
+    }
+}
+
+fn account_scope_login_disabled_error(scope: LoginAccountScope) -> Response {
+    match scope {
+        LoginAccountScope::Personal => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_personal_login_disabled",
+            "personal login is disabled for this deployment",
+        ),
+        LoginAccountScope::Enterprise => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_enterprise_login_disabled",
+            "enterprise login is disabled for this deployment",
+        ),
+    }
+}
+
+fn account_scope_registration_disabled_error(scope: LoginAccountScope) -> Response {
+    match scope {
+        LoginAccountScope::Personal => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_personal_registration_disabled",
+            "personal registration is disabled for this deployment",
+        ),
+        LoginAccountScope::Enterprise => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_enterprise_registration_disabled",
+            "enterprise registration is disabled for this deployment",
+        ),
+    }
 }
 
 /// Enforces the invite policy at registration.
@@ -700,6 +788,7 @@ async fn create_password_login_session(
     ctx: &WebRequestContext,
     body: &Value,
     tenant_id: &str,
+    requested_scope: Option<LoginAccountScope>,
 ) -> Response {
     #[cfg(feature = "sqlite")]
     if let Some(sqlite) = state.pool.as_sqlite() {
@@ -811,6 +900,7 @@ async fn create_password_login_session(
                 &user,
                 &runtime_app_id,
                 device_id.as_deref(),
+                requested_scope,
             )
             .await
         }
@@ -833,6 +923,7 @@ async fn create_code_login_session(
     ctx: &WebRequestContext,
     body: &Value,
     tenant_id: &str,
+    requested_scope: Option<LoginAccountScope>,
 ) -> Response {
     let Some(grant_type) = resolve_login_grant_type(body) else {
         return appbase_error(
@@ -970,7 +1061,14 @@ async fn create_code_login_session(
     )
     .await;
     let device_id = resolve_request_device_id(body);
-    create_authenticated_session_response(state, &user, &runtime_app_id, device_id.as_deref()).await
+    create_authenticated_session_response(
+        state,
+        &user,
+        &runtime_app_id,
+        device_id.as_deref(),
+        requested_scope,
+    )
+    .await
 }
 
 async fn create_session_organization_selection(
@@ -1061,6 +1159,19 @@ async fn create_session_organization_selection(
             StatusCode::BAD_REQUEST,
             "iam_login_continuation_invalid",
             "invalid login continuation for organization selection",
+        );
+    }
+    // Selecting an organization is an enterprise login. A deployment that
+    // switched enterprise login off must refuse the completion, not only hide
+    // the option on the login page.
+    let policy = state
+        .account_scope_policy(&continuation.user.tenant_id)
+        .await;
+    if !policy.login_enabled(LoginAccountScope::Enterprise) {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_enterprise_login_disabled",
+            "enterprise login is disabled for this deployment",
         );
     }
     if continuation.tenant_id != continuation.user.tenant_id
@@ -1154,6 +1265,34 @@ async fn create_session_login_context_selection(
         Ok(continuation) => continuation,
         Err(response) => return response,
     };
+
+    // A login-context selection completes the account type the user originally
+    // asked for. Refuse a channel the operator switched off even when the
+    // continuation itself is still valid.
+    let policy = state
+        .account_scope_policy(&continuation.user.tenant_id)
+        .await;
+    match login_scope.as_deref() {
+        Some("TENANT") if !policy.login_enabled(LoginAccountScope::Personal) => {
+            return release_rejected_login_continuation(
+                pg,
+                &continuation_token,
+                continuation,
+                account_scope_login_disabled_error(LoginAccountScope::Personal),
+            )
+            .await;
+        }
+        Some("ORGANIZATION") if !policy.login_enabled(LoginAccountScope::Enterprise) => {
+            return release_rejected_login_continuation(
+                pg,
+                &continuation_token,
+                continuation,
+                account_scope_login_disabled_error(LoginAccountScope::Enterprise),
+            )
+            .await;
+        }
+        _ => {}
+    }
 
     let organization_id =
         match resolve_login_context_selection(pg, &continuation, login_scope.as_deref(), &body)
@@ -1986,6 +2125,43 @@ async fn create_registration(
         }
     };
 
+    // Registration defaults to the personal account type, which is the flow
+    // every existing client performs. A request may instead ask for an
+    // enterprise account, and either channel can be switched off by the
+    // deployment's saved authentication settings.
+    let account_scope = match requested_login_account_scope(&body) {
+        Ok(scope) => scope.unwrap_or(LoginAccountScope::Personal),
+        Err(response) => return response,
+    };
+    let scope_policy = state.account_scope_policy(&tenant_id).await;
+    if !scope_policy.registration_enabled(account_scope) {
+        return account_scope_registration_disabled_error(account_scope);
+    }
+    let enterprise_organization_name = match account_scope {
+        LoginAccountScope::Enterprise => {
+            let name = optional_string(body.get("organizationName"))
+                .or_else(|| optional_string(body.get("organization_name")))
+                .or_else(|| optional_string(body.get("companyName")))
+                .or_else(|| optional_string(body.get("company_name")));
+            let Some(name) = name else {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_organization_name_required",
+                    "organizationName is required for enterprise registration",
+                );
+            };
+            if name.chars().count() > 128 {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_organization_name_invalid",
+                    "organizationName must be at most 128 characters",
+                );
+            }
+            Some(name)
+        }
+        LoginAccountScope::Personal => None,
+    };
+
     match identity_exists(pg, &tenant_id, &username).await {
         Ok(true) => {
             return appbase_error(
@@ -2080,6 +2256,26 @@ async fn create_registration(
             &error,
         );
     }
+    // An enterprise registration creates the organization the new account owns.
+    // It runs after the personal record exists so the owner membership points at
+    // a real user, and the organization plus its owner membership commit
+    // together: a crash cannot leave an organization with no administrator.
+    if let Some(organization_name) = enterprise_organization_name.as_deref() {
+        if let Err(error) = create_self_service_enterprise_organization(
+            pg,
+            &user.tenant_id,
+            &user.id,
+            organization_name,
+        )
+        .await
+        {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_enterprise_registration_failed",
+                &error,
+            );
+        }
+    }
     crate::audit_events::record_registration(
         pg,
         &state.config,
@@ -2092,8 +2288,105 @@ async fn create_registration(
     .await;
     record_successful_password_login(pg, &state.config, &user, &username).await;
     let device_id = resolve_request_device_id(&body);
-    create_authenticated_session_response(&state, &user, &runtime_app_id, device_id.as_deref())
+    create_authenticated_session_response(
+        &state,
+        &user,
+        &runtime_app_id,
+        device_id.as_deref(),
+        Some(account_scope),
+    )
+    .await
+}
+
+/// Creates the organization an enterprise self-service registration owns.
+///
+/// The account becomes the organization's `owner`, the organization is a real
+/// directory entry with its own closure row, and `verification_status` is
+/// `verified` so the new account can sign in with the enterprise context
+/// immediately. Enterprise *certification* (KYB evidence, legal
+/// representative, review) remains the separate
+/// `iam_enterprise_certification` flow that gates certified-only capabilities;
+/// creating a workspace is not a claim of certification.
+async fn create_self_service_enterprise_organization(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+    organization_name: &str,
+) -> Result<String, String> {
+    let organization_id = format!("iamorg-{}", uuid::Uuid::now_v7());
+    let membership_id = format!("iamom-{}", uuid::Uuid::now_v7());
+    let closure_id = format!("iamoc-{}", uuid::Uuid::now_v7());
+    // The organization code is the stable directory handle. It is generated
+    // rather than derived from the display name so two companies with the same
+    // name can still register, and it is short enough to remain a usable path
+    // segment.
+    let code = format!(
+        "ent-{}",
+        organization_id
+            .trim_start_matches("iamorg-")
+            .chars()
+            .filter(|value| value.is_ascii_alphanumeric())
+            .take(12)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    );
+    let path = format!("/{code}");
+    let now = current_timestamp_utc().to_rfc3339();
+    let mut tx = pg
+        .begin()
         .await
+        .map_err(|error| format!("enterprise registration transaction failed: {error}"))?;
+
+    sqlx::query(
+        "INSERT INTO iam_organization \
+         (id, tenant_id, parent_organization_id, code, name, organization_kind, \
+          tenant_boundary_kind, data_boundary_kind, app_boundary_enabled, \
+          verification_status, path, status, created_at, updated_at) \
+         VALUES ($1, $2, NULL, $3, $4, 'enterprise', 'shared', 'organization', 0, \
+                 'verified', $5, 'active', $6, $6)",
+    )
+    .bind(&organization_id)
+    .bind(tenant_id)
+    .bind(&code)
+    .bind(organization_name)
+    .bind(&path)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("enterprise organization insert failed: {error}"))?;
+
+    sqlx::query(
+        "INSERT INTO iam_organization_closure \
+         (id, tenant_id, ancestor_organization_id, descendant_organization_id, depth, created_at) \
+         VALUES ($1, $2, $3, $3, 0, $4)",
+    )
+    .bind(&closure_id)
+    .bind(tenant_id)
+    .bind(&organization_id)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("enterprise organization closure insert failed: {error}"))?;
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership \
+         (id, tenant_id, organization_id, user_id, membership_kind, is_primary, \
+          status, joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'owner', 1, 'active', $5, $5, $5)",
+    )
+    .bind(&membership_id)
+    .bind(tenant_id)
+    .bind(&organization_id)
+    .bind(user_id)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("enterprise owner membership insert failed: {error}"))?;
+
+    tx.commit()
+        .await
+        .map_err(|error| format!("enterprise registration commit failed: {error}"))?;
+    Ok(organization_id)
 }
 
 async fn create_password_reset_request(
@@ -3045,8 +3338,14 @@ async fn respond_oauth_login_resolution(
                 &user.tenant_id,
             )
             .await;
-            return create_authenticated_session_response(state, &user, runtime_app_id, device_id)
-                .await;
+            return create_authenticated_session_response(
+                state,
+                &user,
+                runtime_app_id,
+                device_id,
+                None,
+            )
+            .await;
         }
         crate::oauth_login::OAuthLoginResolution::PhoneBindingRequired(challenge) => challenge,
         crate::oauth_login::OAuthLoginResolution::AccountConflict => {
@@ -3458,6 +3757,7 @@ async fn create_oauth_phone_binding_session(
                 &completed.user,
                 &completed.runtime_app_id,
                 completed.device_id.as_deref(),
+                None,
             )
             .await
         }
@@ -5358,6 +5658,7 @@ async fn complete_follow_login_scan(
         Some(device_authorization_id.to_string()),
         &app_id,
         None,
+        None,
     )
     .await
     {
@@ -5700,6 +6001,7 @@ async fn create_oauth_device_authorization_session_completion(
         Some(device_authorization_id.clone()),
         &runtime_app_id,
         None,
+        None,
     )
     .await
     {
@@ -5928,6 +6230,7 @@ async fn resolve_password_login_session_outcome(
                     &user,
                     qr_session_key,
                     runtime_app_id,
+                    None,
                     None,
                 )
                 .await
@@ -6360,9 +6663,17 @@ async fn create_authenticated_session_response(
     user: &LocalIamUser,
     runtime_app_id: &str,
     device_id: Option<&str>,
+    requested_scope: Option<LoginAccountScope>,
 ) -> Response {
-    match create_authenticated_session_or_challenge(state, user, None, runtime_app_id, device_id)
-        .await
+    match create_authenticated_session_or_challenge(
+        state,
+        user,
+        None,
+        runtime_app_id,
+        device_id,
+        requested_scope,
+    )
+    .await
     {
         AuthenticatedSessionOutcome::Session(session) => appbase_ok(session_to_json(&session)),
         AuthenticatedSessionOutcome::Challenge(challenge) => appbase_ok(challenge),
@@ -6420,6 +6731,7 @@ async fn create_authenticated_session_or_challenge(
     qr_session_key: Option<String>,
     runtime_app_id: &str,
     device_id: Option<&str>,
+    requested_scope: Option<LoginAccountScope>,
 ) -> AuthenticatedSessionOutcome {
     let Ok(pg) = postgres_pool_or_error(&state) else {
         return AuthenticatedSessionOutcome::Error(
@@ -6435,6 +6747,86 @@ async fn create_authenticated_session_or_challenge(
         };
     let eligible_memberships = login_eligible_organization_memberships(memberships);
     let session_ttl_seconds = state.session_ttl_seconds(&user.tenant_id).await;
+    // A surface that does not ask for an account type (OAuth, QR completion,
+    // session bridge) still has to honour the deployment policy: when the
+    // operator left exactly one login channel open, that channel is the only
+    // possible outcome, so the implicit request resolves to it.
+    let requested_scope = match requested_scope {
+        Some(scope) => Some(scope),
+        None => {
+            let policy = state.account_scope_policy(&user.tenant_id).await;
+            match (
+                policy.personal_login_enabled,
+                policy.enterprise_login_enabled,
+            ) {
+                (true, false) => Some(LoginAccountScope::Personal),
+                (false, true) => Some(LoginAccountScope::Enterprise),
+                _ => None,
+            }
+        }
+    };
+    // An enterprise login is an organization login: a person with no verified
+    // organization membership has nothing to sign in to, and inventing a
+    // personal session would silently ignore the requested account type.
+    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.is_empty() {
+        return AuthenticatedSessionOutcome::Error(appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_enterprise_membership_required",
+            "enterprise login requires an active membership in a verified organization",
+        ));
+    }
+    // A personal login never asks the person to pick an organization: the
+    // platform context is what they asked for, so it is issued directly.
+    if requested_scope == Some(LoginAccountScope::Personal) {
+        return match create_session_record_with_device(
+            pg,
+            &state.config,
+            user,
+            None,
+            runtime_app_id,
+            device_id,
+            session_ttl_seconds,
+        )
+        .await
+        {
+            Ok(session) => AuthenticatedSessionOutcome::Session(session),
+            Err(error) => {
+                tracing::error!(%error, "authenticated session creation failed");
+                AuthenticatedSessionOutcome::Error(appbase_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "iam_session_create_failed",
+                    &error,
+                ))
+            }
+        };
+    }
+    // An enterprise login with exactly one eligible organization has nothing to
+    // choose, so it signs in to that organization directly instead of showing a
+    // one-option picker.
+    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.len() == 1 {
+        let organization_id = eligible_memberships[0].organization_id.clone();
+        return match create_session_record_with_device(
+            pg,
+            &state.config,
+            user,
+            Some(organization_id),
+            runtime_app_id,
+            device_id,
+            session_ttl_seconds,
+        )
+        .await
+        {
+            Ok(session) => AuthenticatedSessionOutcome::Session(session),
+            Err(error) => {
+                tracing::error!(%error, "authenticated session creation failed");
+                AuthenticatedSessionOutcome::Error(appbase_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "iam_session_create_failed",
+                    &error,
+                ))
+            }
+        };
+    }
     match eligible_memberships.len() {
         0 => {
             match create_session_record_with_device(
@@ -6466,6 +6858,7 @@ async fn create_authenticated_session_or_challenge(
             qr_session_key,
             runtime_app_id,
             device_id,
+            requested_scope != Some(LoginAccountScope::Enterprise),
         )
         .await
         {
@@ -6673,6 +7066,7 @@ async fn login_context_selection_challenge_json(
     qr_session_key: Option<String>,
     runtime_app_id: &str,
     device_id: Option<&str>,
+    include_personal_option: bool,
 ) -> Result<Value, String> {
     let organization_ids = memberships
         .iter()
@@ -6720,11 +7114,15 @@ async fn login_context_selection_challenge_json(
     // carries the real organization id so a client never has to derive it from
     // the display list: a selection screen that shows organizations but submits
     // an empty id is rejected by `iam_organization_required`.
-    let mut options = vec![json!({
-        "loginScope": "TENANT",
-        "organizationId": PLATFORM_ORGANIZATION_ID,
-        "displayName": "Personal account"
-    })];
+    let mut options = if include_personal_option {
+        vec![json!({
+            "loginScope": "TENANT",
+            "organizationId": PLATFORM_ORGANIZATION_ID,
+            "displayName": "Personal account"
+        })]
+    } else {
+        Vec::new()
+    };
     options.extend(organizations.iter().map(|organization| {
         let organization_id = optional_string(organization.get("organizationId"))
             .or_else(|| optional_string(organization.get("id")))
@@ -6743,7 +7141,11 @@ async fn login_context_selection_challenge_json(
     Ok(json!({
         "accessToken": Value::Null,
         "authToken": Value::Null,
-        "challengeType": "LOGIN_CONTEXT_SELECTION",
+        "challengeType": if include_personal_option {
+            "LOGIN_CONTEXT_SELECTION"
+        } else {
+            "ORGANIZATION_SELECTION"
+        },
         "continuationToken": continuation_token,
         "expiresAt": expire_time,
         "user": user_to_json(user),

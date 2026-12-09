@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY,
   normalizeSdkworkAuthOAuthProvider,
+  type SdkworkAuthAccountType,
   type SdkworkAuthResolvedVerificationPolicy,
 } from "./auth-runtime-config.ts";
 
@@ -236,14 +237,20 @@ export interface SdkworkAuthIdentityInput {
 }
 
 export interface SdkworkAuthLoginInput {
+  /** Account type the person chose: the platform account or an enterprise one. */
+  accountType?: SdkworkAuthAccountType;
   password: string;
   username: string;
 }
 
 export interface SdkworkAuthRegisterInput {
+  /** Account type the person chose: a personal account or a new enterprise. */
+  accountType?: SdkworkAuthAccountType;
   channel?: "EMAIL" | "PHONE";
   confirmPassword?: string;
   email?: string;
+  /** Display name of the enterprise the registration creates. */
+  organizationName?: string;
   password: string;
   phone?: string;
   tenantId?: string;
@@ -252,6 +259,7 @@ export interface SdkworkAuthRegisterInput {
 }
 
 export interface SdkworkAuthPhoneLoginInput {
+  accountType?: SdkworkAuthAccountType;
   appVersion?: string;
   code: string;
   deviceId?: string;
@@ -261,6 +269,7 @@ export interface SdkworkAuthPhoneLoginInput {
 }
 
 export interface SdkworkAuthEmailLoginInput {
+  accountType?: SdkworkAuthAccountType;
   appVersion?: string;
   code: string;
   deviceId?: string;
@@ -1493,6 +1502,7 @@ export function createSdkworkAuthService(
     const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
       await createSession({
         grantType: "password",
+        ...(input.accountType ? { loginScope: input.accountType } : {}),
         password: input.password,
         username: input.username.trim(),
       }),
@@ -1571,6 +1581,7 @@ export function createSdkworkAuthService(
     );
     const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
       await createSession({
+        ...(input.accountType ? { loginScope: input.accountType } : {}),
         appVersion: normalizeOptionalString(input.appVersion),
         code: input.code.trim(),
         deviceId: normalizeOptionalString(input.deviceId),
@@ -1603,6 +1614,7 @@ export function createSdkworkAuthService(
     );
     const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
       await createSession({
+        ...(input.accountType ? { loginScope: input.accountType } : {}),
         appVersion: normalizeOptionalString(input.appVersion),
         code: input.code.trim(),
         deviceId: normalizeOptionalString(input.deviceId),
@@ -1640,9 +1652,13 @@ export function createSdkworkAuthService(
     }
     const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
       await createRegistration({
+        ...(input.accountType ? { accountType: input.accountType } : {}),
         channel: input.channel,
         confirmPassword: input.confirmPassword,
         email: normalizeOptionalString(input.email),
+        ...(normalizeOptionalString(input.organizationName)
+          ? { organizationName: normalizeOptionalString(input.organizationName) }
+          : {}),
         password: input.password,
         phone: normalizeOptionalString(input.phone),
         username: input.username.trim(),

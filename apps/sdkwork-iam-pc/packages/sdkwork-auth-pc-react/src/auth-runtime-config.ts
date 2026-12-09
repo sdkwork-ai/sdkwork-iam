@@ -2,14 +2,18 @@ import type {
   SdkworkAuthLoginMethod,
   SdkworkAuthOAuthProviderRegion,
   SdkworkAuthRecoveryMethod,
+  SdkworkAuthResolvedAccountScopePolicy,
   SdkworkAuthRegisterMethod,
   SdkworkAuthRuntimeConfig as SdkworkAuthRuntimeConfigBase,
   SdkworkAuthVerificationPolicyConfig,
 } from "@sdkwork/iam-contracts";
 export type {
+  SdkworkAuthAccountScopePolicyConfig,
+  SdkworkAuthAccountType,
   SdkworkAuthLoginMethod,
   SdkworkAuthOAuthProviderRegion,
   SdkworkAuthRecoveryMethod,
+  SdkworkAuthResolvedAccountScopePolicy,
   SdkworkAuthRegisterMethod,
   SdkworkAuthVerificationPolicyConfig,
 } from "@sdkwork/iam-contracts";
@@ -20,12 +24,14 @@ import {
   isSdkworkAuthRecoveryMethod,
   isSdkworkAuthRegisterMethod,
   normalizeIamLoginScope,
+  resolveSdkworkAuthAccountScopePolicy,
 } from "@sdkwork/iam-contracts";
 export {
   isSdkworkAuthLoginMethod,
   isSdkworkAuthOAuthProviderRegion,
   isSdkworkAuthRecoveryMethod,
   isSdkworkAuthRegisterMethod,
+  resolveSdkworkAuthAccountScopePolicy,
 } from "@sdkwork/iam-contracts";
 
 export type SdkworkAuthMode = "forgot" | "login" | "register";
@@ -97,6 +103,18 @@ export const DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY: SdkworkAuthResolvedVerifi
   emailRegistrationVerificationRequired: false,
   phoneCodeLoginEnabled: false,
   phoneRegistrationVerificationRequired: false,
+};
+
+/**
+ * The platform account-type default: both personal and enterprise login and
+ * registration are available. A product that saved a narrower policy supplies
+ * it through the runtime config instead.
+ */
+export const DEFAULT_SDKWORK_AUTH_ACCOUNT_SCOPE_POLICY: SdkworkAuthResolvedAccountScopePolicy = {
+  personalLoginEnabled: true,
+  enterpriseLoginEnabled: true,
+  personalRegistrationEnabled: true,
+  enterpriseRegistrationEnabled: true,
 };
 
 export const DEFAULT_SDKWORK_AUTH_OAUTH_PROVIDERS: string[] = [
