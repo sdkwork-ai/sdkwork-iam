@@ -4346,4 +4346,83 @@ describe("sdkwork-auth-pc-react page", () => {
       }));
     });
   });
+
+  const ACCOUNT_SCOPE_POLICY = {
+    personalLoginEnabled: true,
+    enterpriseLoginEnabled: true,
+    personalRegistrationEnabled: true,
+    enterpriseRegistrationEnabled: false,
+  } as const;
+
+  function loginContextChallenge() {
+    return {
+      challengeType: "LOGIN_CONTEXT_SELECTION" as const,
+      continuationToken: "continue-context",
+      options: [
+        { loginScope: "TENANT" as const, organizationId: "0" },
+        { loginScope: "ORGANIZATION" as const, organizationId: "org-1" },
+      ],
+      organizations: [{ displayName: "Primary Workspace", organizationId: "org-1" }],
+    };
+  }
+
+  it("completes a personal login without showing the organization picker", async () => {
+    const { controller } = renderAuthPage("/auth/login", {
+      runtimeConfig: { accountScopePolicy: ACCOUNT_SCOPE_POLICY },
+    });
+    vi.mocked(controller.service.signIn).mockRejectedValue(
+      new SdkworkAuthOrganizationSelectionRequiredError(loginContextChallenge()),
+    );
+    vi.mocked(controller.service.selectPersonalLogin).mockResolvedValue({
+      accessToken: "personal-access",
+      authToken: "personal-auth",
+      context: {
+        loginScope: "TENANT",
+        sessionId: "session-personal",
+        tenantId: "100001",
+        userId: "1",
+      },
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+    fireEvent.change(screen.getByLabelText(/^account$/i), {
+      target: { value: "operator@sdkwork.ai" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(controller.service.selectPersonalLogin).toHaveBeenCalledWith({
+        continuationToken: "continue-context",
+      });
+    });
+    expect(screen.queryByRole("group", { name: /choose login context/i })).not.toBeInTheDocument();
+  });
+
+  it("offers only organizations for an enterprise login", async () => {
+    const { controller } = renderAuthPage("/auth/login", {
+      runtimeConfig: { accountScopePolicy: ACCOUNT_SCOPE_POLICY },
+    });
+    vi.mocked(controller.service.signIn).mockRejectedValue(
+      new SdkworkAuthOrganizationSelectionRequiredError(loginContextChallenge()),
+    );
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+    fireEvent.click(screen.getByRole("radio", { name: /enterprise/i }));
+    fireEvent.change(screen.getByLabelText(/^account$/i), {
+      target: { value: "operator@sdkwork.ai" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(
+      await screen.findByRole("group", { name: /choose organization/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /personal account/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /tenant administration/i })).not.toBeInTheDocument();
+  });
 });

@@ -810,7 +810,16 @@ function SdkworkAuthPageContent({
   const includeLoginAccountType = loginAccountTypes.length > 1;
   const includeRegisterAccountType = registerAccountTypes.length > 1
     || registerAccountTypes[0] === "enterprise";
-  const organizationSelectionCopy = requiredLoginScope === "ORGANIZATION"
+  // An explicit account type exists only when the deployment configured the
+  // policy. A product without one keeps the historical behavior, including the
+  // login-context picker.
+  const explicitAccountType = accountScopePolicy ? effectiveAccountType : undefined;
+  // The account type already tells personal and enterprise apart, so the
+  // organization step is an enterprise-only step: it must not offer the
+  // personal option (or the tenant-administration shortcut) back to the user.
+  const enterpriseSelectionOnly = requiredLoginScope === "ORGANIZATION"
+    || explicitAccountType === "enterprise";
+  const organizationSelectionCopy = enterpriseSelectionOnly
     ? {
         ...copy.organizationSelection,
         administration: undefined,
@@ -1150,12 +1159,31 @@ function SdkworkAuthPageContent({
     return false;
   };
 
-  const runSessionFlow = async (operation: () => Promise<unknown>): Promise<boolean> => {
+  const runSessionFlow = async (
+    operation: () => Promise<unknown>,
+    requestedAccountType?: SdkworkAuthAccountType,
+  ): Promise<boolean> => {
     try {
       await operation();
       await completeAuthFlow();
       return true;
     } catch (error) {
+      // A personal login is self-contained: the deployment may be an older one
+      // that still answers with a login-context challenge, and an organization
+      // choice would be meaningless for an account that only asked for its own
+      // personal context. Complete the personal continuation directly instead
+      // of rendering the picker.
+      if (
+        requestedAccountType === "personal"
+        && error instanceof SdkworkAuthOrganizationSelectionRequiredError
+        && error.challenge.challengeType === "LOGIN_CONTEXT_SELECTION"
+      ) {
+        await controller.selectPersonalLogin({
+          continuationToken: error.challenge.continuationToken,
+        });
+        await completeAuthFlow();
+        return true;
+      }
       if (handleOrganizationSelectionChallenge(error)) {
         return false;
       }
@@ -2069,12 +2097,12 @@ function SdkworkAuthPageContent({
                 onCancel={cancelOrganizationSelection}
                 onSelectOrganization={handleSelectOrganization}
                 onSelectPersonal={
-                  requiredLoginScope !== "ORGANIZATION"
+                  !enterpriseSelectionOnly
                     && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
                     ? handleSelectPersonalLogin
                     : undefined
                 }
-                offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+                offerTenantAdministration={!enterpriseSelectionOnly}
                 selectedOrganizationId={selectedOrganizationId}
                 selectingPersonal={selectingPersonalLogin}
               />
@@ -2133,7 +2161,7 @@ function SdkworkAuthPageContent({
                     ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
                     password: payload.password,
                     username: payload.account,
-                  }));
+                  }), explicitAccountType);
                 }}
               />
             ) : null}
@@ -2154,7 +2182,7 @@ function SdkworkAuthPageContent({
                     code: payload.code,
                     deviceType: "desktop",
                     phone: payload.phone,
-                  }));
+                  }), explicitAccountType);
                 }}
               />
             ) : null}
@@ -2175,7 +2203,7 @@ function SdkworkAuthPageContent({
                     code: payload.code,
                     deviceType: "desktop",
                     email: payload.email,
-                  }));
+                  }), explicitAccountType);
                 }}
               />
             ) : null}
@@ -2324,12 +2352,12 @@ function SdkworkAuthPageContent({
                 onCancel={cancelOrganizationSelection}
                 onSelectOrganization={handleSelectOrganization}
                 onSelectPersonal={
-                  requiredLoginScope !== "ORGANIZATION"
+                  !enterpriseSelectionOnly
                     && organizationSelectionChallenge.challengeType === "LOGIN_CONTEXT_SELECTION"
                     ? handleSelectPersonalLogin
                     : undefined
                 }
-                offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+                offerTenantAdministration={!enterpriseSelectionOnly}
                 selectedOrganizationId={selectedOrganizationId}
                 selectingPersonal={selectingPersonalLogin}
               />
@@ -2365,7 +2393,10 @@ function SdkworkAuthPageContent({
                 }
 
                 await ensureQrEntryCanContinue();
-                const success = await runSessionFlow(() => controller.register(payload));
+                const success = await runSessionFlow(
+                  () => controller.register(payload),
+                  explicitAccountType,
+                );
                 if (!success) {
                   return false;
                 }
