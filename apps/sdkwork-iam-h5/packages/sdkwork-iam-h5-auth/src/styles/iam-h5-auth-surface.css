@@ -2,39 +2,44 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Mobile auth surface design tokens — SDKWork tech-blue theme.
+ * Mobile auth surface design tokens — SDKWork neutral dark theme.
  *
- * The surface is self-contained: it always renders the design's dark tech-blue
- * palette regardless of the host application theme, so the login experience
- * stays pixel-consistent across every SDKWork host. The accent is the shared
- * CloudRouter/tech blue (`#2563eb`) rather than the legacy WeChat green; the
- * historical `--iam-h5-auth-green` variable name is kept as an alias so hosts
- * that theme the surface through the documented tokens do not break.
+ * The surface is self-contained: it always renders a dark palette regardless of
+ * the host application theme, so the login experience stays pixel-consistent
+ * across every SDKWork host. The palette follows `THEME_DARKMODE_SPEC.md` v2.2:
+ * the canvas is the neutral near-black `#151517`, the surface ladder steps up in
+ * neutral tones (`#1b1b1e` / `#202024` / `#26262a`), and no blue-shifted navy
+ * backdrop is allowed. The accent is the SDKWork dark-mode brand blue
+ * (`#4080ff`); the historical `--iam-h5-auth-green` variable name is kept as an
+ * alias so hosts that theme the surface through the documented tokens do not
+ * break.
  */
 
 .sdkwork-iam-h5-auth-surface {
-  --iam-h5-auth-bg: #0b1220;
-  --iam-h5-auth-text-main: #f8fafc;
-  --iam-h5-auth-text-sub: #94a3b8;
-  --iam-h5-auth-border: #1e293b;
-  --iam-h5-auth-accent: #2563eb;
+  --iam-h5-auth-bg: #151517;
+  --iam-h5-auth-text-main: #f2f3f5;
+  --iam-h5-auth-text-sub: #b4b7be;
+  --iam-h5-auth-border: #2a2a2e;
+  --iam-h5-auth-accent: #4080ff;
   /* Backwards-compatible alias consumed by the existing components. */
   --iam-h5-auth-green: var(--iam-h5-auth-accent);
-  --iam-h5-auth-link: #60a5fa;
-  --iam-h5-auth-btn-disabled-bg: #1e293b;
-  --iam-h5-auth-btn-disabled-text: #64748b;
-  --iam-h5-auth-input-placeholder: rgba(148, 163, 184, 0.55);
-  --iam-h5-auth-modal-bg: #111827;
-  --iam-h5-auth-border-soft: rgba(148, 163, 184, 0.35);
-  --iam-h5-auth-green-shadow: rgba(37, 99, 235, 0.35);
+  --iam-h5-auth-link: #6aa0ff;
+  --iam-h5-auth-btn-disabled-bg: #26262a;
+  --iam-h5-auth-btn-disabled-text: #8a8e96;
+  --iam-h5-auth-input-placeholder: rgba(180, 183, 190, 0.55);
+  --iam-h5-auth-modal-bg: #1b1b1e;
+  --iam-h5-auth-border-soft: rgba(180, 183, 190, 0.35);
+  --iam-h5-auth-green-shadow: rgba(64, 128, 255, 0.35);
   /* Brand mark fill; a solid field so hosts can keep a flat surface. */
   --iam-h5-auth-brand-mark-bg: var(--iam-h5-auth-green);
 
-  /* Tech-blue glow: a subtle radial light at the top over a deep navy base. */
+  /*
+   * Neutral canvas: `THEME_DARKMODE_SPEC.md` v2.2 forbids a blue-shifted or navy
+   * dark canvas, so elevation is expressed by the neutral surface ladder, never
+   * by a background gradient.
+   */
   background-color: var(--iam-h5-auth-bg);
-  background-image:
-    radial-gradient(120% 80% at 50% 0%, rgba(37, 99, 235, 0.28), transparent 60%),
-    linear-gradient(180deg, #0b1220 0%, #070b14 100%);
+  background-image: none;
   color: var(--iam-h5-auth-text-main);
   color-scheme: dark;
   font-family:
