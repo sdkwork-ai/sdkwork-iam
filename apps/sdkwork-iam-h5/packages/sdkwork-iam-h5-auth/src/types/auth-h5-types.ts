@@ -44,6 +44,10 @@ export type SdkworkIamH5AuthMode = "login-pwd" | "login-code" | "register" | "fo
  * gated (an empty register list hides registration instead of falling back).
  */
 export interface SdkworkIamH5AuthRuntimeConfig {
+  accountScopePolicy?: {
+    enterpriseRegistrationEnabled?: boolean;
+    personalRegistrationEnabled?: boolean;
+  };
   loginMethods?: Array<"password" | "emailCode" | "phoneCode" | "sessionBridge">;
   registerMethods?: Array<"email" | "phone" | "username">;
   recoveryMethods?: Array<"email" | "phone">;
@@ -197,6 +201,13 @@ export interface SdkworkIamH5CodeLoginInput {
 /** Registration credentials collected by the register mode (手机号注册). */
 export interface SdkworkIamH5RegisterInput {
   account: string;
+  /**
+   * Account type chosen on the register surface. Enterprise registration
+   * additionally requires `organizationName` and creates the organization
+   * the new account owns.
+   */
+  accountType?: "personal" | "enterprise";
+  organizationName?: string;
   /**
    * Verification code for a contact-channel registration.
    *

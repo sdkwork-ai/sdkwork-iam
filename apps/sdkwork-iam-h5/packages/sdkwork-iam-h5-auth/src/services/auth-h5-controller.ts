@@ -205,6 +205,10 @@ export function createSdkworkIamH5AuthController(
         const account = input.account.trim();
         const code = input.code?.trim() ?? "";
         const response = await service.auth.registrations.create({
+          ...(input.accountType ? { accountType: input.accountType } : {}),
+          ...(input.accountType === "enterprise" && input.organizationName?.trim()
+            ? { organizationName: input.organizationName.trim() }
+            : {}),
           ...(code
             ? {
                 channel: resolveSdkworkIamH5VerifyType(account),

@@ -7,10 +7,15 @@ import type { SdkworkIamH5AuthMode } from "../types/auth-h5-types";
 export interface SdkworkIamH5AuthFormFieldsProps {
   mode: SdkworkIamH5AuthMode;
   account: string;
+  accountType?: "personal" | "enterprise";
   code: string;
   confirmPassword: string;
   countdown: number;
+  onAccountTypeChange?: (value: "personal" | "enterprise") => void;
+  onOrganizationNameChange?: (value: string) => void;
+  organizationName?: string;
   password: string;
+  registerAccountTypes?: Array<"personal" | "enterprise">;
   registerCodeRequired?: boolean;
   setAccount: (value: string) => void;
   setCode: (value: string) => void;
@@ -24,10 +29,15 @@ export interface SdkworkIamH5AuthFormFieldsProps {
 export function SdkworkIamH5AuthFormFields({
   mode,
   account,
+  accountType,
   code,
   confirmPassword,
   countdown,
+  onAccountTypeChange,
+  onOrganizationNameChange,
+  organizationName,
   password,
+  registerAccountTypes,
   registerCodeRequired = true,
   setAccount,
   setCode,
@@ -43,6 +53,10 @@ export function SdkworkIamH5AuthFormFields({
   const passwordId = `${fieldId}-password`;
   const confirmPasswordId = `${fieldId}-confirm-password`;
   const codeId = `${fieldId}-code`;
+  const organizationNameId = `${fieldId}-organization-name`;
+  const showAccountTypeSwitch =
+    mode === "register" && (registerAccountTypes?.length ?? 0) > 1 && onAccountTypeChange;
+  const showOrganizationName = mode === "register" && accountType === "enterprise";
   const showRegisterCode = mode === "register" && registerCodeRequired;
   const showPasswordRow = mode === "login-pwd" || mode === "register" || mode === "forgot";
   const showConfirmPasswordRow = mode === "register";
@@ -80,6 +94,55 @@ export function SdkworkIamH5AuthFormFields({
 
   return (
     <div className="flex w-full flex-col gap-4">
+      {showAccountTypeSwitch ? (
+        <div
+          className="flex gap-2"
+          role="radiogroup"
+          aria-label={messages.common.accountLabel}
+        >
+          {(registerAccountTypes ?? []).map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={accountType === option}
+              onClick={() => onAccountTypeChange?.(option)}
+              className={
+                accountType === option
+                  ? "min-h-11 flex-1 rounded-full border border-[var(--iam-h5-auth-green)] px-4 text-[15px] font-medium"
+                  : "min-h-11 flex-1 rounded-full border border-[var(--iam-h5-auth-border)] px-4 text-[15px] opacity-60"
+              }
+            >
+              {option === "enterprise"
+                ? messages.common.enterpriseAccountLabel
+                : messages.common.personalAccountLabel}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {showOrganizationName ? (
+        <div className="group flex min-h-12 items-center border-b border-[var(--iam-h5-auth-border)] py-3 transition-colors focus-within:border-[var(--iam-h5-auth-green)]">
+          <label
+            className="mr-4 text-[16px] font-medium opacity-50"
+            htmlFor={organizationNameId}
+          >
+            {messages.common.organizationNameLabel}
+          </label>
+          <input
+            id={organizationNameId}
+            name="organizationName"
+            type="text"
+            autoComplete="organization"
+            enterKeyHint="next"
+            placeholder={messages.common.organizationNamePlaceholder}
+            value={organizationName ?? ""}
+            onChange={(event) => onOrganizationNameChange?.(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none"
+          />
+        </div>
+      ) : null}
+
       <div className="group flex min-h-12 items-center border-b border-[var(--iam-h5-auth-border)] py-3 transition-colors focus-within:border-[var(--iam-h5-auth-green)]">
         <label
           className="mr-4 text-[16px] font-medium opacity-50"

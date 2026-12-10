@@ -4,6 +4,7 @@ export const toastsMessages = {
   enterAccount: "请输入账号",
   enterCode: "请输入验证码",
   enterNewPassword: "请输入新密码",
+  enterOrganizationName: "请输入组织名称",
   enterPassword: "请输入密码",
   enterValidAccount: "请输入正确的账号",
   operationFailed: "操作失败",

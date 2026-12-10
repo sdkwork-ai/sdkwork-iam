@@ -4,6 +4,7 @@ export const toastsMessages = {
   enterAccount: "Please enter your account",
   enterCode: "Please enter the verification code",
   enterNewPassword: "Please enter a new password",
+  enterOrganizationName: "Please enter the organization name",
   enterPassword: "Please enter your password",
   enterValidAccount: "Please enter a valid account",
   operationFailed: "Operation failed",

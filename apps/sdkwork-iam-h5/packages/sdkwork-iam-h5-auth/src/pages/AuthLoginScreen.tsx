@@ -103,6 +103,8 @@ export function SdkworkIamH5AuthLoginScreen({
   const [mode, setMode] = useState<SdkworkIamH5AuthMode>(resolvedInitialMode);
 
   const [account, setAccount] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [accountType, setAccountType] = useState<"personal" | "enterprise">("personal");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [code, setCode] = useState("");
@@ -124,6 +126,16 @@ export function SdkworkIamH5AuthLoginScreen({
   const [wechatLoginScope, setWechatLoginScope] = useState<"base" | "userinfo">("base");
 
   const registerChannel = resolveH5RegisterChannel(account, registerMethods);
+  const accountScopePolicy = runtimeConfig?.accountScopePolicy;
+  const registerAccountTypes = (
+    [
+      accountScopePolicy?.personalRegistrationEnabled !== false ? "personal" : undefined,
+      accountScopePolicy?.enterpriseRegistrationEnabled !== false ? "enterprise" : undefined,
+    ] as Array<"personal" | "enterprise" | undefined>
+  ).filter((value): value is "personal" | "enterprise" => value !== undefined);
+  const effectiveRegisterAccountType = registerAccountTypes.includes(accountType)
+    ? accountType
+    : (registerAccountTypes[0] ?? "personal");
   const registerVerificationRequired = mode === "register"
     && registerChannel !== undefined
     && registerChannel !== "username"
@@ -336,6 +348,10 @@ export function SdkworkIamH5AuthLoginScreen({
           showError(messages.toasts.enterCode);
           return;
         }
+        if (effectiveRegisterAccountType === "enterprise" && !organizationName.trim()) {
+          showError(messages.toasts.enterOrganizationName);
+          return;
+        }
         if (!password) {
           showError(messages.toasts.enterPassword);
           return;
@@ -350,6 +366,10 @@ export function SdkworkIamH5AuthLoginScreen({
         }
         const result = await controller.register({
           account,
+          accountType: effectiveRegisterAccountType,
+          ...(effectiveRegisterAccountType === "enterprise"
+            ? { organizationName: organizationName.trim() }
+            : {}),
           ...(registerVerificationRequired ? { code } : {}),
           password,
           confirmPassword,
@@ -445,6 +465,7 @@ export function SdkworkIamH5AuthLoginScreen({
         : mode === "register"
           ? password.length > 0
             && confirmPassword.length > 0
+            && (effectiveRegisterAccountType !== "enterprise" || organizationName.trim().length > 0)
             && (!registerVerificationRequired || code.length > 0)
           : code.length > 0 && password.length > 0) &&
     agreed;
@@ -499,6 +520,11 @@ export function SdkworkIamH5AuthLoginScreen({
           <SdkworkIamH5AuthFormFields
             mode={mode}
             account={account}
+            accountType={effectiveRegisterAccountType}
+            onAccountTypeChange={setAccountType}
+            onOrganizationNameChange={setOrganizationName}
+            organizationName={organizationName}
+            registerAccountTypes={registerAccountTypes}
             setAccount={setAccount}
             password={password}
             setPassword={setPassword}

@@ -322,6 +322,37 @@ describe("@sdkwork/iam-h5-auth", () => {
     });
   });
 
+  it("registers an enterprise account with accountType and organizationName", async () => {
+    const service = {
+      auth: {
+        registrations: {
+          create: vi.fn().mockResolvedValue({
+            accessToken: "token",
+            authToken: "auth-token",
+            sessionId: "sess-enterprise",
+            userId: "7",
+          }),
+        },
+      },
+    };
+
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+    await expect(controller.register({
+      account: "boss@example.com",
+      accountType: "enterprise",
+      confirmPassword: "secret",
+      organizationName: "Acme Inc",
+      password: "secret",
+    })).resolves.toMatchObject({ kind: "session", session: { sessionId: "sess-enterprise" } });
+    expect(service.auth.registrations.create).toHaveBeenCalledWith({
+      accountType: "enterprise",
+      confirmPassword: "secret",
+      organizationName: "Acme Inc",
+      password: "secret",
+      username: "boss@example.com",
+    });
+  });
+
   it("resets the password through passwordResetRequests and passwordResets", async () => {
     const service = {
       auth: {
