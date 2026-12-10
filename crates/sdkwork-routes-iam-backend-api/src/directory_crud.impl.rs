@@ -2037,7 +2037,7 @@ async fn create_organization(
          (id, tenant_id, parent_organization_id, code, name, organization_kind, tenant_boundary_kind, \
           data_boundary_kind, verification_status, path, logo_resource_snapshot, organization_category, \
           industry_category, description, contact_phone, contact_email, address, status, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'shared', 'organization', 'verified', $7, $8, $9, $10, $11, $12, $13, $14, 'active', $15, $15)",
+         VALUES ($1, $2, $3, $4, $5, $6, 'shared', 'organization', 'unverified', $7, $8, $9, $10, $11, $12, $13, $14, 'active', $15, $15)",
     )
     .bind(&id)
     .bind(&tenant_id)

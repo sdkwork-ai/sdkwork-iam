@@ -2348,13 +2348,14 @@ async fn create_registration(
 
 /// Creates the organization an enterprise self-service registration owns.
 ///
-/// The account becomes the organization's `owner`, the organization is a real
-/// directory entry with its own closure row, and `verification_status` is
-/// `verified` so the new account can sign in with the enterprise context
-/// immediately. Enterprise *certification* (KYB evidence, legal
-/// representative, review) remains the separate
-/// `iam_enterprise_certification` flow that gates certified-only capabilities;
-/// creating a workspace is not a claim of certification.
+/// The account becomes the organization's `owner` with an organization
+/// admin binding, the organization is a real directory entry with its own
+/// closure row, and `verification_status` starts `unverified`: workspace
+/// creation is not a claim of certification. Enterprise *certification*
+/// (KYB evidence, legal representative, review) remains the separate
+/// `iam_enterprise_certification` flow that gates certified-only
+/// capabilities; login eligibility depends on organization/membership
+/// being active, not on certification state.
 async fn create_self_service_enterprise_organization(
     pg: &PgPool,
     tenant_id: &str,
@@ -2394,7 +2395,7 @@ async fn create_self_service_enterprise_organization(
           tenant_boundary_kind, data_boundary_kind, app_boundary_enabled, \
           verification_status, path, status, created_at, updated_at) \
          VALUES ($1, $2, NULL, $3, $4, 'enterprise', 'shared', 'organization', 0, \
-                 'verified', $5, 'active', $6, $6)",
+                 'unverified', $5, 'active', $6, $6)",
     )
     .bind(&organization_id)
     .bind(tenant_id)
@@ -6990,6 +6991,9 @@ fn login_eligible_organization_memberships(
         .collect()
 }
 
+/// Login-eligible memberships: active membership in an active organization.
+/// KYB `verification_status` deliberately does not gate login (a workspace
+/// exists before it is certified); it gates certified-only capabilities.
 async fn active_organization_memberships_for_user(
     pg: &PgPool,
     tenant_id: &str,
@@ -7001,7 +7005,7 @@ async fn active_organization_memberships_for_user(
          FROM iam_organization_membership m \
          JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
          WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
-           AND o.status = 'active' AND o.verification_status = 'verified' \
+           AND o.status = 'active' \
          ORDER BY m.is_primary DESC, m.organization_id, m.id \
          LIMIT $3",
     )
@@ -7082,7 +7086,6 @@ async fn has_active_organization_membership(
          JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
          WHERE m.tenant_id = $1 AND m.organization_id = $2 AND m.user_id = $3 \
            AND m.status = 'active' AND o.status = 'active' \
-           AND o.verification_status = 'verified' \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -7279,7 +7282,6 @@ async fn organizations_by_ids(
                 verification_status, status, {} \
          FROM iam_organization \
          WHERE tenant_id = $1 AND id = ANY($2) AND status = 'active' \
-           AND verification_status = 'verified' \
          ORDER BY name, id",
         crate::directory::ORGANIZATION_PROFILE_COLUMNS
     )))
@@ -7305,7 +7307,6 @@ async fn load_organization(
                 verification_status, status, {} \
          FROM iam_organization \
          WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
-           AND verification_status = 'verified' \
          LIMIT 1",
         crate::directory::ORGANIZATION_PROFILE_COLUMNS
     )))
