@@ -60,6 +60,148 @@ const IMAGE_SNAPSHOT_MAX_BYTES: usize = 128 * 1024;
 /// password policy defaults (`SDKWORK_IAM_PASSWORD_(MIN|MAX)_LENGTH`).
 const ADMIN_PASSWORD_MIN_LENGTH: usize = 8;
 const ADMIN_PASSWORD_MAX_LENGTH: usize = 64;
+/// `iam_tenant_member.member_kind` of a regular tenant member. Password and
+/// code login join the tenant membership with `status = 'active'`; without this
+/// row a created account has a usable credential and still cannot sign in.
+const TENANT_MEMBER_KIND_MEMBER: &str = "member";
+/// Id prefix of `iam_tenant_member` rows, matching the app-api directory
+/// (`stable_local_id("iamtenantmember", ...)`).
+const TENANT_MEMBER_ID_PREFIX: &str = "iamtenantmember";
+
+/// Deterministic `iam_tenant_member` id for one (tenant, user, kind).
+///
+/// Mirrors the app-api directory's `stable_local_id`: the id is a normalized,
+/// lower-cased join of its parts, truncated to the longest id that still fits
+/// the 128-character bound (the overflow path keeps a `_` + 16 hex digest tail
+/// so distinct inputs stay distinct).
+fn tenant_member_id_for(tenant_id: &str, user_id: &str, member_kind: &str) -> String {
+    const MAX_LOCAL_ID_LEN: usize = 128;
+    let normalize = |value: &str| -> String {
+        value
+            .chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() {
+                    character.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+            .split('_')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("_")
+    };
+    let suffix = [tenant_id, user_id, member_kind]
+        .iter()
+        .map(|part| normalize(part))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    let raw = if suffix.is_empty() {
+        TENANT_MEMBER_ID_PREFIX.to_owned()
+    } else {
+        format!("{TENANT_MEMBER_ID_PREFIX}_{suffix}")
+    };
+    if raw.len() <= MAX_LOCAL_ID_LEN {
+        return raw;
+    }
+    let raw_for_hash = format!("{TENANT_MEMBER_ID_PREFIX}_{tenant_id}_{user_id}_{member_kind}");
+    let digest = hex_u64(fnv1a64(raw_for_hash.as_bytes()));
+    let head_budget =
+        MAX_LOCAL_ID_LEN.saturating_sub(TENANT_MEMBER_ID_PREFIX.len() + 2 + digest.len());
+    format!(
+        "{TENANT_MEMBER_ID_PREFIX}_{}_{digest}",
+        &suffix[..suffix.len().min(head_budget)]
+    )
+}
+
+/// FNV-1a 64-bit hash. Pure and stable across processes, unlike
+/// `DefaultHasher`, so a retried create produces the same id.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn hex_u64(value: u64) -> String {
+    format!("{value:016x}")
+}
+
+/// Lifecycle state of a directory account, as the tenant-membership commands
+/// need to classify it before writing.
+enum TenantUserState {
+    Active,
+    Inactive,
+    Missing,
+}
+
+async fn tenant_exists(pg: &PgPool, tenant_id: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM iam_tenant WHERE id = $1)")
+        .bind(tenant_id)
+        .fetch_one(pg)
+        .await
+}
+
+fn tenant_not_found_response() -> Response {
+    appbase_error(
+        StatusCode::NOT_FOUND,
+        "iam_tenant_not_found",
+        "tenant not found",
+    )
+}
+
+async fn tenant_user_state(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+) -> Result<TenantUserState, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT status, COALESCE(is_deleted, 0) FROM iam_user \
+         WHERE tenant_id = $1 AND id = $2 LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_optional(pg)
+    .await?;
+    let Some(row) = row else {
+        return Ok(TenantUserState::Missing);
+    };
+    let status: String = row.get(0);
+    let is_deleted: i32 = row.get(1);
+    if is_deleted != 0 || !status.eq_ignore_ascii_case("active") {
+        return Ok(TenantUserState::Inactive);
+    }
+    Ok(TenantUserState::Active)
+}
+
+async fn active_tenant_member_exists(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active')",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_one(pg)
+    .await
+}
+
+async fn active_tenant_owner_ids(pg: &PgPool, tenant_id: &str) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT user_id FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND member_kind = 'owner' AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .fetch_all(pg)
+    .await
+}
 
 /// Operator-managed profile fields accepted by users.create / users.update.
 struct UserProfileFields {
@@ -646,6 +788,34 @@ async fn create_user(
                 .execute(&mut **tx)
                 .await
                 .map(|_| ())?;
+            // Creating a person in the tenant directory must also make them a
+            // tenant member. Password and code login join
+            // `iam_tenant_member` with `status = 'active'`, so an account that
+            // only has `iam_user` + `iam_credential` rows is rejected with the
+            // uniform invalid-credentials answer even though its password
+            // verifies — exactly the "new member cannot sign in" symptom. The
+            // startup backfill hides this only until the next process restart,
+            // which is why the member an operator adds between restarts is the
+            // one that fails.
+            // Deterministic id, the same shape the app-api directory seeding
+            // wrote for every earlier member (`stable_local_id(...)`), so a
+            // person created by an operator and a person who registered
+            // themselves are indistinguishable downstream.
+            let tenant_member_id =
+                tenant_member_id_for(&tenant_id, &insert_id, TENANT_MEMBER_KIND_MEMBER);
+            sqlx::query(
+                "INSERT INTO iam_tenant_member (id, tenant_id, user_id, member_kind, status, \
+                 joined_at, created_at, updated_at) \
+                 VALUES ($1, $2, $3, 'member', 'active', $4, $4, $4) \
+                 ON CONFLICT (tenant_id, user_id, member_kind) DO NOTHING",
+            )
+            .bind(&tenant_member_id)
+            .bind(&tenant_id)
+            .bind(&insert_id)
+            .bind(&now)
+            .execute(&mut **tx)
+            .await
+            .map(|_| ())?;
             if let Some(password_hash) = initial_password_hash {
                 let credential_id = format!("iamc_admin_{insert_id}");
                 sqlx::query(
@@ -6131,6 +6301,13 @@ async fn create_tenant_member(
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
     }
+    // Never attach a member to a tenant that does not exist: the foreign key
+    // would answer with a generic 500 instead of naming the missing tenant.
+    match tenant_exists(pg, &tenant_id).await {
+        Ok(true) => {}
+        Ok(false) => return tenant_not_found_response(),
+        Err(error) => return internal_handler_error("iam_tenant_member_create_failed", error),
+    }
     let user_id = read_string_field(&body, &["userId", "user_id"]);
     if user_id.as_deref().unwrap_or("").is_empty() {
         return appbase_error(
@@ -6139,9 +6316,42 @@ async fn create_tenant_member(
             "userId is required",
         );
     }
+    let user_id = user_id.expect("validated");
+    // The member must be an account of this tenant. An unknown or already
+    // deleted user is a `404`, and one that already holds an ACTIVE membership
+    // is a `409` — both named the way the console renders them, instead of the
+    // 500 a duplicate-key violation would produce.
+    match tenant_user_state(pg, &tenant_id, &user_id).await {
+        Ok(TenantUserState::Active) => {}
+        Ok(TenantUserState::Missing) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_user_not_found",
+                "user not found in this tenant",
+            )
+        }
+        Ok(TenantUserState::Inactive) => {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_user_inactive",
+                "the user account is not active and cannot join the tenant",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_tenant_member_create_failed", error),
+    }
+    match active_tenant_member_exists(pg, &tenant_id, &user_id).await {
+        Ok(true) => {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_tenant_member_exists",
+                "the user is already an active member of this tenant",
+            )
+        }
+        Ok(false) => {}
+        Err(error) => return internal_handler_error("iam_tenant_member_create_failed", error),
+    }
     let id = format!("iamtm-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
-    let user_id = user_id.expect("validated");
     let member_kind = read_string_field(&body, &["memberKind", "member_kind"])
         .unwrap_or_else(|| "member".to_owned());
     let id_insert = id.clone();
@@ -6258,6 +6468,20 @@ async fn delete_tenant_member(
     };
     if let Err(response) = ensure_target_tenant_access(&ctx, &tenant_id) {
         return response;
+    }
+    // Taking the last tenant owner away would leave the tenant without an
+    // administrator who can manage it, so the membership update is refused
+    // while another active owner exists.
+    match active_tenant_owner_ids(pg, &tenant_id).await {
+        Ok(owners) if owners.iter().any(|owner| owner == &user_id) && owners.len() == 1 => {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_tenant_owner_required",
+                "the tenant must keep at least one active owner member",
+            )
+        }
+        Ok(_) => {}
+        Err(error) => return internal_handler_error("iam_tenant_member_delete_failed", error),
     }
     let now = Utc::now().to_rfc3339();
     let tenant_id_owned = tenant_id.clone();
@@ -7772,6 +7996,91 @@ async fn update_organization_super_admin(
             "iam_organization_super_admin_retrieve_failed",
             error,
         ),
+    }
+}
+
+#[cfg(test)]
+mod tenant_membership_contract_tests {
+    use super::{fnv1a64, hex_u64, tenant_member_id_for, TENANT_MEMBER_KIND_MEMBER};
+
+    /// Operator-created accounts must be login capable in the same transaction
+    /// that creates them: login joins `iam_tenant_member` with
+    /// `status = 'active'`, so a user + credential pair without that row fails
+    /// every sign-in even though the password verifies.
+    #[test]
+    fn create_user_writes_the_active_tenant_membership_login_joins() {
+        let source = include_str!("directory_crud.impl.rs");
+        let handler = source
+            .split_once("async fn create_user(")
+            .expect("user create handler")
+            .1
+            .split_once("fn user_create_conflict_response")
+            .map(|(handler, _)| handler)
+            .expect("user create handler boundary");
+
+        assert!(
+            handler.contains("INSERT INTO iam_tenant_member"),
+            "create_user must write the tenant membership in the same transaction"
+        );
+        assert!(
+            handler.contains("TENANT_MEMBER_KIND_MEMBER"),
+            "the created membership must be a regular `member` row"
+        );
+        assert!(
+            handler.contains("ON CONFLICT (tenant_id, user_id, member_kind) DO NOTHING"),
+            "a pre-existing membership must be adopted instead of failing the create"
+        );
+        assert!(
+            handler.contains("tenant_member_id_for("),
+            "the membership id must use the directory's deterministic form"
+        );
+        // The membership is written through the audit-scoped transaction handle,
+        // so a credential or membership failure rolls the whole create back.
+        let membership_write = handler
+            .split_once("INSERT INTO iam_tenant_member")
+            .expect("tenant membership write")
+            .1;
+        assert!(
+            membership_write.contains(".execute(&mut **tx)"),
+            "the membership write must join the user-create transaction"
+        );
+    }
+
+    #[test]
+    fn tenant_member_ids_match_the_app_api_directory_form() {
+        assert_eq!(
+            "iamtenantmember_100001_iamu_c61c22a7_9c38_4c1a_9b76_fdda3d9a4dce_member",
+            tenant_member_id_for(
+                "100001",
+                "iamu-c61c22a7-9c38-4c1a-9b76-fdda3d9a4dce",
+                TENANT_MEMBER_KIND_MEMBER
+            )
+        );
+        // Purely numeric ids stay bare, exactly like the backfill rows.
+        assert_eq!(
+            "iamtenantmember_100001_388745419775021056_member",
+            tenant_member_id_for("100001", "388745419775021056", TENANT_MEMBER_KIND_MEMBER)
+        );
+    }
+
+    #[test]
+    fn tenant_member_ids_are_stable_and_bounded() {
+        let long_user = "u".repeat(400);
+        let id = tenant_member_id_for("100001", &long_user, TENANT_MEMBER_KIND_MEMBER);
+        assert!(
+            id.len() <= 128,
+            "membership ids must fit the 128-char bound: {}",
+            id.len()
+        );
+        assert!(id.starts_with("iamtenantmember_100001_"));
+        assert!(id.ends_with(&hex_u64(fnv1a64(
+            format!("iamtenantmember_100001_{long_user}_member").as_bytes()
+        ))));
+        // Deterministic: a retried create computes the same id.
+        assert_eq!(
+            id,
+            tenant_member_id_for("100001", &long_user, TENANT_MEMBER_KIND_MEMBER)
+        );
     }
 }
 

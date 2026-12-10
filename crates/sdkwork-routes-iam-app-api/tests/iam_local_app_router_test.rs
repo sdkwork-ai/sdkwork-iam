@@ -1472,7 +1472,9 @@ async fn local_app_router_signs_single_membership_login_straight_into_its_organi
 
 #[tokio::test]
 async fn local_app_router_personal_login_via_login_context_selection() {
-    let app = build_router_with_bootstrap().await;
+    // A single eligible organization signs in directly since the implicit-login
+    // change, so exercising the picker needs more than one candidate.
+    let app = build_router_with_multiple_organizations().await;
 
     let login_response = request_json(
         &app,
@@ -1569,7 +1571,9 @@ async fn local_app_router_login_context_options_carry_organization_ids() {
 /// 400 turned a recoverable choice error into a dead login attempt.
 #[tokio::test]
 async fn local_app_router_rejected_context_selection_keeps_continuation() {
-    let app = build_router_with_bootstrap().await;
+    // One eligible organization no longer produces a continuation at all, so the
+    // rejected-selection path is exercised with two candidates.
+    let app = build_router_with_multiple_organizations().await;
     let login_body = request_json(
         &app,
         Method::POST,
@@ -1637,12 +1641,17 @@ async fn local_app_router_rejected_context_selection_keeps_continuation() {
     );
 }
 
-/// A tenant member without any directory role may still read the tenant's
-/// organization structure; writes stay permission-gated.
+/// A continuation that allows exactly one organization needs no organization id.
+///
+/// Legacy continuations (minted while a single eligible organization still
+/// produced a picker challenge) already fix the target, so a surface that
+/// renders `organizations[]` but submits an empty id must complete instead of
+/// failing a login that has nothing to choose. Several candidates keep the
+/// requirement: only the explicit choice can decide between them.
 #[tokio::test]
-async fn local_app_router_tenant_member_reads_organization_directory() {
-    let app = build_router_with_bootstrap().await;
-    let login_response = request_json(
+async fn local_app_router_sole_candidate_context_selection_derives_organization() {
+    let app = build_router_with_multiple_organizations().await;
+    let login_body = request_json(
         &app,
         Method::POST,
         "/app/v3/api/auth/sessions",
@@ -1656,26 +1665,97 @@ async fn local_app_router_tenant_member_reads_organization_directory() {
         ),
     )
     .await;
-    let login_body = read_json(login_response).await;
+    let login_body = read_json(login_body).await;
     let continuation_token = login_body["data"]["continuationToken"]
         .as_str()
-        .expect("login context challenge should return a continuation token");
+        .expect("login context challenge should return a continuation token")
+        .to_string();
+
+    // Reshape the stored continuation into the single-candidate form an older
+    // server produced: the token, not the request body, names the only allowed
+    // organization.
+    let pg = postgres_pool_for_tests().await;
+    let artifact_key = format!("__local__:login_continuation:{continuation_token}");
+    let stored: sqlx::types::Json<Value> = sqlx::query_scalar(
+        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .fetch_one(&pg)
+    .await
+    .expect("pending login continuation artifact should exist");
+    let mut payload = stored.0;
+    assert!(
+        payload["organizationIds"]
+            .as_array()
+            .is_some_and(|ids| ids.len() > 1),
+        "the challenge fixture must start with several organizations"
+    );
+    payload["organizationIds"] = json!([CONFIGURED_ORGANIZATION_ID]);
+    sqlx::query("UPDATE iam_ephemeral_artifact SET payload_json = $2 WHERE artifact_key = $1")
+        .bind(&artifact_key)
+        .bind(sqlx::types::Json(&payload))
+        .execute(&pg)
+        .await
+        .expect("rewrite login continuation to a single organization");
+
     let selection = request_json(
         &app,
         Method::POST,
         "/app/v3/api/auth/sessions/login_context_selection",
         Body::from(
-            json!({ "continuationToken": continuation_token, "loginScope": "TENANT" }).to_string(),
+            json!({
+                "continuationToken": continuation_token,
+                "loginScope": "ORGANIZATION"
+            })
+            .to_string(),
         ),
     )
     .await;
     assert_eq!(selection.status(), StatusCode::OK);
     let selection_body = read_json(selection).await;
-    let access_token = selection_body["data"]["accessToken"]
+    assert_eq!(selection_body["code"].as_i64(), Some(0));
+    assert_eq!(
+        selection_body["data"]["context"]["organizationId"],
+        CONFIGURED_ORGANIZATION_ID
+    );
+    assert_eq!(
+        selection_body["data"]["context"]["loginScope"],
+        "ORGANIZATION"
+    );
+    assert!(selection_body["data"]["authToken"].as_str().is_some());
+}
+
+/// A tenant member without any directory role may still read the tenant's
+/// organization structure; writes stay permission-gated.
+#[tokio::test]
+async fn local_app_router_tenant_member_reads_organization_directory() {
+    let app = build_router_with_bootstrap().await;
+    // An implicit login now signs into the only eligible organization. The
+    // directory read under test is the tenant-scope one, so ask for it explicitly
+    // instead of relying on a picker that no longer appears.
+    let login_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "loginScope": "TENANT",
+                "username": CONFIGURED_BOOTSTRAP_USERNAME,
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(login_response.status(), StatusCode::OK);
+    let login_body = read_json(login_response).await;
+    assert_eq!(login_body["data"]["context"]["loginScope"], "TENANT");
+    let access_token = login_body["data"]["accessToken"]
         .as_str()
         .expect("personal login should issue an access token")
         .to_string();
-    let auth_token = selection_body["data"]["authToken"]
+    let auth_token = login_body["data"]["authToken"]
         .as_str()
         .expect("personal login should issue an auth token")
         .to_string();

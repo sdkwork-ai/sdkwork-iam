@@ -2097,6 +2097,11 @@ async fn backend_postgres_user_create_and_update_roundtrip_with_profile_fields()
         .bind(&created_user_id)
         .execute(&pg)
         .await;
+    let _ = sqlx::query("DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&created_user_id)
+        .execute(&pg)
+        .await;
     let _ = sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&created_user_id)
@@ -5551,6 +5556,25 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         );
     }
 
+    // The credential alone is not enough: login joins `iam_tenant_member` with
+    // `status = 'active'`. A created account without that row verifies its
+    // password in isolation and still fails every sign-in, so the membership is
+    // part of "this member can log in", not an unrelated administrative row.
+    let tenant_member_status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND user_id = $2 AND member_kind = 'member' LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_optional(&pg)
+    .await
+    .expect("read created tenant membership");
+    assert_eq!(
+        Some("active".to_owned()),
+        tenant_member_status,
+        "a created member must hold an active tenant membership, otherwise the login join finds no row"
+    );
+
     // 1b. The directory search must find that account by phone, or the console's
     //     "is this taken?" pre-check can never report a duplicate phone number
     //     while the operator types.
@@ -5619,6 +5643,12 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         .execute(&pg)
         .await
         .expect("clean phone owner credential");
+    sqlx::query("DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&phone_user_id)
+        .execute(&pg)
+        .await
+        .expect("clean phone owner tenant membership");
     sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&phone_user_id)
@@ -5705,12 +5735,242 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
         .execute(&pg)
         .await
         .expect("clean created credential");
+    sqlx::query(
+        "DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND username LIKE $2)",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(format!("%-{unique}"))
+    .execute(&pg)
+    .await
+    .expect("clean created tenant memberships");
     sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND username LIKE $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(format!("%-{unique}"))
         .execute(&pg)
         .await
         .expect("clean created users");
+}
+
+/// The tenant-membership command surface must answer like a product API, not
+/// like a raw table write.
+///
+/// `POST /backend/v3/api/iam/tenants/{tenantId}/members` used to insert an
+/// `iam_tenant_member` row with no existence checks: an unknown user produced a
+/// foreign-key 500, an unknown tenant the same, and a second add produced a
+/// duplicate-key 500. Each one is a state the console cannot render and the
+/// operator cannot repair, so every case is pinned here with its wire status.
+#[tokio::test]
+async fn backend_postgres_tenant_member_commands_classify_conflicts_and_missing_targets() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_tenant_member_commands_classify_conflicts_and_missing_targets: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+    let router = build_backend_integration_business_router().await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let username = format!("tenant-member-{unique}");
+    let create_body = json!({
+        "displayName": "Tenant Member Command",
+        "initialPassword": "Passw0rd!Admin",
+        "username": username,
+    })
+    .to_string();
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/users",
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&create_body),
+    )
+    .await;
+    assert!(status.is_success(), "create fixture user: {text}");
+    let user_id = payload["data"]["item"]["userId"]
+        .as_str()
+        .or_else(|| payload["data"]["userId"].as_str())
+        .expect("created user id")
+        .to_owned();
+
+    // The create already made the account a tenant member, so the explicit
+    // command is the duplicate case.
+    let duplicate_body = json!({ "userId": user_id }).to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        &format!("/backend/v3/api/iam/tenants/{DEFAULT_IAM_TENANT_ID}/members"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&duplicate_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "adding an existing active member must conflict, not 500: {text}"
+    );
+    assert!(
+        text.contains("iam_tenant_member_exists") || text.contains("already an active member"),
+        "the conflict must name the membership state: {text}"
+    );
+
+    // An account that does not exist in the tenant is a 404, never a foreign
+    // key failure surfaced as 500.
+    let missing_user = json!({ "userId": format!("iamu-missing-{unique}") }).to_string();
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        &format!("/backend/v3/api/iam/tenants/{DEFAULT_IAM_TENANT_ID}/members"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        Some(&missing_user),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NOT_FOUND,
+        status,
+        "an unknown user must be a 404: {text}"
+    );
+
+    // Cross-tenant targeting is refused before any tenant lookup: a caller that
+    // is not on the platform tenant never learns whether the target exists.
+    let foreign_tenant_id = format!("tenant-missing-{unique}");
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        &format!("/backend/v3/api/iam/tenants/{foreign_tenant_id}/members"),
+        None,
+        Some(&duplicate_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        status,
+        "a non-platform caller must be refused cross-tenant member writes: {text}"
+    );
+    let foreign_membership_created: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2)",
+    )
+    .bind(&foreign_tenant_id)
+    .bind(&user_id)
+    .fetch_one(&pg)
+    .await
+    .expect("check refused cross-tenant membership");
+    assert!(
+        !foreign_membership_created,
+        "a refused cross-tenant write must not create a membership"
+    );
+
+    // The last active tenant owner cannot be removed: the tenant would lose the
+    // only principal able to administer it.
+    let owners: Vec<String> = sqlx::query_scalar(
+        "SELECT user_id FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND member_kind = 'owner' AND status = 'active'",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .fetch_all(&pg)
+    .await
+    .expect("read active tenant owners");
+    assert_eq!(
+        1,
+        owners.len(),
+        "the integration tenant expected exactly one owner fixture: {owners:?}"
+    );
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &format!(
+            "/backend/v3/api/iam/tenants/{DEFAULT_IAM_TENANT_ID}/members/{}",
+            owners[0]
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        status,
+        "removing the last tenant owner must conflict: {text}"
+    );
+    let owner_still_active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND user_id = $2 AND member_kind = 'owner' AND status = 'active')",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&owners[0])
+    .fetch_one(&pg)
+    .await
+    .expect("re-read tenant owner after refused removal");
+    assert!(
+        owner_still_active,
+        "the refused removal must not change state"
+    );
+
+    // Removing a regular member is allowed and is what stops their sign-in: the
+    // login join requires an ACTIVE membership.
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::DELETE,
+        &format!("/backend/v3/api/iam/tenants/{DEFAULT_IAM_TENANT_ID}/members/{user_id}"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        status,
+        "remove the fixture member: {text}"
+    );
+    let active_membership: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND user_id = $2 AND status = 'active')",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_one(&pg)
+    .await
+    .expect("re-read removed membership");
+    assert!(
+        !active_membership,
+        "a removed member must not keep an active membership"
+    );
+
+    // Cleanup before asserting so a failing run leaves nothing behind.
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .ok();
+    sqlx::query("DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean tenant member command credential");
+    sqlx::query("DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean tenant member command membership");
+    sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean tenant member command user");
+
+    drop(router);
 }
 
 /// Sign-in resolves accounts case-insensitively (`LOWER(username)`), so a
@@ -5827,6 +6087,15 @@ async fn backend_postgres_case_variant_identity_is_refused() {
     .execute(&pg)
     .await
     .expect("clean case guard credential");
+    sqlx::query(
+        "DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id IN \
+         (SELECT id FROM iam_user WHERE tenant_id = $1 AND LOWER(username) = LOWER($2))",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&base_username)
+    .execute(&pg)
+    .await
+    .expect("clean case guard tenant membership");
     sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND LOWER(username) = LOWER($2)")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&base_username)
@@ -6069,6 +6338,24 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
             .expect("the member must be able to sign in with the issued password");
     }
 
+    // Login authenticates through the tenant membership, which is a different
+    // row from the organization membership the roster shows. The journey is not
+    // "login capable" until both exist.
+    let tenant_member_status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM iam_tenant_member \
+         WHERE tenant_id = $1 AND user_id = $2 AND member_kind = 'member' LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&user_id)
+    .fetch_optional(&pg)
+    .await
+    .expect("read journey tenant membership");
+    assert_eq!(
+        Some("active".to_owned()),
+        tenant_member_status,
+        "the created member must also hold the tenant membership login joins"
+    );
+
     // Cleanup before asserting so a failing run leaves nothing behind.
     sqlx::query(
         "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND department_id = $2",
@@ -6096,6 +6383,12 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
         .execute(&pg)
         .await
         .expect("clean journey credential");
+    sqlx::query("DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&user_id)
+        .execute(&pg)
+        .await
+        .expect("clean journey tenant membership");
     sqlx::query("DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&user_id)

@@ -985,4 +985,40 @@ mod tests {
         // Defensive: a negative counter cannot lower the threshold.
         assert_eq!(failed_attempt_baseline(-3, false), 0);
     }
+
+    /// The credential lookup must keep joining the ACTIVE tenant membership.
+    ///
+    /// Without that join an account whose password verifies still lands in the
+    /// "no rows" branch and is answered with the uniform invalid-credentials
+    /// error — the state an operator-created member fell into when its
+    /// `iam_tenant_member` row was never written. The gate lives in this query,
+    /// so the query is the thing to pin.
+    #[test]
+    fn credential_lookup_requires_an_active_tenant_membership() {
+        let source = include_str!("passwords.rs");
+        let lookup = source
+            .split_once("pub(crate) async fn authenticate_password(")
+            .expect("password authentication")
+            .1
+            .split_once("pub(crate)")
+            .map(|(body, _)| body)
+            .unwrap_or_default();
+        assert!(
+            lookup.contains("JOIN iam_credential c ON c.user_id = u.id")
+                && lookup.contains("c.credential_type = 'password' AND c.status = 'active'"),
+            "authentication must join the active password credential"
+        );
+        assert!(
+            lookup.contains(
+                "JOIN iam_tenant_member m ON m.tenant_id = u.tenant_id \
+                             AND m.user_id = u.id AND m.status = 'active'"
+            ),
+            "authentication must join the ACTIVE tenant membership, \
+             otherwise an operator-created account cannot sign in"
+        );
+        assert!(
+            lookup.contains("u.status = 'active' AND u.is_deleted = 0"),
+            "authentication must join only live accounts"
+        );
+    }
 }

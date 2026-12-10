@@ -1287,17 +1287,11 @@ async fn create_session_login_context_selection(
         return response;
     }
 
-    let continuation = match take_login_continuation_for_context_selection(
-        pg,
-        &continuation_token,
-        login_scope.as_deref(),
-        &body,
-    )
-    .await
-    {
-        Ok(continuation) => continuation,
-        Err(response) => return response,
-    };
+    let continuation =
+        match take_login_continuation_for_context_selection(pg, &continuation_token).await {
+            Ok(continuation) => continuation,
+            Err(response) => return response,
+        };
 
     // A login-context selection completes the account type the user originally
     // asked for. Refuse a channel the operator switched off even when the
@@ -1357,6 +1351,11 @@ async fn create_session_login_context_selection(
 ///
 /// Split from the handler so a rejection can hand the continuation back to the
 /// browser instead of burning the single-use token.
+///
+/// `organizationId` is only genuinely required when the continuation allows
+/// more than one organization: with a single allowed organization the token
+/// already fixes the target, so an implicit selection is resolved here instead
+/// of failing a login that has nothing to choose.
 async fn resolve_login_context_selection(
     pg: &PgPool,
     continuation: &LocalLoginContinuation,
@@ -1367,7 +1366,8 @@ async fn resolve_login_context_selection(
         Some("TENANT") => None,
         Some("ORGANIZATION") => {
             let organization_id = optional_string(body.get("organizationId"))
-                .or_else(|| optional_string(body.get("organization_id")));
+                .or_else(|| optional_string(body.get("organization_id")))
+                .or_else(|| sole_allowed_organization_id(&continuation.organization_ids));
             let Some(organization_id) = organization_id else {
                 return Err(appbase_error(
                     StatusCode::BAD_REQUEST,
@@ -1421,6 +1421,23 @@ async fn resolve_login_context_selection(
     Ok(organization_id)
 }
 
+/// Returns the only organization a continuation allows, when there is exactly one.
+///
+/// A legacy continuation (minted while a single eligible organization still
+/// produced a selection challenge) names exactly one possible target, so the
+/// client cannot add information by echoing it. Surfaces that render
+/// `organizations[]` but submit an id from their own empty selection state used
+/// to get `iam_organization_required` for a login with no actual choice; the
+/// token already carries the answer. Multiple allowed organizations still
+/// require an explicit choice: picking one here would sign the person into an
+/// organization they did not select.
+fn sole_allowed_organization_id(organization_ids: &[String]) -> Option<String> {
+    match organization_ids {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
+}
+
 /// Returns a rejected selection's continuation to storage before answering.
 ///
 /// A storage failure keeps the original rejection body: the user can still
@@ -1451,8 +1468,6 @@ async fn release_rejected_login_continuation(
 async fn take_login_continuation_for_context_selection(
     pg: &PgPool,
     continuation_token: &str,
-    login_scope: Option<&str>,
-    body: &Value,
 ) -> Result<LocalLoginContinuation, Response> {
     let continuation = match crate::ephemeral::take_login_continuation(
         pg,
@@ -1523,41 +1538,6 @@ async fn take_login_continuation_for_context_selection(
             ),
         )
         .await);
-    }
-    if login_scope == Some("ORGANIZATION") {
-        let organization_id = optional_string(body.get("organizationId"))
-            .or_else(|| optional_string(body.get("organization_id")));
-        if organization_id.is_none() {
-            return Err(release_rejected_login_continuation(
-                pg,
-                continuation_token,
-                continuation,
-                appbase_error(
-                    StatusCode::BAD_REQUEST,
-                    "iam_organization_required",
-                    "organization id is required for organization login",
-                ),
-            )
-            .await);
-        }
-        if organization_id
-            .as_deref()
-            .is_some_and(is_platform_organization_id)
-        {
-            return Err(
-                release_rejected_login_continuation(
-                    pg,
-                    continuation_token,
-                    continuation,
-                    appbase_error(
-                        StatusCode::BAD_REQUEST,
-                        "iam_organization_invalid",
-                        "organization id 0 is reserved for platform login; use login context selection with TENANT scope",
-                    ),
-                )
-                .await,
-            );
-        }
     }
     Ok(continuation)
 }
@@ -8176,7 +8156,7 @@ fn row_user_from_join(row: &sqlx::postgres::PgRow, user_id: &str, offset: usize)
 
 #[cfg(test)]
 mod tests {
-    use super::directory_organization_scope;
+    use super::{directory_organization_scope, sole_allowed_organization_id};
 
     /// A tenant-level access token carries organization scope `0`. The directory
     /// list must then stay unnarrowed: binding `"0"` as an organization filter
@@ -8199,5 +8179,23 @@ mod tests {
         for claim in [None, Some(""), Some("   ")] {
             assert_eq!(directory_organization_scope(claim), None);
         }
+    }
+
+    /// Only a single allowed organization can stand in for an explicit choice.
+    ///
+    /// One candidate is the whole selection, so the server may complete it from
+    /// the continuation; zero or several candidates still need the caller to
+    /// name the organization, and no candidate may be fabricated.
+    #[test]
+    fn sole_allowed_organization_resolves_only_a_single_candidate() {
+        assert_eq!(
+            sole_allowed_organization_id(&["org_solo".to_string()]),
+            Some("org_solo".to_string())
+        );
+        assert_eq!(sole_allowed_organization_id(&[]), None);
+        assert_eq!(
+            sole_allowed_organization_id(&["org_a".to_string(), "org_b".to_string()]),
+            None
+        );
     }
 }
