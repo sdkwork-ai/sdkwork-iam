@@ -182,6 +182,7 @@ export interface SdkworkIamService {
       };
       current: {
         delete(): Promise<void>;
+        logout(body: { refreshToken: string }): Promise<void>;
         retrieve(): Promise<IamSession>;
         update(body?: Record<string, unknown>): Promise<IamSession>;
       };
@@ -568,6 +569,20 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
           delete: async () => {
             try {
               await callRaw(appSessions?.current, "delete", "appbaseAppClient.auth.sessions.current.delete");
+            } finally {
+              await input.clearSession?.();
+            }
+          },
+          // Refresh-token revocation works after the access token expired,
+          // when the dual-token delete can no longer authenticate.
+          logout: async (body) => {
+            try {
+              await callRaw(
+                appSessions?.current,
+                "logout",
+                "appbaseAppClient.auth.sessions.current.logout",
+                body,
+              );
             } finally {
               await input.clearSession?.();
             }

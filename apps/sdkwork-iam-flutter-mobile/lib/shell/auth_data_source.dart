@@ -131,10 +131,24 @@ class IamAuthAppSdkDataSource implements IamFlutterMobileAuthDataSource {
 
   @override
   Future<void> signOut() async {
+    // Prefer refresh-token revocation: it still revokes the server session
+    // after the access token expired. Fall back to the dual-token delete.
+    final String? refreshToken =
+        _runtime.contextStore.current?.refreshToken?.trim();
     try {
-      await _client.auth.sessionsCurrentDelete();
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _client.auth.sessionsCurrentLogout(
+          SessionsCurrentLogoutRequest(refreshToken: refreshToken),
+        );
+      } else {
+        await _client.auth.sessionsCurrentDelete();
+      }
     } catch (_) {
-      // Local credentials are cleared even when server-side sign-out fails.
+      try {
+        await _client.auth.sessionsCurrentDelete();
+      } catch (_) {
+        // Local credentials are cleared even when server-side sign-out fails.
+      }
     }
     await _runtime.clearSession();
   }

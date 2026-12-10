@@ -9,6 +9,7 @@ import {
 import { createSdkworkIamService } from "../src/index";
 
 const GENERATED_IAM_SDK_SURFACE_ADDITIONS = [
+  "auth.sessions.current.logout",
   "iam.oauth.operatorPlatforms.componentCredentials.create",
   "iam.oauth.operatorPlatforms.connectivityChecks.create",
   "iam.oauth.resourceAuthorizations.capabilityInvocations.create",
@@ -360,6 +361,28 @@ describe("SDKWork IAM service", () => {
     });
 
     await expect(service.auth.sessions.current.delete()).rejects.toThrow("remote logout unavailable");
+    expect(clearSession).toHaveBeenCalledOnce();
+  });
+
+  it("revokes the server session by refresh token through auth.sessions.current.logout and clears hooks", async () => {
+    const clearSession = vi.fn();
+    const logout = vi.fn().mockResolvedValue({ data: { accepted: true } });
+    const service = createSdkworkIamService({
+      appbaseAppClient: {
+        auth: {
+          sessions: {
+            current: {
+              logout,
+            },
+          },
+        },
+      },
+      clearSession,
+    });
+
+    await service.auth.sessions.current.logout({ refreshToken: "refresh-token-1" });
+
+    expect(logout).toHaveBeenCalledWith({ refreshToken: "refresh-token-1" });
     expect(clearSession).toHaveBeenCalledOnce();
   });
 

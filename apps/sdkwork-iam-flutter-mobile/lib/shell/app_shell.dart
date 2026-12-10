@@ -517,6 +517,13 @@ class _IamHomeShellState extends State<IamHomeShell> {
           messages: copy.userCenter,
         );
 
+        // Route guard: every non-auth surface requires an authenticated
+        // session. Unauthenticated navigation (deep link, direct route
+        // push) lands on the sign-in screen instead of mounting protected
+        // or admin screens; the server remains the authorization boundary.
+        Widget protected(Widget screen) =>
+            _authenticated ? screen : authScreen;
+
         return IamFlutterMobileCoreShell(
           home: _authenticated ? tenantScreen : authScreen,
           routeEntries: <SdkworkRouteEntry>[
@@ -536,93 +543,93 @@ class _IamHomeShellState extends State<IamHomeShell> {
               routeId: IamFlutterMobileAuthRoutes.contextSelectionRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => tenantScreen,
+              builder: (_) => protected(tenantScreen),
               path: '/tenant',
               routeId: IamFlutterMobileTenantRoutes.overviewRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => organizationScreen,
+              builder: (_) => protected(organizationScreen),
               path: '/organizations',
               routeId: IamFlutterMobileOrganizationRoutes.directoryRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => accountBindingScreen,
+              builder: (_) => protected(accountBindingScreen),
               path: '/user/account-binding',
               routeId: IamFlutterMobileAccountBindingRoutes.listRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => profileScreen,
+              builder: (_) => protected(profileScreen),
               path: '/user/profile',
               routeId: IamFlutterMobileUserCenterRoutes.profileRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => passwordScreen,
+              builder: (_) => protected(passwordScreen),
               path: '/user/password',
               routeId: IamFlutterMobileUserCenterRoutes.passwordRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => oauthScreen,
+              builder: (_) => protected(oauthScreen),
               path: '/oauth/providers',
               routeId: IamFlutterMobileOauthRoutes.providersRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => consoleTenantScreen,
+              builder: (_) => protected(consoleTenantScreen),
               path: '/console/iam/tenant',
               routeId: IamFlutterMobileConsoleTenantRoutes.overviewRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => consoleOrganizationScreen,
+              builder: (_) => protected(consoleOrganizationScreen),
               path: '/console/iam/organizations',
               routeId:
                   IamFlutterMobileConsoleOrganizationRoutes.directoryRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => consoleUserCenterScreen,
+              builder: (_) => protected(consoleUserCenterScreen),
               path: '/console/iam/user',
               routeId: IamFlutterMobileConsoleUserCenterRoutes.profileRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => consoleAccountBindingScreen,
+              builder: (_) => protected(consoleAccountBindingScreen),
               path: '/console/iam/account-binding',
               routeId: IamFlutterMobileConsoleAccountBindingRoutes.listRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminPermissionScreen,
+              builder: (_) => protected(adminPermissionScreen),
               path: '/admin/iam/permissions',
               routeId: IamFlutterMobileAdminPermissionRoutes.permissionsRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminAuditScreen,
+              builder: (_) => protected(adminAuditScreen),
               path: '/admin/iam/audit',
               routeId: IamFlutterMobileAdminAuditRoutes.eventsRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminAccountBindingScreen,
+              builder: (_) => protected(adminAccountBindingScreen),
               path: '/admin/iam/account-bindings',
               routeId: IamFlutterMobileAdminAccountBindingRoutes.listRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminOAuthScreen,
+              builder: (_) => protected(adminOAuthScreen),
               path: '/admin/iam/oauth-providers',
               routeId: IamFlutterMobileAdminOauthRoutes.providersRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminRolesScreen,
+              builder: (_) => protected(adminRolesScreen),
               path: '/admin/iam/roles',
               routeId: IamFlutterMobileAdminPermissionRoutes.rolesRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminPoliciesScreen,
+              builder: (_) => protected(adminPoliciesScreen),
               path: '/admin/iam/policies',
               routeId: IamFlutterMobileAdminPermissionRoutes.policiesRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminTenantScreen,
+              builder: (_) => protected(adminTenantScreen),
               path: '/admin/iam/tenants',
               routeId: IamFlutterMobileAdminTenantRoutes.listRouteId,
             ),
             SdkworkRouteEntry(
-              builder: (_) => adminOrganizationScreen,
+              builder: (_) => protected(adminOrganizationScreen),
               path: '/admin/iam/organizations',
               routeId: IamFlutterMobileAdminOrganizationRoutes.treeRouteId,
             ),

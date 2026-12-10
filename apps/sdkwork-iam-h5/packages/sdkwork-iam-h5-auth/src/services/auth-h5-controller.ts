@@ -437,7 +437,15 @@ export function createSdkworkIamH5AuthController(
     logout: async () => {
       setState({ lastError: undefined, status: "loading" });
       try {
-        await service.auth.sessions.current.delete();
+        // Prefer refresh-token revocation: it still revokes the server
+        // session after the access token expired. Fall back to the
+        // dual-token delete when no refresh token is held.
+        const refreshToken = state.session?.refreshToken?.trim();
+        if (refreshToken && typeof service.auth.sessions.current.logout === "function") {
+          await service.auth.sessions.current.logout({ refreshToken });
+        } else {
+          await service.auth.sessions.current.delete();
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "Logout failed";
         setState({ lastError: message, status: "error" });
