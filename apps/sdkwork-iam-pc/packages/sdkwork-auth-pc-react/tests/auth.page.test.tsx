@@ -4366,7 +4366,7 @@ describe("sdkwork-auth-pc-react page", () => {
     };
   }
 
-  it("completes a personal login without showing the organization picker", async () => {
+  it("shows the login-context picker for a personal login and completes on explicit personal choice", async () => {
     const { controller } = renderAuthPage("/auth/login", {
       runtimeConfig: { accountScopePolicy: ACCOUNT_SCOPE_POLICY },
     });
@@ -4393,12 +4393,20 @@ describe("sdkwork-auth-pc-react page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
 
+    // The challenge must be presented for an explicit choice: no silent
+    // auto-completion of the personal continuation.
+    expect(
+      await screen.findByRole("group", { name: /choose login context/i }),
+    ).toBeInTheDocument();
+    expect(controller.service.selectPersonalLogin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /personal account/i }));
+
     await waitFor(() => {
       expect(controller.service.selectPersonalLogin).toHaveBeenCalledWith({
         continuationToken: "continue-context",
       });
     });
-    expect(screen.queryByRole("group", { name: /choose login context/i })).not.toBeInTheDocument();
   });
 
   it("offers only organizations for an enterprise login", async () => {

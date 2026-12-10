@@ -791,10 +791,14 @@ function SdkworkAuthPageContent({
   });
   const accountTypesForMode = mode === "register" ? registerAccountTypes : loginAccountTypes;
   useEffect(() => {
-    if (accountTypesForMode.length === 0 || accountTypesForMode.includes(accountType)) {
+    const firstAccountType = accountTypesForMode[0];
+    if (
+      firstAccountType === undefined
+      || accountTypesForMode.includes(accountType)
+    ) {
       return;
     }
-    setAccountType(accountTypesForMode[0]);
+    setAccountType(firstAccountType);
   }, [accountType, accountTypesForMode]);
   // Resolve the value the forms actually submit on the first render too: a
   // deployment that offers only the enterprise channel must not post a personal
@@ -1168,22 +1172,10 @@ function SdkworkAuthPageContent({
       await completeAuthFlow();
       return true;
     } catch (error) {
-      // A personal login is self-contained: the deployment may be an older one
-      // that still answers with a login-context challenge, and an organization
-      // choice would be meaningless for an account that only asked for its own
-      // personal context. Complete the personal continuation directly instead
-      // of rendering the picker.
-      if (
-        requestedAccountType === "personal"
-        && error instanceof SdkworkAuthOrganizationSelectionRequiredError
-        && error.challenge.challengeType === "LOGIN_CONTEXT_SELECTION"
-      ) {
-        await controller.selectPersonalLogin({
-          continuationToken: error.challenge.continuationToken,
-        });
-        await completeAuthFlow();
-        return true;
-      }
+      // A login-context challenge is always presented for an explicit
+      // choice (IAM_LOGIN_INTEGRATION_SPEC §5.1): even a personal login
+      // must not silently auto-complete past the picker. The panel offers
+      // the personal option first; completing it is an explicit click.
       if (handleOrganizationSelectionChallenge(error)) {
         return false;
       }
@@ -2102,7 +2094,11 @@ function SdkworkAuthPageContent({
                     ? handleSelectPersonalLogin
                     : undefined
                 }
-                offerTenantAdministration={!enterpriseSelectionOnly}
+                offerTenantAdministration={!enterpriseSelectionOnly
+                  && organizationSelectionChallenge.organizations.some(
+                    (organization) => organization.membershipKind === "owner"
+                      || organization.membershipKind === "admin",
+                  )}
                 selectedOrganizationId={selectedOrganizationId}
                 selectingPersonal={selectingPersonalLogin}
               />
@@ -2357,7 +2353,11 @@ function SdkworkAuthPageContent({
                     ? handleSelectPersonalLogin
                     : undefined
                 }
-                offerTenantAdministration={!enterpriseSelectionOnly}
+                offerTenantAdministration={!enterpriseSelectionOnly
+                  && organizationSelectionChallenge.organizations.some(
+                    (organization) => organization.membershipKind === "owner"
+                      || organization.membershipKind === "admin",
+                  )}
                 selectedOrganizationId={selectedOrganizationId}
                 selectingPersonal={selectingPersonalLogin}
               />

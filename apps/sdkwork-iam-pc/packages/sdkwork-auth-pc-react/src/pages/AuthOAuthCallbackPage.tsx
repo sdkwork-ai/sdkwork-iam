@@ -402,7 +402,11 @@ function SdkworkAuthOAuthCallbackPageContent({
                   ? handleSelectPersonalLogin
                   : undefined
               }
-              offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"}
+              offerTenantAdministration={requiredLoginScope !== "ORGANIZATION"
+                && organizationSelectionChallenge.organizations.some(
+                  (organization) => organization.membershipKind === "owner"
+                    || organization.membershipKind === "admin",
+                )}
               selectedOrganizationId={selectedOrganizationId}
               selectingPersonal={selectingPersonalLogin}
             />

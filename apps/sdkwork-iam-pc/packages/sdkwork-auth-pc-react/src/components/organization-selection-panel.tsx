@@ -80,9 +80,9 @@ function resolveOrganizationDescription(
   organization: SdkworkAuthOrganizationChoice,
   tenantLabel: string,
 ): string {
-  return organization.tenantId
-    ? `${tenantLabel} ${organization.tenantId}`
-    : organization.organizationId;
+  // Never surface raw tenant/organization ids as user-facing copy; the
+  // membership kind is the meaningful discriminator between options.
+  return organization.membershipKind || tenantLabel;
 }
 
 function resolvePersonalDisplayName(
@@ -236,6 +236,30 @@ export function SdkworkOrganizationSelectionPanel({
       </p>
 
       <div className="mt-4 grid gap-2">
+        {showPersonalOption ? (
+          <button
+            className="flex w-full items-center gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-left transition hover:border-primary-300 hover:bg-primary-50 disabled:cursor-wait disabled:opacity-70 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-primary-700 dark:hover:bg-primary-950/30"
+            disabled={isBusy}
+            onClick={onSelectPersonal}
+            type="button"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              {selectingPersonal ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <UserRound className="h-4 w-4" aria-hidden="true" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-zinc-950 dark:text-zinc-50">
+                {resolvePersonalDisplayName(challenge, copy.personalAccount)}
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
+                {selectingPersonal ? copy.selecting : copy.personalDescription}
+              </span>
+            </span>
+          </button>
+        ) : null}
         {showAdministrationOption && administrationCopy ? (
           <button
             aria-label={administrationCopy.label || undefined}
@@ -258,29 +282,6 @@ export function SdkworkOrganizationSelectionPanel({
               </span>
               <span className="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
                 {selectingPersonal ? copy.selecting : administrationCopy.description}
-              </span>
-            </span>
-          </button>
-        ) : showPersonalOption ? (
-          <button
-            className="flex w-full items-center gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-left transition hover:border-primary-300 hover:bg-primary-50 disabled:cursor-wait disabled:opacity-70 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-primary-700 dark:hover:bg-primary-950/30"
-            disabled={isBusy}
-            onClick={onSelectPersonal}
-            type="button"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-              {selectingPersonal ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <UserRound className="h-4 w-4" aria-hidden="true" />
-              )}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-zinc-950 dark:text-zinc-50">
-                {resolvePersonalDisplayName(challenge, copy.personalAccount)}
-              </span>
-              <span className="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
-                {selectingPersonal ? copy.selecting : copy.personalDescription}
               </span>
             </span>
           </button>
