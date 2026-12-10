@@ -53,10 +53,28 @@ export async function restoreValidatedIamH5Session(
       return false;
     }
     return true;
-  } catch {
+  } catch (error) {
+    // Transient failures (offline, 5xx, timeout) must not destroy the
+    // persisted refresh token: the store keeps the snapshot and the
+    // bootstrap refresh scheduler retries. Only terminal rejections
+    // (4xx auth failures, malformed sessions above) clear it.
+    if (isTransientSessionRestoreError(error)) {
+      return false;
+    }
     store.clear();
     return false;
   }
+}
+
+function isTransientSessionRestoreError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const candidate = error as { message?: unknown; status?: unknown; statusCode?: unknown };
+  const status = candidate.status ?? candidate.statusCode;
+  if (typeof status === "number" && (status === 429 || status >= 500)) return true;
+  const message = typeof candidate.message === "string" ? candidate.message : "";
+  return /failed to fetch|fetch failed|network\s*error|networkerror|timeout|timed out|econnreset|econnrefused|etimedout/i.test(
+    message,
+  );
 }
 
 const SESSION_STORAGE_KEY = "sdkwork.sdkwork-iam-h5.iamSession.v1";

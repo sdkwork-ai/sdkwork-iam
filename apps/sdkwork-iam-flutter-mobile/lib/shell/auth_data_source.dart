@@ -129,6 +129,23 @@ class IamAuthAppSdkDataSource implements IamFlutterMobileAuthDataSource {
     });
   }
 
+  /// Rotates the session through the refresh operation and commits the
+  /// resulting dual-token session exactly like a fresh login.
+  Future<void> refreshSession() async {
+    final String? refreshToken =
+        _runtime.contextStore.current?.refreshToken?.trim();
+    if (refreshToken == null || refreshToken.isEmpty) {
+      throw StateError('No refresh token is available to rotate the session.');
+    }
+    final Object? responseData = (await _client.auth
+            .sessionsRefresh(<String, dynamic>{'refreshToken': refreshToken}))
+        ?.data;
+    if (responseData is! Map) {
+      throw StateError('The refresh response carried no data object.');
+    }
+    await _commit(Map<String, dynamic>.from(responseData));
+  }
+
   @override
   Future<void> signOut() async {
     // Prefer refresh-token revocation: it still revokes the server session

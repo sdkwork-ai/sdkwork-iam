@@ -101,13 +101,114 @@ export function createIamH5BootstrapRuntime(sessionStore: IamH5SessionStore): {
     backendClient.setAuthToken(snapshot?.authToken);
   };
   applySession(sessionStore.get());
-  const unsubscribe = sessionStore.subscribe(applySession);
+
+  // Pre-expiry refresh scheduling, mirroring the PC auth runtime: without
+  // it every API call starts failing once the access token expires even
+  // though a valid refresh token is stored. The timer follows the session
+  // store (login commits and restores reschedule; sign-out clears), refresh
+  // is single-flight, transient failures retry with bounded backoff, and a
+  // terminal refresh failure clears the local session.
+  const REFRESH_THRESHOLD_MS = 60_000;
+  const MAX_REFRESH_ATTEMPTS = 10;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshInFlight: Promise<void> | null = null;
+
+  function clearRefreshTimer(): void {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+  }
+
+  function accessTokenExpiryMs(token: string | undefined): number | undefined {
+    if (!token) return undefined;
+    const payload = token.split(".")[1];
+    if (!payload) return undefined;
+    try {
+      const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+      const binary = atob(padded);
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      const exp = typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>).exp
+        : undefined;
+      return typeof exp === "number" && Number.isFinite(exp) ? exp * 1000 : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function isTransientRefreshError(error: unknown): boolean {
+    if (error === null || typeof error !== "object") return false;
+    const candidate = error as { message?: unknown; status?: unknown; statusCode?: unknown };
+    const status = candidate.status ?? candidate.statusCode;
+    if (typeof status === "number" && (status === 429 || status >= 500)) return true;
+    const message = typeof candidate.message === "string" ? candidate.message : "";
+    return /failed to fetch|fetch failed|network\s*error|networkerror|timeout|timed out|econnreset|econnrefused|etimedout/i.test(
+      message,
+    );
+  }
+
+  function scheduleRefreshRetry(attempt: number): void {
+    clearRefreshTimer();
+    const delay = Math.min(5_000 * 2 ** Math.min(attempt, 4), 60_000);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      void runSessionRefresh(attempt + 1);
+    }, delay);
+    (refreshTimer as { unref?: () => void }).unref?.();
+  }
+
+  function runSessionRefresh(attempt: number): Promise<void> {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async () => {
+      try {
+        const refreshToken = sessionStore.get()?.refreshToken?.trim();
+        if (!refreshToken) return;
+        await runtime.service.auth.sessions.refresh({ refreshToken });
+        scheduleSessionRefresh(sessionStore.get());
+      } catch (error) {
+        if (isTransientRefreshError(error) && attempt < MAX_REFRESH_ATTEMPTS) {
+          scheduleRefreshRetry(attempt);
+          return;
+        }
+        sessionStore.clear();
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
+  }
+
+  function scheduleSessionRefresh(snapshot: IamH5SessionSnapshot | undefined): void {
+    clearRefreshTimer();
+    if (!snapshot?.refreshToken?.trim()) return;
+    const expiry = accessTokenExpiryMs(snapshot.accessToken);
+    if (expiry === undefined) return;
+    const delay = Math.max(0, expiry - Date.now() - REFRESH_THRESHOLD_MS);
+    if (delay > 2_147_483_647) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      void runSessionRefresh(0);
+    }, delay);
+    (refreshTimer as { unref?: () => void }).unref?.();
+  }
+
+  scheduleSessionRefresh(sessionStore.get());
+  const unsubscribe = sessionStore.subscribe((snapshot) => {
+    applySession(snapshot);
+    scheduleSessionRefresh(snapshot);
+  });
 
   const restoreSession = () => restoreValidatedIamH5Session(runtime.service, sessionStore);
 
   return {
     adminService,
-    detach: unsubscribe,
+    detach: () => {
+      clearRefreshTimer();
+      unsubscribe();
+    },
     restoreSession,
     runtime,
   };

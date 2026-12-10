@@ -9,6 +9,8 @@
  * tier registry.
  */
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -47,6 +49,7 @@ import 'organization_data_source.dart';
 import 'oauth_data_source.dart';
 import 'tenant_data_source.dart';
 import 'user_center_data_source.dart';
+import '../bootstrap/iam_runtime.dart';
 import '../bootstrap/url_opener.dart';
 
 /// Shell the root mounts.
@@ -204,14 +207,15 @@ class IamHomeShell extends StatefulWidget {
 
 class _IamHomeShellState extends State<IamHomeShell> {
   late final Future<_IamShellCopy> _copy = _loadCopy();
+  final IamAuthAppSdkDataSource _dataSource = IamAuthAppSdkDataSource();
   late final IamFlutterMobileAuthController _auth = widget.authController ??
       IamFlutterMobileAuthController(
-        service:
-            IamFlutterMobileAuthService(dataSource: IamAuthAppSdkDataSource()),
+        service: IamFlutterMobileAuthService(dataSource: _dataSource),
       );
 
   late final void Function() _unsubscribeAuth;
   bool _authenticated = false;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
@@ -220,13 +224,94 @@ class _IamHomeShellState extends State<IamHomeShell> {
     _unsubscribeAuth = _auth.addListener((IamFlutterMobileAuthState _) {
       if (!mounted) return;
       setState(() => _authenticated = _auth.state.authenticated);
+      if (_authenticated) {
+        _scheduleSessionRefresh();
+      } else {
+        _cancelSessionRefresh();
+      }
     });
+    if (_authenticated) {
+      _scheduleSessionRefresh();
+    }
   }
 
   @override
   void dispose() {
+    _cancelSessionRefresh();
     _unsubscribeAuth();
     super.dispose();
+  }
+
+  /// Pre-expiry session refresh, mirroring the PC/H5 schedulers: without it
+  /// every API call fails once the access token expires even though a valid
+  /// refresh token is stored. Transient failures retry with bounded
+  /// backoff; a terminal failure clears the local session.
+  void _scheduleSessionRefresh() {
+    _cancelSessionRefresh();
+    final IamRuntime runtime = IamRuntime.instance;
+    final String? refreshToken =
+        runtime.contextStore.current?.refreshToken?.trim();
+    if (refreshToken == null || refreshToken.isEmpty) return;
+    final int? expiryMs = _accessTokenExpiryMs(
+      runtime.contextStore.current?.accessToken,
+    );
+    if (expiryMs == null) return;
+    final int delayMs =
+        expiryMs - DateTime.now().millisecondsSinceEpoch - 60000;
+    _refreshTimer = Timer(
+      Duration(milliseconds: delayMs < 0 ? 0 : delayMs),
+      () => _runSessionRefresh(0),
+    );
+  }
+
+  void _cancelSessionRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  Future<void> _runSessionRefresh(int attempt) async {
+    try {
+      await _dataSource.refreshSession();
+      if (mounted) _scheduleSessionRefresh();
+    } catch (error) {
+      final bool transient = _isTransientRefreshError(error);
+      if (transient && attempt < 10) {
+        final int shift = attempt < 4 ? attempt : 4;
+        final int delayMs = 5000 << shift > 60000 ? 60000 : 5000 << shift;
+        _refreshTimer = Timer(
+          Duration(milliseconds: delayMs),
+          () => _runSessionRefresh(attempt + 1),
+        );
+        return;
+      }
+      await IamRuntime.instance.clearSession();
+    }
+  }
+
+  bool _isTransientRefreshError(Object error) {
+    final String message = error.toString();
+    return RegExp(
+      r'429|5\d\d|SocketException|TimeoutException|Failed host lookup|Connection',
+      caseSensitive: false,
+    ).hasMatch(message);
+  }
+
+  int? _accessTokenExpiryMs(String? token) {
+    if (token == null || token.isEmpty) return null;
+    final List<String> segments = token.split('.');
+    if (segments.length < 2) return null;
+    try {
+      String payload = segments[1].replaceAll('-', '+').replaceAll('_', '/');
+      while (payload.length % 4 != 0) {
+        payload += '=';
+      }
+      final Map<String, dynamic> claims =
+          jsonDecode(utf8.decode(base64Decode(payload))) as Map<String, dynamic>;
+      final Object? exp = claims['exp'];
+      return exp is num ? (exp * 1000).toInt() : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
