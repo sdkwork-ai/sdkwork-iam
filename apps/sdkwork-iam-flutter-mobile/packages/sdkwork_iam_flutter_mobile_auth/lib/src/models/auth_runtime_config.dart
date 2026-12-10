@@ -31,7 +31,17 @@ class IamFlutterMobileAuthRuntimeConfig {
     this.recoveryMethods,
     this.oauthLoginEnabled,
     this.verificationPolicy,
+    this.enterpriseRegistrationEnabled,
+    this.personalRegistrationEnabled,
   });
+
+  /// Whether personal (tenant-level) registration is offered; null keeps
+  /// the historical behavior of offering it.
+  final bool? personalRegistrationEnabled;
+
+  /// Whether enterprise (organization-creating) registration is offered;
+  /// null keeps it available like the other surfaces.
+  final bool? enterpriseRegistrationEnabled;
 
   /// Supported sign-in grants: `password`, `emailCode`, `phoneCode`.
   final List<String>? loginMethods;
@@ -62,6 +72,13 @@ class IamFlutterMobileAuthRuntimeConfig {
 
   /// True when a phone or email verification code can be used to sign in.
   bool get codeLoginEnabled => emailCodeLoginEnabled || phoneCodeLoginEnabled;
+
+  /// Registration account types offered by the host policy, in display
+  /// order. An absent policy offers both, matching PC/H5.
+  List<String> get registerAccountTypes => <String>[
+        if (personalRegistrationEnabled ?? true) 'personal',
+        if (enterpriseRegistrationEnabled ?? true) 'enterprise',
+      ];
 
   /// True when the registration entry is offered.
   ///

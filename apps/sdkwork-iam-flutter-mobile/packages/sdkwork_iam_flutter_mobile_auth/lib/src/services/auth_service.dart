@@ -89,14 +89,22 @@ enum IamFlutterMobileVerificationScene {
 class IamFlutterMobileRegisterDraft {
   const IamFlutterMobileRegisterDraft({
     this.account = '',
+    this.accountType,
     this.channel,
     this.code = '',
     this.confirmPassword = '',
+    this.organizationName = '',
     this.password = '',
   });
 
   /// Account being registered: a username, an email, or a phone number.
   final String account;
+
+  /// `personal` or `enterprise`; null keeps the server default (personal).
+  final String? accountType;
+
+  /// Organization name for an enterprise registration; ignored otherwise.
+  final String organizationName;
 
   /// `email`, `phone`, or `username`; null when the host decided no channel.
   final String? channel;
@@ -111,6 +119,7 @@ class IamFlutterMobileRegisterDraft {
 /// Why a registration draft cannot be submitted.
 enum IamFlutterMobileAuthRegisterProblem {
   accountRequired,
+  organizationNameRequired,
   passwordTooShort,
   confirmMismatch,
   codeRequired,
@@ -127,6 +136,9 @@ IamFlutterMobileAuthRegisterProblem? validateIamFlutterMobileAuthRegisterDraft(
 }) {
   if (draft.account.trim().isEmpty) {
     return IamFlutterMobileAuthRegisterProblem.accountRequired;
+  }
+  if (draft.accountType == 'enterprise' && draft.organizationName.trim().isEmpty) {
+    return IamFlutterMobileAuthRegisterProblem.organizationNameRequired;
   }
   if (draft.password.length < iamFlutterMobileAuthMinPasswordLength) {
     return IamFlutterMobileAuthRegisterProblem.passwordTooShort;
@@ -146,6 +158,8 @@ String describeIamFlutterMobileAuthRegisterProblem(
   switch (problem) {
     case IamFlutterMobileAuthRegisterProblem.accountRequired:
       return 'The account is required.';
+    case IamFlutterMobileAuthRegisterProblem.organizationNameRequired:
+      return 'The organization name is required.';
     case IamFlutterMobileAuthRegisterProblem.passwordTooShort:
       return 'The password must be at least $iamFlutterMobileAuthMinPasswordLength characters.';
     case IamFlutterMobileAuthRegisterProblem.confirmMismatch:

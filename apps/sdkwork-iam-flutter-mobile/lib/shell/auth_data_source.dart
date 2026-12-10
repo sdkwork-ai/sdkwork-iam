@@ -15,7 +15,10 @@ import '../bootstrap/iam_runtime.dart';
 import '../bootstrap/sdk_clients.dart';
 
 /// Reads and writes the session through the generated app-api client.
-class IamAuthAppSdkDataSource implements IamFlutterMobileAuthDataSource {
+class IamAuthAppSdkDataSource
+    implements
+        IamFlutterMobileAuthDataSource,
+        IamFlutterMobileAuthExtendedDataSource {
   /// Creates the adapter. A client may be injected for tests.
   IamAuthAppSdkDataSource({SdkworkAppClient? client, IamRuntime? runtime})
       : _client = client ?? getSdkClients().iamFlutterMobileCore,
@@ -111,6 +114,61 @@ class IamAuthAppSdkDataSource implements IamFlutterMobileAuthDataSource {
       if (!_runtime.hasSession) _runtime.restoreBootstrapAccessToken();
       rethrow;
     }
+  }
+
+  @override
+  Future<IamFlutterMobileLoginResult> register(
+      IamFlutterMobileRegisterDraft draft) async {
+    final Map<String, dynamic> data = await _credentialEntry(
+      () => _client.auth.registrationsCreate(<String, dynamic>{
+        'username': draft.account.trim(),
+        'password': draft.password,
+        'confirmPassword': draft.confirmPassword,
+        if (draft.accountType != null) 'accountType': draft.accountType,
+        if (draft.accountType == 'enterprise')
+          'organizationName': draft.organizationName.trim(),
+        if (draft.code.trim().isNotEmpty) ...<String, dynamic>{
+          if (draft.channel != null) 'channel': draft.channel,
+          'verificationCode': draft.code.trim(),
+        },
+      }),
+    );
+    final IamLoginContextSelectionChallenge? challenge =
+        parseIamLoginContextSelectionChallenge(data);
+    if (challenge != null) {
+      return IamFlutterMobileLoginContextSelectionRequiredResult(challenge);
+    }
+    return IamFlutterMobileLoginSessionResult(await _commit(data));
+  }
+
+  @override
+  Future<IamFlutterMobileLoginResult> signInWithCode({
+    required String account,
+    required String code,
+  }) async {
+    // The generated Dart AppbaseSessionCreateCommand has no `code` field
+    // and the client exposes no raw-request escape hatch, so a code login
+    // cannot be dispatched through the typed SDK until the OpenAPI command
+    // schema gains the field and the SDK is regenerated. Password login
+    // remains available; fail closed instead of sending a codeless request
+    // that the server would reject as a malformed password attempt.
+    throw StateError(
+      'Code sign-in is unavailable in this app build: the generated Dart '
+      'SDK session command cannot carry a verification code yet.',
+    );
+  }
+
+  @override
+  Future<void> requestVerificationCode({
+    required String account,
+    required IamFlutterMobileVerificationScene scene,
+  }) async {
+    final String target = account.trim();
+    await _client.auth.verificationCodeRequestsCreate(<String, dynamic>{
+      'account': target,
+      'target': target,
+      'scene': scene.wireName,
+    });
   }
 
   @override

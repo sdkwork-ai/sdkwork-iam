@@ -62,8 +62,10 @@ class _IamFlutterMobileAuthRegisterScreenState
 
   final TextEditingController _account = TextEditingController();
   final TextEditingController _code = TextEditingController();
+  final TextEditingController _organizationName = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirmPassword = TextEditingController();
+  String _accountType = 'personal';
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   IamFlutterMobileAuthRegisterProblem? _problem;
@@ -94,6 +96,7 @@ class _IamFlutterMobileAuthRegisterScreenState
     _unsubscribe();
     _account.dispose();
     _code.dispose();
+    _organizationName.dispose();
     _password.dispose();
     _confirmPassword.dispose();
     super.dispose();
@@ -108,11 +111,20 @@ class _IamFlutterMobileAuthRegisterScreenState
   bool get _verificationRequired =>
       _config.registerVerificationRequired(_trimmedAccount);
 
+  List<String> get _registerAccountTypes => _config.registerAccountTypes;
+
+  String get _effectiveAccountType =>
+      _registerAccountTypes.contains(_accountType)
+          ? _accountType
+          : (_registerAccountTypes.isEmpty ? 'personal' : _registerAccountTypes.first);
+
   IamFlutterMobileRegisterDraft get _draft => IamFlutterMobileRegisterDraft(
         account: _trimmedAccount,
+        accountType: _effectiveAccountType,
         channel: _channel,
         code: _code.text,
         confirmPassword: _confirmPassword.text,
+        organizationName: _organizationName.text.trim(),
         password: _password.text,
       );
 
@@ -161,6 +173,8 @@ class _IamFlutterMobileAuthRegisterScreenState
     switch (problem) {
       case IamFlutterMobileAuthRegisterProblem.accountRequired:
         return _message('registerAccountRequired');
+      case IamFlutterMobileAuthRegisterProblem.organizationNameRequired:
+        return _message('registerOrganizationNameRequired');
       case IamFlutterMobileAuthRegisterProblem.passwordTooShort:
         return _message('passwordTooShort');
       case IamFlutterMobileAuthRegisterProblem.confirmMismatch:
@@ -184,6 +198,42 @@ class _IamFlutterMobileAuthRegisterScreenState
           children: <Widget>[
             Text(_message('registerSubtitle'),
                 style: Theme.of(context).textTheme.bodySmall),
+            if (_registerAccountTypes.length > 1) ...<Widget>[
+              const SizedBox(height: SdkworkDesignTokens.spaceSm),
+              SegmentedButton<String>(
+                segments: <ButtonSegment<String>>[
+                  for (final String accountType in _registerAccountTypes)
+                    ButtonSegment<String>(
+                      value: accountType,
+                      label: Text(accountType == 'enterprise'
+                          ? _message('enterpriseChoice')
+                          : _message('personalChoice')),
+                    ),
+                ],
+                selected: <String>{_effectiveAccountType},
+                onSelectionChanged: (Set<String> selection) {
+                  if (selection.isNotEmpty) {
+                    setState(() => _accountType = selection.first);
+                  }
+                },
+              ),
+            ],
+            if (_effectiveAccountType == 'enterprise') ...<Widget>[
+              const SizedBox(height: SdkworkDesignTokens.spaceSm),
+              Semantics(
+                label: _message('organizationNameLabel'),
+                child: TextField(
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const <String>[AutofillHints.organizationName],
+                  decoration: InputDecoration(
+                      labelText: _message('organizationNameLabel')),
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.next,
+                  controller: _organizationName,
+                ),
+              ),
+            ],
             const SizedBox(height: SdkworkDesignTokens.spaceMd),
             Semantics(
               label: _message('accountLabel'),
