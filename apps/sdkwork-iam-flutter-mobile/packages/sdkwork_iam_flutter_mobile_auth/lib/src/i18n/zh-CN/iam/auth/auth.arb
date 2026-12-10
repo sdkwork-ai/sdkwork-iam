@@ -100,6 +100,8 @@
   "@contextSubtitle": { "description": "Context selection guidance." },
   "personalChoice": "个人账号",
   "@personalChoice": { "description": "Tenant-scoped login choice." },
+  "certifiedChoice": "已认证",
+  "@certifiedChoice": { "description": "Badge for a KYB-verified organization in context selection." },
   "enterpriseChoice": "企业",
   "@enterpriseChoice": { "description": "Organization-creating registration choice." },
   "organizationNameLabel": "组织名称",

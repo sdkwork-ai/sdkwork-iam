@@ -40,12 +40,16 @@ class IamLoginContextOrganizationChoice {
   const IamLoginContextOrganizationChoice({
     required this.organizationId,
     this.displayName,
+    this.membershipKind,
     this.name,
+    this.verificationStatus,
   });
 
   final String organizationId;
   final String? displayName;
+  final String? membershipKind;
   final String? name;
+  final String? verificationStatus;
 }
 
 class IamLoginContextSelectionChallenge {
@@ -100,7 +104,11 @@ IamLoginContextSelectionChallenge? parseIamLoginContextSelectionChallenge(
           organizationId: organizationId,
           displayName: _optionalString(item['displayName']) ??
               _optionalString(item['display_name']),
+          membershipKind: _optionalString(item['membershipKind']) ??
+              _optionalString(item['membership_kind']),
           name: _optionalString(item['name']),
+          verificationStatus: _optionalString(item['verificationStatus']) ??
+              _optionalString(item['verification_status']),
         ),
       );
     }

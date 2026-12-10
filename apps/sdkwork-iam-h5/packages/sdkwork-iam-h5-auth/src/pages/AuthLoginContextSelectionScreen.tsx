@@ -119,7 +119,15 @@ export function SdkworkIamH5AuthLoginContextSelectionScreen({
             >
               {busyTarget === organization.organizationId
                 ? messages.contextSelection.signingIn
-                : resolveOrganizationLabel(organization)}
+                : [
+                    resolveOrganizationLabel(organization),
+                    organization.membershipKind,
+                    organization.verificationStatus === "verified"
+                      ? messages.contextSelection.certifiedLabel
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </button>
           ))}
         </div>

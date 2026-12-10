@@ -74,16 +74,20 @@ class _IamFlutterMobileAuthContextSelectionScreenState
             if (challenge == null)
               IamAuthErrorText(message: _message('contextUnavailable'))
             else ...<Widget>[
-              OutlinedButton(
-                style:
-                    OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: _state.submitting
-                    ? null
-                    : () => _choose(widget.controller.selectPersonalContext),
-                child: Text(challenge.personalDisplayName ??
-                    _message('personalChoice')),
-              ),
-              const SizedBox(height: SdkworkDesignTokens.spaceSm),
+              // Legacy ORGANIZATION_SELECTION challenges carry no personal
+              // option; offering one only produces a doomed continuation.
+              if (challenge.challengeType == 'LOGIN_CONTEXT_SELECTION') ...<Widget>[
+                OutlinedButton(
+                  style:
+                      OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: _state.submitting
+                      ? null
+                      : () => _choose(widget.controller.selectPersonalContext),
+                  child: Text(challenge.personalDisplayName ??
+                      _message('personalChoice')),
+                ),
+                const SizedBox(height: SdkworkDesignTokens.spaceSm),
+              ],
               for (final IamLoginContextOrganizationChoice choice
                   in challenge.organizations) ...<Widget>[
                 OutlinedButton(
@@ -94,9 +98,12 @@ class _IamFlutterMobileAuthContextSelectionScreenState
                       ? null
                       : () => _choose(() => widget.controller
                           .selectOrganizationContext(choice.organizationId)),
-                  child: Text(choice.displayName ??
-                      choice.name ??
-                      choice.organizationId),
+                  child: Text(<String?>[
+                    choice.displayName ?? choice.name ?? choice.organizationId,
+                    choice.membershipKind,
+                    if (choice.verificationStatus == 'verified')
+                      _message('certifiedChoice'),
+                  ].whereType<String>().join(' · ')),
                 ),
                 const SizedBox(height: SdkworkDesignTokens.spaceSm),
               ],
