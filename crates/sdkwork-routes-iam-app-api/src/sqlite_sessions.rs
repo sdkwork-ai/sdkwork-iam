@@ -141,7 +141,12 @@ pub(crate) async fn authenticate_password_and_create_session(
     .await
     {
         Ok(rows) if rows.len() == 1 => rows.into_iter().next().expect("one row"),
-        Ok(_) => return SqlitePasswordSessionOutcome::InvalidCredentials,
+        Ok(_) => {
+            // Timing parity with the PostgreSQL path: unknown or ambiguous
+            // accounts spend one dummy verification before responding.
+            crate::passwords::spend_absent_account_verification(password).await;
+            return SqlitePasswordSessionOutcome::InvalidCredentials;
+        }
         Err(error) => {
             return SqlitePasswordSessionOutcome::Failed(format!(
                 "load SQLite IAM password credential failed: {error}"
@@ -158,7 +163,8 @@ pub(crate) async fn authenticate_password_and_create_session(
         .flatten()
         .and_then(|value| chrono::DateTime::parse_from_rfc3339(&value).ok())
         .map(|value| value.with_timezone(&chrono::Utc));
-    let password_valid = verify_password_async(password_hash, password.to_owned()).await;
+    let password_valid =
+        verify_password_async(password_hash.clone(), password.to_owned()).await;
     if locked_until.is_some_and(|value| value > current_timestamp_utc()) {
         return if password_valid {
             SqlitePasswordSessionOutcome::AccountLocked
@@ -175,7 +181,7 @@ pub(crate) async fn authenticate_password_and_create_session(
         return SqlitePasswordSessionOutcome::InvalidCredentials;
     }
 
-    finalize_successful_password_login(sqlite, &user).await;
+    finalize_successful_password_login(sqlite, &user, password, &password_hash).await;
     let organization_id = match resolve_login_organization(sqlite, tenant_id, &user.id).await {
         Ok(value) => value,
         Err(error) => return SqlitePasswordSessionOutcome::Failed(error),
@@ -547,7 +553,31 @@ fn local_user_from_row(row: &sqlx::sqlite::SqliteRow) -> LocalIamUser {
     }
 }
 
-async fn finalize_successful_password_login(sqlite: &SqlitePool, user: &LocalIamUser) {
+async fn finalize_successful_password_login(
+    sqlite: &SqlitePool,
+    user: &LocalIamUser,
+    password: &str,
+    current_password_hash: &str,
+) {
+    // Transparent Argon2 parameter upgrade, mirroring the PostgreSQL path.
+    if crate::passwords::password_hash_needs_rehash(current_password_hash) {
+        if let Some(upgraded_hash) =
+            crate::passwords::hash_password_async(password.to_owned()).await
+        {
+            let _ = sqlx::query(
+                "UPDATE iam_credential SET credential_hash = ?, updated_at = ? \
+                 WHERE tenant_id = ? AND user_id = ? AND credential_type = 'password' \
+                   AND credential_hash = ?",
+            )
+            .bind(&upgraded_hash)
+            .bind(current_timestamp_utc().to_rfc3339())
+            .bind(&user.tenant_id)
+            .bind(&user.id)
+            .bind(current_password_hash)
+            .execute(sqlite)
+            .await;
+        }
+    }
     let now = current_timestamp_utc().to_rfc3339();
     let _ = sqlx::query(
         "UPDATE iam_credential SET failed_attempts = 0, locked_until = NULL, last_used_at = ?, updated_at = ? \

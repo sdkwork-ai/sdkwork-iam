@@ -876,8 +876,28 @@ export function readSdkworkIdentityErrorMessage(
   if (duplicateAccountMessage && isSdkworkAccountAlreadyExistsError(error)) {
     return duplicateAccountMessage;
   }
+  // Credential failures must surface only the caller's generic fallback:
+  // echoing the raw server message would let the UI distinguish "account
+  // does not exist" from "wrong password" if a backend ever diverges.
+  if (isSdkworkCredentialFailureError(error)) {
+    return fallback;
+  }
 
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function isSdkworkCredentialFailureError(error: unknown): boolean {
+  const candidate = error instanceof Error ? error.message : error;
+  const record = parseErrorRecord(error) ?? parseErrorRecord(candidate);
+  const numericCode = typeof record?.code === "number" ? record.code : undefined;
+  const stringCode = typeof record?.code === "string" ? record.code.trim() : "";
+  if (numericCode === 40101 || stringCode === "40101") {
+    return true;
+  }
+  const message = typeof candidate === "string" ? candidate.toLowerCase() : "";
+  return message.includes("iam_invalid_credentials")
+    || message.includes("invalid username or password")
+    || message.includes("invalid credentials");
 }
 
 function isSdkworkOrganizationLoginRequiredError(error: unknown): boolean {

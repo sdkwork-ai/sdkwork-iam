@@ -27,7 +27,7 @@ export interface UserCenterRuntimeSessionBinding {
 
 export interface CreateUserCenterRuntimeSessionBindingOptions {
   storagePlan: UserCenterStoragePlan;
-  tokenStoreOptions?: Omit<UserCenterTokenStoreOptions, "sessionStorage">;
+  tokenStoreOptions?: UserCenterTokenStoreOptions;
 }
 
 function normalizeSessionToken(value: unknown): string | null {
@@ -38,12 +38,12 @@ function normalizeSessionToken(value: unknown): string | null {
 export function createUserCenterRuntimeSessionBinding(
   options: CreateUserCenterRuntimeSessionBindingOptions,
 ): UserCenterRuntimeSessionBinding {
+  // No storage override: the token store defaults to sessionStorage and
+  // migrates legacy localStorage bundles into it (clearing the local copy),
+  // instead of pinning long-lived credentials in localStorage.
   const tokenStore = createUserCenterTokenStore(
     options.storagePlan,
-    {
-      ...options.tokenStoreOptions,
-      sessionStorage: null,
-    },
+    options.tokenStoreOptions ?? {},
   );
 
   return {

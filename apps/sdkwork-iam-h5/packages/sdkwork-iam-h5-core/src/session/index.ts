@@ -61,10 +61,17 @@ export async function restoreValidatedIamH5Session(
 
 const SESSION_STORAGE_KEY = "sdkwork.sdkwork-iam-h5.iamSession.v1";
 
+// The persisted snapshot lives in sessionStorage, not localStorage: it is
+// tab-scoped (survives same-tab OAuth redirects, dies with the tab) so a
+// stolen snapshot cannot be replayed from another context indefinitely,
+// and XSS in a later tab session cannot harvest a long-lived credential
+// from durable storage. One-time migration clears any legacy localStorage
+// snapshot written by earlier builds.
 function readPersistedSession(): IamH5SessionSnapshot | undefined {
   if (typeof window === "undefined") return undefined;
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return undefined;
     return normalizeSession(JSON.parse(raw));
   } catch {
@@ -77,6 +84,7 @@ function readPersistedSession(): IamH5SessionSnapshot | undefined {
 function removePersistedSession(): void {
   if (typeof window === "undefined") return;
   try {
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
   } catch {
     // Storage can be disabled by browser policy; the in-memory store still clears.
@@ -86,7 +94,7 @@ function removePersistedSession(): void {
 function persistSession(snapshot: IamH5SessionSnapshot): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(snapshot));
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
     // Storage can be disabled or full. Keep the authenticated in-memory session;
     // bootstrap validation still governs whether it may be restored next load.

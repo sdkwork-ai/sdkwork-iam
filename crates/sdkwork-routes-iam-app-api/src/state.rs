@@ -685,7 +685,7 @@ impl LocalIamConfig {
             dev_fixed_verify_code,
             // Security policies
             password_min_length: env_parse::<usize>("SDKWORK_IAM_PASSWORD_MIN_LENGTH", 8),
-            password_max_length: env_parse::<usize>("SDKWORK_IAM_PASSWORD_MAX_LENGTH", 64),
+            password_max_length: env_parse::<usize>("SDKWORK_IAM_PASSWORD_MAX_LENGTH", 256),
             password_require_complexity: env_parse("SDKWORK_IAM_PASSWORD_REQUIRE_COMPLEXITY", true),
             password_history_count: env_parse::<usize>("SDKWORK_IAM_PASSWORD_HISTORY_COUNT", 3),
             login_max_attempts: env_parse::<u32>("SDKWORK_IAM_LOGIN_MAX_ATTEMPTS", 5),

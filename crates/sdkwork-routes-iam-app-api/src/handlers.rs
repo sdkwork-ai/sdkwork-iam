@@ -1940,7 +1940,17 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
             .err()
             .expect("error response");
     };
-    if let Some(response) = enforce_rate_limit(&state, LOCAL_EPHEMERAL_SCOPE, "auth:refresh").await
+    // Per-token bucket: a single global refresh bucket would let any
+    // unauthenticated caller lock out refresh for every user in the tenant.
+    if let Some(response) = enforce_rate_limit(
+        &state,
+        LOCAL_EPHEMERAL_SCOPE,
+        &format!(
+            "auth:refresh:{}",
+            crate::tokens::hash_token(&refresh_token)
+        ),
+    )
+    .await
     {
         return response;
     }
@@ -2914,7 +2924,12 @@ async fn create_oauth_authorization_url(
     if let Some(response) = enforce_rate_limit(
         &state,
         &tenant_id,
-        &format!("oauth:authorize:{}", canonical_identity(&provider)),
+        &format!(
+            "oauth:authorize:{}:{}:{}",
+            canonical_identity(&provider),
+            canonical_identity(&runtime_app_id),
+            crate::tokens::hash_token(&redirect_uri)
+        ),
     )
     .await
     {
@@ -3128,7 +3143,11 @@ async fn create_oauth_session(
     if let Some(response) = enforce_rate_limit(
         &state,
         LOCAL_EPHEMERAL_SCOPE,
-        &format!("oauth:session:{}", canonical_identity(&provider)),
+        &format!(
+            "oauth:session:{}:{}",
+            canonical_identity(&provider),
+            crate::tokens::hash_token(&code)
+        ),
     )
     .await
     {
@@ -3468,8 +3487,15 @@ async fn create_oauth_mini_program_session(
         Ok(app_id) => app_id,
         Err(response) => return response,
     };
-    if let Some(response) =
-        enforce_rate_limit(&state, &tenant_id, "oauth:wechat_mini_program:session").await
+    if let Some(response) = enforce_rate_limit(
+        &state,
+        &tenant_id,
+        &format!(
+            "oauth:wechat_mini_program:session:{}",
+            crate::tokens::hash_token(&code)
+        ),
+    )
+    .await
     {
         return response;
     }

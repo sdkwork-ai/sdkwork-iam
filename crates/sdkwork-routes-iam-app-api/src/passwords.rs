@@ -1,4 +1,4 @@
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
 use password_hash::SaltString;
 use rand_core::OsRng;
 use serde_json::Value;
@@ -36,13 +36,79 @@ where
     let permits = PASSWORD_HASH_PERMITS
         .get_or_init(|| Arc::new(Semaphore::new(32)))
         .clone();
-    let permit = permits.acquire_owned().await.ok()?;
+    // Bounded wait: under saturation the caller fails closed (verification
+    // returns false / hashing fails) instead of queueing unboundedly behind
+    // attacker-driven password work.
+    let permit = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        permits.acquire_owned(),
+    )
+    .await
+    .ok()?
+    .ok()?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         task()
     })
     .await
     .ok()
+}
+
+/// Explicit Argon2id work factors (OWASP minimum profile): memory 19 MiB,
+/// 2 iterations, parallelism 1, 32-byte output. Pinning the parameters
+/// prevents silent drift when the argon2 crate changes its defaults and
+/// gives login-time rehash a concrete target to upgrade toward.
+const PASSWORD_ARGON2_M_COST: u32 = 19_456;
+const PASSWORD_ARGON2_T_COST: u32 = 2;
+const PASSWORD_ARGON2_P_COST: u32 = 1;
+const PASSWORD_ARGON2_OUTPUT_LEN: usize = 32;
+
+fn password_argon2() -> Argon2<'static> {
+    let params = Params::new(
+        PASSWORD_ARGON2_M_COST,
+        PASSWORD_ARGON2_T_COST,
+        PASSWORD_ARGON2_P_COST,
+        Some(PASSWORD_ARGON2_OUTPUT_LEN),
+    )
+    .expect("pinned Argon2id parameters are valid");
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+}
+
+/// True when a stored PHC string is not Argon2id at the pinned work factors
+/// and should be transparently upgraded at the next successful login.
+pub(crate) fn password_hash_needs_rehash(password_hash: &str) -> bool {
+    // PHC form: $argon2id$v=19$m=<kiB>,t=<iters>,p=<lanes>$<salt>$<hash>
+    let mut segments = password_hash.split('$');
+    let _empty = segments.next();
+    if segments.next() != Some(Algorithm::Argon2id.as_str()) {
+        return true;
+    }
+    let _version = segments.next();
+    let Some(params) = segments.next() else {
+        return true;
+    };
+    let phc_param = |key: &str| -> Option<u32> {
+        for pair in params.split(',') {
+            if let Some((name, value)) = pair.split_once('=') {
+                if name == key {
+                    return value.parse::<u32>().ok();
+                }
+            }
+        }
+        None
+    };
+    let Some(m_cost) = phc_param("m") else {
+        return true;
+    };
+    let Some(t_cost) = phc_param("t") else {
+        return true;
+    };
+    let Some(p_cost) = phc_param("p") else {
+        return true;
+    };
+    m_cost < PASSWORD_ARGON2_M_COST
+        || t_cost < PASSWORD_ARGON2_T_COST
+        || p_cost < PASSWORD_ARGON2_P_COST
 }
 
 // ── Rate limiting ──────────────────────────────────────────────────
@@ -146,7 +212,31 @@ fn local_iam_user_from_auth_row(row: &sqlx::postgres::PgRow) -> LocalIamUser {
     }
 }
 
-pub(crate) async fn finalize_successful_password_login(pg: &PgPool, user: &LocalIamUser) {
+pub(crate) async fn finalize_successful_password_login(
+    pg: &PgPool,
+    user: &LocalIamUser,
+    password: &str,
+    current_password_hash: &str,
+) {
+    // Transparent Argon2 parameter upgrade: the caller just proved knowledge
+    // of the password, so a hash minted under weaker parameters can be
+    // rehashed at the pinned work factors without a password reset.
+    if password_hash_needs_rehash(current_password_hash) {
+        if let Some(upgraded_hash) = hash_password_async(password.to_owned()).await {
+            let _ = sqlx::query(
+                "UPDATE iam_credential SET credential_hash = $2, updated_at = $3 \
+                 WHERE user_id = $1 AND credential_type = 'password' AND tenant_id = $4 \
+                   AND credential_hash = $5",
+            )
+            .bind(&user.id)
+            .bind(&upgraded_hash)
+            .bind(current_timestamp_utc())
+            .bind(&user.tenant_id)
+            .bind(current_password_hash)
+            .execute(pg)
+            .await;
+        }
+    }
     let now = current_timestamp_utc();
     let _ = sqlx::query(
         "UPDATE iam_credential SET failed_attempts = 0, locked_until = NULL, last_used_at = $2, updated_at = $3 \
@@ -296,7 +386,7 @@ pub(crate) async fn authenticate_password(
             continue;
         }
 
-        authenticated_users.push(user);
+        authenticated_users.push((user, password_hash));
     }
 
     match authenticated_users.len() {
@@ -308,8 +398,8 @@ pub(crate) async fn authenticate_password(
             }
         }
         1 => {
-            let user = authenticated_users.remove(0);
-            finalize_successful_password_login(pg, &user).await;
+            let (user, current_password_hash) = authenticated_users.remove(0);
+            finalize_successful_password_login(pg, &user, password, &current_password_hash).await;
             PasswordAuthenticationOutcome::Authenticated(user)
         }
         _ => PasswordAuthenticationOutcome::InvalidCredentials,
@@ -485,13 +575,13 @@ pub(crate) fn hash_password_sync(password: &str) -> Option<String> {
 
 pub(crate) fn hash_password(password: &str) -> Option<String> {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
+    password_argon2()
         .hash_password(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
         .ok()
 }
 
-async fn hash_password_async(password: String) -> Option<String> {
+pub(crate) async fn hash_password_async(password: String) -> Option<String> {
     run_password_cpu_task(move || hash_password(&password))
         .await
         .flatten()
@@ -507,7 +597,10 @@ pub(crate) fn verify_password(password_hash: &str, password: &str) -> bool {
     PasswordHash::new(password_hash)
         .ok()
         .is_some_and(|parsed_hash| {
-            Argon2::default()
+            // Verification always honors the parameters embedded in the
+            // stored PHC string, so hashes minted under older work factors
+            // keep verifying until rehashed.
+            password_argon2()
                 .verify_password(password.as_bytes(), &parsed_hash)
                 .is_ok()
         })
@@ -544,7 +637,7 @@ fn timing_equivalent_password_hash() -> &'static str {
 
 /// Spends one password verification when no credential matched, so the
 /// "unknown account" and "wrong password" paths take the same time.
-async fn spend_absent_account_verification(password: &str) {
+pub(crate) async fn spend_absent_account_verification(password: &str) {
     let _ = verify_password_async(
         timing_equivalent_password_hash().to_string(),
         password.to_owned(),
@@ -802,6 +895,28 @@ pub(crate) async fn verify_code_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_argon2_parameters_are_explicit_and_legacy_hashes_need_rehash() {
+        let hash = hash_password("some-candidate-password").expect("hash password");
+        assert!(
+            hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
+            "hash must pin Argon2id parameters explicitly: {hash}"
+        );
+        assert!(!password_hash_needs_rehash(&hash));
+        assert!(verify_password(&hash, "some-candidate-password"));
+
+        let legacy_params = Params::new(1024, 1, 1, Some(32)).expect("legacy params");
+        let legacy = Argon2::new(Algorithm::Argon2id, Version::V0x13, legacy_params)
+            .hash_password(
+                b"some-candidate-password",
+                &SaltString::generate(&mut OsRng),
+            )
+            .expect("legacy hash")
+            .to_string();
+        assert!(password_hash_needs_rehash(&legacy));
+        assert!(verify_password(&legacy, "some-candidate-password"));
+    }
 
     #[test]
     fn timing_equalizer_hash_is_a_real_argon2_verification_target() {
