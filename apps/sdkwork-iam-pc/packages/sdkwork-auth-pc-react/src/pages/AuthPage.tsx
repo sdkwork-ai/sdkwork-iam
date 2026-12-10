@@ -1276,6 +1276,9 @@ function SdkworkAuthPageContent({
       setSwitcherOrganizations([]);
       return;
     }
+    if (typeof controller.listCurrentUserOrganizations !== "function") {
+      return;
+    }
     let cancelled = false;
     controller.listCurrentUserOrganizations()
       .then((organizations) => {
