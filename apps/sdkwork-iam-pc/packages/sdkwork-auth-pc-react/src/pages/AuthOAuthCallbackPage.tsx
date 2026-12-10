@@ -2,6 +2,7 @@ import {
   startTransition,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -155,6 +156,10 @@ function SdkworkAuthOAuthCallbackPageContent({
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
+  // Synchronous re-entry guard against double-submit racing the single-use
+  // continuation token (state updates alone flush too late for same-tick
+  // double clicks).
+  const selectionInFlightRef = useRef(false);
   const loginRoute = buildLoginRoute(basePath, redirectTarget, homePath);
   // Pending desktop/first-party authorization threaded through the provider
   // round-trip (see buildSdkworkAuthOAuthCallbackUri): the component must
@@ -191,6 +196,10 @@ function SdkworkAuthOAuthCallbackPageContent({
       return;
     }
 
+    if (selectionInFlightRef.current) {
+      return;
+    }
+    selectionInFlightRef.current = true;
     setSelectedOrganizationId(resolvedOrganizationId);
     setOrganizationSelectionErrorMessage("");
     try {
@@ -209,6 +218,8 @@ function SdkworkAuthOAuthCallbackPageContent({
           organizationLoginRequired: copy.service.organizationLoginRequired,
         }),
       );
+    } finally {
+      selectionInFlightRef.current = false;
     }
   };
 
@@ -216,6 +227,10 @@ function SdkworkAuthOAuthCallbackPageContent({
     if (!organizationSelectionChallenge || selectedOrganizationId || selectingPersonalLogin) {
       return;
     }
+    if (selectionInFlightRef.current) {
+      return;
+    }
+    selectionInFlightRef.current = true;
 
     setSelectingPersonalLogin(true);
     setOrganizationSelectionErrorMessage("");
@@ -234,6 +249,8 @@ function SdkworkAuthOAuthCallbackPageContent({
           organizationLoginRequired: copy.service.organizationLoginRequired,
         }),
       );
+    } finally {
+      selectionInFlightRef.current = false;
     }
   };
 

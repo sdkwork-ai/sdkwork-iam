@@ -85,6 +85,7 @@ export function createSdkworkIamH5AuthController(
   const verificationCodeClient: SdkworkIamH5VerificationCodeClient | undefined =
     "service" in input ? input.verificationCodeClient : undefined;
   let state: SdkworkIamH5AuthState = { status: "idle" };
+  let selectionInFlight = false;
 
   const setState = (patch: Partial<SdkworkIamH5AuthState>) => {
     state = { ...state, ...patch };
@@ -461,6 +462,13 @@ export function createSdkworkIamH5AuthController(
       }
     },
     selectOrganization: async (input) => {
+      // Synchronous re-entry guard: the single-use continuation token is
+      // consumed by the first request, so a same-tick double tap would
+      // surface a spurious "invalid or expired login continuation".
+      if (selectionInFlight) {
+        throw new Error("Organization selection is already in progress");
+      }
+      selectionInFlight = true;
       setState({ lastError: undefined, status: "loading" });
       try {
         const response = await service.auth.sessions.loginContextSelection.create(
@@ -474,9 +482,15 @@ export function createSdkworkIamH5AuthController(
         const message = error instanceof Error ? error.message : "Organization selection failed";
         setState({ lastError: message, status: "loginContextSelectionRequired" });
         throw error;
+      } finally {
+        selectionInFlight = false;
       }
     },
     selectPersonalLogin: async (input) => {
+      if (selectionInFlight) {
+        throw new Error("Organization selection is already in progress");
+      }
+      selectionInFlight = true;
       setState({ lastError: undefined, status: "loading" });
       try {
         const response = await service.auth.sessions.loginContextSelection.create(
@@ -487,6 +501,8 @@ export function createSdkworkIamH5AuthController(
         const message = error instanceof Error ? error.message : "Personal login failed";
         setState({ lastError: message, status: "loginContextSelectionRequired" });
         throw error;
+      } finally {
+        selectionInFlight = false;
       }
     },
   };

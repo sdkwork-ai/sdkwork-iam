@@ -938,6 +938,11 @@ function SdkworkAuthPageContent({
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
+  // Synchronous re-entry guard: the single-use continuation token is
+  // consumed by the first selection request, so a second submit in the
+  // same tick (before React state flushes) would race it and surface a
+  // spurious "invalid or expired login continuation" after success.
+  const selectionInFlightRef = useRef(false);
   // Bumped whenever the credential form replaces the login-context step, so the
   // inline panel moves focus back into the form the operator was typing in.
   const [loginContextSelectionFocusKey, setLoginContextSelectionFocusKey] = useState(0);
@@ -1214,6 +1219,10 @@ function SdkworkAuthPageContent({
       return;
     }
 
+    if (selectionInFlightRef.current) {
+      return;
+    }
+    selectionInFlightRef.current = true;
     setSelectedOrganizationId(resolvedOrganizationId);
     setOrganizationSelectionErrorMessage("");
     try {
@@ -1230,6 +1239,8 @@ function SdkworkAuthPageContent({
           organizationLoginRequired: copy.service.organizationLoginRequired,
         }),
       );
+    } finally {
+      selectionInFlightRef.current = false;
     }
   };
 
@@ -1237,6 +1248,10 @@ function SdkworkAuthPageContent({
     if (!organizationSelectionChallenge || selectedOrganizationId || selectingPersonalLogin) {
       return;
     }
+    if (selectionInFlightRef.current) {
+      return;
+    }
+    selectionInFlightRef.current = true;
 
     setSelectingPersonalLogin(true);
     setOrganizationSelectionErrorMessage("");
@@ -1253,6 +1268,8 @@ function SdkworkAuthPageContent({
           organizationLoginRequired: copy.service.organizationLoginRequired,
         }),
       );
+    } finally {
+      selectionInFlightRef.current = false;
     }
   };
 

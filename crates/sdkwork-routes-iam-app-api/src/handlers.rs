@@ -1169,11 +1169,17 @@ async fn create_session_organization_selection(
     if continuation.continuation_kind != "organization"
         && continuation.continuation_kind != "login_context"
     {
-        return appbase_error(
-            StatusCode::BAD_REQUEST,
-            "iam_login_continuation_invalid",
-            "invalid login continuation for organization selection",
-        );
+        return release_rejected_login_continuation(
+            pg,
+            &continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_login_continuation_invalid",
+                "invalid login continuation for organization selection",
+            ),
+        )
+        .await;
     }
     // Selecting an organization is an enterprise login. A deployment that
     // switched enterprise login off must refuse the completion, not only hide
@@ -1182,11 +1188,17 @@ async fn create_session_organization_selection(
         .account_scope_policy(&continuation.user.tenant_id)
         .await;
     if !policy.login_enabled(LoginAccountScope::Enterprise) {
-        return appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_enterprise_login_disabled",
-            "enterprise login is disabled for this deployment",
-        );
+        return release_rejected_login_continuation(
+            pg,
+            &continuation_token,
+            continuation,
+            appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_enterprise_login_disabled",
+                "enterprise login is disabled for this deployment",
+            ),
+        )
+        .await;
     }
     if continuation.tenant_id != continuation.user.tenant_id
         || !continuation
@@ -1227,7 +1239,14 @@ async fn create_session_organization_selection(
         .await;
     }
 
-    issue_login_continuation_session(&state, pg, continuation, Some(organization_id)).await
+    issue_login_continuation_session(
+        &state,
+        pg,
+        &continuation_token,
+        continuation,
+        Some(organization_id),
+    )
+    .await
 }
 
 async fn create_session_login_context_selection(
@@ -1324,7 +1343,14 @@ async fn create_session_login_context_selection(
             }
         };
 
-    issue_login_continuation_session(&state, pg, continuation, organization_id).await
+    issue_login_continuation_session(
+        &state,
+        pg,
+        &continuation_token,
+        continuation,
+        organization_id,
+    )
+    .await
 }
 
 /// Validates one login-context selection against the consumed continuation.
@@ -1539,6 +1565,7 @@ async fn take_login_continuation_for_context_selection(
 async fn issue_login_continuation_session(
     state: &LocalIamState,
     pg: &PgPool,
+    continuation_token: &str,
     continuation: LocalLoginContinuation,
     organization_id: Option<String>,
 ) -> Response {
@@ -1558,11 +1585,20 @@ async fn issue_login_continuation_session(
     {
         Ok(session) => session,
         Err(error) => {
-            return appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_session_create_failed",
-                &error,
+            // Hand the continuation back: a transient issuance failure must
+            // not burn the single-use token and strand the user at
+            // credential entry with "invalid or expired" on every retry.
+            return release_rejected_login_continuation(
+                pg,
+                continuation_token,
+                continuation,
+                appbase_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "iam_session_create_failed",
+                    "session creation failed",
+                ),
             )
+            .await;
         }
     };
 
@@ -1580,11 +1616,17 @@ async fn issue_login_continuation_session(
         )
         .await
         {
-            return appbase_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "iam_ephemeral_unavailable",
-                &error,
-            );
+            return release_rejected_login_continuation(
+                pg,
+                continuation_token,
+                continuation,
+                appbase_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "iam_ephemeral_unavailable",
+                    "ephemeral IAM state is temporarily unavailable",
+                ),
+            )
+            .await;
         }
     }
 
