@@ -1435,7 +1435,7 @@ async fn local_app_router_revalidates_organization_verification_on_login_continu
 }
 
 #[tokio::test]
-async fn local_app_router_requires_login_context_selection_for_single_membership_login() {
+async fn local_app_router_signs_single_membership_login_straight_into_its_organization() {
     let app = build_router_with_bootstrap().await;
 
     let login_response = request_json(
@@ -1453,20 +1453,19 @@ async fn local_app_router_requires_login_context_selection_for_single_membership
     )
     .await;
 
+    // Exactly one eligible organization: nothing to choose, so the login
+    // issues the organization session directly without a picker challenge.
     assert_eq!(login_response.status(), StatusCode::OK);
     let login_body = read_json(login_response).await;
     assert_eq!(login_body["code"].as_i64(), Some(0));
+    assert!(login_body["data"]["challengeType"].is_null());
+    assert!(login_body["data"]["authToken"].as_str().is_some());
     assert_eq!(
-        login_body["data"]["challengeType"],
-        "LOGIN_CONTEXT_SELECTION"
+        login_body["data"]["context"]["loginScope"],
+        "ORGANIZATION"
     );
-    let organizations = login_body["data"]["organizations"]
-        .as_array()
-        .cloned()
-        .expect("login context challenge should return organization choices");
-    assert_eq!(organizations.len(), 1);
     assert_eq!(
-        organizations[0]["organizationId"],
+        login_body["data"]["context"]["organizationId"],
         CONFIGURED_ORGANIZATION_ID
     );
 }

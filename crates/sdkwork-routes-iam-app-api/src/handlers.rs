@@ -6957,14 +6957,14 @@ async fn create_authenticated_session_or_challenge(
             }
         }
     };
-    // An enterprise login is an organization login: a person with no verified
+    // An enterprise login is an organization login: a person with no
     // organization membership has nothing to sign in to, and inventing a
     // personal session would silently ignore the requested account type.
     if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.is_empty() {
         return AuthenticatedSessionOutcome::Error(appbase_error(
             StatusCode::FORBIDDEN,
             "iam_enterprise_membership_required",
-            "enterprise login requires an active membership in a verified organization",
+            "enterprise login requires an active organization membership",
         ));
     }
     // A personal login never asks the person to pick an organization: the
@@ -6992,10 +6992,13 @@ async fn create_authenticated_session_or_challenge(
             }
         };
     }
-    // An enterprise login with exactly one eligible organization has nothing to
-    // choose, so it signs in to that organization directly instead of showing a
-    // one-option picker.
-    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.len() == 1 {
+    // Exactly one eligible organization means there is nothing to choose:
+    // an explicit enterprise login — and an implicit login that named no
+    // account type — signs straight into that organization instead of
+    // showing a one-option picker. An explicit personal login above keeps
+    // its direct personal session, and multiple organizations still go
+    // through the login-context challenge.
+    if requested_scope != Some(LoginAccountScope::Personal) && eligible_memberships.len() == 1 {
         let organization_id = eligible_memberships[0].organization_id.clone();
         return match create_session_record_with_device(
             pg,
