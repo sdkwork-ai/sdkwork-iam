@@ -1382,7 +1382,7 @@ async fn rotate_tenant_signing_key(pg: &PgPool, tenant_id: &str) -> Result<(), S
     let mut secret = vec![0u8; 64];
     OsRng.fill_bytes(&mut secret);
     let kid = format!("{tenant_id}:local-hs256:{}", uuid::Uuid::now_v7());
-    let secret_ref = sdkwork_iam_web_adapter::encode_signing_secret_ref(&secret);
+    let secret_ref = sdkwork_iam_web_adapter::try_encode_signing_secret_ref(&secret)?;
     let secret_hash = hash_token(&secret_ref);
 
     let updated = sqlx::query(

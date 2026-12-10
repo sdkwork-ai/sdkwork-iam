@@ -9,6 +9,7 @@ pub mod oauth_rs256_signing;
 pub mod permission_catalog;
 pub mod rbac_scope;
 pub mod role_catalog;
+pub mod runtime_environment;
 pub mod tenant_signing_key;
 
 pub use bootstrap_operator::{
@@ -70,11 +71,15 @@ pub use rbac_scope::{
 pub use role_catalog::{
     expanded_role_permission_codes, standard_role_id, standard_role_permission_id,
 };
+pub use runtime_environment::{
+    canonical_iam_environment, iam_allows_plaintext_secret_refs, iam_deployment_mode_is_desktop,
+    IamRuntimeEnvironment, IAM_ENVIRONMENT_ENV_KEYS,
+};
 pub use tenant_signing_key::{
     decode_signing_secret_ref, encode_signing_secret_ref, ensure_postgres_tenant_signing_key,
     hash_secret_ref, load_postgres_active_tenant_signing_key,
     resolve_postgres_tenant_signing_key_by_kid, tenant_primary_signing_kid,
-    TenantSigningKeyMaterial,
+    try_encode_signing_secret_ref, TenantSigningKeyMaterial,
 };
 #[cfg(feature = "sqlite")]
 pub use tenant_signing_key::{

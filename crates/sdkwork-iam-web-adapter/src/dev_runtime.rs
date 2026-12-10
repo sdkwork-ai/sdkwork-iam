@@ -1,22 +1,19 @@
 //! Development-only authentication shortcuts gated by explicit environment policy.
 
-use crate::production_runtime::{
-    is_explicit_development_iam_deployment, is_production_iam_deployment,
-};
+use crate::production_runtime::is_explicit_development_iam_deployment;
 
 /// Returns true only when local development shortcuts (inline open-api credentials,
 /// JWT fallback without IAM database session resolution) are explicitly allowed.
+///
+/// The `SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK` variable alone never enables the
+/// fallback: the deployment must also be an explicit development/test/demo
+/// posture (or the single-user desktop surface). This prevents a stray
+/// environment variable on a production host from silently downgrading
+/// authentication.
 pub fn allows_dev_authentication_fallback() -> bool {
-    if is_production_iam_deployment() {
-        return false;
-    }
-
-    if is_explicit_development_iam_deployment() {
-        return true;
-    }
-
-    read_env_value(&["SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK"])
-        .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
+    is_explicit_development_iam_deployment()
+        && read_env_value(&["SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK"])
+            .is_none_or(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
 }
 
 fn read_env_value(keys: &[&str]) -> Option<String> {
@@ -59,6 +56,18 @@ mod tests {
         clear_deployment_env_keys();
         std::env::set_var("SDKWORK_ENV", "dev");
         assert!(allows_dev_authentication_fallback());
+        clear_deployment_env_keys();
+    }
+
+    #[test]
+    fn fallback_switch_alone_does_not_enable_authentication_fallback() {
+        let _env_lock = crate::test_env_lock::lock();
+        clear_deployment_env_keys();
+        std::env::set_var("SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK", "1");
+        assert!(
+            !allows_dev_authentication_fallback(),
+            "the fallback switch requires an explicit development posture"
+        );
         clear_deployment_env_keys();
     }
 

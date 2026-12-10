@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 
 use crate::tenant_signing_key::{
-    decode_signing_secret_ref, encode_signing_secret_ref, hash_secret_ref,
+    decode_signing_secret_ref, hash_secret_ref, try_encode_signing_secret_ref,
 };
 
 const OAUTH_RS256_KID_SUFFIX: &str = "oauth-rs256:primary";
@@ -51,7 +51,8 @@ pub async fn ensure_postgres_oauth_rs256_signing_key(
     let pkcs8 = private_key
         .to_pkcs8_der()
         .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-    let secret_ref = encode_signing_secret_ref(pkcs8.as_bytes());
+    let secret_ref =
+        try_encode_signing_secret_ref(pkcs8.as_bytes()).map_err(sqlx::Error::Protocol)?;
     let secret_hash = hash_secret_ref(&secret_ref);
 
     sqlx::query(

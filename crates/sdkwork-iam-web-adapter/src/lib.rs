@@ -318,6 +318,9 @@ pub use production_runtime::{
     allows_oauth_client_secret_env_override, assert_production_hardening,
     is_explicit_development_iam_deployment, is_production_iam_deployment,
 };
+pub use sdkwork_iam_bootstrap::{
+    canonical_iam_environment, iam_allows_plaintext_secret_refs, IamRuntimeEnvironment,
+};
 pub use wechat_component::{
     component_full_release_action, component_signature, parse_component_callback,
     verify_component_url, WechatComponentCallbackRequest, WechatComponentError,
@@ -434,7 +437,7 @@ pub use session_scope_cache::{
 pub use signing_secrets::{
     decode_signing_secret_ref, encode_signing_secret_ref, ensure_postgres_tenant_signing_key,
     load_postgres_active_tenant_signing_key, resolve_postgres_tenant_signing_key_by_kid,
-    tenant_primary_signing_kid, TenantSigningKeyMaterial,
+    tenant_primary_signing_kid, try_encode_signing_secret_ref, TenantSigningKeyMaterial,
 };
 #[cfg(feature = "sqlite")]
 pub use signing_secrets::{
@@ -526,27 +529,15 @@ impl sdkwork_web_core::DomainContextInjector for IamAppContextInjector {
 /// Public routes are resolved from `route_manifest` (`RouteAuth::Public`).
 /// `extra_public_path_prefixes` is for product infra paths only (`/health`, system metadata, etc.).
 fn resolve_web_environment_from_process_env() -> WebEnvironment {
-    match [
-        "SDKWORK_ENVIRONMENT",
-        "SDKWORK_IAM_ENVIRONMENT",
-        "SDKWORK_IM_ENVIRONMENT",
-    ]
-    .iter()
-    .find_map(|key| std::env::var(key).ok())
-    .as_deref()
-    .map(str::trim)
-    .unwrap_or("prod")
-    .to_ascii_lowercase()
-    .as_str()
-    {
-        "dev" | "development" => WebEnvironment::Dev,
-        "test" | "testing" => WebEnvironment::Test,
-        // Demo is an isolated showcase tier, not production-like: it gets the
-        // relaxed showcase posture instead of production assembly validation.
-        "demo" => WebEnvironment::Test,
-        // Staging/prod keep the strict fail-closed production posture.
-        "staging" | "prod" | "production" => WebEnvironment::Prod,
-        _ => WebEnvironment::Prod,
+    // Single canonical authority (sdkwork-iam-bootstrap runtime_environment);
+    // staging, unset, and unknown values keep the fail-closed prod posture.
+    // Demo is an isolated showcase tier, not production-like: it gets the
+    // relaxed showcase posture instead of production assembly validation.
+    match sdkwork_iam_bootstrap::canonical_iam_environment() {
+        sdkwork_iam_bootstrap::IamRuntimeEnvironment::Development => WebEnvironment::Dev,
+        sdkwork_iam_bootstrap::IamRuntimeEnvironment::Test
+        | sdkwork_iam_bootstrap::IamRuntimeEnvironment::Demo => WebEnvironment::Test,
+        sdkwork_iam_bootstrap::IamRuntimeEnvironment::Production => WebEnvironment::Prod,
     }
 }
 
@@ -835,6 +826,14 @@ pub fn wrap_router_with_iam_open_api_web_framework(
 }
 
 pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContextResolver {
+    // Fail fast at assembly time: this infallible factory is used by the
+    // wrap-router helpers, so a production posture with dev shortcuts or a
+    // missing/short signing master secret must abort startup rather than
+    // silently serving traffic with downgraded authentication.
+    if is_production_iam_deployment() {
+        assert_production_hardening()
+            .expect("IAM production hardening failed; refusing to build the request context resolver");
+    }
     let iam_pool = resolve_iam_database_pool_from_env().await;
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;

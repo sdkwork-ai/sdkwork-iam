@@ -2458,8 +2458,9 @@ async fn create_password_reset_request(
 /// (`LOGIN`/`REGISTER`/`RESET_PASSWORD`).
 ///
 /// In local/test deployments the fixed dev code is staged in the ephemeral
-/// artifact store (replay-protected on consumption) and echoed back as
-/// `devCode` so hosts can surface a demo hint. Production deployments accept
+/// artifact store (replay-protected on consumption); the code itself is
+/// never echoed to the caller — local hosts already know it from their own
+/// configuration. Production deployments accept
 /// the request and leave delivery to the messaging plane
 /// (`sdkwork-messaging`), which `verify_code_login` consumes via the shared
 /// `messaging_verification_challenge` store.
@@ -2503,7 +2504,6 @@ async fn create_verification_code_request(
         return response;
     }
 
-    let mut dev_code: Option<String> = None;
     if fixed_verification_code_allowed(&state.config) {
         if let Some(user) = load_user_by_account_global(pg, &target).await {
             let code = state
@@ -2543,15 +2543,11 @@ async fn create_verification_code_request(
                     &error,
                 );
             }
-            dev_code = Some(code);
         }
     }
 
     let mut payload = serde_json::Map::new();
     payload.insert("accepted".to_string(), json!(true));
-    if let Some(code) = dev_code {
-        payload.insert("devCode".to_string(), json!(code));
-    }
     appbase_ok(Value::Object(payload))
 }
 

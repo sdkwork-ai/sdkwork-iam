@@ -404,6 +404,10 @@ impl LocalIamState {
         session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
         account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
     ) -> Result<Self, String> {
+        // Fail closed at assembly: a production posture must not boot the
+        // login authority with dev shortcuts or without a signing master
+        // secret, regardless of which composition entrypoint built the state.
+        sdkwork_iam_web_adapter::assert_production_hardening()?;
         sdkwork_iam_database_host::ensure_iam_id_generator_initialized(&pool).await?;
         backfill_tenant_members(&pool).await?;
         repair_legacy_opaque_user_ids(&pool).await?;
@@ -447,6 +451,7 @@ impl LocalIamState {
         pool: DatabasePool,
         password_session_bridge: Option<Arc<dyn PasswordSessionBridge>>,
     ) -> Result<Self, String> {
+        sdkwork_iam_web_adapter::assert_production_hardening()?;
         ensure_ephemeral_artifact_table(&pool).await?;
         Ok(Self::new(
             pool,
@@ -669,13 +674,10 @@ async fn backfill_tenant_members(pool: &DatabasePool) -> Result<(), String> {
 
 impl LocalIamConfig {
     fn from_env() -> Self {
-        let environment = first_env_value(&[
-            "SDKWORK_IM_ENVIRONMENT",
-            "SDKWORK_ENVIRONMENT",
-            "SDKWORK_LIFECYCLE_ENVIRONMENT",
-            "CRAW_CHAT_ENVIRONMENT",
-        ])
-        .unwrap_or_else(|| "prod".to_string());
+        // Canonical environment authority shared with the web adapter and
+        // bootstrap crates; unset/unknown values fail closed to "prod".
+        let environment =
+            sdkwork_iam_web_adapter::canonical_iam_environment().as_str().to_string();
         let dev_fixed_verify_code = first_env_value(&["SDKWORK_IAM_DEV_FIXED_VERIFY_CODE"]);
 
         Self {

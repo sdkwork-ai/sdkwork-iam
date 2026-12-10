@@ -1,71 +1,29 @@
 //! Production deployment detection and fail-closed hardening gates.
+//!
+//! Environment resolution defers to the canonical authority in
+//! `sdkwork_iam_bootstrap::runtime_environment` so every crate decides
+//! development-vs-production from the same ordered keys. Deployment mode
+//! alone never opts a server deployment into development shortcuts: only
+//! the single-user `desktop` surface keeps the local exception, while
+//! `private`/`local` server deployments run hardened.
 
-/// Returns true when IAM is running under a production SaaS or cloud deployment profile.
+/// Returns true when IAM runs in the hardened production posture: the
+/// canonical environment is production-like (including unset, unknown, and
+/// `staging`) and the surface is not the single-user desktop deployment.
 pub fn is_production_iam_deployment() -> bool {
-    if matches_im_production_environment() {
-        return true;
-    }
-
-    let env = read_env_value(&["SDKWORK_ENV", "SDKWORK_ENVIRONMENT"])
-        .map(|value| value.to_ascii_lowercase());
-    if matches!(
-        env.as_deref(),
-        Some("prod") | Some("production") | Some("staging")
-    ) {
-        return true;
-    }
-
-    let deployment_mode =
-        read_env_value(&["SDKWORK_DEPLOYMENT_MODE", "SDKWORK_IM_DEPLOYMENT_MODE"])
-            .map(|value| value.to_ascii_lowercase());
-    matches!(
-        deployment_mode.as_deref(),
-        Some("cloud") | Some("saas") | Some("production")
-    )
+    sdkwork_iam_bootstrap::canonical_iam_environment()
+        == sdkwork_iam_bootstrap::IamRuntimeEnvironment::Production
+        && !sdkwork_iam_bootstrap::iam_deployment_mode_is_desktop()
 }
 
-/// Returns true only when the deployment explicitly opts into local development behavior.
+/// Returns true only when the deployment explicitly opts into development
+/// behavior via the canonical environment (development/test/demo) or the
+/// single-user desktop deployment mode.
 ///
 /// Unset environment variables do **not** qualify — IAM defaults to hardened production posture.
 pub fn is_explicit_development_iam_deployment() -> bool {
-    if matches_im_dev_or_test_environment() {
-        return true;
-    }
-
-    let env = read_env_value(&["SDKWORK_ENV", "SDKWORK_ENVIRONMENT"])
-        .map(|value| value.to_ascii_lowercase());
-    if matches!(
-        env.as_deref(),
-        Some("dev") | Some("development") | Some("test") | Some("testing") | Some("local")
-    ) {
-        return true;
-    }
-
-    let deployment_mode =
-        read_env_value(&["SDKWORK_DEPLOYMENT_MODE", "SDKWORK_IM_DEPLOYMENT_MODE"])
-            .map(|value| value.to_ascii_lowercase());
-    matches!(
-        deployment_mode.as_deref(),
-        Some("local") | Some("private") | Some("desktop")
-    )
-}
-
-fn matches_im_production_environment() -> bool {
-    matches!(
-        read_env_value(&["SDKWORK_IM_ENVIRONMENT"])
-            .map(|value| value.to_ascii_lowercase())
-            .as_deref(),
-        Some("prod") | Some("production")
-    )
-}
-
-fn matches_im_dev_or_test_environment() -> bool {
-    matches!(
-        read_env_value(&["SDKWORK_IM_ENVIRONMENT"])
-            .map(|value| value.to_ascii_lowercase())
-            .as_deref(),
-        Some("dev") | Some("development") | Some("test") | Some("testing")
-    )
+    sdkwork_iam_bootstrap::canonical_iam_environment().is_explicit_development()
+        || sdkwork_iam_bootstrap::iam_deployment_mode_is_desktop()
 }
 
 /// Fail closed when unsafe shortcuts are enabled outside an explicit development profile.
@@ -140,11 +98,20 @@ pub fn assert_production_hardening() -> Result<(), String> {
         );
     }
 
-    if read_env_value(&["SDKWORK_IAM_SIGNING_MASTER_SECRET"]).is_none() {
-        return Err(
-            "SDKWORK_IAM_SIGNING_MASTER_SECRET is required outside explicit development IAM deployments"
-                .to_string(),
-        );
+    match read_env_value(&["SDKWORK_IAM_SIGNING_MASTER_SECRET"]) {
+        None => {
+            return Err(
+                "SDKWORK_IAM_SIGNING_MASTER_SECRET is required outside explicit development IAM deployments"
+                    .to_string(),
+            );
+        }
+        Some(secret) if secret.chars().count() < 32 => {
+            return Err(
+                "SDKWORK_IAM_SIGNING_MASTER_SECRET must be at least 32 characters outside explicit development IAM deployments"
+                    .to_string(),
+            );
+        }
+        Some(_) => {}
     }
 
     Ok(())
@@ -207,6 +174,12 @@ mod tests {
             "SDKWORK_IAM_SIGNING_MASTER_SECRET",
             "SDKWORK_IAM_ALLOW_SUPER_ADMIN_DB_AUTH",
             "SDKWORK_IAM_OAUTH_CLIENT_SECRET",
+            "SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED",
+            "SDKWORK_IAM_MESSAGING_VERIFICATION_ENABLED",
+            "SDKWORK_IAM_SUPER_ADMIN_PASSWORD",
+            "SDKWORK_IAM_BOOTSTRAP_PASSWORD",
+            "SDKWORK_IAM_OAUTH_WEBHOOK_VERIFICATION_TOKEN",
+            "SDKWORK_IAM_OAUTH_WEBHOOK_VERIFY_TOKEN",
         ] {
             std::env::remove_var(key);
         }
@@ -258,7 +231,7 @@ mod tests {
     fn production_hardening_rejects_dev_auth_fallback_override() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-secret");
+        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
         std::env::set_var("SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK", "1");
         let error = assert_production_hardening().expect_err("must reject dev auth fallback");
         assert!(error.contains("DEV_AUTH_FALLBACK"));
@@ -269,7 +242,7 @@ mod tests {
     fn production_hardening_rejects_email_verification_without_messaging() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-secret");
+        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
         std::env::set_var("SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED", "true");
         let error = assert_production_hardening()
             .expect_err("must reject email verification without messaging integration");
@@ -278,10 +251,35 @@ mod tests {
     }
 
     #[test]
+    fn private_deployment_mode_does_not_skip_production_hardening() {
+        let _env_lock = crate::test_env_lock::lock();
+        clear_deployment_env_keys();
+        std::env::set_var("SDKWORK_DEPLOYMENT_MODE", "private");
+        assert!(!is_explicit_development_iam_deployment());
+        assert!(is_production_iam_deployment());
+        assert!(
+            assert_production_hardening().is_err(),
+            "private server deployments must not opt out of hardening via deployment mode"
+        );
+        clear_deployment_env_keys();
+    }
+
+    #[test]
+    fn short_signing_master_secret_is_rejected_in_production() {
+        let _env_lock = crate::test_env_lock::lock();
+        clear_deployment_env_keys();
+        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "too-short");
+        let error = assert_production_hardening()
+            .expect_err("must reject short signing master secret");
+        assert!(error.contains("at least 32 characters"));
+        clear_deployment_env_keys();
+    }
+
+    #[test]
     fn production_hardening_rejects_oauth_client_secret_env_override() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-secret");
+        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
         std::env::set_var("SDKWORK_IAM_OAUTH_CLIENT_SECRET", "secret");
         let error = assert_production_hardening()
             .expect_err("must reject oauth client secret env override");

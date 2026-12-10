@@ -22,6 +22,23 @@ pub fn apply_workspace_postgres_env() {
 
 /// Cap the process pool for sequential integration suites.
 pub fn configure_integration_test_database_pool() {
+    // Integration suites run against the local development database; declare
+    // the development posture explicitly so production hardening (which now
+    // fails closed on an unset environment) does not abort test assembly.
+    const ENVIRONMENT_KEYS: [&str; 5] = [
+        "SDKWORK_IM_ENVIRONMENT",
+        "SDKWORK_ENVIRONMENT",
+        "SDKWORK_ENV",
+        "SDKWORK_LIFECYCLE_ENVIRONMENT",
+        "CRAW_CHAT_ENVIRONMENT",
+    ];
+    if ENVIRONMENT_KEYS
+        .iter()
+        .all(|key| std::env::var(key).is_err())
+    {
+        // SAFETY: test setup runs single-threaded under the IAM env mutex.
+        unsafe { std::env::set_var("SDKWORK_IM_ENVIRONMENT", "development") };
+    }
     // SAFETY: test setup runs single-threaded under the IAM env mutex.
     unsafe {
         std::env::set_var("SDKWORK_DATABASE_MAX_CONNECTIONS", "2");

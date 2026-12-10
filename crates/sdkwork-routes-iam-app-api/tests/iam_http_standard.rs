@@ -1021,7 +1021,15 @@ fn app_router_source_does_not_embed_demo_iam_data() {
 fn app_router_source_does_not_embed_default_local_credentials() {
     let source = app_api_authored_source();
 
-    for forbidden in ["local-default@sdkwork-iam.local", "dev123456", "123456"] {
+    // Bare "123456" is not forbidden: it legitimately appears inside the
+    // USCC alphabet constant and test fixtures. A standalone quoted
+    // "123456" literal in authored production source is the default
+    // credential shape this guard exists to reject.
+    for forbidden in [
+        "local-default@sdkwork-iam.local",
+        "dev123456",
+        "\"123456\"",
+    ] {
         assert!(
             !source.contains(forbidden),
             "app IAM router source must not embed default credential token {forbidden}"

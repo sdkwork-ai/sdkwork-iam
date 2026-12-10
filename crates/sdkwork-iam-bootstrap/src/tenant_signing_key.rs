@@ -23,11 +23,34 @@ pub fn tenant_primary_signing_kid(tenant_id: &str) -> String {
     format!("{tenant_id}:{PRIMARY_SIGNING_KID_SUFFIX}")
 }
 
+/// Encodes a secret for persistence, encrypting with
+/// `SDKWORK_IAM_SIGNING_MASTER_SECRET` when configured.
+///
+/// In a production posture without a master secret this fails closed
+/// (see [`try_encode_signing_secret_ref`]); the infallible wrapper panics
+/// with the configuration error because every caller is a provisioning or
+/// startup path where producing a plaintext signing key silently would be
+/// worse than refusing to run. Plaintext references are produced only in
+/// explicit development/test/demo postures and on the single-user desktop
+/// surface ([`crate::runtime_environment::iam_allows_plaintext_secret_refs`]).
 pub fn encode_signing_secret_ref(plaintext: &[u8]) -> String {
+    try_encode_signing_secret_ref(plaintext)
+        .expect("signing secret encoding requires SDKWORK_IAM_SIGNING_MASTER_SECRET outside explicit development/desktop IAM deployments")
+}
+
+/// Fallible form of [`encode_signing_secret_ref`] for provisioning paths
+/// that can report a configuration error instead of aborting.
+pub fn try_encode_signing_secret_ref(plaintext: &[u8]) -> Result<String, String> {
     if let Some(master) = signing_master_secret() {
         return encrypt_signing_secret_ref(plaintext, &master);
     }
-    URL_SAFE_NO_PAD.encode(plaintext)
+    if crate::runtime_environment::iam_allows_plaintext_secret_refs() {
+        return Ok(URL_SAFE_NO_PAD.encode(plaintext));
+    }
+    Err(
+        "SDKWORK_IAM_SIGNING_MASTER_SECRET is required outside explicit development/desktop IAM deployments"
+            .to_string(),
+    )
 }
 
 fn signing_master_secret() -> Option<String> {
@@ -37,20 +60,20 @@ fn signing_master_secret() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn encrypt_signing_secret_ref(plaintext: &[u8], master: &str) -> String {
+fn encrypt_signing_secret_ref(plaintext: &[u8], master: &str) -> Result<String, String> {
     use aes_gcm::aead::{Aead, AeadCore};
-    let key = derive_master_key_from_secret(master).expect("valid signing master secret");
+    let key = derive_master_key_from_secret(master)?;
     let cipher = Aes256Gcm::new(&key);
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ciphertext = cipher
         .encrypt(&nonce, plaintext)
-        .expect("encrypt tenant signing secret");
+        .map_err(|error| format!("encrypt tenant signing secret failed: {error}"))?;
     let mut payload = nonce.to_vec();
     payload.extend(ciphertext);
-    format!(
+    Ok(format!(
         "{LEGACY_ENCRYPTED_PREFIX}{}",
         URL_SAFE_NO_PAD.encode(payload)
-    )
+    ))
 }
 
 pub fn decode_signing_secret_ref(secret_ref: &str) -> Result<Vec<u8>, String> {
@@ -74,7 +97,8 @@ pub async fn ensure_postgres_tenant_signing_key(
     let kid = tenant_primary_signing_kid(tenant_id);
     let mut secret = vec![0u8; 64];
     OsRng.fill_bytes(&mut secret);
-    let secret_ref = encode_signing_secret_ref(&secret);
+    let secret_ref =
+        try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
     let secret_hash = hash_signing_secret_ref(&secret_ref);
 
     sqlx::query(
@@ -107,7 +131,8 @@ pub async fn ensure_sqlite_tenant_signing_key(
     let kid = tenant_primary_signing_kid(tenant_id);
     let mut secret = vec![0u8; 64];
     OsRng.fill_bytes(&mut secret);
-    let secret_ref = encode_signing_secret_ref(&secret);
+    let secret_ref =
+        try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
     let secret_hash = hash_signing_secret_ref(&secret_ref);
 
     sqlx::query(
@@ -487,6 +512,9 @@ mod tests {
     fn database_native_signing_secret_roundtrip_without_master() {
         let _env_lock = crate::test_env_lock::lock();
         let _env_snapshot = EnvSnapshot::capture(&SIGNING_SECRET_ENV_KEYS);
+        // Plaintext references are a development-posture allowance only.
+        let previous_environment = std::env::var("SDKWORK_IM_ENVIRONMENT").ok();
+        std::env::set_var("SDKWORK_IM_ENVIRONMENT", "development");
         std::env::remove_var("SDKWORK_IAM_SIGNING_MASTER_SECRET");
         std::env::remove_var("SDKWORK_IAM_LEGACY_SIGNING_MASTER_SECRETS");
         let plaintext = b"tenant-signing-secret-material";
@@ -494,6 +522,45 @@ mod tests {
         assert!(!secret_ref.starts_with(LEGACY_ENCRYPTED_PREFIX));
         let decoded = decode_signing_secret_ref(&secret_ref).expect("decode signing secret");
         assert_eq!(decoded, plaintext);
+        match previous_environment {
+            Some(value) => std::env::set_var("SDKWORK_IM_ENVIRONMENT", value),
+            None => std::env::remove_var("SDKWORK_IM_ENVIRONMENT"),
+        }
+    }
+
+    #[test]
+    fn production_without_master_secret_fails_closed() {
+        let _env_lock = crate::test_env_lock::lock();
+        let _env_snapshot = EnvSnapshot::capture(&SIGNING_SECRET_ENV_KEYS);
+        let environment_keys = [
+            "SDKWORK_IM_ENVIRONMENT",
+            "SDKWORK_ENVIRONMENT",
+            "SDKWORK_ENV",
+            "SDKWORK_LIFECYCLE_ENVIRONMENT",
+            "CRAW_CHAT_ENVIRONMENT",
+            "SDKWORK_DEPLOYMENT_MODE",
+            "SDKWORK_IM_DEPLOYMENT_MODE",
+        ];
+        let previous: Vec<(&str, Option<String>)> = environment_keys
+            .iter()
+            .map(|key| (*key, std::env::var(key).ok()))
+            .collect();
+        for key in environment_keys {
+            std::env::remove_var(key);
+        }
+        std::env::remove_var("SDKWORK_IAM_SIGNING_MASTER_SECRET");
+        std::env::remove_var("SDKWORK_IAM_LEGACY_SIGNING_MASTER_SECRETS");
+        let result = try_encode_signing_secret_ref(b"tenant-signing-secret-material");
+        assert!(
+            result.is_err(),
+            "production posture without a master secret must not persist a plaintext signing key"
+        );
+        for (key, value) in previous {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
+        }
     }
 
     #[test]
