@@ -306,6 +306,38 @@ async fn record_failed_password_attempt(
     }
 }
 
+/// Records a failed current-password proof (change-password flow) against
+/// the same lockout counter as login failures, so a stolen session cannot
+/// probe the current password without ever tripping the lock.
+pub(crate) async fn record_failed_password_attempt_for_user(
+    pg: &PgPool,
+    config: &LocalIamConfig,
+    user: &LocalIamUser,
+    account_key: &str,
+) {
+    let now = current_timestamp_utc();
+    let row = sqlx::query(
+        "SELECT failed_attempts, locked_until FROM iam_credential \
+         WHERE tenant_id = $1 AND user_id = $2 AND credential_type = 'password' AND status = 'active' \
+         LIMIT 1",
+    )
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .fetch_optional(pg)
+    .await;
+    let Ok(Some(row)) = row else {
+        return;
+    };
+    let failed_attempts: i32 = row.get(0);
+    let locked_until = parse_optional_timestamp_from_row(&row, 1);
+    if locked_until.is_some_and(|lock_time| lock_time > now) {
+        return;
+    }
+    let baseline = failed_attempt_baseline(failed_attempts, locked_until.is_some());
+    record_failed_password_attempt(pg, &user.id, &user.tenant_id, account_key, baseline, config)
+        .await;
+}
+
 /// Authenticate a user by account (username/email/phone) and password against the database.
 pub(crate) async fn authenticate_password(
     pg: &PgPool,

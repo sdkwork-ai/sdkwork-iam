@@ -7,7 +7,10 @@ use sdkwork_iam_web_adapter::{
 };
 
 use crate::{
-    passwords::{password_is_within_policy, replace_user_password, verify_password},
+    passwords::{
+        password_is_within_policy, record_failed_password_attempt_for_user, replace_user_password,
+        verify_password_async,
+    },
     state::*,
     utils::*,
 };
@@ -259,6 +262,10 @@ pub(crate) async fn change_current_user_password(
     new_password: &str,
 ) -> Result<(), String> {
     if !verify_current_user_password(pg, user, current_password).await? {
+        // Count toward the login lockout: a hijacked session must not be
+        // able to probe the current password indefinitely.
+        record_failed_password_attempt_for_user(pg, config, user, &canonical_identity(&user.username))
+            .await;
         return Err("current password is invalid".to_string());
     }
     if !password_is_within_policy(new_password, config) {
@@ -427,7 +434,7 @@ async fn verify_current_user_password(
         return Ok(false);
     };
 
-    Ok(verify_password(&row.get::<String, _>(0), password))
+    Ok(verify_password_async(row.get::<String, _>(0), password.to_owned()).await)
 }
 
 pub(crate) async fn load_user_by_id(

@@ -851,11 +851,14 @@ async fn create_password_login_session(
             crate::sqlite_sessions::SqlitePasswordSessionOutcome::InvalidCredentials => {
                 invalid_credentials_error()
             }
-            crate::sqlite_sessions::SqlitePasswordSessionOutcome::Failed(error) => appbase_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "iam_session_create_failed",
-                &error,
-            ),
+            crate::sqlite_sessions::SqlitePasswordSessionOutcome::Failed(error) => {
+                tracing::error!(%error, "SQLite IAM session creation failed");
+                appbase_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "iam_session_create_failed",
+                    "session creation failed",
+                )
+            }
         };
     }
     let Ok(pg) = postgres_pool_or_error(state) else {
@@ -1987,11 +1990,14 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
                     .await;
                     appbase_ok(session_to_json(&session))
                 }
-                Err(error) => appbase_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "iam_session_create_failed",
-                    &error,
-                ),
+                Err(error) => {
+                    tracing::error!(%error, "IAM session creation during refresh failed");
+                    appbase_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "iam_session_create_failed",
+                        "session creation failed",
+                    )
+                }
             }
         }
         Ok(None) => {
@@ -2002,11 +2008,14 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
                 "invalid or expired refresh token",
             )
         }
-        Err(error) => appbase_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "iam_session_refresh_failed",
-            &error,
-        ),
+        Err(error) => {
+            tracing::error!(%error, "IAM session refresh failed");
+            appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_session_refresh_failed",
+                "session refresh failed",
+            )
+        }
     }
 }
 
