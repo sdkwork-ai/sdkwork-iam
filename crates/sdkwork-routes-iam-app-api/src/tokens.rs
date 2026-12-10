@@ -1557,6 +1557,9 @@ pub(crate) fn verify_local_session_token(
         return None;
     }
     let header = decode_jwt_json(parts[0])?;
+    if header.get("alg").and_then(Value::as_str) != Some("HS256") {
+        return None;
+    }
     let payload = decode_jwt_json(parts[1])?;
     let kid = header.get("kid").and_then(Value::as_str)?;
     if kid != signing_key.kid {
@@ -1566,7 +1569,7 @@ pub(crate) fn verify_local_session_token(
     let mut mac = HmacSha256::new_from_slice(signing_key.secret.as_slice()).ok()?;
     mac.update(signing_input.as_bytes());
     let expected_signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    if expected_signature != parts[2] {
+    if !crate::directory::secure_compare_secrets(&expected_signature, parts[2]) {
         return None;
     }
     let token_type = payload.get("token_type").and_then(Value::as_str)?;

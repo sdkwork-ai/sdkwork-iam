@@ -16,6 +16,10 @@ const KIND_OAUTH_STATE: &str = "oauth_state";
 const KIND_OAUTH_PHONE_BINDING: &str = "oauth_phone_binding";
 
 pub(crate) const OAUTH_STATE_TTL_MILLIS: u128 = 10 * 60 * 1000;
+/// Maximum failed verification attempts for ephemeral code artifacts
+/// (password reset / code login) before the artifact is invalidated.
+/// Mirrors the messaging-plane challenge limit.
+pub(crate) const MAX_VERIFICATION_CODE_ATTEMPTS: u64 = 5;
 /// Lifetime of a pending OAuth phone-binding challenge. The window has to be
 /// long enough for the person to receive and type an SMS code, and short
 /// enough that a stolen ticket is useless.
@@ -59,7 +63,8 @@ pub(crate) async fn upsert_password_reset_request(
 ) -> Result<(), String> {
     let storage_key = artifact_key(tenant_id, KIND_PASSWORD_RESET, account_key);
     let payload = json!({
-        "code": request.code,
+        "codeHash": crate::tokens::hash_token(&request.code),
+        "attempts": 0,
         "expireTimeMs": request.expire_time,
         "username": request.username,
     });
@@ -94,21 +99,113 @@ pub(crate) async fn consume_password_reset_request(
     expected_code: &str,
 ) -> Result<bool, String> {
     let storage_key = artifact_key(tenant_id, KIND_PASSWORD_RESET, account_key);
-    let consumed_key = sqlx::query_scalar::<_, String>(
-        "DELETE FROM iam_ephemeral_artifact \
-         WHERE artifact_key = $1 AND expires_at > $2 \
-           AND payload_json ->> 'username' = $3 \
-           AND payload_json ->> 'code' = $4 \
-         RETURNING artifact_key",
+    consume_code_artifact(pg, &storage_key, "username", expected_username, expected_code)
+        .await
+        .map_err(|error| format!("consume password reset artifact failed: {error}"))
+}
+
+/// Consumes a verification-code artifact: constant-time hash comparison,
+/// one-time deletion on success, and an attempt ceiling
+/// ([`MAX_VERIFICATION_CODE_ATTEMPTS`]) after which the artifact is
+/// invalidated. The row lock serializes concurrent attempts so the
+/// counter cannot be raced. Artifacts written before code hashing landed
+/// (plaintext `code`, lived at most one TTL) are still accepted by hashing
+/// the stored value before comparison.
+async fn consume_code_artifact(
+    pg: &PgPool,
+    storage_key: &str,
+    identity_field: &str,
+    expected_identity: &str,
+    expected_code: &str,
+) -> Result<bool, String> {
+    let expected_hash = crate::tokens::hash_token(expected_code);
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin code artifact transaction failed: {error}"))?;
+    let row = sqlx::query(
+        "SELECT payload_json, expires_at FROM iam_ephemeral_artifact \
+         WHERE artifact_key = $1 FOR UPDATE",
     )
-    .bind(&storage_key)
-    .bind(current_timestamp_utc())
-    .bind(expected_username)
-    .bind(expected_code)
-    .fetch_optional(pg)
+    .bind(storage_key)
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|error| format!("consume password reset artifact failed: {error}"))?;
-    Ok(consumed_key.is_some())
+    .map_err(|error| format!("load code artifact failed: {error}"))?;
+    let Some(row) = row else {
+        tx.rollback()
+            .await
+            .map_err(|error| format!("rollback missing code artifact failed: {error}"))?;
+        return Ok(false);
+    };
+    let payload: Json<Value> = row.get(0);
+    let expires_at: DateTime<Utc> = row.get(1);
+    if expires_at <= current_timestamp_utc()
+        || payload.0.get(identity_field).and_then(Value::as_str) != Some(expected_identity)
+    {
+        tx.rollback()
+            .await
+            .map_err(|error| format!("rollback rejected code artifact failed: {error}"))?;
+        return Ok(false);
+    }
+    let stored_hash = payload
+        .0
+        .get("codeHash")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            payload
+                .0
+                .get("code")
+                .and_then(Value::as_str)
+                .map(|code| crate::tokens::hash_token(code))
+        });
+    if let Some(stored_hash) = stored_hash {
+        if crate::directory::secure_compare_secrets(&stored_hash, &expected_hash) {
+            sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+                .bind(storage_key)
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| format!("delete consumed code artifact failed: {error}"))?;
+            tx.commit()
+                .await
+                .map_err(|error| format!("commit code artifact consumption failed: {error}"))?;
+            return Ok(true);
+        }
+    }
+    let attempts = payload
+        .0
+        .get("attempts")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        + 1;
+    if attempts >= MAX_VERIFICATION_CODE_ATTEMPTS {
+        sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+            .bind(storage_key)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| format!("delete exhausted code artifact failed: {error}"))?;
+    } else {
+        let mut updated = payload.0;
+        updated["attempts"] = json!(attempts);
+        // Scrub any legacy plaintext code field on rewrite.
+        if let Value::Object(fields) = &mut updated {
+            fields.remove("code");
+        }
+        sqlx::query(
+            "UPDATE iam_ephemeral_artifact SET payload_json = $2, updated_at = $3 \
+             WHERE artifact_key = $1",
+        )
+        .bind(storage_key)
+        .bind(Json(updated))
+        .bind(current_timestamp_utc())
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("record code attempt failed: {error}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit code attempt record failed: {error}"))?;
+    Ok(false)
 }
 
 pub(crate) async fn upsert_code_login_request(
@@ -119,7 +216,8 @@ pub(crate) async fn upsert_code_login_request(
 ) -> Result<(), String> {
     let storage_key = artifact_key(tenant_id, KIND_CODE_LOGIN, account_key);
     let payload = json!({
-        "code": request.code,
+        "codeHash": crate::tokens::hash_token(&request.code),
+        "attempts": 0,
         "expireTimeMs": request.expire_time,
         "account": request.username,
     });
@@ -154,21 +252,9 @@ pub(crate) async fn consume_code_login_request(
     expected_code: &str,
 ) -> Result<bool, String> {
     let storage_key = artifact_key(tenant_id, KIND_CODE_LOGIN, account_key);
-    let consumed_key = sqlx::query_scalar::<_, String>(
-        "DELETE FROM iam_ephemeral_artifact \
-         WHERE artifact_key = $1 AND expires_at > $2 \
-           AND payload_json ->> 'account' = $3 \
-           AND payload_json ->> 'code' = $4 \
-         RETURNING artifact_key",
-    )
-    .bind(&storage_key)
-    .bind(current_timestamp_utc())
-    .bind(expected_account)
-    .bind(expected_code)
-    .fetch_optional(pg)
-    .await
-    .map_err(|error| format!("consume code login artifact failed: {error}"))?;
-    Ok(consumed_key.is_some())
+    consume_code_artifact(pg, &storage_key, "account", expected_account, expected_code)
+        .await
+        .map_err(|error| format!("consume code login artifact failed: {error}"))
 }
 
 pub(crate) async fn insert_login_continuation(
@@ -265,7 +351,7 @@ pub(crate) async fn upsert_qr_session(
     session: &LocalQrSession,
 ) -> Result<(), String> {
     let storage_key = artifact_key(tenant_id, KIND_QR_SESSION, &session.session_key);
-    let payload = qr_session_to_payload(session);
+    let payload = qr_session_to_payload(session)?;
     let timestamp = current_timestamp_utc();
     sqlx::query(
         "INSERT INTO iam_ephemeral_artifact \
@@ -361,7 +447,7 @@ pub(crate) async fn mutate_qr_session(
     let mut session = qr_session_from_payload(&payload.0, session_key)
         .ok_or_else(|| "qr session payload is invalid".to_string())?;
     mutate(&mut session);
-    let next_payload = qr_session_to_payload(&session);
+    let next_payload = qr_session_to_payload(&session)?;
     let timestamp = current_timestamp_utc();
     sqlx::query(
         "UPDATE iam_ephemeral_artifact \
@@ -526,14 +612,37 @@ fn login_continuation_from_json(payload: &Value) -> Option<LocalLoginContinuatio
     })
 }
 
-fn qr_session_to_payload(session: &LocalQrSession) -> Value {
-    json!({
-        "completedSession": session.completed_session.as_ref().map(session_to_json),
+/// Encrypts a QR-artifact secret (poll secret, completed-session JSON) at
+/// rest with the signing secret-reference encryption. In a production
+/// posture without a signing master secret this fails closed instead of
+/// persisting plaintext bearer material in the ephemeral table.
+pub(crate) fn encrypt_qr_artifact_secret(plaintext: &str) -> Result<String, String> {
+    sdkwork_iam_bootstrap::try_encode_signing_secret_ref(plaintext.as_bytes())
+}
+
+pub(crate) fn decrypt_qr_artifact_secret(stored: &str) -> Option<String> {
+    let bytes = sdkwork_iam_bootstrap::decode_signing_secret_ref(stored).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+fn completed_session_from_payload(payload: &Value) -> Option<LocalSession> {
+    payload
+        .get("completedSessionEncrypted")
+        .and_then(Value::as_str)
+        .and_then(decrypt_qr_artifact_secret)
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| session_from_json(&value))
+        // Read compatibility for artifacts written before encryption landed
+        // (they expire within one QR-session TTL).
+        .or_else(|| payload.get("completedSession").and_then(session_from_json))
+}
+
+fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
+    let mut payload = json!({
         "expireTimeMs": session.expire_time,
         "fallbackUrl": session.fallback_url,
         "followLogin": session.follow_login.clone(),
         "organizationSelection": session.organization_selection.clone(),
-        "pollSecret": session.poll_secret,
         "purpose": session.purpose,
         "qrContent": session.qr_content,
         "qrContentMode": session.qr_content_mode,
@@ -541,11 +650,22 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Value {
         "sessionExchanged": session.session_exchanged,
         "sessionKey": session.session_key,
         "status": session.status,
-    })
+    });
+    if !session.poll_secret.is_empty() {
+        payload["pollSecretEncrypted"] =
+            json!(encrypt_qr_artifact_secret(&session.poll_secret)?);
+    }
+    if let Some(completed) = session.completed_session.as_ref() {
+        let serialized = serde_json::to_string(&session_to_json(completed))
+            .map_err(|error| format!("serialize completed QR session failed: {error}"))?;
+        payload["completedSessionEncrypted"] =
+            json!(encrypt_qr_artifact_secret(&serialized)?);
+    }
+    Ok(payload)
 }
 
 fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQrSession> {
-    let completed_session = payload.get("completedSession").and_then(session_from_json);
+    let completed_session = completed_session_from_payload(payload);
     Some(LocalQrSession {
         completed_session,
         expire_time: payload["expireTimeMs"].as_u64()? as u128,
@@ -555,7 +675,9 @@ fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQr
             .cloned()
             .filter(|value| !value.is_null()),
         organization_selection: payload.get("organizationSelection").cloned(),
-        poll_secret: optional_string(payload.get("pollSecret"))?,
+        poll_secret: optional_string(payload.get("pollSecretEncrypted"))
+            .and_then(|encrypted| decrypt_qr_artifact_secret(&encrypted))
+            .or_else(|| optional_string(payload.get("pollSecret")))?,
         purpose: optional_string(payload.get("purpose"))?,
         qr_content: optional_string(payload.get("qrContent"))?,
         qr_content_mode: optional_string(payload.get("qrContentMode"))?,

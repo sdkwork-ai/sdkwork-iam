@@ -2829,6 +2829,13 @@ mod tests {
 
     #[test]
     fn seals_only_non_blank_secrets() {
+        // Secret sealing requires a signing master secret outside explicit
+        // development postures; provide one for the roundtrip. It is left
+        // set process-wide so parallel tests observe a consistent value.
+        std::env::set_var(
+            "SDKWORK_IAM_SIGNING_MASTER_SECRET",
+            "test-signing-master-secret-0123456789ab",
+        );
         assert_eq!(sealed_secret(None).unwrap(), None);
         assert_eq!(sealed_secret(Some("  ")).unwrap(), None);
         let sealed = sealed_secret(Some("secret")).unwrap().expect("sealed");

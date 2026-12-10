@@ -3956,9 +3956,15 @@ async fn local_app_router_locks_account_after_repeated_failed_logins() {
         ),
     )
     .await;
-    assert_eq!(locked_response.status(), StatusCode::LOCKED);
+    // Locked-account responses must be indistinguishable from a wrong
+    // password (no correctness oracle for the locked account's password).
+    assert_eq!(locked_response.status(), StatusCode::UNAUTHORIZED);
     let locked_body = read_json(locked_response).await;
-    assert_problem_detail_code(&locked_body, StatusCode::LOCKED, "iam_account_locked");
+    assert_problem_detail_code(
+        &locked_body,
+        StatusCode::UNAUTHORIZED,
+        "iam_invalid_credentials",
+    );
 }
 
 #[tokio::test]

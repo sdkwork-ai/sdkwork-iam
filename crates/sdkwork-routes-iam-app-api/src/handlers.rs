@@ -846,7 +846,7 @@ async fn create_password_login_session(
                 appbase_ok(session_to_json(&session))
             }
             crate::sqlite_sessions::SqlitePasswordSessionOutcome::AccountLocked => {
-                account_locked_error()
+                invalid_credentials_error()
             }
             crate::sqlite_sessions::SqlitePasswordSessionOutcome::InvalidCredentials => {
                 invalid_credentials_error()
@@ -904,7 +904,7 @@ async fn create_password_login_session(
             )
             .await
         }
-        PasswordAuthenticationOutcome::AccountLocked => account_locked_error(),
+        PasswordAuthenticationOutcome::AccountLocked => invalid_credentials_error(),
         PasswordAuthenticationOutcome::InvalidCredentials => {
             crate::security_events::record_login_failed(
                 pg,
@@ -6195,7 +6195,7 @@ async fn create_oauth_device_authorization_password_completion(
             };
             appbase_ok(qr_session_poll_json(&qr_session))
         }
-        PasswordLoginSessionOutcome::AccountLocked => account_locked_error(),
+        PasswordLoginSessionOutcome::AccountLocked => invalid_credentials_error(),
         PasswordLoginSessionOutcome::InvalidCredentials => invalid_credentials_error(),
         PasswordLoginSessionOutcome::Error(response) => response,
     }

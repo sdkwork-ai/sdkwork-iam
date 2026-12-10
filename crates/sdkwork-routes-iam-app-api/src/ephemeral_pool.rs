@@ -161,7 +161,7 @@ async fn upsert_qr_session_sqlite(
     session: &LocalQrSession,
 ) -> Result<(), String> {
     let storage_key = artifact_key(tenant_id, KIND_QR_SESSION, &session.session_key);
-    let payload = qr_session_to_payload(session);
+    let payload = qr_session_to_payload(session)?;
     let timestamp = current_timestamp_utc().to_rfc3339();
     let expires_at = millis_to_timestamp(session.expire_time).to_rfc3339();
     sqlx::query(
@@ -263,7 +263,7 @@ async fn mutate_qr_session_sqlite(
     let mut session = qr_session_from_payload(&payload, session_key)
         .ok_or_else(|| "qr session payload is invalid".to_string())?;
     mutate(&mut session);
-    let next_payload = qr_session_to_payload(&session);
+    let next_payload = qr_session_to_payload(&session)?;
     let timestamp = current_timestamp_utc().to_rfc3339();
     let expires_at = millis_to_timestamp(session.expire_time).to_rfc3339();
     sqlx::query(
@@ -285,17 +285,17 @@ async fn mutate_qr_session_sqlite(
 }
 
 #[cfg(feature = "sqlite")]
-fn qr_session_to_payload(session: &LocalQrSession) -> Value {
+fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
     // Must stay field-for-field with the PostgreSQL payload in `ephemeral.rs`:
     // dropping `followLogin`/`qrImageUrl` here silently broke official-account
     // follow-login and the server-rendered QR image in the SQLite runtime.
-    json!({
-        "completedSession": session.completed_session.as_ref().map(session_to_json),
+    // Poll secret and completed-session material are stored encrypted, never
+    // as plaintext bearer values.
+    let mut payload = json!({
         "expireTimeMs": session.expire_time,
         "fallbackUrl": session.fallback_url,
         "followLogin": session.follow_login.clone(),
         "organizationSelection": session.organization_selection.clone(),
-        "pollSecret": session.poll_secret,
         "purpose": session.purpose,
         "qrContent": session.qr_content,
         "qrContentMode": session.qr_content_mode,
@@ -303,19 +303,38 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Value {
         "sessionExchanged": session.session_exchanged,
         "sessionKey": session.session_key,
         "status": session.status,
-    })
+    });
+    if !session.poll_secret.is_empty() {
+        payload["pollSecretEncrypted"] =
+            json!(crate::ephemeral::encrypt_qr_artifact_secret(&session.poll_secret)?);
+    }
+    if let Some(completed) = session.completed_session.as_ref() {
+        let serialized = serde_json::to_string(&session_to_json(completed))
+            .map_err(|error| format!("serialize completed QR session failed: {error}"))?;
+        payload["completedSessionEncrypted"] =
+            json!(crate::ephemeral::encrypt_qr_artifact_secret(&serialized)?);
+    }
+    Ok(payload)
 }
 
 #[cfg(feature = "sqlite")]
 fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQrSession> {
-    let completed_session = payload.get("completedSession").and_then(session_from_json);
+    let completed_session = payload
+        .get("completedSessionEncrypted")
+        .and_then(Value::as_str)
+        .and_then(crate::ephemeral::decrypt_qr_artifact_secret)
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|value| session_from_json(&value))
+        .or_else(|| payload.get("completedSession").and_then(session_from_json));
     Some(LocalQrSession {
         completed_session,
         expire_time: payload["expireTimeMs"].as_u64()? as u128,
         fallback_url: optional_string(payload.get("fallbackUrl"))?,
         follow_login: payload.get("followLogin").cloned(),
         organization_selection: payload.get("organizationSelection").cloned(),
-        poll_secret: optional_string(payload.get("pollSecret"))?,
+        poll_secret: optional_string(payload.get("pollSecretEncrypted"))
+            .and_then(|encrypted| crate::ephemeral::decrypt_qr_artifact_secret(&encrypted))
+            .or_else(|| optional_string(payload.get("pollSecret")))?,
         purpose: optional_string(payload.get("purpose"))?,
         qr_content: optional_string(payload.get("qrContent"))?,
         qr_content_mode: optional_string(payload.get("qrContentMode"))?,

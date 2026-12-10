@@ -1088,6 +1088,42 @@ pub async fn exchange_authorization_code(
         .begin()
         .await
         .map_err(|error| format!("begin oauth code exchange failed: {error}"))?;
+    // RFC 6749 §4.4.1 / RFC 9700: if an authorization code is used more
+    // than once, deny the request and revoke every token previously issued
+    // based on that code. Confidential clients prove their secret first so
+    // an unauthenticated caller cannot trigger revocation with a leaked code.
+    if client.config.confidential {
+        verify_client_secret(client, client_secret)?;
+    }
+    let reused_grant = sqlx::query(
+        "SELECT a.return_path, g.tenant_id, g.user_id, g.oauth_client_id \
+         FROM iam_oauth_authorization_state a \
+         JOIN iam_oauth_grant g ON g.id = split_part(a.return_path, 'grant:', 2) \
+           AND g.tenant_id = a.tenant_id AND g.oauth_client_id = a.app_id \
+           AND g.provider_code = a.provider_code \
+         WHERE a.nonce_hash = $1 AND a.provider_code = $2 AND a.status = 'consumed' \
+         FOR UPDATE OF a, g",
+    )
+    .bind(hash_value(code))
+    .bind(SDKWORK_OAUTH_PROVIDER_CODE)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| format!("check oauth authorization code reuse failed: {error}"))?;
+    if let Some(reused) = reused_grant {
+        let return_path: String = reused.get(0);
+        if let Some(grant_id) = parse_grant_id_from_return_path(&return_path) {
+            let tenant_id: String = reused.get(1);
+            let user_id: String = reused.get(2);
+            let oauth_client_id: String = reused.get(3);
+            revoke_refresh_reuse_grant(tx, &grant_id, &tenant_id, &user_id, &oauth_client_id)
+                .await?;
+            return Err("OAuth authorization code was already used".to_string());
+        }
+        tx.rollback()
+            .await
+            .map_err(|error| format!("rollback reused oauth code check failed: {error}"))?;
+        return Err("OAuth authorization code was already used".to_string());
+    }
     let approved = load_approved_authorization_code(
         &mut *tx,
         client,

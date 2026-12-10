@@ -21,6 +21,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Constant-time signature comparison; never compare MACs with `!=`.
+fn signatures_equal(expected: &str, actual: &str) -> bool {
+    sdkwork_utils_rust::secure_compare(expected, actual)
+}
+
 pub(crate) const LOCAL_SESSION_TOKEN_ISSUER: &str = "sdkwork-iam-local";
 
 pub(crate) const IAM_SESSION_CONTEXT_SELECT: &str =
@@ -854,6 +859,9 @@ fn verify_oauth_access_token_claims(
         return None;
     }
     let header = decode_jwt_json(parts[0])?;
+    if header.get("alg").and_then(Value::as_str) != Some("HS256") {
+        return None;
+    }
     let payload = decode_jwt_json(parts[1])?;
     let kid = header.get("kid").and_then(Value::as_str)?;
     if kid != signing_key.kid {
@@ -863,7 +871,7 @@ fn verify_oauth_access_token_claims(
     let mut mac = HmacSha256::new_from_slice(signing_key.secret.as_slice()).ok()?;
     mac.update(signing_input.as_bytes());
     let expected_signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    if expected_signature != parts[2] {
+    if !signatures_equal(&expected_signature, parts[2]) {
         return None;
     }
     if !oauth_access_token_claims_are_valid(&payload, now_unix) {
@@ -979,6 +987,9 @@ fn verify_local_session_token_flexible(
         return None;
     }
     let header = decode_jwt_json(parts[0])?;
+    if header.get("alg").and_then(Value::as_str) != Some("HS256") {
+        return None;
+    }
     let payload = decode_jwt_json(parts[1])?;
     let kid = header.get("kid").and_then(Value::as_str)?;
     if kid != signing_key.kid {
@@ -988,7 +999,7 @@ fn verify_local_session_token_flexible(
     let mut mac = HmacSha256::new_from_slice(signing_key.secret.as_slice()).ok()?;
     mac.update(signing_input.as_bytes());
     let expected_signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    if expected_signature != parts[2] {
+    if !signatures_equal(&expected_signature, parts[2]) {
         return None;
     }
     let token_type = payload.get("token_type").and_then(Value::as_str)?;
@@ -1261,6 +1272,9 @@ fn verify_local_session_token(
         return None;
     }
     let header = decode_jwt_json(parts[0])?;
+    if header.get("alg").and_then(Value::as_str) != Some("HS256") {
+        return None;
+    }
     let payload = decode_jwt_json(parts[1])?;
     let kid = header.get("kid").and_then(Value::as_str)?;
     if kid != signing_key.kid {
@@ -1270,7 +1284,7 @@ fn verify_local_session_token(
     let mut mac = HmacSha256::new_from_slice(signing_key.secret.as_slice()).ok()?;
     mac.update(signing_input.as_bytes());
     let expected_signature = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    if expected_signature != parts[2] {
+    if !signatures_equal(&expected_signature, parts[2]) {
         return None;
     }
     let token_type = payload.get("token_type").and_then(Value::as_str)?;

@@ -110,14 +110,6 @@ pub(crate) fn invalid_credentials_error() -> Response {
     )
 }
 
-pub(crate) fn account_locked_error() -> Response {
-    appbase_error(
-        StatusCode::LOCKED,
-        "iam_account_locked",
-        "account is temporarily locked due to too many failed login attempts",
-    )
-}
-
 pub(crate) fn invalid_password_reset_error() -> Response {
     appbase_error(
         StatusCode::UNAUTHORIZED,
