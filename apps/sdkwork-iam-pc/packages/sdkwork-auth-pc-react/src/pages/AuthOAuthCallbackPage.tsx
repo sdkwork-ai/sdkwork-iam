@@ -41,6 +41,23 @@ import {
   resolveAuthRedirectTarget,
 } from "../auth.ts";
 import { storeSdkworkDesktopLaunchRedirect } from "../desktop-launch-handoff.ts";
+
+/**
+ * Reads (and clears) the account type stashed on the login page before the
+ * provider redirect, so the exchange honors the user's channel choice.
+ */
+function readStashedOAuthAccountType():
+  | "personal"
+  | "enterprise"
+  | undefined {
+  try {
+    const stored = window.sessionStorage.getItem("sdkwork.auth.oauthAccountType");
+    window.sessionStorage.removeItem("sdkwork.auth.oauthAccountType");
+    return stored === "personal" || stored === "enterprise" ? stored : undefined;
+  } catch {
+    return undefined;
+  }
+}
 import { isSdkworkOAuthHostedPath } from "../oauth-app-paths.ts";
 import { buildSdkworkLoginRedirectPath } from "@sdkwork/auth-runtime-pc-react/sessionAuthRedirect";
 import {
@@ -252,6 +269,7 @@ function SdkworkAuthOAuthCallbackPageContent({
     void (async () => {
       try {
         await controller.signInWithOAuth({
+          accountType: readStashedOAuthAccountType(),
           code,
           deviceType: "desktop",
           provider: normalizedProvider,

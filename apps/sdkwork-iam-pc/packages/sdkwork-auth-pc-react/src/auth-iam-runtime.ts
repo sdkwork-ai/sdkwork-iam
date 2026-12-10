@@ -847,6 +847,7 @@ export function createSdkworkIamRuntimeAuthService(
       throw new Error(methodUnavailableMessage);
     }
     const session = toAuthSession(await createSession({
+      ...(input.accountType ? { accountType: input.accountType } : {}),
       code: input.code.trim(),
       deviceId: normalizeOptionalScalar(input.deviceId),
       deviceType: normalizeOptionalScalar(input.deviceType),

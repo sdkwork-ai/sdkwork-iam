@@ -2311,6 +2311,19 @@ function SdkworkAuthPageContent({
                         }),
                         state: redirectTarget !== homePath ? redirectTarget : undefined,
                       });
+                      // Carry the chosen account type across the provider
+                      // round trip so the callback exchange honours it.
+                      try {
+                        if (explicitAccountType) {
+                          window.sessionStorage.setItem(
+                            "sdkwork.auth.oauthAccountType",
+                            explicitAccountType,
+                          );
+                        }
+                      } catch {
+                        // Storage may be unavailable; the exchange then
+                        // falls back to the deployment's implicit policy.
+                      }
                       window.location.assign(authUrl);
                     } catch (error) {
                       setActiveOAuthProvider(null);

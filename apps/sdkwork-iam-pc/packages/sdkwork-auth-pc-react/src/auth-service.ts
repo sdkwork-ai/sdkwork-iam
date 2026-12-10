@@ -326,6 +326,7 @@ export interface SdkworkAuthOAuthAuthorizationInput {
 }
 
 export interface SdkworkAuthOAuthLoginInput {
+  accountType?: SdkworkAuthAccountType;
   code: string;
   deviceId?: string;
   deviceType?: SdkworkAuthOAuthDeviceType;
@@ -1941,6 +1942,7 @@ export function createSdkworkAuthService(
     );
     const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
       await createOAuthSession({
+        ...(input.accountType ? { accountType: input.accountType } : {}),
         code: input.code.trim(),
         deviceId: normalizeOptionalString(input.deviceId),
         deviceType: normalizeOptionalString(input.deviceType),

@@ -3354,6 +3354,12 @@ async fn create_oauth_session(
         );
     }
 
+    // The account type chosen on the login surface travels with the OAuth
+    // exchange body so the session issuance honors it like password login.
+    let requested_scope = match requested_login_account_scope(&body) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     match crate::oauth_login::resolve_oauth_login_user(
         pg,
         &state.config,
@@ -3381,6 +3387,7 @@ async fn create_oauth_session(
                 &runtime_app_id,
                 &format!("oauth:{provider}"),
                 device_id.as_deref(),
+                requested_scope,
             )
             .await
         }
@@ -3413,6 +3420,7 @@ async fn respond_oauth_login_resolution(
     runtime_app_id: &str,
     login_channel: &str,
     device_id: Option<&str>,
+    requested_scope: Option<LoginAccountScope>,
 ) -> Response {
     let challenge = match resolution {
         crate::oauth_login::OAuthLoginResolution::User(user) => {
@@ -3438,7 +3446,7 @@ async fn respond_oauth_login_resolution(
                 &user,
                 runtime_app_id,
                 device_id,
-                None,
+                requested_scope,
             )
             .await;
         }
@@ -3601,6 +3609,10 @@ async fn create_oauth_mini_program_session(
                 &runtime_app_id,
                 "wechat_mini_program",
                 device_id.as_deref(),
+                match requested_login_account_scope(&body) {
+                    Ok(scope) => scope,
+                    Err(response) => return response,
+                },
             )
             .await
         }
@@ -3859,7 +3871,10 @@ async fn create_oauth_phone_binding_session(
                 &completed.user,
                 &completed.runtime_app_id,
                 completed.device_id.as_deref(),
-                None,
+                match requested_login_account_scope(&body) {
+                    Ok(scope) => scope,
+                    Err(response) => return response,
+                },
             )
             .await
         }
