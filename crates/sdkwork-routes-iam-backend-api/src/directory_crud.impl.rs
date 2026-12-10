@@ -2513,6 +2513,28 @@ async fn update_organization(
             return internal_handler_error("iam_organization_update_failed", error);
         }
     }
+    // Disabling an organization revokes its live sessions in the same
+    // transaction: a suspended organization must not keep working through
+    // already-issued organization sessions until their natural expiry.
+    let disables_organization = assignments.iter().any(|(column, value)| {
+        column == "status" && matches!(value, PatchValue::Text(status) if status != "active")
+    });
+    if disables_organization {
+        let now = Utc::now().to_rfc3339();
+        if let Err(error) = sqlx::query(
+            "UPDATE iam_session SET revoked_at = $3, updated_at = $3 \
+             WHERE tenant_id = $1 AND organization_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(&tenant_id)
+        .bind(&organization_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await
+        {
+            let _ = tx.rollback().await;
+            return internal_handler_error("iam_organization_update_failed", error);
+        }
+    }
     let audit_detail = json!({
         "updatedFields": assignments
             .iter()

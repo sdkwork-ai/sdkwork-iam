@@ -53,8 +53,10 @@ fn iam_session_principal_active(timestamp_param: &str) -> String {
         "((s.principal_kind = 'user' AND u.status = 'active' AND u.is_deleted = 0 \
           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
             SELECT 1 FROM iam_organization_membership m \
+            JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
-              AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active'))) \
+              AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active' \
+              AND o.status = 'active'))) \
           OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
               AND sac.status = 'active' \
               AND (sac.expires_at IS NULL OR sac.expires_at > {timestamp_param}::timestamptz)))"

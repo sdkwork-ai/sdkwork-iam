@@ -771,6 +771,8 @@ async fn find_session_from_dual_tokens(
          WHERE s.auth_token_hash = $1 AND s.access_token_hash = $2 \
            AND s.revoked_at IS NULL AND s.expires_at::timestamptz > $3::timestamptz \
            AND u.status = 'active' AND u.is_deleted = 0 \
+           AND EXISTS (SELECT 1 FROM iam_tenant t WHERE t.id = s.tenant_id AND t.status = 'active') \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS (SELECT 1 FROM iam_organization o WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id AND o.status = 'active')) \
          LIMIT 1",
     )
     .bind(&auth_hash)
@@ -939,6 +941,8 @@ pub(crate) async fn find_session_by_refresh_token(
         "{SESSION_REFRESH_SELECT} \
          WHERE s.refresh_token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at::timestamptz > $2::timestamptz \
            AND u.status = 'active' AND u.is_deleted = 0 \
+           AND EXISTS (SELECT 1 FROM iam_tenant t WHERE t.id = s.tenant_id AND t.status = 'active') \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS (SELECT 1 FROM iam_organization o WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id AND o.status = 'active')) \
          LIMIT 1"
  )   ))
     .bind(&refresh_hash)
@@ -961,6 +965,8 @@ pub(crate) async fn find_session_by_id(
          WHERE s.id = $1 AND s.user_id = $2 AND s.tenant_id = $3 \
            AND s.revoked_at IS NULL AND s.expires_at::timestamptz > $4::timestamptz \
            AND u.status = 'active' AND u.is_deleted = 0 \
+           AND EXISTS (SELECT 1 FROM iam_tenant t WHERE t.id = s.tenant_id AND t.status = 'active') \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS (SELECT 1 FROM iam_organization o WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id AND o.status = 'active')) \
          LIMIT 1"
     )))
     .bind(session_id)
@@ -991,6 +997,8 @@ pub(crate) async fn claim_session_for_refresh(
         "{SESSION_REFRESH_SELECT} \
          WHERE s.refresh_token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at::timestamptz > $2::timestamptz \
            AND u.status = 'active' AND u.is_deleted = 0 \
+           AND EXISTS (SELECT 1 FROM iam_tenant t WHERE t.id = s.tenant_id AND t.status = 'active') \
+           AND (s.login_scope <> 'ORGANIZATION' OR EXISTS (SELECT 1 FROM iam_organization o WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id AND o.status = 'active')) \
          FOR UPDATE OF s \
          LIMIT 1"
  )   ))

@@ -1656,6 +1656,17 @@ async fn update_current_session(
             .as_deref()
             .is_some_and(is_platform_organization_id);
 
+    // The deployment channel policy binds context switches too: a channel
+    // the operator switched off cannot be entered by PATCHing an existing
+    // session of the other channel.
+    let switch_policy = state.account_scope_policy(&session.user.tenant_id).await;
+    if wants_personal_login && !switch_policy.login_enabled(LoginAccountScope::Personal) {
+        return account_scope_login_disabled_error(LoginAccountScope::Personal);
+    }
+    if !wants_personal_login && !switch_policy.login_enabled(LoginAccountScope::Enterprise) {
+        return account_scope_login_disabled_error(LoginAccountScope::Enterprise);
+    }
+
     let session_ttl_seconds = state.session_ttl_seconds(&session.user.tenant_id).await;
 
     if wants_personal_login {
