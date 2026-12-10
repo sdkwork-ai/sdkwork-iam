@@ -2086,14 +2086,23 @@ pub async fn seed_builtin_oauth_provider_catalog(pg: &PgPool) -> Result<(), Stri
         } else {
             0
         };
+        let capabilities = serde_json::to_string(
+            &crate::oauth_provider_catalog::builtin_provider_capabilities(provider_code),
+        )
+        .unwrap_or_else(|_| "[\"login\"]".to_string());
+        let resource_account_kinds = serde_json::to_string(
+            &crate::oauth_provider_catalog::builtin_resource_account_kinds(provider_code),
+        )
+        .unwrap_or_else(|_| "[]".to_string());
 
         sqlx::query(
             "INSERT INTO iam_oauth_provider_catalog (\
                 id, uuid, owner_tenant_id, provider_code, provider_family, provider_name, \
                 provider_display_name, region_group, protocol_family, authorization_endpoint, \
                 token_endpoint, userinfo_endpoint, default_scopes_json, supports_userinfo, \
-                supports_id_token, status, sort_order, created_at, updated_at\
-             ) VALUES ($1, $2, '0', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'active', $15, $16, $16) \
+                supports_id_token, supported_capabilities_json, supported_resource_account_kinds_json, \
+                status, sort_order, created_at, updated_at\
+             ) VALUES ($1, $2, '0', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'active', $17, $18, $18) \
              ON CONFLICT (owner_tenant_id, provider_code) DO UPDATE SET \
                provider_name = EXCLUDED.provider_name, \
                provider_display_name = EXCLUDED.provider_display_name, \
@@ -2108,6 +2117,8 @@ pub async fn seed_builtin_oauth_provider_catalog(pg: &PgPool) -> Result<(), Stri
                default_scopes_json = EXCLUDED.default_scopes_json, \
                supports_userinfo = EXCLUDED.supports_userinfo, \
                supports_id_token = EXCLUDED.supports_id_token, \
+               supported_capabilities_json = EXCLUDED.supported_capabilities_json, \
+               supported_resource_account_kinds_json = EXCLUDED.supported_resource_account_kinds_json, \
                status = 'active', \
                sort_order = EXCLUDED.sort_order, \
                updated_at = EXCLUDED.updated_at",
@@ -2126,6 +2137,8 @@ pub async fn seed_builtin_oauth_provider_catalog(pg: &PgPool) -> Result<(), Stri
         .bind(&default_scopes)
         .bind(supports_userinfo)
         .bind(supports_id_token)
+        .bind(&capabilities)
+        .bind(&resource_account_kinds)
         .bind(entry.sort_order)
         .bind(&now)
         .execute(pg)

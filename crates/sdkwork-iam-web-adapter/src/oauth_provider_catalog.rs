@@ -369,6 +369,59 @@ pub fn catalog_entry_for_provider(provider_code: &str) -> Option<OauthProviderCa
         .find(|entry| entry.provider_code == normalized)
 }
 
+/// Provider capabilities beyond login that the platform can advertise.
+///
+/// `content.publish` marks providers whose OAuth app can authorize a
+/// resource account (a page/profile/channel) for publishing. The scopes are
+/// requested only by the resource-authorization flow; they are never added to
+/// the login surface.
+pub fn builtin_content_publish_scopes(provider_code: &str) -> Vec<String> {
+    let Some(normalized) = normalize_oauth_provider_code(provider_code) else {
+        return Vec::new();
+    };
+    match normalized.as_str() {
+        "linkedin" => vec![
+            "w_member_social".to_string(),
+            "openid".to_string(),
+            "profile".to_string(),
+            "email".to_string(),
+        ],
+        "facebook" => vec![
+            "pages_show_list".to_string(),
+            "pages_manage_posts".to_string(),
+            "pages_read_engagement".to_string(),
+            "instagram_basic".to_string(),
+            "instagram_content_publish".to_string(),
+        ],
+        "twitter" => vec![
+            "tweet.read".to_string(),
+            "tweet.write".to_string(),
+            "users.read".to_string(),
+            "offline.access".to_string(),
+        ],
+        // Google is the OAuth app for YouTube uploads; the YouTube scope is
+        // requested only by the resource-authorization flow.
+        "google" => vec!["https://www.googleapis.com/auth/youtube.upload".to_string()],
+        _ => Vec::new(),
+    }
+}
+
+pub fn builtin_provider_capabilities(provider_code: &str) -> Vec<String> {
+    let mut capabilities = vec!["login".to_string()];
+    if !builtin_content_publish_scopes(provider_code).is_empty() {
+        capabilities.push("content.publish".to_string());
+    }
+    capabilities
+}
+
+pub fn builtin_resource_account_kinds(provider_code: &str) -> Vec<String> {
+    if builtin_content_publish_scopes(provider_code).is_empty() {
+        Vec::new()
+    } else {
+        vec!["social_account".to_string()]
+    }
+}
+
 pub fn provider_catalog_entry_to_json(
     entry: &OauthProviderCatalogEntry,
     login_enabled: bool,
@@ -383,6 +436,9 @@ pub fn provider_catalog_entry_to_json(
         "supportsAccountLinking": entry.supports_account_linking,
         "supportsMiniProgram": entry.supports_mini_program,
         "loginEnabled": login_enabled,
+        "supportedCapabilities": builtin_provider_capabilities(&entry.provider_code),
+        "contentPublishScopes": builtin_content_publish_scopes(&entry.provider_code),
+        "resourceAccountKinds": builtin_resource_account_kinds(&entry.provider_code),
         "sortOrder": entry.sort_order,
     })
 }
@@ -518,5 +574,35 @@ mod tests {
                 "{provider} must have a token endpoint",
             );
         }
+    }
+
+    #[test]
+    fn media_publish_capabilities_are_advertised_without_changing_login() {
+        for provider in ["linkedin", "facebook", "twitter", "google"] {
+            let capabilities = builtin_provider_capabilities(provider);
+            assert!(
+                capabilities.iter().any(|capability| capability == "login"),
+                "{provider} must keep login"
+            );
+            assert!(
+                capabilities
+                    .iter()
+                    .any(|capability| capability == "content.publish"),
+                "{provider} must advertise content.publish"
+            );
+            assert!(
+                !builtin_content_publish_scopes(provider).is_empty(),
+                "{provider} must declare publish scopes"
+            );
+            assert_eq!(
+                builtin_resource_account_kinds(provider),
+                vec!["social_account".to_string()]
+            );
+        }
+
+        // Providers without a public publishing API stay login-only.
+        assert_eq!(builtin_provider_capabilities("github"), vec!["login"]);
+        assert!(builtin_content_publish_scopes("github").is_empty());
+        assert!(builtin_resource_account_kinds("github").is_empty());
     }
 }
