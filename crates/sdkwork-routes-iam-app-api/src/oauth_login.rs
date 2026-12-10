@@ -926,9 +926,24 @@ fn build_provider_authorization_url(
     Ok(authorization_url)
 }
 
+/// Providers whose authorization endpoints accept PKCE (`code_challenge`
+/// S256) and whose token endpoint accepts `code_verifier`. Providers not
+/// listed (WeChat, QQ, Douyin, providers with undocumented PKCE support)
+/// keep the standard flow: the exchange sends `code_verifier` only when
+/// one was stored, so listing is additive and safe.
+const OAUTH_PKCE_PROVIDERS: [&str; 7] = [
+    "twitter",
+    "google",
+    "github",
+    "microsoft",
+    "apple",
+    "linkedin",
+    "discord",
+];
+
 pub(crate) fn create_oauth_pkce(provider: &str) -> Option<(String, String)> {
     let provider = normalize_oauth_provider_code(provider)?;
-    if provider != "twitter" {
+    if !OAUTH_PKCE_PROVIDERS.contains(&provider.as_str()) {
         return None;
     }
     let verifier = crate::tokens::generate_opaque_token("oauthpkce");
@@ -1468,14 +1483,16 @@ mod tests {
     }
 
     #[test]
-    fn twitter_uses_pkce_and_other_featured_providers_keep_standard_flow() {
-        let (verifier, challenge) = create_oauth_pkce("twitter").expect("Twitter PKCE");
-        assert!(verifier.len() >= 43);
-        assert!(!challenge.contains('='));
+    fn known_pkce_providers_get_pkce_and_others_keep_standard_flow() {
+        for provider in OAUTH_PKCE_PROVIDERS {
+            let (verifier, challenge) =
+                create_oauth_pkce(provider).expect("PKCE provider must issue a pair");
+            assert!(verifier.len() >= 43, "{provider} verifier too short");
+            assert!(!challenge.contains('='), "{provider} challenge must be base64url");
+            assert_eq!(challenge.len(), 43, "{provider} S256 challenge length");
+        }
 
-        for provider in [
-            "google", "github", "wechat", "facebook", "qq", "tiktok", "douyin",
-        ] {
+        for provider in ["wechat", "facebook", "qq", "tiktok", "douyin", "alipay"] {
             assert!(
                 create_oauth_pkce(provider).is_none(),
                 "unexpected PKCE for {provider}"

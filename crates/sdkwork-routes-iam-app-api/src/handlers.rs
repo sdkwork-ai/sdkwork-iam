@@ -5368,13 +5368,17 @@ async fn create_provider_scan_login(
     let platform_deploy_application_id =
         sdkwork_iam_web_adapter::platform_deploy_application_id_for_tenant(pg, &integration_tenant)
             .await?;
+    let (scan_pkce_verifier, scan_pkce_challenge) =
+        crate::oauth_login::create_oauth_pkce(&normalized)
+            .map(|(verifier, challenge)| (Some(verifier), Some(challenge)))
+            .unwrap_or((None, None));
     // Register the state server-side: the exchange endpoint validates the
     // echoed state against this record (provider / redirect / tenant / app).
     match crate::ephemeral::upsert_oauth_state(
         pg,
         LOCAL_EPHEMERAL_SCOPE,
         &crate::ephemeral::OAuthStateRecord {
-            pkce_verifier: None,
+            pkce_verifier: scan_pkce_verifier,
             provider: normalized.clone(),
             redirect_uri: redirect_uri.clone(),
             scope: None,
@@ -5406,7 +5410,7 @@ async fn create_provider_scan_login(
         &normalized,
         &redirect_uri,
         Some(&oauth_state),
-        None,
+        scan_pkce_challenge.as_deref(),
         None,
     )
     .await?;
