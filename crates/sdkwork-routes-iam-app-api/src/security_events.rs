@@ -1,7 +1,18 @@
 use serde_json::{json, Value};
 use sqlx::{types::Json, PgPool};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::utils::current_timestamp_utc;
+
+/// Count of security-event writes that failed and were dropped. Audit
+/// writes stay best-effort for request latency, but failures must be
+/// observable (error log + this counter) instead of silently lost.
+static FAILED_SECURITY_EVENT_WRITES: AtomicU64 = AtomicU64::new(0);
+
+#[allow(dead_code)]
+pub(crate) fn failed_security_event_writes() -> u64 {
+    FAILED_SECURITY_EVENT_WRITES.load(Ordering::Relaxed)
+}
 
 pub(crate) async fn record_security_event(
     pg: &PgPool,
@@ -18,7 +29,7 @@ pub(crate) async fn record_security_event(
         .unwrap_or("0");
     let now = current_timestamp_utc();
     let event_id = uuid::Uuid::now_v7().to_string();
-    let _ = sqlx::query(
+    if let Err(error) = sqlx::query(
         "INSERT INTO iam_security_event \
          (id, tenant_id, organization_id, user_id, session_id, event_type, severity, detail_json, created_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
@@ -33,7 +44,16 @@ pub(crate) async fn record_security_event(
     .bind(Json(detail))
     .bind(&now)
     .execute(pg)
-    .await;
+    .await
+    {
+        let failures = FAILED_SECURITY_EVENT_WRITES.fetch_add(1, Ordering::Relaxed) + 1;
+        tracing::error!(
+            error = %error,
+            event_type,
+            failures,
+            "iam security event write failed"
+        );
+    }
 }
 
 pub(crate) async fn record_session_created(

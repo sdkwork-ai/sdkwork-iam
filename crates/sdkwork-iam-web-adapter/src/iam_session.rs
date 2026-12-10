@@ -1011,7 +1011,11 @@ fn verify_local_session_token_flexible(
     }
     let exp = payload.get("exp").and_then(Value::as_i64)?;
     // `0` is the explicit "never expires" sentinel for the application
-    // bootstrap access credential; a concrete past instant still expires.
+    // bootstrap access credential only; interactive tokens must carry a
+    // concrete expiry. A concrete past instant always expires.
+    if exp == 0 && !token_type.eq_ignore_ascii_case("access") {
+        return None;
+    }
     if exp != 0 && exp < now_unix {
         return None;
     }
@@ -1293,7 +1297,11 @@ fn verify_local_session_token(
     }
     let exp = payload.get("exp").and_then(Value::as_i64)?;
     // `0` is the explicit "never expires" sentinel for the application
-    // bootstrap access credential; a concrete past instant still expires.
+    // bootstrap access credential only; interactive tokens must carry a
+    // concrete expiry. A concrete past instant always expires.
+    if exp == 0 && !token_type.eq_ignore_ascii_case("access") {
+        return None;
+    }
     if exp != 0 && exp < now_unix {
         return None;
     }

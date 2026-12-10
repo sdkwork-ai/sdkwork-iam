@@ -234,6 +234,8 @@ const VERIFICATION_CODE_REJECTED_MESSAGE = "Failed to verify code.";
 const PASSWORDS_DO_NOT_MATCH_MESSAGE = "Passwords do not match.";
 /** Refresh this long before the access token expires (clock-skew allowance). */
 const ACCESS_TOKEN_REFRESH_THRESHOLD_MS = 60_000;
+/** Upper bound for transient scheduled-refresh retries before the local session is cleared. */
+const MAX_SCHEDULED_REFRESH_ATTEMPTS = 10;
 
 let tokenRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 let sessionExpiredHandler: (() => void) | undefined;
@@ -416,10 +418,11 @@ async function runScheduledRefresh(
       await refreshStoredSession(runtime, {}, DEFAULT_METHOD_UNAVAILABLE_MESSAGE);
     });
   } catch (error) {
-    if (isTransientRefreshError(error)) {
-      // Keep the session: retry with capped exponential backoff. A revoked or
-      // expired refresh token produces a 4xx and still falls through to the
-      // signed-out path.
+    // Bounded retries: with the capped backoff (max 60s) ten attempts cover
+    // roughly ten minutes of outage; beyond that the session is treated as
+    // terminally expired instead of retrying an already-expired access
+    // token forever. A revoked/expired refresh token (4xx) never retries.
+    if (isTransientRefreshError(error) && attempt < MAX_SCHEDULED_REFRESH_ATTEMPTS) {
       scheduleRefreshRetry(runtime, session, attempt);
       return;
     }
@@ -605,9 +608,8 @@ export function createSdkworkIamRuntimeAuthService(
       password: input.password,
       phone: normalizeOptionalScalar(input.phone),
       username: input.username.trim(),
-      ...(normalizeOptionalScalar(input.tenantId)
-        ? { tenantId: normalizeOptionalScalar(input.tenantId) }
-        : {}),
+      // No tenantId is sent: the tenant is resolved server-side from the
+      // bootstrap Access-Token (tenant identity is server-resolved).
       ...(verificationCode ? { verificationCode } : {}),
     }));
     return commitStoredSession(runtime, session);

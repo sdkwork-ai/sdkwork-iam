@@ -1662,9 +1662,8 @@ export function createSdkworkAuthService(
         password: input.password,
         phone: normalizeOptionalString(input.phone),
         username: input.username.trim(),
-        ...(normalizeOptionalString(input.tenantId)
-          ? { tenantId: normalizeOptionalString(input.tenantId) }
-          : {}),
+        // No tenantId is sent: the tenant is resolved server-side from the
+        // bootstrap Access-Token (tenant identity is server-resolved).
         ...(verificationCode ? { verificationCode } : {}),
       }),
       copy.service.registerFailed,

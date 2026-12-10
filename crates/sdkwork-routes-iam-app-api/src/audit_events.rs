@@ -1,8 +1,19 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{state::LocalIamConfig, utils::*};
+
+/// Count of audit-event writes that failed and were dropped. Writes stay
+/// best-effort for request latency, but failures are error-logged and
+/// counted instead of silently discarded.
+static FAILED_AUDIT_EVENT_WRITES: AtomicU64 = AtomicU64::new(0);
+
+#[allow(dead_code)]
+pub(crate) fn failed_audit_event_writes() -> u64 {
+    FAILED_AUDIT_EVENT_WRITES.load(Ordering::Relaxed)
+}
 
 /// Records an IAM audit event through the shared adapter.
 ///
@@ -42,7 +53,8 @@ pub(crate) async fn record_audit_event(
     )
     .await
     {
-        tracing::warn!(error = %error, action, "iam audit event write failed");
+        let failures = FAILED_AUDIT_EVENT_WRITES.fetch_add(1, Ordering::Relaxed) + 1;
+        tracing::error!(error = %error, action, failures, "iam audit event write failed");
     }
 }
 

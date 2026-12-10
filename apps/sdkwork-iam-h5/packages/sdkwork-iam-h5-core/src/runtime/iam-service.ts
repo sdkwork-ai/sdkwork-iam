@@ -34,8 +34,6 @@ export interface CreateIamH5AppServiceInput {
   commitSession?: Parameters<typeof createSdkworkIamService>[0]["commitSession"];
   /** Current signed-in user id, used to refuse a silent OAuth account switch. */
   readSessionUserId?: Parameters<typeof createSdkworkIamService>[0]["readSessionUserId"];
-  /** Tenant the caller is acting in, when the host pins one. */
-  tenantId?: string;
   /** Request timeout in milliseconds; the SDK default applies when omitted. */
   timeoutMs?: number;
 }
@@ -54,7 +52,8 @@ export function createIamH5AppClient(input: CreateIamH5AppServiceInput): Sdkwork
     baseUrl,
     ...(input.accessToken ? { accessToken: input.accessToken } : {}),
     ...(input.authToken ? { authToken: input.authToken } : {}),
-    ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+    // No tenantId is passed to the client: tenant scope is resolved by the
+    // server from the verified credentials (tenant identity standard).
     ...(input.timeoutMs !== undefined ? { timeout: input.timeoutMs } : {}),
   });
   return client;
