@@ -128,6 +128,7 @@ pub(crate) async fn resolve_bootstrap_registration_tenant(
     Ok(bootstrap_tenant_id.to_string())
 }
 
+#[allow(dead_code)]
 pub(crate) async fn resolve_open_registration_tenant(
     pg: &PgPool,
     requested_tenant_id: Option<&str>,
@@ -170,6 +171,7 @@ fn default_open_registration_tenant_id(tenant_ids: &[String]) -> String {
         .unwrap_or_else(|| tenant_ids[0].clone())
 }
 
+#[allow(dead_code)]
 pub(crate) async fn resolve_open_registration_tenant_id(pg: &PgPool) -> Result<String, String> {
     match resolve_open_registration_tenant(pg, None).await? {
         OpenRegistrationTenantResolution::Resolved(tenant_id) => Ok(tenant_id),

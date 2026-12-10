@@ -235,7 +235,7 @@ pub use messaging_verification::{
     verify_and_consume_messaging_challenge, MessagingVerificationRequest,
     MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
     MESSAGING_VERIFICATION_SCENE_LOGIN, MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
-    MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
+    MESSAGING_VERIFICATION_SCENE_REGISTER, MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
 };
 pub use oauth_application_login::{
     application_association_channel, apply_official_account_login_config,
@@ -436,8 +436,9 @@ pub use session_scope_cache::{
 };
 pub use signing_secrets::{
     decode_signing_secret_ref, encode_signing_secret_ref, ensure_postgres_tenant_signing_key,
-    load_postgres_active_tenant_signing_key, resolve_postgres_tenant_signing_key_by_kid,
-    tenant_primary_signing_kid, try_encode_signing_secret_ref, TenantSigningKeyMaterial,
+    hash_secret_ref, load_postgres_active_tenant_signing_key,
+    resolve_postgres_tenant_signing_key_by_kid, tenant_primary_signing_kid,
+    try_encode_signing_secret_ref, TenantSigningKeyMaterial,
 };
 #[cfg(feature = "sqlite")]
 pub use signing_secrets::{

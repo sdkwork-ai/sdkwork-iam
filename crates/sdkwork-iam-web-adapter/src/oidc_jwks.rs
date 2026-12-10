@@ -1,11 +1,14 @@
-//! Apple OIDC `id_token` signature verification (RS256 via Apple JWKS).
+//! OIDC `id_token` signature verification (RS256 via provider JWKS).
 //!
-//! Apple returns the identity in a signed `id_token` instead of a userinfo
-//! endpoint. The exchange validates the standard claims, and this module proves
-//! the token was actually signed by Apple: it fetches App Store Connect's
-//! published keys (cached for an hour), selects the key by `kid`, and verifies
-//! the RSA PKCS#1 v1.5 / SHA-256 signature over `header.payload`.
+//! Providers such as Apple return the identity in a signed `id_token`
+//! instead of a userinfo endpoint. The exchange validates the standard
+//! claims, and this module proves the token was actually signed by the
+//! provider: it fetches the provider's published keys (cached for an
+//! hour), selects the key by `kid`, and verifies the RSA PKCS#1 v1.5 /
+//! SHA-256 signature over `header.payload`. Providers without a known
+//! JWKS endpoint fail closed rather than trusting claims alone.
 
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -32,15 +35,31 @@ pub struct Jwk {
     pub e: String,
 }
 
-fn cache() -> &'static Mutex<Option<(Instant, Vec<Jwk>)>> {
-    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<Jwk>)>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
+fn cache() -> &'static Mutex<HashMap<String, (Instant, Vec<Jwk>)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Vec<Jwk>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Fetches (or reuses) Apple's signing keys.
-pub async fn apple_signing_keys() -> Result<Vec<Jwk>, String> {
+/// Well-known RS256 JWKS endpoints for the built-in OIDC providers whose
+/// `id_token` may carry the resolved identity.
+pub fn provider_jwks_url(provider_code: &str) -> Option<&'static str> {
+    match provider_code.trim().to_ascii_lowercase().as_str() {
+        "apple" => Some(APPLE_JWKS_URL),
+        "google" => Some("https://www.googleapis.com/oauth2/v3/certs"),
+        "microsoft" => Some("https://login.microsoftonline.com/common/discovery/v2.0/keys"),
+        _ => None,
+    }
+}
+
+/// Fetches (or reuses) the signing keys of an OIDC provider by code.
+/// Providers without a known JWKS endpoint fail closed.
+pub async fn provider_signing_keys(provider_code: &str) -> Result<Vec<Jwk>, String> {
+    let provider = provider_code.trim().to_ascii_lowercase();
+    let url = provider_jwks_url(&provider).ok_or_else(|| {
+        format!("OIDC provider {provider} has no known JWKS endpoint for id_token verification")
+    })?;
     if let Ok(guard) = cache().lock() {
-        if let Some((fetched_at, keys)) = guard.as_ref() {
+        if let Some((fetched_at, keys)) = guard.get(&provider) {
             if fetched_at.elapsed() < CACHE_TTL {
                 return Ok(keys.clone());
             }
@@ -49,31 +68,36 @@ pub async fn apple_signing_keys() -> Result<Vec<Jwk>, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .map_err(|error| format!("create Apple JWKS client failed: {error}"))?;
+        .map_err(|error| format!("create {provider} JWKS client failed: {error}"))?;
     let response = client
-        .get(APPLE_JWKS_URL)
+        .get(url)
         .header("Accept", "application/json")
         .send()
         .await
-        .map_err(|error| format!("Apple JWKS request failed: {error}"))?;
+        .map_err(|error| format!("{provider} JWKS request failed: {error}"))?;
     let status = response.status();
     let body = response
         .text()
         .await
-        .map_err(|error| format!("read Apple JWKS response failed: {error}"))?;
+        .map_err(|error| format!("read {provider} JWKS response failed: {error}"))?;
     if !status.is_success() {
         return Err(format!(
-            "Apple JWKS request failed with status {}",
+            "{provider} JWKS request failed with status {}",
             status.as_u16()
         ));
     }
     let document: Value = serde_json::from_str(&body)
-        .map_err(|_| "Apple JWKS response is not valid JSON".to_string())?;
+        .map_err(|_| "JWKS response is not valid JSON".to_string())?;
     let keys = parse_jwks(&document)?;
     if let Ok(mut guard) = cache().lock() {
-        *guard = Some((Instant::now(), keys.clone()));
+        guard.insert(provider, (Instant::now(), keys.clone()));
     }
     Ok(keys)
+}
+
+/// Fetches (or reuses) Apple's signing keys.
+pub async fn apple_signing_keys() -> Result<Vec<Jwk>, String> {
+    provider_signing_keys("apple").await
 }
 
 /// Extracts the RSA keys of a JWKS document.
@@ -210,6 +234,19 @@ mod tests {
                 "e": engine.encode(public.e().to_bytes_be()),
             }]
         })
+    }
+
+    #[test]
+    fn known_oidc_providers_have_jwks_endpoints() {
+        assert_eq!(provider_jwks_url("apple"), Some(APPLE_JWKS_URL));
+        assert!(provider_jwks_url("google").is_some());
+        assert!(provider_jwks_url("microsoft").is_some());
+        assert!(provider_jwks_url("unknown-provider").is_none());
+    }
+
+    #[tokio::test]
+    async fn unknown_oidc_provider_fails_closed_without_jwks() {
+        assert!(provider_signing_keys("unknown-provider").await.is_err());
     }
 
     #[test]

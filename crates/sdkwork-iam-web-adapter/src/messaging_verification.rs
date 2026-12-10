@@ -14,6 +14,7 @@ pub const MESSAGING_VERIFICATION_SCENE_LOGIN: &str = "LOGIN";
 /// Ownership proof for a phone number that is being associated with an
 /// inbound OAuth identity (third-party login, mini program, official account).
 pub const MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING: &str = "OAUTH_PHONE_BINDING";
+pub const MESSAGING_VERIFICATION_SCENE_REGISTER: &str = "REGISTER";
 
 pub fn messaging_verification_enabled() -> bool {
     read_env_flag(&[

@@ -1,4 +1,5 @@
 use axum::{
+    body::Bytes,
     extract::{Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
@@ -19,6 +20,63 @@ use std::collections::HashMap;
 use crate::state::OpenIamState;
 
 const OPEN_API_RATE_LIMIT_SCOPE: &str = "iam-open-api";
+
+/// Parses an OAuth token-endpoint request body. RFC 6749 §4.1.3 requires
+/// `application/x-www-form-urlencoded`; SDKWork's own JSON clients send
+/// JSON. Both are accepted, everything else is rejected.
+fn parse_oauth_request_body(headers: &HeaderMap, body: &[u8]) -> Result<Value, String> {
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if content_type.contains("application/x-www-form-urlencoded") {
+        let text = std::str::from_utf8(body)
+            .map_err(|_| "OAuth request body is not valid UTF-8".to_string())?;
+        let mut fields = serde_json::Map::new();
+        for pair in text.split('&').filter(|pair| !pair.is_empty()) {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            fields.insert(
+                percent_decode(name),
+                Value::String(percent_decode(value)),
+            );
+        }
+        return Ok(Value::Object(fields));
+    }
+    serde_json::from_slice(body).map_err(|error| format!("invalid JSON body: {error}"))
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                decoded.push(b' ');
+                index += 1;
+            }
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        decoded.push(byte);
+                        index += 3;
+                    }
+                    Err(_) => {
+                        decoded.push(b'%');
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                decoded.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
 
 pub(crate) async fn enforce_open_api_rate_limit(
     state: &OpenIamState,
@@ -174,7 +232,7 @@ fn redirect_authorize_error(
 pub async fn handle_oauth_token(
     State(state): State<OpenIamState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: Bytes,
 ) -> Response {
     let Ok(pg) = state.require_pool() else {
         return oauth_error(
@@ -182,6 +240,16 @@ pub async fn handle_oauth_token(
             "iam_oauth_authorization_server_unavailable",
             "OAuth authorization server database is not configured",
         );
+    };
+    let body = match parse_oauth_request_body(&headers, &body) {
+        Ok(body) => body,
+        Err(message) => {
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "iam_oauth_request_invalid",
+                &message,
+            );
+        }
     };
 
     let grant_type = read_string(&body, &["grantType", "grant_type"])
@@ -302,7 +370,7 @@ pub async fn retrieve_oauth_jwks(State(state): State<OpenIamState>) -> Response 
 pub async fn handle_oauth_revoke(
     State(state): State<OpenIamState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: Bytes,
 ) -> Response {
     let Ok(pg) = state.require_pool() else {
         return oauth_error(
@@ -312,6 +380,16 @@ pub async fn handle_oauth_revoke(
         );
     };
 
+    let body = match parse_oauth_request_body(&headers, &body) {
+        Ok(body) => body,
+        Err(message) => {
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "iam_oauth_request_invalid",
+                &message,
+            );
+        }
+    };
     let token = match read_string(&body, &["token"]) {
         Some(value) => value,
         None => {
@@ -325,6 +403,19 @@ pub async fn handle_oauth_revoke(
     let client_id = read_string(&body, &["clientId", "client_id"]);
     let tenant_id = read_string(&body, &["tenantId", "tenant_id"]);
     let client_secret = read_client_secret(&headers, &body);
+    if let Some(response) = enforce_open_api_rate_limit(
+        &state,
+        pg,
+        &format!(
+            "oauth:revoke:{}:{}",
+            client_id.as_deref().unwrap_or("anonymous"),
+            sdkwork_iam_web_adapter::hash_secret_ref(&token)
+        ),
+    )
+    .await
+    {
+        return response;
+    }
 
     match revoke_oauth_token(
         pg,
@@ -343,7 +434,7 @@ pub async fn handle_oauth_revoke(
 pub async fn handle_oauth_introspect(
     State(state): State<OpenIamState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: Bytes,
 ) -> Response {
     let Ok(pg) = state.require_pool() else {
         return oauth_error(
@@ -353,6 +444,16 @@ pub async fn handle_oauth_introspect(
         );
     };
 
+    let body = match parse_oauth_request_body(&headers, &body) {
+        Ok(body) => body,
+        Err(message) => {
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "iam_oauth_request_invalid",
+                &message,
+            );
+        }
+    };
     let token = match read_string(&body, &["token"]) {
         Some(value) => value,
         None => {
@@ -366,6 +467,19 @@ pub async fn handle_oauth_introspect(
     let client_id = read_string(&body, &["clientId", "client_id"]);
     let tenant_id = read_string(&body, &["tenantId", "tenant_id"]);
     let client_secret = read_client_secret(&headers, &body);
+    if let Some(response) = enforce_open_api_rate_limit(
+        &state,
+        pg,
+        &format!(
+            "oauth:introspect:{}:{}",
+            client_id.as_deref().unwrap_or("anonymous"),
+            sdkwork_iam_web_adapter::hash_secret_ref(&token)
+        ),
+    )
+    .await
+    {
+        return response;
+    }
 
     match introspect_oauth_token(
         pg,
@@ -573,6 +687,35 @@ fn oauth_error(status: StatusCode, code: &str, message: &str) -> Response {
 mod tests {
     use super::*;
     use sdkwork_iam_web_adapter::{RelyingPartyConfig, ResolvedRelyingParty};
+
+    #[test]
+    fn oauth_body_parser_accepts_form_urlencoded_and_json() {
+        let mut form_headers = HeaderMap::new();
+        form_headers.insert(
+            header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded".parse().expect("content type"),
+        );
+        let parsed = parse_oauth_request_body(
+            &form_headers,
+            b"grant_type=authorization_code&code=a%20b+c&redirect_uri=https%3A%2F%2Fapp.example%2Fcb%3Fx%3D1",
+        )
+        .expect("form body parses");
+        assert_eq!(parsed["grant_type"], json!("authorization_code"));
+        assert_eq!(parsed["code"], json!("a b c"));
+        assert_eq!(
+            parsed["redirect_uri"],
+            json!("https://app.example/cb?x=1")
+        );
+
+        let mut json_headers = HeaderMap::new();
+        json_headers.insert(
+            header::CONTENT_TYPE,
+            "application/json".parse().expect("content type"),
+        );
+        let parsed = parse_oauth_request_body(&json_headers, br#"{"code":"abc"}"#)
+            .expect("json body parses");
+        assert_eq!(parsed["code"], json!("abc"));
+    }
 
     #[test]
     fn openid_configuration_uses_configured_issuer() {

@@ -377,11 +377,11 @@ async fn effective_account_binding_policy(
 async fn effective_public_account_binding_policy(
     state: &LocalIamState,
     pg: &PgPool,
+    tenant_id: Option<&str>,
 ) -> AccountBindingPolicyDocument {
-    let tenant_id = crate::directory::resolve_open_registration_tenant_id(pg)
-        .await
-        .ok();
-    effective_account_binding_policy(state, pg, tenant_id.as_deref()).await
+    // No tenant in the verified credential means no tenant policy: never
+    // guess a tenant for a public policy read (IAM_SPEC section 5.1).
+    effective_account_binding_policy(state, pg, tenant_id).await
 }
 
 /// The Deploy lifecycle environment of the application behind the request.
@@ -410,12 +410,9 @@ async fn effective_public_account_binding_policy_for_runtime_app(
     environment: Option<&str>,
     provider: Option<&str>,
 ) -> Result<AccountBindingPolicyDocument, String> {
-    let resolved_tenant_id = match tenant_id.filter(|value| !value.is_empty()) {
-        Some(tenant_id) => Some(tenant_id.to_owned()),
-        None => crate::directory::resolve_open_registration_tenant_id(pg)
-            .await
-            .ok(),
-    };
+    let resolved_tenant_id = tenant_id
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned);
     let policy = effective_account_binding_policy(state, pg, resolved_tenant_id.as_deref()).await;
     // The application binding configures the official-account entry. Applying
     // it to a Google/GitHub sign-in would let an official-account choice
@@ -2071,14 +2068,7 @@ async fn create_registration(
     if state.config.email_verification_required {
         let registration_email = optional_string(body.get("email"))
             .or_else(|| username.contains('@').then(|| username.clone()));
-        if registration_email.is_some() {
-            if !fixed_verification_code_allowed(&state.config) {
-                return appbase_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "iam_verification_unavailable",
-                    "email verification is not configured for this environment",
-                );
-            }
+        if let Some(registration_email) = registration_email {
             let Some(code) = optional_string(body.get("verificationCode"))
                 .or_else(|| optional_string(body.get("verification_code")))
             else {
@@ -2088,14 +2078,53 @@ async fn create_registration(
                     "verification code is required",
                 );
             };
-            if let Some(expected) = &state.config.dev_fixed_verify_code {
-                if code != *expected {
-                    return appbase_error(
-                        StatusCode::BAD_REQUEST,
-                        "iam_verification_code_invalid",
-                        "verification code is invalid",
-                    );
+            if sdkwork_iam_web_adapter::messaging_verification_enabled() {
+                let verification = sdkwork_iam_web_adapter::verify_and_consume_messaging_challenge(
+                    pg,
+                    &sdkwork_iam_web_adapter::MessagingVerificationRequest {
+                        tenant_id: bootstrap_tenant_id,
+                        organization_id: "0",
+                        scene_code: sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_REGISTER,
+                        channel: "email",
+                        target: &registration_email,
+                        code: &code,
+                    },
+                )
+                .await;
+                match verification {
+                    Ok(()) => {}
+                    Err(error) if error.contains("verification code") => {
+                        return appbase_error(
+                            StatusCode::BAD_REQUEST,
+                            "iam_verification_code_invalid",
+                            "verification code is invalid",
+                        );
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, "registration email verification storage failed");
+                        return appbase_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "iam_verification_unavailable",
+                            "email verification is temporarily unavailable",
+                        );
+                    }
                 }
+            } else if fixed_verification_code_allowed(&state.config) {
+                if let Some(expected) = &state.config.dev_fixed_verify_code {
+                    if code != *expected {
+                        return appbase_error(
+                            StatusCode::BAD_REQUEST,
+                            "iam_verification_code_invalid",
+                            "verification code is invalid",
+                        );
+                    }
+                }
+            } else {
+                return appbase_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "iam_verification_unavailable",
+                    "email verification is not configured for this environment",
+                );
             }
         }
     }
@@ -2792,12 +2821,7 @@ async fn list_oauth_providers(
     let request_tenant = ctx.tenant_id().filter(|value| !value.is_empty());
     let (policy, official_account_login) = match postgres_pool_or_error(&state) {
         Ok(pg) => {
-            let resolved_tenant = match request_tenant {
-                Some(tenant_id) => Some(tenant_id.to_owned()),
-                None => crate::directory::resolve_open_registration_tenant_id(pg)
-                    .await
-                    .ok(),
-            };
+            let resolved_tenant = request_tenant.map(str::to_owned);
             let policy = match effective_public_account_binding_policy_for_runtime_app(
                 &state,
                 pg,
@@ -4912,15 +4936,10 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
 
     let payload = match postgres_pool_or_error(&state) {
         Ok(pg) => {
-            let open_registration_tenant_id =
-                crate::directory::resolve_open_registration_tenant_id(pg)
-                    .await
-                    .ok();
             let resolved_tenant_id = ctx
                 .tenant_id()
                 .filter(|value| !value.is_empty())
-                .map(str::to_string)
-                .or(open_registration_tenant_id);
+                .map(str::to_string);
 
             let input = if let (Some(tenant_id), Some(app_id)) = (
                 resolved_tenant_id.as_deref(),
@@ -4935,7 +4954,12 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
                 defaults
             };
 
-            let policy = effective_public_account_binding_policy(&state, pg).await;
+            let policy = effective_public_account_binding_policy(
+                &state,
+                pg,
+                resolved_tenant_id.as_deref(),
+            )
+            .await;
             let oauth_tenant_id = resolved_tenant_id
                 .as_deref()
                 .filter(|value| !value.is_empty())
@@ -4985,7 +5009,12 @@ async fn retrieve_verification_policy(
 ) -> Response {
     let account_binding = match postgres_pool_or_error(&state) {
         Ok(pg) => {
-            let policy = effective_public_account_binding_policy(&state, pg).await;
+            let policy = effective_public_account_binding_policy(
+                &state,
+                pg,
+                ctx.tenant_id().filter(|value| !value.is_empty()),
+            )
+            .await;
             account_binding_policy_to_json(&policy)
         }
         Err(_) => account_binding_policy_to_json(&default_account_binding_policy()),
@@ -5027,9 +5056,19 @@ fn code_login_enabled_for_config(config: &LocalIamConfig) -> bool {
         || sdkwork_iam_web_adapter::messaging_verification_enabled()
 }
 
-async fn retrieve_account_binding_policy(State(state): State<LocalIamState>) -> Response {
+async fn retrieve_account_binding_policy(
+    State(state): State<LocalIamState>,
+    ctx: WebRequestContext,
+) -> Response {
     let policy = match postgres_pool_or_error(&state) {
-        Ok(pg) => effective_public_account_binding_policy(&state, pg).await,
+        Ok(pg) => {
+            effective_public_account_binding_policy(
+                &state,
+                pg,
+                ctx.tenant_id().filter(|value| !value.is_empty()),
+            )
+            .await
+        }
         Err(_) => default_account_binding_policy(),
     };
 
@@ -7927,21 +7966,31 @@ async fn paged_role_bindings(
     Ok((bindings, total, params))
 }
 
+/// Loads the unique active user for a pre-authentication account lookup
+/// (password reset, code login). The same email/phone may exist in several
+/// tenants; when more than one active account matches, the lookup fails
+/// closed (`None`) instead of silently picking an arbitrary tenant's
+/// account to reset or sign in.
 async fn load_user_by_account_global(pg: &PgPool, account: &str) -> Option<LocalIamUser> {
     let account_key = canonical_identity(account);
-    let row = sqlx::query(
+    let rows = sqlx::query(
         "SELECT id, tenant_id, username, display_name, email, phone, email_verified, phone_verified, \
                 last_login_at, password_changed_at \
          FROM iam_user \
          WHERE (LOWER(username) = $1 OR LOWER(email) = $1 OR phone = $1) \
            AND status = 'active' AND is_deleted = 0 \
            AND NULLIF(TRIM(tenant_id), '') IS NOT NULL \
-         LIMIT 1",
+           AND EXISTS (SELECT 1 FROM iam_tenant t WHERE t.id = iam_user.tenant_id AND t.status = 'active') \
+         LIMIT 2",
     )
     .bind(account_key)
-    .fetch_optional(pg)
+    .fetch_all(pg)
     .await
-    .ok()??;
+    .ok()?;
+    if rows.len() != 1 {
+        return None;
+    }
+    let row = &rows[0];
     Some(LocalIamUser {
         id: row.get(0),
         tenant_id: row.get(1),

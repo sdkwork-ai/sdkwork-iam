@@ -95,6 +95,65 @@ pub(crate) async fn revoke_active_sessions_for_user_app_device(
     Ok(())
 }
 
+/// Maximum concurrent active sessions per user per application. Device ids
+/// are client-chosen strings, so without a cap an attacker who knows a
+/// victim's password could mint unbounded sessions across invented device
+/// ids; the cap bounds that while leaving legitimate multi-device use
+/// (browser + desktop + phone) unaffected.
+pub(crate) const MAX_ACTIVE_SESSIONS_PER_USER_APP: usize = 10;
+
+/// Revokes the oldest active sessions beyond
+/// [`MAX_ACTIVE_SESSIONS_PER_USER_APP`] for one user and application.
+/// Called before inserting a new session row.
+pub(crate) async fn enforce_active_session_cap(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+    app_id: &str,
+) -> Result<(), String> {
+    let now = current_timestamp_utc();
+    let rows = sqlx::query(
+        "SELECT id, organization_id FROM iam_session \
+         WHERE tenant_id = $1 AND user_id = $2 AND app_id = $3 \
+           AND revoked_at IS NULL AND expires_at::timestamptz > $4::timestamptz \
+         ORDER BY created_at ASC, id ASC",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .bind(app_id)
+    .bind(&now)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| format!("load active sessions for cap failed: {error}"))?;
+    let excess = rows
+        .len()
+        .saturating_sub(MAX_ACTIVE_SESSIONS_PER_USER_APP - 1);
+    for row in rows.iter().take(excess) {
+        let session_id: String = row.get(0);
+        let organization_id: Option<String> = row.get(1);
+        sqlx::query(
+            "UPDATE iam_session SET revoked_at = $2, updated_at = $3 \
+             WHERE id = $1 AND tenant_id = $4 AND revoked_at IS NULL",
+        )
+        .bind(&session_id)
+        .bind(&now)
+        .bind(&now)
+        .bind(tenant_id)
+        .execute(pg)
+        .await
+        .map_err(|error| format!("revoke excess session failed: {error}"))?;
+        crate::security_events::record_session_revoked(
+            pg,
+            tenant_id,
+            organization_id.as_deref(),
+            user_id,
+            &session_id,
+        )
+        .await;
+    }
+    Ok(())
+}
+
 /// Validate and normalize the optional opaque device identity of a session.
 pub(crate) fn normalize_session_device_id(
     device_id: Option<&str>,
@@ -292,6 +351,7 @@ pub(crate) async fn create_session_record_with_device(
         device_id.as_deref(),
     )
     .await?;
+    enforce_active_session_cap(pg, &user.tenant_id, &user.id, &app_id).await?;
 
     let session_id = generate_opaque_token("session");
     let now = current_timestamp_utc();

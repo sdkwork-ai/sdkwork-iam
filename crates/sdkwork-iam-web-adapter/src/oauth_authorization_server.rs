@@ -492,20 +492,21 @@ pub fn validate_authorize_request(
         }
     }
 
-    if !client.config.confidential {
-        let challenge = request
-            .code_challenge
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| "OAuth code_challenge is required for public clients".to_string())?;
-        let method = request.code_challenge_method.as_deref().unwrap_or("plain");
-        if method != "S256" {
-            return Err("OAuth code_challenge_method must be S256".to_string());
-        }
-        if challenge.len() < 43 {
-            return Err("OAuth code_challenge is invalid".to_string());
-        }
+    // PKCE (S256) is required for every client, public or confidential
+    // (RFC 9700 §2.1.1): a confidential secret authenticates the client but
+    // does not protect an intercepted authorization code.
+    let challenge = request
+        .code_challenge
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "OAuth code_challenge is required".to_string())?;
+    let method = request.code_challenge_method.as_deref().unwrap_or("plain");
+    if method != "S256" {
+        return Err("OAuth code_challenge_method must be S256".to_string());
+    }
+    if challenge.len() < 43 {
+        return Err("OAuth code_challenge is invalid".to_string());
     }
 
     let state = request
@@ -816,9 +817,7 @@ where
     if stored_redirect_uri != redirect_uri || expected_grant_id != grant_id {
         return Err("OAuth redirect_uri does not match the authorization request".to_string());
     }
-    if !client.config.confidential {
-        validate_pkce(code_verifier, &pkce_challenge, &pkce_method)?;
-    }
+    validate_pkce(code_verifier, &pkce_challenge, &pkce_method)?;
     if tenant_id != client.tenant_id {
         return Err("OAuth authorization code tenant does not match the client".to_string());
     }
@@ -1652,7 +1651,9 @@ pub fn classify_redirect_surface_kind(redirect_uri: &str) -> &'static str {
 }
 
 fn scope_allowed(allowed: &[String], scope: &str) -> bool {
-    allowed.is_empty() || allowed.iter().any(|candidate| candidate == scope)
+    // An empty allow-list is a misregistration (the write path already
+    // requires a non-empty list containing openid), never an allow-all.
+    allowed.iter().any(|candidate| candidate == scope)
 }
 
 fn normalize_scopes(raw: &str) -> Vec<String> {
@@ -2158,7 +2159,7 @@ mod tests {
     }
 
     #[test]
-    fn confidential_client_authorize_request_allows_missing_pkce() {
+    fn confidential_client_authorize_request_requires_pkce() {
         let client = ResolvedRelyingParty {
             tenant_id: "100001".to_string(),
             app_id: "app_forum".to_string(),
@@ -2174,8 +2175,9 @@ mod tests {
                 allowed_origins: Vec::new(),
             },
         };
-        validate_authorize_request(&sample_authorize_request(None, None), &client)
-            .expect("confidential client may omit pkce at authorize time");
+        let err = validate_authorize_request(&sample_authorize_request(None, None), &client)
+            .expect_err("confidential clients must also use pkce");
+        assert!(err.contains("code_challenge"));
     }
 
     fn sample_public_relying_party() -> ResolvedRelyingParty {

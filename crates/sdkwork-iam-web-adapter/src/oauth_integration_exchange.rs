@@ -1353,14 +1353,15 @@ async fn resolve_identity_claims(
         }
 
         // Providers that return an OIDC id_token instead of hosting a userinfo
-        // endpoint (Apple) are resolved from that token's payload. Apple's
-        // published keys prove the signature; other providers still get the
-        // issuer/audience/expiry claim checks from the TLS-delivered token.
+        // endpoint (Apple) are resolved from that token's payload. For the
+        // OIDC protocol family the RS256 signature must prove the provider
+        // issued this token (OIDC Core §3.1.3.7): known providers verify
+        // against their published JWKS, unknown OIDC providers fail closed
+        // instead of trusting unverified claims from a TLS response alone.
         if let Some(id_token) = token.id_token.as_deref() {
-            // Apple publishes its signing keys; the claims are only trusted
-            // once the RS256 signature proves Apple issued this token.
-            if ctx.provider_code == "apple" {
-                let keys = crate::oidc_jwks::apple_signing_keys().await?;
+            if ctx.protocol_family.eq_ignore_ascii_case("oidc") {
+                let keys =
+                    crate::oidc_jwks::provider_signing_keys(&ctx.provider_code).await?;
                 crate::oidc_jwks::verify_rs256_id_token(id_token, &keys)?;
             }
             if let Some(claims) =
