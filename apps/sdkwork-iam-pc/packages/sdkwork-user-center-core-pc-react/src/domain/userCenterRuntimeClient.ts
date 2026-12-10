@@ -40,8 +40,11 @@ const SESSION_TOKEN_KEYS = ["sessionId", "session_id", "sessionToken", "session_
 const TOKEN_TYPE_KEYS = ["tokenType", "token_type"] as const;
 
 function isSuccessCode(code: number | string | undefined): boolean {
+  // Bare payloads without an envelope are returned earlier by
+  // unwrapRuntimePayload; an envelope-shaped response without a code is
+  // not a success (SDKWork v3 success code is numeric 0, API_SPEC §4.5).
   if (code === undefined || code === null) {
-    return true;
+    return false;
   }
 
   const parsed = Number(String(code).trim());
