@@ -35,8 +35,9 @@ use crate::backend_sql::{
 };
 use crate::handlers::{
     actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,
-    assigner_permission_scope, ensure_platform_catalog_access, ensure_target_tenant_access,
-    organization_id_from_context, postgres_pool_or_error, tenant_id_from_context, BackendIamState,
+    assigner_permission_scope, ensure_platform_catalog_access,
+    ensure_session_organization_matches, ensure_target_tenant_access, organization_id_from_context,
+    postgres_pool_or_error, tenant_id_from_context, BackendIamState,
 };
 
 pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<BackendIamState> {
@@ -889,6 +890,13 @@ async fn create_role_binding(
             Ok(window) => window,
             Err(error) => return role_binding_error_response("create", error),
         };
+    // An organization session may only bind roles inside its own
+    // organization; cross-organization grants require a platform session.
+    if scope_kind == "organization" {
+        if let Err(response) = ensure_session_organization_matches(&ctx, &scope_id) {
+            return response;
+        }
+    }
     let organization_id = role_binding_organization_id(&ctx);
     let result: Result<Option<RoleBindingRecord>, RoleBindingMutationError> =
         retry_role_binding_transaction(|| async {

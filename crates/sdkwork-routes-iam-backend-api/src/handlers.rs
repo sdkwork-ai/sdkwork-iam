@@ -276,7 +276,11 @@ pub(crate) fn tenant_id_from_context(ctx: &WebRequestContext) -> Result<String, 
 
 /// Enforces tenant data isolation for path-scoped tenant operations.
 ///
-/// Platform operators authenticated in the default IAM tenant may access other tenants.
+/// Only platform operators may cross tenants: a default-tenant session
+/// reaches another tenant only when its permission scope carries a
+/// platform grant (`*` from platform_super_admin, or the `iam.*` platform
+/// system-admin patterns). Ordinary default-tenant members stay in their
+/// own tenant like everyone else.
 pub(crate) fn ensure_target_tenant_access(
     ctx: &WebRequestContext,
     target_tenant_id: &str,
@@ -285,7 +289,7 @@ pub(crate) fn ensure_target_tenant_access(
     if session_tenant_id.trim() == target_tenant_id.trim() {
         return Ok(());
     }
-    if session_tenant_id.trim() == DEFAULT_IAM_TENANT_ID {
+    if session_tenant_id.trim() == DEFAULT_IAM_TENANT_ID && has_platform_tenant_bypass(ctx) {
         return Ok(());
     }
     Err(appbase_error(
@@ -293,6 +297,40 @@ pub(crate) fn ensure_target_tenant_access(
         "iam_tenant_access_denied",
         "tenant access denied",
     ))
+}
+
+fn has_platform_tenant_bypass(ctx: &WebRequestContext) -> bool {
+    let Ok(principal) = principal_from_context(ctx) else {
+        return false;
+    };
+    principal.scopes.permission_scope.iter().any(|pattern| {
+        matches!(
+            pattern.as_str(),
+            "*" | "iam.*" | "iam.tenants.read" | "iam.tenants.*"
+        )
+    })
+}
+
+/// Enforces organization isolation for organization-scoped directory
+/// operations: an ORGANIZATION-session may only act on its own
+/// organization. A TENANT (personal) session is bound by its per-route
+/// permissions instead; organization-scope bindings never reach it.
+pub(crate) fn ensure_session_organization_matches(
+    ctx: &WebRequestContext,
+    target_organization_id: &str,
+) -> Result<(), Response> {
+    let session_organization_id = organization_id_from_context(ctx)
+        .filter(|value| !value.trim().is_empty() && value.trim() != "0");
+    if let Some(session_organization_id) = session_organization_id {
+        if session_organization_id.trim() != target_organization_id.trim() {
+            return Err(appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_organization_access_denied",
+                "session organization does not match the target organization",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Global permission catalog mutations are restricted to the platform tenant.

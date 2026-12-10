@@ -2625,6 +2625,29 @@ async fn create_organization_membership(
     let user_id = user_id.expect("validated");
     let membership_kind = read_string_field(&body, &["membershipKind", "membership_kind"])
         .unwrap_or_else(|| "employee".to_owned());
+    // An organization session may only manage its own organization, and
+    // membership kind is server-controlled: `owner` is reachable only
+    // through the ownership-transfer appointment flow, never by creating
+    // a membership row with a client-chosen kind.
+    if let Err(response) =
+        crate::handlers::ensure_session_organization_matches(&ctx, &organization_id)
+    {
+        return response;
+    }
+    if membership_kind == "owner" {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_kind_invalid",
+            "owner memberships are created through the ownership transfer flow",
+        );
+    }
+    if !matches!(membership_kind.as_str(), "member" | "employee" | "admin") {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_membership_kind_invalid",
+            "membershipKind must be member, employee, or admin",
+        );
+    }
 
     // "Already a member" is a property of the *person in the organization*, not
     // of the membership kind. The table's unique key is
