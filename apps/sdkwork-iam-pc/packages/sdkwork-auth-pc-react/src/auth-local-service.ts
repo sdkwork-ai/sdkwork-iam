@@ -25,6 +25,7 @@ import type {
   SdkworkAuthOAuthAuthorizationInput,
   SdkworkAuthOAuthAuthorizationCompletion,
   SdkworkAuthOAuthLoginInput,
+  SdkworkAuthOrganizationChoice,
   SdkworkAuthLoginContextSelectionInput,
   SdkworkAuthOrganizationSelectionInput,
   SdkworkAuthPasswordResetInput,
@@ -184,6 +185,7 @@ export interface CreateSdkworkLocalAuthServiceOptions<TAuthenticatedUser> {
     SdkworkAuthSession,
     SdkworkAuthSessionBridgeLoginInput
   >;
+  listCurrentUserOrganizations?: () => Promise<SdkworkAuthOrganizationChoice[]> | SdkworkAuthOrganizationChoice[];
   signOut?: () => Promise<void> | void;
   toUser: (user: TAuthenticatedUser) => SdkworkAuthUser;
   updateCurrentSession?: SdkworkAuthAction<
@@ -413,6 +415,12 @@ export function createSdkworkLocalAuthService<TAuthenticatedUser>(
       }
 
       await options.signOut();
+    },
+    async listCurrentUserOrganizations() {
+      if (!options.listCurrentUserOrganizations) {
+        return [];
+      }
+      return options.listCurrentUserOrganizations();
     },
     async updateCurrentSession(input = {}) {
       const result = await invokeRequiredAction(

@@ -8,6 +8,12 @@ import {
 } from "react";
 import { ArrowLeft, ChevronDown, LogOut } from "lucide-react";
 
+export interface SdkworkAuthAccountMenuOrganization {
+  displayName?: string;
+  name?: string;
+  organizationId: string;
+}
+
 export interface SdkworkAuthAccountMenuProps {
   displayName: string;
   email?: string;
@@ -20,6 +26,23 @@ export interface SdkworkAuthAccountMenuProps {
   signingOut?: boolean;
   backLabel?: string;
   onBack?: () => void;
+  /** Current login context display label (personal account or organization name). */
+  contextLabel?: string;
+  /** Label prefix for the current context line. */
+  currentContextLabel?: string;
+  /** Organization of the current session; null/undefined/"0" means personal. */
+  currentOrganizationId?: string | null;
+  /** Memberships the signed-in user may switch into. */
+  organizations?: ReadonlyArray<SdkworkAuthAccountMenuOrganization>;
+  /** Label of the personal-context switch entry. */
+  personalContextLabel?: string;
+  /** Section heading for the switcher; the switcher renders only with it and onSwitchContext. */
+  switchContextLabel?: string;
+  onSwitchContext?: (target: {
+    loginScope: "TENANT" | "ORGANIZATION";
+    organizationId?: string;
+  }) => void;
+  switchingContext?: boolean;
 }
 
 /** Grace period so the pointer can travel from the trigger into the menu. */
@@ -58,15 +81,23 @@ function resolveInitials(displayName: string, initials?: string): string {
  */
 export function SdkworkAuthAccountMenu({
   backLabel,
+  contextLabel,
+  currentContextLabel,
+  currentOrganizationId,
   displayName,
   email,
   initials,
   menuLabel,
   onBack,
   onSignOut,
+  onSwitchContext,
+  organizations,
+  personalContextLabel,
   signedInLabel,
   signingOut = false,
   signOutLabel,
+  switchContextLabel,
+  switchingContext = false,
 }: SdkworkAuthAccountMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -239,6 +270,57 @@ export function SdkworkAuthAccountMenu({
               </div>
             ) : null}
           </div>
+          {onSwitchContext && switchContextLabel ? (
+            <div className="px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-400 dark:text-zinc-500">
+                {switchContextLabel}
+              </div>
+              {contextLabel ? (
+                <div className="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
+                  {currentContextLabel ? `${currentContextLabel}: ` : ""}
+                  {contextLabel}
+                </div>
+              ) : null}
+              {currentOrganizationId && currentOrganizationId !== "0" && personalContextLabel ? (
+                <button
+                  aria-busy={switchingContext || undefined}
+                  className="mt-2 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-zinc-200 dark:hover:bg-zinc-800/70"
+                  disabled={switchingContext}
+                  onClick={() => {
+                    closeMenu();
+                    onSwitchContext({ loginScope: "TENANT" });
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span className="truncate">{personalContextLabel}</span>
+                </button>
+              ) : null}
+              {(organizations ?? [])
+                .filter((organization) => organization.organizationId !== currentOrganizationId)
+                .map((organization) => (
+                  <button
+                    aria-busy={switchingContext || undefined}
+                    className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:text-zinc-200 dark:hover:bg-zinc-800/70"
+                    disabled={switchingContext}
+                    key={organization.organizationId}
+                    onClick={() => {
+                      closeMenu();
+                      onSwitchContext({
+                        loginScope: "ORGANIZATION",
+                        organizationId: organization.organizationId,
+                      });
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span className="truncate">
+                      {organization.displayName || organization.name || organization.organizationId}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          ) : null}
           {backLabel && onBack ? (
             <button
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-zinc-200 dark:hover:bg-zinc-800/70"

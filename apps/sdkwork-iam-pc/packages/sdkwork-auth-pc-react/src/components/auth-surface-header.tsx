@@ -19,6 +19,22 @@ export interface SdkworkAuthSurfaceAccount {
   signingOut: boolean;
   signedInLabel: string;
   onSignOut(): void;
+  /** Login-context switcher (personal ↔ organization), when the host offers it. */
+  contextLabel?: string;
+  currentContextLabel?: string;
+  currentOrganizationId?: string | null;
+  organizations?: ReadonlyArray<{
+    displayName?: string;
+    name?: string;
+    organizationId: string;
+  }>;
+  onSwitchContext?: (target: {
+    loginScope: "TENANT" | "ORGANIZATION";
+    organizationId?: string;
+  }) => void;
+  personalContextLabel?: string;
+  switchContextLabel?: string;
+  switchingContext?: boolean;
 }
 
 export interface SdkworkAuthSurfaceHeaderProps {
@@ -120,14 +136,22 @@ export function SdkworkAuthSurfaceHeader({
             role="group"
           >
             <SdkworkAuthAccountMenu
+              contextLabel={account.contextLabel}
+              currentContextLabel={account.currentContextLabel}
+              currentOrganizationId={account.currentOrganizationId}
               displayName={account.displayName}
               email={account.email}
               initials={account.initials}
               menuLabel={account.menuLabel}
               onSignOut={account.onSignOut}
+              onSwitchContext={account.onSwitchContext}
+              organizations={account.organizations}
+              personalContextLabel={account.personalContextLabel}
               signedInLabel={account.signedInLabel}
               signOutLabel={account.signOutLabel}
               signingOut={account.signingOut}
+              switchContextLabel={account.switchContextLabel}
+              switchingContext={account.switchingContext}
             />
           </div>
         ) : null}

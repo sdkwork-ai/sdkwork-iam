@@ -485,6 +485,9 @@ export interface SdkworkAuthClient {
     };
   };
   iam?: {
+    organizations?: {
+      list?: (params?: Record<string, unknown>) => Promise<unknown>;
+    };
     users?: {
       current?: {
         retrieve?: () => Promise<unknown>;
@@ -549,6 +552,7 @@ export interface SdkworkAuthService {
   signInWithPhoneCode(input: SdkworkAuthPhoneLoginInput): Promise<SdkworkAuthSession>;
   signInWithSessionBridge(input: SdkworkAuthSessionBridgeLoginInput): Promise<SdkworkAuthSession>;
   signOut(): Promise<void>;
+  listCurrentUserOrganizations(): Promise<SdkworkAuthOrganizationChoice[]>;
   updateCurrentSession(input?: SdkworkAuthUpdateCurrentSessionInput): Promise<SdkworkAuthSession>;
   verifyCode(input: SdkworkAuthVerifyCodeInput): Promise<boolean>;
 }
@@ -1720,6 +1724,40 @@ export function createSdkworkAuthService(
     return providers;
   }
 
+  async function listCurrentUserOrganizations(): Promise<SdkworkAuthOrganizationChoice[]> {
+    const client = getClient();
+    const listOrganizations = callRequiredMethod(
+      client.iam?.organizations?.list,
+      "iam.organizations.list",
+      formatMethodUnavailable("iam.organizations.list"),
+      client.iam?.organizations,
+    );
+    const payload = unwrapAppSdkResponse<{ items?: unknown[] } | unknown[]>(
+      await listOrganizations({ page: 1, pageSize: 200 }),
+      copy.common.requestFailed,
+    );
+    const items = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+    const organizations: SdkworkAuthOrganizationChoice[] = [];
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const organizationId =
+        normalizeOptionalString(record.organizationId) || normalizeOptionalString(record.id);
+      if (!organizationId) continue;
+      const displayName =
+        normalizeOptionalString(record.displayName) || normalizeOptionalString(record.name);
+      organizations.push({
+        organizationId,
+        ...(displayName ? { displayName, name: displayName } : {}),
+      });
+    }
+    return organizations;
+  }
+
   async function signOut(): Promise<void> {
     const client = getClient();
     const deleteCurrentSession = callRequiredMethod(
@@ -2230,6 +2268,7 @@ export function createSdkworkAuthService(
     signInWithPhoneCode,
     signInWithSessionBridge,
     signOut,
+    listCurrentUserOrganizations,
     updateCurrentSession,
     verifyCode,
   };

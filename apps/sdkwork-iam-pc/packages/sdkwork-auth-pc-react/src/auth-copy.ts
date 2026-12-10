@@ -17,10 +17,13 @@ export interface SdkworkAuthMessages {
     personalLabel: string;
   };
   account: {
+    currentContextLabel: string;
     menuLabel: string;
+    personalContextLabel: string;
     signOut: string;
     signedInAs: string;
     signingOut: string;
+    switchContextLabel: string;
   };
   accountChoice: {
     checking: string;
@@ -261,10 +264,13 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     personalLabel: "Personal",
   },
   account: {
+    currentContextLabel: "Current context",
     menuLabel: "Account menu",
+    personalContextLabel: "Personal account",
     signOut: "Sign out",
     signedInAs: "Signed in as",
     signingOut: "Signing out\u2026",
+    switchContextLabel: "Switch context",
   },
   accountChoice: {
     checking: "Checking your sign-in status\u2026",
@@ -507,10 +513,13 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     personalLabel: "\u4e2a\u4eba",
   },
   account: {
+    currentContextLabel: "\u5f53\u524d\u4e0a\u4e0b\u6587",
     menuLabel: "\u8d26\u6237\u83dc\u5355",
+    personalContextLabel: "\u4e2a\u4eba\u8d26\u53f7",
     signOut: "\u9000\u51fa\u767b\u5f55",
     signedInAs: "\u5df2\u767b\u5f55\u4e3a",
     signingOut: "\u6b63\u5728\u9000\u51fa\u2026",
+    switchContextLabel: "\u5207\u6362\u4e0a\u4e0b\u6587",
   },
   accountChoice: {
     checking: "\u6b63\u5728\u786e\u8ba4\u767b\u5f55\u72b6\u6001\u2026",

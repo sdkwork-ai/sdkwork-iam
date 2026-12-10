@@ -1266,6 +1266,75 @@ function SdkworkAuthPageContent({
   const [accountChoiceBusy, setAccountChoiceBusy] = useState(false);
   const [accountSwitchRequested, setAccountSwitchRequested] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [switcherOrganizations, setSwitcherOrganizations] = useState<
+    Array<{ displayName?: string; name?: string; organizationId: string }>
+  >([]);
+  const [switchingContext, setSwitchingContext] = useState(false);
+
+  useEffect(() => {
+    if (!authState.isAuthenticated) {
+      setSwitcherOrganizations([]);
+      return;
+    }
+    let cancelled = false;
+    controller.listCurrentUserOrganizations()
+      .then((organizations) => {
+        if (!cancelled) {
+          setSwitcherOrganizations(organizations);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSwitcherOrganizations([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authState.isAuthenticated, controller]);
+
+  const currentOrganizationId = authState.session?.context?.organizationId ?? null;
+  const switcherContextLabel = currentOrganizationId && currentOrganizationId !== "0"
+    ? (switcherOrganizations.find(
+        (organization) => organization.organizationId === currentOrganizationId,
+      )?.displayName ?? currentOrganizationId)
+    : copy.account.personalContextLabel;
+  const handleSwitchContext = (target: {
+    loginScope: "TENANT" | "ORGANIZATION";
+    organizationId?: string;
+  }): void => {
+    if (switchingContext) {
+      return;
+    }
+    setSwitchingContext(true);
+    void controller.updateCurrentSession(
+      target.loginScope === "TENANT"
+        ? { loginScope: "TENANT" }
+        : { loginScope: "ORGANIZATION", organizationId: target.organizationId },
+    )
+      .catch(() => {
+        sdkToast.error(copy.common.requestFailed);
+      })
+      .finally(() => {
+        setSwitchingContext(false);
+      });
+  };
+  const switcherAccountFields = authState.isAuthenticated
+    && (
+      switcherOrganizations.length > 0
+      || (currentOrganizationId !== null && currentOrganizationId !== "0")
+    )
+    ? {
+        contextLabel: switcherContextLabel,
+        currentContextLabel: copy.account.currentContextLabel,
+        currentOrganizationId,
+        organizations: switcherOrganizations,
+        onSwitchContext: handleSwitchContext,
+        personalContextLabel: copy.account.personalContextLabel,
+        switchContextLabel: copy.account.switchContextLabel,
+        switchingContext,
+      }
+    : {};
 
   const signOutFromHeader = () => {
     if (signingOut) {
@@ -1794,6 +1863,7 @@ function SdkworkAuthPageContent({
                 signedInLabel: copy.account.signedInAs,
                 signOutLabel: signingOut ? copy.account.signingOut : copy.account.signOut,
                 signingOut,
+                ...switcherAccountFields,
               }}
               brand={brand}
               brandNode={brandHeader}
@@ -2020,6 +2090,7 @@ function SdkworkAuthPageContent({
               signedInLabel: copy.account.signedInAs,
               signOutLabel: signingOut ? copy.account.signingOut : copy.account.signOut,
               signingOut,
+              ...switcherAccountFields,
             } : undefined}
             brand={brand}
             brandNode={brandHeader}

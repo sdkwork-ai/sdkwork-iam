@@ -197,6 +197,9 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
       };
     };
     iam: {
+      organizations?: {
+        list?(params?: Record<string, unknown>): Promise<unknown>;
+      };
       users: {
         current: {
           retrieve(): Promise<SdkworkIamRuntimeAuthUserLike>;
@@ -812,6 +815,36 @@ export function createSdkworkIamRuntimeAuthService(
     return commitStoredSession(runtime, session, { preserveRefreshToken: true });
   }
 
+  async function listCurrentUserOrganizations(): Promise<SdkworkAuthOrganizationChoice[]> {
+    const runtime = await readRuntime();
+    const listOrganizations = runtime.service.iam?.organizations?.list;
+    if (!listOrganizations) {
+      return [];
+    }
+    const payload = unwrapRuntimeResponse(
+      await listOrganizations({ page: 1, pageSize: 200 }),
+    );
+    const items = Array.isArray(payload)
+      ? payload
+      : Array.isArray((payload as { items?: unknown[] } | null)?.items)
+        ? (payload as { items: unknown[] }).items
+        : [];
+    const organizations: SdkworkAuthOrganizationChoice[] = [];
+    for (const item of items) {
+      const record = toRecord(item);
+      const organizationId =
+        normalizeOptionalScalar(record.organizationId) || normalizeOptionalScalar(record.id);
+      if (!organizationId) continue;
+      const displayName =
+        normalizeOptionalScalar(record.displayName) || normalizeOptionalScalar(record.name);
+      organizations.push({
+        organizationId,
+        ...(displayName ? { displayName, name: displayName } : {}),
+      });
+    }
+    return organizations;
+  }
+
   async function getOAuthAuthorizationUrl(
     input: SdkworkAuthOAuthAuthorizationInput,
   ): Promise<string> {
@@ -1157,6 +1190,7 @@ export function createSdkworkIamRuntimeAuthService(
     signInWithPhoneCode,
     signInWithSessionBridge,
     signOut,
+    listCurrentUserOrganizations,
     updateCurrentSession,
     verifyCode,
   };

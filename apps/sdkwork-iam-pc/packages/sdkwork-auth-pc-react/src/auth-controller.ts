@@ -23,6 +23,7 @@ import {
   type SdkworkAuthOAuthAuthorizationCompletion,
   type SdkworkAuthOAuthLoginInput,
   type SdkworkAuthLoginContextSelectionInput,
+  type SdkworkAuthOrganizationChoice,
   type SdkworkAuthOrganizationSelectionInput,
   type SdkworkAuthPasswordResetInput,
   type SdkworkAuthPasswordResetRequestInput,
@@ -90,6 +91,7 @@ export interface SdkworkAuthController {
   signOut(): Promise<void>;
   subscribe(listener: () => void): () => void;
   syncUserProfile(user: SdkworkAuthUser | null): void;
+  listCurrentUserOrganizations(): Promise<SdkworkAuthOrganizationChoice[]>;
   updateCurrentSession(input?: SdkworkAuthUpdateCurrentSessionInput): Promise<SdkworkAuthSession>;
   verifyCode(input: SdkworkAuthVerifyCodeInput): Promise<boolean>;
 }
@@ -394,6 +396,9 @@ export function createSdkworkAuthController(
             }
           : currentState.session,
       }));
+    },
+    async listCurrentUserOrganizations() {
+      return service.listCurrentUserOrganizations();
     },
     async updateCurrentSession(input) {
       return runAction(async () => {
