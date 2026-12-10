@@ -133,6 +133,20 @@ pub(crate) async fn build_sdkwork_iam_app_api_business_router_with_initialized_p
         .map(build_sdkwork_iam_app_api_core_router)
 }
 
+pub(crate) async fn build_sdkwork_iam_app_api_business_router_with_auth_policies(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    account_scope_policy: Option<Arc<dyn crate::state::AccountScopePolicy>>,
+) -> Result<Router, String> {
+    LocalIamState::from_initialized_pool_with_auth_policies(
+        pool,
+        session_ttl_policy,
+        account_scope_policy,
+    )
+    .await
+    .map(build_sdkwork_iam_app_api_core_router)
+}
+
 /// OAuth device-authorization (QR login) routes owned by IAM app-api.
 pub fn oauth_device_authorization_routes() -> Router<LocalIamState> {
     Router::new()

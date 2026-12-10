@@ -124,8 +124,12 @@ async fn assemble_owner_api_surfaces_with_host(
 ) -> Result<ApiAssembly, String> {
     let mut router = Router::new();
     router = router.merge(
-        sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_initialized_pool(
+        sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_auth_policies(
             host.pool().clone(),
+            None,
+            Some(Arc::new(
+                sdkwork_routes_iam_app_api::EnvAccountScopePolicy,
+            ) as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
         )
         .await?,
     );
@@ -185,8 +189,12 @@ async fn assemble_app_api_contribution_with_host(
     materialize_iam_modules(host.pool(), manifest_paths).await?;
     let route_manifest = sdkwork_routes_iam_app_api::iam_app_api_route_manifest();
     let router =
-        sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_initialized_pool(
+        sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_auth_policies(
             host.pool().clone(),
+            None,
+            Some(Arc::new(
+                sdkwork_routes_iam_app_api::EnvAccountScopePolicy,
+            ) as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
         )
         .await?;
     ApiAssemblyContribution::from_manifest(

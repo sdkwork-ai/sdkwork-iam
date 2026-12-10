@@ -107,6 +107,30 @@ pub trait AccountScopePolicy: Send + Sync {
     async fn account_scope_policy(&self, tenant_id: &str) -> AuthAccountScopePolicy;
 }
 
+/// Environment-driven account-scope policy for standalone deployments that
+/// have no product admin surface to own the switches.
+///
+/// Variables (all default `true` when unset):\n/// `SDKWORK_IAM_PERSONAL_LOGIN_ENABLED`,\n/// `SDKWORK_IAM_ENTERPRISE_LOGIN_ENABLED`,\n/// `SDKWORK_IAM_PERSONAL_REGISTRATION_ENABLED`,\n/// `SDKWORK_IAM_ENTERPRISE_REGISTRATION_ENABLED`.\n/// Set a variable to `false`/`0` to close that channel; the standalone\n/// gateway wires this policy so channel switches actually take effect\n/// instead of the library fail-open default.
+pub struct EnvAccountScopePolicy;
+
+#[async_trait::async_trait]
+impl AccountScopePolicy for EnvAccountScopePolicy {
+    async fn account_scope_policy(&self, _tenant_id: &str) -> AuthAccountScopePolicy {
+        AuthAccountScopePolicy {
+            personal_login_enabled: env_parse("SDKWORK_IAM_PERSONAL_LOGIN_ENABLED", true),
+            enterprise_login_enabled: env_parse("SDKWORK_IAM_ENTERPRISE_LOGIN_ENABLED", true),
+            personal_registration_enabled: env_parse(
+                "SDKWORK_IAM_PERSONAL_REGISTRATION_ENABLED",
+                true,
+            ),
+            enterprise_registration_enabled: env_parse(
+                "SDKWORK_IAM_ENTERPRISE_REGISTRATION_ENABLED",
+                true,
+            ),
+        }
+    }
+}
+
 /// Deployment configuration for the embedded local IAM router.
 #[derive(Clone)]
 pub(crate) struct LocalIamConfig {

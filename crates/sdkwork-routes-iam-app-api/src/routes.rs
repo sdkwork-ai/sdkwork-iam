@@ -94,6 +94,21 @@ pub async fn build_sdkwork_iam_app_api_business_router_with_initialized_pool(
     handlers::build_sdkwork_iam_app_api_business_router_with_initialized_pool(pool).await
 }
 
+/// Builds the host-neutral business router with product auth policies
+/// (login lifetime + personal/enterprise account-type switches).
+pub async fn build_sdkwork_iam_app_api_business_router_with_auth_policies(
+    pool: sdkwork_database_sqlx::DatabasePool,
+    session_ttl_policy: Option<Arc<dyn SessionTtlPolicy>>,
+    account_scope_policy: Option<Arc<dyn AccountScopePolicy>>,
+) -> Result<Router, String> {
+    handlers::build_sdkwork_iam_app_api_business_router_with_auth_policies(
+        pool,
+        session_ttl_policy,
+        account_scope_policy,
+    )
+    .await
+}
+
 /// Mounts only IAM-owned OAuth device-authorization routes for product runtimes
 /// that already host the remaining `/app/v3/api/auth/*` surface locally.
 pub async fn build_sdkwork_iam_oauth_device_authorization_router_with_pool(
