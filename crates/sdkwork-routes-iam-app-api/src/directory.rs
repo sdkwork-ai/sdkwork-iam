@@ -668,7 +668,7 @@ async fn ensure_organization_role_binding_db(
     Ok(())
 }
 
-async fn ensure_tenant_user_role_binding_db(
+pub(crate) async fn ensure_tenant_user_role_binding_db(
     pg: &PgPool,
     tenant_id: &str,
     user_id: &str,

@@ -1115,18 +1115,43 @@ pub(crate) async fn create_oauth_user(
     .await
     .map_err(|error| format!("create oauth user failed: {error}"))?;
 
-    Ok(LocalIamUser {
-        id: user_id,
+    // An auto-registered OAuth account is a tenant member like any other
+    // registered account: without the tenant_member row and the app_user
+    // binding its sessions degrade to the iam:self fallback and password
+    // login later rejects it for lack of tenant membership.
+    sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, tenant_id)
+        .await
+        .map_err(|error| format!("upsert standard roles failed: {error}"))?;
+    let user = LocalIamUser {
+        id: user_id.clone(),
         tenant_id: tenant_id.to_string(),
-        username,
-        display_name,
+        username: username.clone(),
+        display_name: display_name.clone(),
         email: profile.email.clone(),
         phone: phone.map(str::to_string),
         email_verified: email_verified != 0,
         phone_verified: phone_verified != 0,
         last_login_at: None,
         password_changed_at: None,
-    })
+    };
+    crate::directory::ensure_tenant_member_db(
+        pg,
+        tenant_id,
+        &user.id,
+        crate::directory::UserDirectoryGrant::RegisteredMember,
+        &now,
+    )
+    .await?;
+    crate::directory::ensure_tenant_user_role_binding_db(
+        pg,
+        tenant_id,
+        &user.id,
+        sdkwork_iam_context_service::APP_USER_ROLE_CODE,
+        &now,
+    )
+    .await?;
+
+    Ok(user)
 }
 
 pub(crate) async fn link_oauth_identity(
