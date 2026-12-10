@@ -52,6 +52,7 @@ export interface SdkworkAuthMessages {
     emailPlaceholder: string;
     newPasswordLabel: string;
     newPasswordPlaceholder: string;
+    capsLockOn?: string;
     hidePassword: string;
     passwordLabel: string;
     passwordPlaceholder: string;
@@ -294,6 +295,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     emailPlaceholder: "you@example.com",
     newPasswordLabel: "New password",
     newPasswordPlaceholder: "Enter your new password",
+    capsLockOn: "Caps Lock is on",
     hidePassword: "Hide password",
     passwordLabel: "Password",
     passwordPlaceholder: "Enter your password",
@@ -538,6 +540,7 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     emailPlaceholder: "name@example.com",
     newPasswordLabel: "\u65b0\u5bc6\u7801",
     newPasswordPlaceholder: "\u8bf7\u8f93\u5165\u65b0\u5bc6\u7801",
+    capsLockOn: "\u5927\u5199\u9501\u5b9a\u5df2\u5f00\u542f",
     hidePassword: "\u9690\u85cf\u5bc6\u7801",
     passwordLabel: "\u5bc6\u7801",
     passwordPlaceholder: "\u8bf7\u8f93\u5165\u5bc6\u7801",

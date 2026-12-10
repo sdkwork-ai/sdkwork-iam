@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import {
   Eye,
   EyeOff,
@@ -26,7 +26,7 @@ import {
   SDKWORK_AUTH_PASSWORD_VISIBILITY_TOGGLE_STYLE,
 } from "./form-control-styles.ts";
 
-export const SDKWORK_AUTH_PASSWORD_MAX_LENGTH = 64;
+export const SDKWORK_AUTH_PASSWORD_MAX_LENGTH = 256;
 
 export interface SdkworkPasswordFieldProps {
   autoComplete?: string;
@@ -53,6 +53,10 @@ export function SdkworkPasswordField({
 }: SdkworkPasswordFieldProps) {
   const { copy } = useSdkworkAuthIntl();
   const [isVisible, setIsVisible] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
+  const updateCapsLockState = (event: KeyboardEvent<HTMLInputElement>): void => {
+    setCapsLockOn(event.getModifierState("CapsLock"));
+  };
   const toggleLabel = isVisible ? copy.common.hidePassword : copy.common.showPassword;
 
   return (
@@ -91,9 +95,14 @@ export function SdkworkPasswordField({
             id={id}
             maxLength={maxLength}
             style={SDKWORK_AUTH_PASSWORD_INPUT_STYLE}
+            onBlur={() => {
+              setCapsLockOn(false);
+            }}
             onChange={(event) => {
               onChange(event.target.value);
             }}
+            onKeyDown={updateCapsLockState}
+            onKeyUp={updateCapsLockState}
             placeholder={placeholder}
             type={isVisible ? "text" : "password"}
             value={value}
@@ -137,6 +146,14 @@ export function SdkworkPasswordField({
         id={errorId}
         message={error}
       />
+      {capsLockOn && !error && copy.common.capsLockOn ? (
+        <p
+          className="text-xs text-[var(--sdkwork-auth-label-color)]"
+          role="status"
+        >
+          {copy.common.capsLockOn}
+        </p>
+      ) : null}
     </div>
   );
 }
