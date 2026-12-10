@@ -24,6 +24,7 @@ export interface SdkworkOrganizationSelectionPanelCopy {
    */
   administration?: SdkworkOrganizationSelectionAdministrationCopy;
   cancel: string;
+  certifiedLabel?: string;
   description: string;
   errorTitle: string;
   personalAccount: string;
@@ -79,10 +80,15 @@ function resolveOrganizationName(organization: SdkworkAuthOrganizationChoice): s
 function resolveOrganizationDescription(
   organization: SdkworkAuthOrganizationChoice,
   tenantLabel: string,
+  certifiedLabel?: string,
 ): string {
   // Never surface raw tenant/organization ids as user-facing copy; the
-  // membership kind is the meaningful discriminator between options.
-  return organization.membershipKind || tenantLabel;
+  // membership kind is the meaningful discriminator between options, and
+  // a certified organization is badged as such.
+  const kindLabel = organization.membershipKind || tenantLabel;
+  return organization.verificationStatus === "verified" && certifiedLabel
+    ? `${kindLabel} · ${certifiedLabel}`
+    : kindLabel;
 }
 
 function resolvePersonalDisplayName(
@@ -311,7 +317,11 @@ export function SdkworkOrganizationSelectionPanel({
                 <span className="mt-0.5 block truncate text-xs text-zinc-500 dark:text-zinc-400">
                   {isSelecting
                     ? copy.selecting
-                    : resolveOrganizationDescription(organization, copy.tenantLabel)}
+                    : resolveOrganizationDescription(
+                      organization,
+                      copy.tenantLabel,
+                      copy.certifiedLabel,
+                    )}
                 </span>
               </span>
             </button>

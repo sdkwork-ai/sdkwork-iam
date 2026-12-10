@@ -104,6 +104,7 @@ export interface SdkworkAuthOrganizationChoice {
   name?: string;
   organizationId: string;
   tenantId?: string;
+  verificationStatus?: string;
   [key: string]: unknown;
 }
 

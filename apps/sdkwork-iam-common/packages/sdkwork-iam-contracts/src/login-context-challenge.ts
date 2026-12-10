@@ -21,6 +21,7 @@ export interface IamLoginContextOrganizationChoice {
   name?: string;
   organizationId: string;
   tenantId?: string;
+  verificationStatus?: string;
   [key: string]: unknown;
 }
 
@@ -86,6 +87,8 @@ function normalizeLoginContextOrganizationChoice(
   const membershipKind = optionalString(value.membershipKind) || optionalString(value.membership_kind);
   const name = optionalString(value.name);
   const tenantId = optionalString(value.tenantId) || optionalString(value.tenant_id);
+  const verificationStatus =
+    optionalString(value.verificationStatus) || optionalString(value.verification_status);
 
   return {
     organizationId,
@@ -93,6 +96,7 @@ function normalizeLoginContextOrganizationChoice(
     ...(membershipKind ? { membershipKind } : {}),
     ...(name ? { name } : {}),
     ...(tenantId ? { tenantId } : {}),
+    ...(verificationStatus ? { verificationStatus } : {}),
   };
 }
 

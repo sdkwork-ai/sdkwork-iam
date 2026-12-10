@@ -128,6 +128,7 @@ export interface SdkworkAuthMessages {
     administrationDescription: string;
     administrationLabel: string;
     cancel: string;
+    certifiedLabel?: string;
     description: string;
     errorTitle: string;
     organizationDescription: string;
@@ -379,9 +380,10 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     administrationDescription: "Manage organizations, departments and members in the current tenant workspace",
     administrationLabel: "Tenant administration",
     cancel: "Cancel",
+    certifiedLabel: "Certified",
     description: "Choose whether to continue with your personal account or an organization workspace.",
     errorTitle: "Selection failed.",
-    organizationDescription: "Choose an active, verified organization to continue. Personal accounts cannot access this application.",
+    organizationDescription: "Choose an organization workspace to continue. Personal accounts cannot access this application.",
     organizationTitle: "Choose organization",
     personalAccount: "Personal account",
     personalDescription: "Access your personal data and apps",
@@ -624,9 +626,10 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     administrationDescription: "\u7ba1\u7406\u5f53\u524d\u79df\u6237\u5de5\u4f5c\u7a7a\u95f4\u7684\u7ec4\u7ec7\u3001\u90e8\u95e8\u4e0e\u6210\u5458",
     administrationLabel: "\u79df\u6237\u7ba1\u7406",
     cancel: "\u53d6\u6d88",
+    certifiedLabel: "\u5df2\u8ba4\u8bc1",
     description: "\u8bf7\u9009\u62e9\u4ee5\u4e2a\u4eba\u8d26\u53f7\u8fd8\u662f\u7ec4\u7ec7\u5de5\u4f5c\u7a7a\u95f4\u767b\u5f55\u3002",
     errorTitle: "\u9009\u62e9\u5931\u8d25\u3002",
-    organizationDescription: "\u8bf7\u9009\u62e9\u5df2\u8ba4\u8bc1\u4e14\u5df2\u5f00\u901a\u7684\u7ec4\u7ec7\u767b\u5f55\uff0c\u4e2a\u4eba\u8d26\u53f7\u65e0\u6cd5\u8bbf\u95ee\u6b64\u5e94\u7528\u3002",
+    organizationDescription: "\u8bf7\u9009\u62e9\u7ec4\u7ec7\u5de5\u4f5c\u7a7a\u95f4\u767b\u5f55\uff0c\u4e2a\u4eba\u8d26\u53f7\u65e0\u6cd5\u8bbf\u95ee\u6b64\u5e94\u7528\u3002",
     organizationTitle: "\u9009\u62e9\u7ec4\u7ec7\u767b\u5f55",
     personalAccount: "\u4e2a\u4eba\u8d26\u53f7",
     personalDescription: "\u8bbf\u95ee\u4e2a\u4eba\u6570\u636e\u4e0e\u5e94\u7528",
