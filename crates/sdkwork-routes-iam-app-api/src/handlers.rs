@@ -2380,6 +2380,9 @@ async fn create_self_service_enterprise_organization(
     );
     let path = format!("/{code}");
     let now = current_timestamp_utc().to_rfc3339();
+    sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, tenant_id)
+        .await
+        .map_err(|error| format!("upsert standard roles failed: {error}"))?;
     let mut tx = pg
         .begin()
         .await
@@ -2430,6 +2433,38 @@ async fn create_self_service_enterprise_organization(
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("enterprise owner membership insert failed: {error}"))?;
+
+    // The creator administers the organization they just created: grant
+    // the organization-scoped org_admin binding in the same transaction so
+    // a crash cannot leave an organization with a powerless owner.
+    let org_admin_role_id = sdkwork_iam_bootstrap::standard_role_id(
+        tenant_id,
+        sdkwork_iam_context_service::ORG_ADMIN_ROLE_CODE,
+    );
+    let binding_id = local_role_binding_id(
+        &membership_id,
+        "organization",
+        &organization_id,
+        sdkwork_iam_context_service::ORG_ADMIN_ROLE_CODE,
+    );
+    sqlx::query(
+        "INSERT INTO iam_role_binding \
+         (id, tenant_id, organization_id, role_id, principal_kind, principal_id, \
+          scope_kind, scope_id, effect, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'organization_membership', $5, 'organization', $6, 'allow', 'active', $7, $8) \
+         ON CONFLICT (tenant_id, role_id, principal_kind, principal_id, scope_kind, scope_id) DO NOTHING",
+    )
+    .bind(&binding_id)
+    .bind(tenant_id)
+    .bind(&organization_id)
+    .bind(&org_admin_role_id)
+    .bind(&membership_id)
+    .bind(&organization_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("enterprise owner role binding insert failed: {error}"))?;
 
     tx.commit()
         .await

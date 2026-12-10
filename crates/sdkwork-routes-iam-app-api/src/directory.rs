@@ -10,7 +10,7 @@ use sdkwork_iam_bootstrap::{
     DEFAULT_IAM_TENANT_NAME,
 };
 use sdkwork_iam_context_service::{
-    APP_USER_ROLE_CODE, ORG_ADMIN_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE,
+    APP_USER_ROLE_CODE, ORG_ADMIN_ROLE_CODE,
 };
 
 #[derive(Clone)]
@@ -384,6 +384,20 @@ pub(crate) async fn ensure_user_directory_db(
         .await
         .map_err(|error| format!("ensure tenant signing key: {error}"))?;
     ensure_tenant_member_db(pg, &seed.tenant_id, &user.id, grant, &now).await?;
+    // Registered members receive only tenant membership + the app_user
+    // binding. They are NOT silently enrolled into the tenant's primary
+    // organization: organization membership is an explicit act (enterprise
+    // creation, admin provisioning, or invitation), so a personal account
+    // starts with no organization membership at all and signs in with a
+    // personal (TENANT) session directly.
+    if grant == UserDirectoryGrant::RegisteredMember {
+        sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &seed.tenant_id)
+            .await
+            .map_err(|error| format!("upsert standard roles: {error}"))?;
+        ensure_tenant_user_role_binding_db(pg, &seed.tenant_id, &user.id, APP_USER_ROLE_CODE, &now)
+            .await?;
+        return Ok(());
+    }
     let (organization_code, organization_path) =
         if seed.organization_id == DEFAULT_IAM_ORGANIZATION_ID {
             (
@@ -431,8 +445,21 @@ pub(crate) async fn ensure_user_directory_db(
         UserDirectoryGrant::BootstrapOwner => ("owner", 1),
         UserDirectoryGrant::RegisteredMember => ("member", 1),
     };
-    sqlx::query("INSERT INTO iam_organization_membership (id,tenant_id,organization_id,user_id,membership_kind,is_primary,status,joined_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8,$9) ON CONFLICT (tenant_id,organization_id,user_id,membership_kind) DO NOTHING")
+    // Atomic bootstrap-owner claim: the NOT EXISTS guard makes the
+    // check-and-insert a single statement, so two concurrent first
+    // registrations cannot both claim the owner seat. The loser downgrades
+    // to a plain registered member instead of accumulating admin bindings
+    // for a membership row that was never created.
+    let claimed = sqlx::query("INSERT INTO iam_organization_membership (id,tenant_id,organization_id,user_id,membership_kind,is_primary,status,joined_at,created_at,updated_at) SELECT $1,$2,$3,$4,$5,$6,'active',$7,$8,$9 WHERE NOT EXISTS (SELECT 1 FROM iam_organization_membership WHERE tenant_id = $2 AND membership_kind = 'owner' AND status = 'active')")
         .bind(&membership_id).bind(&seed.tenant_id).bind(&seed.organization_id).bind(&user.id).bind(membership_kind).bind(is_primary).bind(&now).bind(&now).bind(&now).execute(pg).await.map_err(|e| format!("ensure membership: {e}"))?;
+    if claimed.rows_affected() == 0 {
+        sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &seed.tenant_id)
+            .await
+            .map_err(|error| format!("upsert standard roles: {error}"))?;
+        ensure_tenant_user_role_binding_db(pg, &seed.tenant_id, &user.id, APP_USER_ROLE_CODE, &now)
+            .await?;
+        return Ok(());
+    }
     for organization in &seed.extra_organizations {
         let membership_id = local_membership_id(&organization.id, &user.id);
         sqlx::query("INSERT INTO iam_organization_membership (id,tenant_id,organization_id,user_id,membership_kind,is_primary,status,joined_at,created_at,updated_at) VALUES ($1,$2,$3,$4,'member',0,'active',$5,$6,$7) ON CONFLICT (tenant_id,organization_id,user_id,membership_kind) DO NOTHING")
@@ -568,8 +595,6 @@ pub(crate) async fn backfill_tenant_members(pg: &PgPool, tenant_id: &str) -> Res
     Ok(())
 }
 
-const LEGACY_OWNER_ROLE_CODE: &str = "owner";
-
 async fn ensure_bootstrap_admin_role_bindings_db(
     pg: &PgPool,
     tenant_id: &str,
@@ -591,33 +616,11 @@ async fn ensure_bootstrap_admin_role_bindings_db(
         now,
     )
     .await?;
-    ensure_organization_role_binding_db(
-        pg,
-        tenant_id,
-        organization_id,
-        membership_id,
-        PLATFORM_SUPER_ADMIN_ROLE_CODE,
-        now,
-    )
-    .await?;
+    // Self-service registration must never mint platform roles
+    // (PERMISSION_STANDARD actor initialization matrix): the bootstrap
+    // owner administers only this organization. Platform super/system
+    // admin bindings come exclusively from explicit provisioning.
     ensure_tenant_user_role_binding_db(pg, tenant_id, user_id, APP_USER_ROLE_CODE, now).await?;
-
-    // Deprecated alias retained for one migration generation.
-    let legacy_role_id = stable_local_id("iamrole", &[tenant_id, LEGACY_OWNER_ROLE_CODE]);
-    sqlx::query(
-        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, 'active', $5, $6) \
-         ON CONFLICT (tenant_id, code) DO NOTHING",
-    )
-    .bind(&legacy_role_id)
-    .bind(tenant_id)
-    .bind(LEGACY_OWNER_ROLE_CODE)
-    .bind("Organization Owner (deprecated)")
-    .bind(now)
-    .bind(now)
-    .execute(pg)
-    .await
-    .map_err(|error| format!("ensure legacy owner role: {error}"))?;
 
     Ok(())
 }
