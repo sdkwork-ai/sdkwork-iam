@@ -161,7 +161,7 @@ assert.deepEqual(
   registryTables,
   'baseline + postgres migrations must materialize the same IAM tables as contract registries',
 );
-assert.equal(registryTables.length, 83, 'IAM database contract must currently own 83 tables');
+assert.equal(registryTables.length, 84, 'IAM database contract must currently own 84 tables');
 
 const enterpriseSeatUp = fs
   .readFileSync(

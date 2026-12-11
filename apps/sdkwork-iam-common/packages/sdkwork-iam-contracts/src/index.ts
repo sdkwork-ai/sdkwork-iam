@@ -174,6 +174,7 @@ export const SDKWORK_IAM_TABLES = {
   applicationEnterpriseSeat: "iam_application_enterprise_seat",
   applicationEnterpriseSeatPolicy: "iam_application_enterprise_seat_policy",
   applicationEnterpriseSeatBlacklist: "iam_application_enterprise_seat_blacklist",
+  applicationLoginPolicy: "iam_application_login_policy",
 } as const;
 
 export const SDKWORK_IAM_DOMAIN_MODELS = [

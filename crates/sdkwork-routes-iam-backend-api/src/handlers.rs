@@ -226,7 +226,8 @@ fn build_sdkwork_iam_backend_api_business_router_with_state(state: BackendIamSta
 
     // Enterprise certification review queue: the operator half of the
     // applicant flow the app-api surface exposes.
-    crate::enterprise_certification_review::apply_enterprise_certification_review_routes(
+    crate::application_login_policy::apply_application_login_policy_routes(
+        crate::enterprise_certification_review::apply_enterprise_certification_review_routes(
         crate::application_enterprise_order::apply_application_enterprise_order_routes(
             crate::installation_lifecycle::apply_installation_lifecycle_routes(
                 crate::invite_admin::apply_invite_admin_routes(oauth_management::apply_oauth_routes(
@@ -239,6 +240,7 @@ fn build_sdkwork_iam_backend_api_business_router_with_state(state: BackendIamSta
                     ),
                 )),
             ),
+        ),
         ),
     )
     .with_state(state.clone())

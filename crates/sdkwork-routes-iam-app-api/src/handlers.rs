@@ -599,7 +599,9 @@ async fn create_session(
         Err(response) => return response,
     };
     if let Some(scope) = requested_scope {
-        let policy = state.account_scope_policy(tenant_id).await;
+        let policy = state
+            .account_scope_policy_for_app(tenant_id, ctx.app_id())
+            .await;
         if !policy.login_enabled(scope) {
             return account_scope_login_disabled_error(scope);
         }
@@ -1187,7 +1189,10 @@ async fn create_session_organization_selection(
     // switched enterprise login off must refuse the completion, not only hide
     // the option on the login page.
     let policy = state
-        .account_scope_policy(&continuation.user.tenant_id)
+        .account_scope_policy_for_app(
+            &continuation.user.tenant_id,
+            Some(continuation.runtime_app_id.as_str()),
+        )
         .await;
     if !policy.login_enabled(LoginAccountScope::Enterprise) {
         return release_rejected_login_continuation(
@@ -1299,7 +1304,10 @@ async fn create_session_login_context_selection(
     // asked for. Refuse a channel the operator switched off even when the
     // continuation itself is still valid.
     let policy = state
-        .account_scope_policy(&continuation.user.tenant_id)
+        .account_scope_policy_for_app(
+            &continuation.user.tenant_id,
+            Some(continuation.runtime_app_id.as_str()),
+        )
         .await;
     match login_scope.as_deref() {
         Some("TENANT") if !policy.login_enabled(LoginAccountScope::Personal) => {
@@ -1697,7 +1705,12 @@ async fn update_current_session(
     // The deployment channel policy binds context switches too: a channel
     // the operator switched off cannot be entered by PATCHing an existing
     // session of the other channel.
-    let switch_policy = state.account_scope_policy(&session.user.tenant_id).await;
+    let switch_policy = state
+        .account_scope_policy_for_app(
+            &session.user.tenant_id,
+            Some(session.context.app_id.as_str()),
+        )
+        .await;
     if wants_personal_login && !switch_policy.login_enabled(LoginAccountScope::Personal) {
         return account_scope_login_disabled_error(LoginAccountScope::Personal);
     }
@@ -2230,7 +2243,9 @@ async fn create_registration(
         Ok(scope) => scope.unwrap_or(LoginAccountScope::Personal),
         Err(response) => return response,
     };
-    let scope_policy = state.account_scope_policy(&tenant_id).await;
+    let scope_policy = state
+        .account_scope_policy_for_app(&tenant_id, Some(runtime_app_id.as_str()))
+        .await;
     if !scope_policy.registration_enabled(account_scope) {
         return account_scope_registration_disabled_error(account_scope);
     }
@@ -5100,6 +5115,31 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
         Err(_) => sdkwork_iam_web_adapter::default_runtime_auth_metadata_json(&defaults),
     };
 
+    // Per-application login verification configuration: the saved row for the
+    // application this request targets (deployment default when none exists).
+    // The login surface reads this to offer only the enabled account types;
+    // enforcement happens again server-side on every credential entry.
+    let mut payload = payload;
+    let scope_policy = state
+        .account_scope_policy_for_app(
+            ctx.tenant_id()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or(LOCAL_EPHEMERAL_SCOPE),
+            ctx.app_id(),
+        )
+        .await;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert(
+            "accountScopePolicy".to_owned(),
+            json!({
+                "personalLoginEnabled": scope_policy.personal_login_enabled,
+                "enterpriseLoginEnabled": scope_policy.enterprise_login_enabled,
+                "personalRegistrationEnabled": scope_policy.personal_registration_enabled,
+                "enterpriseRegistrationEnabled": scope_policy.enterprise_registration_enabled,
+            }),
+        );
+    }
+
     appbase_ok(payload)
 }
 
@@ -6934,7 +6974,9 @@ async fn create_authenticated_session_or_challenge(
     let requested_scope = match requested_scope {
         Some(scope) => Some(scope),
         None => {
-            let policy = state.account_scope_policy(&user.tenant_id).await;
+            let policy = state
+                .account_scope_policy_for_app(&user.tenant_id, Some(runtime_app_id))
+                .await;
             match (
                 policy.personal_login_enabled,
                 policy.enterprise_login_enabled,

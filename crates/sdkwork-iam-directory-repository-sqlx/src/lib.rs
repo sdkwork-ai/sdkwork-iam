@@ -100,6 +100,7 @@ impl IamTables {
     pub const INVITE_REWARD_RULE: &'static str = "iam_invite_reward_rule";
     pub const INVITE_REWARD_GRANT: &'static str = "iam_invite_reward_grant";
     pub const OFFICIAL_ACCOUNT_MESSAGE: &'static str = "iam_official_account_message";
+    pub const APPLICATION_LOGIN_POLICY: &'static str = "iam_application_login_policy";
 }
 
 pub fn iam_database_tables() -> Vec<&'static str> {
@@ -187,6 +188,7 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::INVITE_REWARD_RULE,
         IamTables::INVITE_REWARD_GRANT,
         IamTables::OFFICIAL_ACCOUNT_MESSAGE,
+        IamTables::APPLICATION_LOGIN_POLICY,
     ]
 }
 

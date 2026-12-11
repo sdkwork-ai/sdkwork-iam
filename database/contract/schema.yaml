@@ -258,3 +258,6 @@ tables:
   - name: iam_official_account_message
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_application_login_policy
+    lifecycle_status: active
+    owner: sdkwork-iam

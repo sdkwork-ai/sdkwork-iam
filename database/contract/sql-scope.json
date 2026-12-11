@@ -31,6 +31,7 @@
     "iam_invite_binding": "tenant",
     "iam_invite_campaign": "tenant",
     "iam_invite_code": "tenant",
+    "iam_application_login_policy": "tenant",
     "iam_invite_policy": "tenant",
     "iam_invite_reward_grant": "tenant",
     "iam_invite_reward_rule": "tenant",

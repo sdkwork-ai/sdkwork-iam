@@ -1584,6 +1584,27 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "inviteRewardGrants.reverse",
     ),
+    // Per-application login verification configuration. The switches decide
+    // which account-type channels one deployed application offers, so reads
+    // and writes are separate codes (see operation_permissions.rs).
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/application_login_policies",
+        "iam",
+        "applicationLoginPolicies.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/application_login_policies/{applicationId}",
+        "iam",
+        "applicationLoginPolicies.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Put,
+        "/backend/v3/api/iam/application_login_policies/{applicationId}",
+        "iam",
+        "applicationLoginPolicies.update",
+    ),
 ];
 
 fn enrich_backend_route(route: HttpRoute) -> HttpRoute {

@@ -509,6 +509,71 @@ impl LocalIamState {
             None => AuthAccountScopePolicy::default(),
         }
     }
+
+    /// Resolves the account-type policy for one deployed application.
+    ///
+    /// Precedence: the application's own saved row in
+    /// `iam_application_login_policy` (written by the App Center configuration
+    /// page through the IAM backend API), then the deployment-level resolver
+    /// ([`Self::account_scope_policy`]). A missing row, a missing application
+    /// anchor, a SQLite pool, or a read failure all fall through to the
+    /// deployment default: a configuration lookup must never lock users out
+    /// of their own login page, matching the fail-open contract of the
+    /// tenant-level resolver.
+    pub(crate) async fn account_scope_policy_for_app(
+        &self,
+        tenant_id: &str,
+        application_id: Option<&str>,
+    ) -> AuthAccountScopePolicy {
+        let application_id = application_id
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        if let (Some(application_id), Some(pg)) = (application_id, self.pool.as_postgres()) {
+            match load_application_login_policy(pg, tenant_id, application_id).await {
+                Ok(Some(policy)) => return policy,
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        tenant_id,
+                        application_id,
+                        error = error.as_str(),
+                        "application login policy lookup failed; falling back to the deployment policy"
+                    );
+                }
+            }
+        }
+        self.account_scope_policy(tenant_id).await
+    }
+}
+
+/// Loads the saved per-application channel switches, if the operator saved a
+/// row for this application in this tenant.
+async fn load_application_login_policy(
+    pg: &sqlx::PgPool,
+    tenant_id: &str,
+    application_id: &str,
+) -> Result<Option<AuthAccountScopePolicy>, String> {
+    let row = sqlx::query(
+        "SELECT personal_login_enabled, enterprise_login_enabled, \
+                personal_registration_enabled, enterprise_registration_enabled \
+         FROM iam_application_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2 \
+         LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(application_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load application login policy failed: {error}"))?;
+    Ok(row.map(|row| {
+        use sqlx::Row;
+        AuthAccountScopePolicy {
+            personal_login_enabled: row.get("personal_login_enabled"),
+            enterprise_login_enabled: row.get("enterprise_login_enabled"),
+            personal_registration_enabled: row.get("personal_registration_enabled"),
+            enterprise_registration_enabled: row.get("enterprise_registration_enabled"),
+        }
+    }))
 }
 
 /// Bounds a policy value to the supported login-credential lifetime window.

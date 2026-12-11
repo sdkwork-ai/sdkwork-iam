@@ -196,6 +196,15 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         | "inviteRewardRules.delete"
         | "inviteRewardGrants.hold"
         | "inviteRewardGrants.reverse" => Some("iam.invite_program.manage"),
+        // Per-application login verification configuration is a security
+        // boundary like the invite program: closing a channel locks that
+        // account type out of the application's front door. Reads and writes
+        // are therefore separate codes, seeded to administrator roles only
+        // (never matched by a `*.read` wildcard on the write side).
+        "applicationLoginPolicies.list" | "applicationLoginPolicies.retrieve" => {
+            Some("iam.application_login_policies.read")
+        }
+        "applicationLoginPolicies.update" => Some("iam.application_login_policies.manage"),
         _ => None,
     }
 }

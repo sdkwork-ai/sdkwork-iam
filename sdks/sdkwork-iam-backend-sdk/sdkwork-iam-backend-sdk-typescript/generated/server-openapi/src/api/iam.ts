@@ -1809,6 +1809,72 @@ export class IamGroupsApi {
   }
 }
 
+export class IamEnterpriseCertificationsRejectionApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Enterprise Certifications rejection create. */
+  async create(certificationId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/enterprise_certifications/${serializePathParameter(certificationId, { name: 'certificationId', style: 'simple', explode: false })}/rejection`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
+export class IamEnterpriseCertificationsApprovalApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Enterprise Certifications approval create. */
+  async create(certificationId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/enterprise_certifications/${serializePathParameter(certificationId, { name: 'certificationId', style: 'simple', explode: false })}/approval`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
+export interface IamEnterpriseCertificationsListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  sort?: string;
+  q?: string;
+}
+
+export class IamEnterpriseCertificationsApi {
+  private client: HttpClient;
+  public readonly approval: IamEnterpriseCertificationsApprovalApi;
+  public readonly rejection: IamEnterpriseCertificationsRejectionApi;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+    this.approval = new IamEnterpriseCertificationsApprovalApi(client);
+    this.rejection = new IamEnterpriseCertificationsRejectionApi(client);
+  }
+
+
+/** Enterprise Certifications list. */
+  async list(params?: IamEnterpriseCertificationsListParams, requestOptions?: ApiRequestOptions): Promise<SdkWorkPageData> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/enterprise_certifications`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** Enterprise Certifications retrieve. */
+  async retrieve(certificationId: string, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/enterprise_certifications/${serializePathParameter(certificationId, { name: 'certificationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface IamDepartmentsTreeRetrieveParams {
   organizationId?: string;
 }
@@ -1962,6 +2028,45 @@ export class IamAuditEventsApi {
   }
 }
 
+export interface IamApplicationLoginPoliciesListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  sort?: string;
+  q?: string;
+}
+
+export class IamApplicationLoginPoliciesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Application Login Policies list. */
+  async list(params?: IamApplicationLoginPoliciesListParams, requestOptions?: ApiRequestOptions): Promise<SdkWorkPageData> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/application_login_policies`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
+  }
+
+/** Application Login Policies retrieve. */
+  async retrieve(applicationId: string, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** Application Login Policies update. */
+  async update(applicationId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PUT' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface IamApiKeysListParams {
   page?: number;
   pageSize?: number;
@@ -2043,9 +2148,11 @@ export class IamApi {
   public readonly accessCredentials: IamAccessCredentialsApi;
   public readonly accountBindingPolicy: IamAccountBindingPolicyApi;
   public readonly apiKeys: IamApiKeysApi;
+  public readonly applicationLoginPolicies: IamApplicationLoginPoliciesApi;
   public readonly auditEvents: IamAuditEventsApi;
   public readonly departmentAssignments: IamDepartmentAssignmentsApi;
   public readonly departments: IamDepartmentsApi;
+  public readonly enterpriseCertifications: IamEnterpriseCertificationsApi;
   public readonly groups: IamGroupsApi;
   public readonly installations: IamInstallationsApi;
   public readonly inviteCodes: IamInviteCodesApi;
@@ -2081,9 +2188,11 @@ export class IamApi {
     this.accessCredentials = new IamAccessCredentialsApi(client);
     this.accountBindingPolicy = new IamAccountBindingPolicyApi(client);
     this.apiKeys = new IamApiKeysApi(client);
+    this.applicationLoginPolicies = new IamApplicationLoginPoliciesApi(client);
     this.auditEvents = new IamAuditEventsApi(client);
     this.departmentAssignments = new IamDepartmentAssignmentsApi(client);
     this.departments = new IamDepartmentsApi(client);
+    this.enterpriseCertifications = new IamEnterpriseCertificationsApi(client);
     this.groups = new IamGroupsApi(client);
     this.installations = new IamInstallationsApi(client);
     this.inviteCodes = new IamInviteCodesApi(client);
