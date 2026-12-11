@@ -1325,7 +1325,8 @@ async fn local_app_router_requires_login_context_selection_for_multi_membership_
 }
 
 #[tokio::test]
-async fn local_app_router_includes_unverified_but_excludes_inactive_organizations_from_login_choices() {
+async fn local_app_router_includes_unverified_but_excludes_inactive_organizations_from_login_choices(
+) {
     let app = build_router_with_configured_owner(&[
         ("org_login_unverified", "Unverified Workspace"),
         ("org_login_inactive", "Inactive Workspace"),
@@ -1476,14 +1477,8 @@ async fn local_app_router_signs_single_membership_implicit_login_in_personally()
     assert_eq!(login_body["code"].as_i64(), Some(0));
     assert!(login_body["data"]["challengeType"].is_null());
     assert!(login_body["data"]["authToken"].as_str().is_some());
-    assert_eq!(
-        login_body["data"]["context"]["loginScope"],
-        "TENANT"
-    );
-    assert_eq!(
-        login_body["data"]["context"]["organizationId"],
-        "0"
-    );
+    assert_eq!(login_body["data"]["context"]["loginScope"], "TENANT");
+    assert_eq!(login_body["data"]["context"]["organizationId"], "0");
 }
 
 #[tokio::test]
@@ -3811,8 +3806,9 @@ async fn build_router_for_phone_verification() -> axum::Router {
 
 /// The full phone lifecycle against the messaging store with no SMS
 /// provider configured: every code request still writes its send record
-/// first (queued, then failed/provider_not_configured — never a fake
-/// success), the code is readable from the record body, and registration,
+/// first (queued/sending with provider_not_configured in its send
+/// parameters — never a fake success), the code is readable from the
+/// record body, and registration,
 /// phone-code login and password reset all verify against it.
 #[tokio::test]
 async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
@@ -3858,8 +3854,8 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
     assert_eq!(request_body["data"]["accepted"], true);
     assert_eq!(request_body["data"]["channel"], "sms");
     assert_eq!(
-        request_body["data"]["deliveryStatus"], "failed",
-        "no provider configured must not be marked sent: {request_body}"
+        request_body["data"]["deliveryStatus"], "queued",
+        "no provider configured must stay queued (sending), never sent: {request_body}"
     );
     let send_record_id = request_body["data"]["sendRecordId"]
         .as_str()
@@ -3867,24 +3863,38 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
         .to_string();
 
     let record = sqlx::query(
-        "SELECT status, body FROM messaging_outbound_message WHERE id = $1",
+        "SELECT status, body, payload_json FROM messaging_outbound_message WHERE id = $1",
     )
-    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .bind(
+        send_record_id
+            .parse::<i64>()
+            .expect("numeric send record id"),
+    )
     .fetch_one(&pg)
     .await
     .expect("send record row");
-    assert_eq!(record.get::<String, _>("status"), "failed");
+    assert_eq!(record.get::<String, _>("status"), "queued");
+    let record_payload: serde_json::Value = record.get("payload_json");
+    assert_eq!(
+        record_payload["providerConfigStatus"], "provider_not_configured",
+        "send parameters must explain why the record is still sending"
+    );
+    assert_eq!(record_payload["sceneCode"], "REGISTER");
     let register_code = extract_six_digit_code(&record.get::<String, _>("body"));
 
     let delivery = sqlx::query(
         "SELECT status, error_code FROM messaging_outbound_delivery \
          WHERE outbound_message_id = $1 ORDER BY id DESC LIMIT 1",
     )
-    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .bind(
+        send_record_id
+            .parse::<i64>()
+            .expect("numeric send record id"),
+    )
     .fetch_one(&pg)
     .await
     .expect("delivery attempt row");
-    assert_eq!(delivery.get::<String, _>("status"), "failed");
+    assert_eq!(delivery.get::<String, _>("status"), "queued");
     assert_eq!(
         delivery.get::<String, _>("error_code"),
         "provider_not_configured"
@@ -3894,7 +3904,11 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
         "SELECT status FROM messaging_verification_challenge \
          WHERE outbound_message_id = $1",
     )
-    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .bind(
+        send_record_id
+            .parse::<i64>()
+            .expect("numeric send record id"),
+    )
     .fetch_one(&pg)
     .await
     .expect("challenge row");
@@ -3985,9 +3999,7 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
     )
     .await;
     assert_eq!(login_request_response.status(), StatusCode::OK);
-    let login_code = extract_six_digit_code(
-        &latest_send_record_body_for_tests(&pg, "LOGIN").await,
-    );
+    let login_code = extract_six_digit_code(&latest_send_record_body_for_tests(&pg, "LOGIN").await);
     let login_response = request_open_registration_json(
         &app,
         Method::POST,
@@ -4020,9 +4032,8 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
     )
     .await;
     assert_eq!(reset_request_response.status(), StatusCode::OK);
-    let reset_code = extract_six_digit_code(
-        &latest_send_record_body_for_tests(&pg, "RESET_PASSWORD").await,
-    );
+    let reset_code =
+        extract_six_digit_code(&latest_send_record_body_for_tests(&pg, "RESET_PASSWORD").await);
     let reset_response = request_open_registration_json(
         &app,
         Method::POST,
@@ -4067,6 +4078,176 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
         StatusCode::OK,
         "password login after reset failed: {password_login_body}"
     );
+}
+
+fn spawn_mock_sms_server() -> (u16, std::sync::Arc<std::sync::Mutex<String>>) {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock sms server");
+    let port = listener.local_addr().expect("mock sms addr").port();
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let captured_sink = captured.clone();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let mut request: Vec<u8> = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        request.extend_from_slice(&buffer[..read]);
+                        let text = String::from_utf8_lossy(&request).to_string();
+                        if let Some(header_end) = text.find("\r\n\r\n") {
+                            let content_length = text[..header_end]
+                                .split("\r\n")
+                                .find_map(|line| {
+                                    line.to_ascii_lowercase()
+                                        .strip_prefix("content-length:")
+                                        .and_then(|value| value.trim().parse::<usize>().ok())
+                                })
+                                .unwrap_or(0);
+                            if request.len() >= header_end + 4 + content_length {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            *captured_sink.lock().expect("capture lock") =
+                String::from_utf8_lossy(&request).to_string();
+            let body = "{\"id\":\"mock-msg-1\"}";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (port, captured)
+}
+
+/// With a `generic_http` SMS account configured, the REGISTER code request
+/// dispatch calls the provider endpoint and the send record flips to
+/// `sent` with the provider message id — the record existed (queued)
+/// before the call, as the mock captures the rendered content.
+#[tokio::test]
+async fn local_app_router_phone_verification_dispatches_to_generic_http_provider() {
+    use sqlx::Row;
+
+    let pg = postgres_pool_for_tests().await;
+    ensure_messaging_verification_tables_for_tests(&pg).await;
+    let (mock_port, captured) = spawn_mock_sms_server();
+    sqlx::query(
+        "INSERT INTO messaging_sms_account \
+         (id, uuid, tenant_id, organization_id, name, provider, config_json, enabled) \
+         VALUES (960000000001, 'test-generic-http-account', 100001, 0, 'Mock Generic', \
+                 'generic_http', $1, TRUE)",
+    )
+    .bind(json!({ "endpoint": format!("http://127.0.0.1:{mock_port}/sms") }))
+    .execute(&pg)
+    .await
+    .expect("insert generic_http sms account");
+    sqlx::query(
+        "INSERT INTO messaging_sms_signature \
+         (id, uuid, tenant_id, organization_id, account_id, sign_name, enabled) \
+         VALUES (960000000002, 'test-generic-http-signature', 100001, 0, \
+                 960000000001, 'SDKWork', TRUE)",
+    )
+    .execute(&pg)
+    .await
+    .expect("insert sms signature");
+    sqlx::query(
+        "INSERT INTO messaging_sms_send_rule \
+         (id, uuid, tenant_id, organization_id, scenario, chain_json, enabled) \
+         VALUES (960000000003, 'test-generic-http-rule', 100001, 0, \
+                 'verification_code', $1, TRUE)",
+    )
+    .bind(json!([{ "id": "960000000001", "enabled": true }]))
+    .execute(&pg)
+    .await
+    .expect("insert sms send rule");
+
+    let app = build_router_for_phone_verification().await;
+    let phone = format!(
+        "139{:08}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos()
+            % 100_000_000
+    );
+
+    let request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "REGISTER",
+                "target": phone,
+                "channel": "sms"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let request_status = request_response.status();
+    let request_body = read_json(request_response).await;
+    assert_eq!(
+        request_status,
+        StatusCode::OK,
+        "generic_http dispatch request failed: {request_body}"
+    );
+    assert_eq!(request_body["data"]["deliveryStatus"], "sent");
+    assert_eq!(request_body["data"]["provider"], "generic_http");
+
+    let send_record_id = request_body["data"]["sendRecordId"]
+        .as_str()
+        .expect("sendRecordId")
+        .parse::<i64>()
+        .expect("numeric send record id");
+    let record = sqlx::query("SELECT status, body FROM messaging_outbound_message WHERE id = $1")
+        .bind(send_record_id)
+        .fetch_one(&pg)
+        .await
+        .expect("send record row");
+    assert_eq!(record.get::<String, _>("status"), "sent");
+    let dispatched_code = extract_six_digit_code(&record.get::<String, _>("body"));
+
+    let delivery = sqlx::query(
+        "SELECT provider, provider_message_id, status FROM messaging_outbound_delivery \
+         WHERE outbound_message_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(send_record_id)
+    .fetch_one(&pg)
+    .await
+    .expect("delivery row");
+    assert_eq!(delivery.get::<String, _>("provider"), "generic_http");
+    assert_eq!(
+        delivery.get::<String, _>("provider_message_id"),
+        "mock-msg-1"
+    );
+    assert_eq!(delivery.get::<String, _>("status"), "sent");
+
+    let captured_request = captured.lock().expect("capture lock").clone();
+    assert!(
+        captured_request.contains(&phone),
+        "provider request must carry the target phone: {captured_request}"
+    );
+    assert!(
+        captured_request.contains(&dispatched_code),
+        "provider request must carry the rendered code: {captured_request}"
+    );
+
+    for statement in [
+        "DELETE FROM messaging_sms_signature WHERE id = 960000000002",
+        "DELETE FROM messaging_sms_send_rule WHERE id = 960000000003",
+        "DELETE FROM messaging_sms_account WHERE id = 960000000001",
+    ] {
+        let _ = sqlx::query(statement).execute(&pg).await;
+    }
 }
 
 #[tokio::test]

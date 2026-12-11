@@ -67,13 +67,15 @@ binding and OAuth phone binding share one issuance contract
    (sending) state — never pre-marked successful — together with the pending
    `messaging_verification_challenge`.
 2. **Then dispatch.** The configured provider for the tenant is called next
-   (SMS `generic_http` accounts dispatch for real; cloud SMS/email provider
-   adapters in `sdkwork-messaging` remain the long-term owners). A missing or
-   failing provider flips the record to `failed` with
-   `error_code`/`error_message` (for example `provider_not_configured`); the
-   challenge stays pending, so the code remains verifiable and readable from
-   the send-record detail body (message content, send parameters and delivery
-   attempts in the messaging admin console).
+   (`generic_http`, Aliyun and Tencent Cloud SMS dispatch for real, using the
+   account's stored secret). When no usable provider is configured the record
+   stays `queued` (sending) — never marked successful — with the reason in
+   its send parameters (`providerConfigStatus`, for example
+   `provider_not_configured`); a provider attempt that was made and rejected
+   flips the record to `failed` with `error_code`/`error_message`. Either
+   way the challenge stays pending, so the code remains verifiable and
+   readable from the send-record detail body (message content, send
+   parameters and delivery attempts in the messaging admin console).
 3. **Verify once.** Registration (`SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED`),
    phone-code login, password reset and binding consume the challenge
    atomically server-side; a challenge already marked `verified` by the

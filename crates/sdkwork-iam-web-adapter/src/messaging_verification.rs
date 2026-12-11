@@ -4,7 +4,7 @@
 //! authoritative challenge store when co-deployed against a shared database.
 
 use chrono::Utc;
-use sdkwork_utils_rust::{secure_compare, sha256_hash};
+use sdkwork_utils_rust::{aes_gcm_decrypt, derive_aes_256_key, secure_compare, sha256_hash};
 use sqlx::{PgPool, Row};
 
 pub const MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD: &str = "RESET_PASSWORD";
@@ -309,11 +309,14 @@ pub async fn messaging_verification_tables_available(pg: &PgPool) -> bool {
 ///    (sending) state — never marked successful up front — plus the
 ///    `pending` verification challenge linked to the outbound message.
 /// 2. Only after that commit does dispatch resolve the configured
-///    provider for the tenant and call it. A missing or failing provider
-///    flips the delivery/outbound rows to `failed` with an
-///    `error_code`/`error_message` explaining why; the challenge stays
-///    `pending`, so the code remains usable and readable from the send
-///    record detail (message body) by an operator.
+///    provider for the tenant and call it. When no usable provider is
+///    configured yet the record stays `queued` (sending) — never marked
+///    successful — with the reason merged into the send-record payload
+///    (`providerConfigStatus`); a provider attempt that was made and
+///    rejected flips the rows to `failed` with `error_code`/
+///    `error_message`. Either way the challenge stays `pending`, so the
+///    code remains usable and readable from the send record detail
+///    (message body and send parameters) by an operator.
 pub async fn issue_messaging_verification_challenge(
     pg: &PgPool,
     request: &MessagingVerificationIssueRequest<'_>,
@@ -553,6 +556,23 @@ pub async fn issue_messaging_verification_challenge(
             serde_json::Value::String(provider.clone()),
         );
     }
+    if delivery_status == "queued" {
+        payload_update.insert(
+            "providerConfigStatus".to_string(),
+            serde_json::Value::String(
+                outcome
+                    .error_code
+                    .clone()
+                    .unwrap_or_else(|| "provider_not_configured".to_owned()),
+            ),
+        );
+        if let Some(message) = &outcome.error_message {
+            payload_update.insert(
+                "dispatchError".to_string(),
+                serde_json::Value::String(message.clone()),
+            );
+        }
+    }
     sqlx::query(
         "UPDATE messaging_outbound_message \
          SET status = $2, payload_json = payload_json || $3::jsonb, updated_at = $4::timestamptz \
@@ -593,12 +613,244 @@ impl VerificationDispatchOutcome {
             error_message: Some(truncate_text(&error_message, 512)),
         }
     }
+
+    /// The record stays in the `queued` (sending) state: no usable
+    /// provider is configured yet, so no dispatch was attempted. The
+    /// reason is carried on the outcome and merged into the send
+    /// record payload (`providerConfigStatus`) for the operator.
+    fn pending(provider: Option<String>, error_code: &str, error_message: String) -> Self {
+        Self {
+            status: "queued".to_owned(),
+            provider,
+            provider_message_id: None,
+            error_code: Some(error_code.to_owned()),
+            error_message: Some(truncate_text(&error_message, 512)),
+        }
+    }
 }
 
 struct ResolvedVerificationProvider {
     provider: String,
     config: serde_json::Value,
     sign_name: Option<String>,
+    secret_ciphertext: Option<String>,
+    secret_key_id: Option<String>,
+}
+
+impl ResolvedVerificationProvider {
+    fn config_str(&self, keys: &[&str]) -> Option<String> {
+        keys.iter()
+            .find_map(|key| self.config.get(*key))
+            .and_then(|value| match value {
+                serde_json::Value::String(text) => Some(text.trim().to_owned()),
+                serde_json::Value::Number(number) => Some(number.to_string()),
+                _ => None,
+            })
+            .filter(|value| !value.is_empty())
+    }
+
+    /// Decodes the stored channel secret with the same codec contract
+    /// `sdkwork-messaging` writes with (see
+    /// `decode_messaging_channel_secret`).
+    fn decoded_secret(&self) -> Option<String> {
+        let key_id = self.secret_key_id.as_deref()?;
+        let ciphertext = self.secret_ciphertext.as_deref()?;
+        decode_messaging_channel_secret(key_id, ciphertext).ok()
+    }
+}
+
+/// Decodes a `messaging_sms_account.secret_ciphertext` value. The
+/// ciphertext is produced by sdkwork-messaging's AES-256-GCM codec
+/// (`AesGcmMessagingSecretCodec`): the key is derived from
+/// `SDKWORK_MESSAGING_SECRET_ENCRYPTION_KEY` with the same salt/info,
+/// falling back to the documented local development key outside
+/// production. IAM only decodes when co-deployed against the shared
+/// messaging database and the environment carries the same master
+/// secret; any failure reads as "no usable credential".
+fn decode_messaging_channel_secret(key_id: &str, ciphertext: &str) -> Result<String, String> {
+    const KEY_ID_DEV: &str = "dev-local";
+    const DEFAULT_KEY_SALT: &[u8] = b"sdkwork-messaging-channel-secret";
+    const DEFAULT_KEY_INFO: &[u8] = b"sdkwork-messaging:channel-secret:v1";
+
+    let (expected_key_id, master_secret): (String, Vec<u8>) =
+        match std::env::var("SDKWORK_MESSAGING_SECRET_ENCRYPTION_KEY") {
+            Ok(master) if !master.trim().is_empty() => (
+                format!("key-{}", sha256_hash(master.trim().as_bytes())),
+                master.trim().as_bytes().to_vec(),
+            ),
+            _ if std::env::var("SDKWORK_MESSAGING_ENVIRONMENT")
+                .map(|value| value.trim().eq_ignore_ascii_case("production"))
+                .unwrap_or(false) =>
+            {
+                return Err(
+                    "SDKWORK_MESSAGING_SECRET_ENCRYPTION_KEY must be set to read channel secrets"
+                        .to_owned(),
+                );
+            }
+            _ => (
+                KEY_ID_DEV.to_owned(),
+                b"sdkwork-messaging-dev-master-secret-do-not-use-in-prod".to_vec(),
+            ),
+        };
+    if key_id != expected_key_id {
+        return Err(format!(
+            "channel secret was encrypted with key `{key_id}` which is not active"
+        ));
+    }
+    let key = derive_aes_256_key(&master_secret, DEFAULT_KEY_SALT, DEFAULT_KEY_INFO);
+    let plaintext = aes_gcm_decrypt(&key, ciphertext)?;
+    String::from_utf8(plaintext).map_err(|error| format!("channel secret is not UTF-8: {error}"))
+}
+
+/// Extracts the six-digit verification code from a rendered message
+/// body. Verification bodies carry exactly one such code (the
+/// `{{code}}` substitution), which cloud SMS template parameters need.
+pub fn extract_verification_code_from_body(body: &str) -> Option<String> {
+    let mut run = String::new();
+    for ch in body.chars() {
+        if ch.is_ascii_digit() {
+            run.push(ch);
+            if run.len() == 6 {
+                return Some(run);
+            }
+        } else {
+            run.clear();
+        }
+    }
+    None
+}
+
+/// Percent-encodes per the Aliyun RPC signature rules (RFC 3986
+/// unreserved characters only; space is `%20`, never `+`).
+pub fn aliyun_percent_encode(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char)
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
+
+/// Builds the sorted, signed form parameters of an Aliyun Dysmsapi
+/// `SendSms` RPC call. `timestamp` is RFC3339 UTC
+/// (`2026-01-01T00:00:00Z`); `nonce` should be unique per call.
+#[allow(clippy::too_many_arguments)] // one parameter per signed RPC field
+pub fn aliyun_sms_signed_params(
+    access_key_id: &str,
+    access_key_secret: &str,
+    region_id: &str,
+    phone_number: &str,
+    sign_name: &str,
+    template_code: &str,
+    template_param_json: &str,
+    nonce: &str,
+    timestamp: &str,
+) -> Vec<(String, String)> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use hmac::{Hmac, Mac};
+    type HmacSha1 = Hmac<sha1::Sha1>;
+
+    let mut params: Vec<(String, String)> = vec![
+        ("AccessKeyId".into(), access_key_id.into()),
+        ("Action".into(), "SendSms".into()),
+        ("Format".into(), "JSON".into()),
+        ("PhoneNumbers".into(), phone_number.into()),
+        ("RegionId".into(), region_id.into()),
+        ("SignName".into(), sign_name.into()),
+        ("SignatureMethod".into(), "HMAC-SHA1".into()),
+        ("SignatureNonce".into(), nonce.into()),
+        ("SignatureVersion".into(), "1.0".into()),
+        ("TemplateCode".into(), template_code.into()),
+        ("TemplateParam".into(), template_param_json.into()),
+        ("Timestamp".into(), timestamp.into()),
+        ("Version".into(), "2017-05-25".into()),
+    ];
+    params.sort_by(|left, right| left.0.cmp(&right.0));
+    let canonical = params
+        .iter()
+        .map(|(key, value)| {
+            format!(
+                "{}={}",
+                aliyun_percent_encode(key),
+                aliyun_percent_encode(value)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+    let string_to_sign = format!("POST&%2F&{}", aliyun_percent_encode(&canonical));
+    let mut mac = HmacSha1::new_from_slice(format!("{access_key_secret}&").as_bytes())
+        .expect("hmac-sha1 accepts any key length");
+    mac.update(string_to_sign.as_bytes());
+    let signature = STANDARD.encode(mac.finalize().into_bytes());
+    params.push(("Signature".into(), signature));
+    params
+}
+
+/// Builds the TC3-HMAC-SHA256 headers for a Tencent Cloud SMS
+/// `SendSms` call over `payload_json`. `timestamp` is epoch seconds.
+pub fn tencent_sms_headers(
+    secret_id: &str,
+    secret_key: &str,
+    region: &str,
+    host: &str,
+    payload_json: &str,
+    timestamp: i64,
+) -> Vec<(String, String)> {
+    let date = chrono::DateTime::from_timestamp(timestamp, 0)
+        .map(|moment| moment.format("%Y-%m-%d").to_string())
+        .unwrap_or_default();
+    let service = "sms";
+    let canonical_headers =
+        format!("content-type:application/json; charset=utf-8\nhost:{host}\nx-tc-action:sendsms\n");
+    let signed_headers = "content-type;host;x-tc-action";
+    let hashed_payload = sha256_hash(payload_json.as_bytes());
+    let canonical_request =
+        format!("POST\n/\n\n{canonical_headers}\n{signed_headers}\n{hashed_payload}");
+    let scope = format!("{date}/{service}/tc3_request");
+    let string_to_sign = format!(
+        "TC3-HMAC-SHA256\n{timestamp}\n{scope}\n{}",
+        sha256_hash(canonical_request.as_bytes())
+    );
+    let hmac_hex = |key: &[u8], message: &str| -> Vec<u8> {
+        use hmac::{Hmac, Mac};
+        type HmacSha256 = Hmac<sha2::Sha256>;
+        let mut mac = HmacSha256::new_from_slice(key).expect("hmac-sha256 accepts any key length");
+        mac.update(message.as_bytes());
+        mac.finalize().into_bytes().to_vec()
+    };
+    let k_date = hmac_hex(format!("TC3{secret_key}").as_bytes(), &date);
+    let k_service = hmac_hex(&k_date, service);
+    let k_signing = hmac_hex(&k_service, "tc3_request");
+    let signature = {
+        use hmac::{Hmac, Mac};
+        type HmacSha256 = Hmac<sha2::Sha256>;
+        let mut mac =
+            HmacSha256::new_from_slice(&k_signing).expect("hmac-sha256 accepts any key length");
+        mac.update(string_to_sign.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    vec![
+        (
+            "Authorization".into(),
+            format!(
+                "TC3-HMAC-SHA256 Credential={secret_id}/{scope}, SignedHeaders={signed_headers}, Signature={signature}"
+            ),
+        ),
+        ("Content-Type".into(), "application/json; charset=utf-8".into()),
+        ("Host".into(), host.into()),
+        ("X-TC-Action".into(), "SendSms".into()),
+        ("X-TC-Timestamp".into(), timestamp.to_string()),
+        ("X-TC-Version".into(), "2021-01-11".into()),
+        ("X-TC-Region".into(), region.into()),
+    ]
 }
 
 /// Builds the form/JSON body a `generic_http` SMS endpoint receives. The
@@ -639,53 +891,69 @@ async fn dispatch_messaging_verification(
     context: &VerificationDispatchContext<'_>,
 ) -> VerificationDispatchOutcome {
     let channel = context.channel;
-    let target = context.target;
-    let body = context.body;
-    let challenge_id = context.challenge_id;
     let resolved = if channel == "sms" {
         resolve_sms_verification_provider(pg, context.tenant_id, context.organization_id).await
     } else {
         resolve_email_verification_provider(pg, context.tenant_id, context.organization_id).await
     };
     let Some(resolved) = resolved else {
-        return VerificationDispatchOutcome::failed(
+        return VerificationDispatchOutcome::pending(
             None,
             "provider_not_configured",
             format!(
                 "no enabled {channel} provider account is configured for this tenant; \
-                 the verification code is recorded in the send record detail"
+                 the record stays queued (sending) and the verification code is \
+                 recorded in the send record detail"
             ),
         );
     };
     let provider_name = resolved.provider.clone();
 
-    if channel != "sms" || provider_name != "generic_http" {
-        return VerificationDispatchOutcome::failed(
+    if channel != "sms" {
+        return VerificationDispatchOutcome::pending(
             Some(provider_name.clone()),
             "provider_dispatch_not_supported",
             format!(
-                "{channel} provider `{provider_name}` cannot be dispatched by the IAM \
-                 verification issuer; configure an enabled generic_http SMS provider \
-                 account (for SMS) — the code remains readable in the send record detail"
+                "{channel} provider `{provider_name}` dispatch is not wired yet; \
+                 the record stays queued (sending) and the code remains readable \
+                 in the send record detail"
             ),
         );
     }
 
-    let endpoint = ["endpoint", "url", "apiBaseUrl", "api_base_url"]
-        .iter()
-        .find_map(|key| {
-            resolved
-                .config
-                .get(*key)
-                .and_then(serde_json::Value::as_str)
-        })
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
+    match provider_name.as_str() {
+        "generic_http" => dispatch_generic_http_sms(context, resolved).await,
+        "aliyun" => dispatch_aliyun_sms(pg, context, resolved).await,
+        "tencent" => dispatch_tencent_sms(pg, context, resolved).await,
+        _ => VerificationDispatchOutcome::pending(
+            Some(provider_name.clone()),
+            "provider_dispatch_not_supported",
+            format!(
+                "SMS provider `{provider_name}` dispatch is not wired yet; \
+                 the record stays queued (sending) and the code remains readable \
+                 in the send record detail"
+            ),
+        ),
+    }
+}
+
+async fn dispatch_generic_http_sms(
+    context: &VerificationDispatchContext<'_>,
+    resolved: ResolvedVerificationProvider,
+) -> VerificationDispatchOutcome {
+    let target = context.target;
+    let body = context.body;
+    let challenge_id = context.challenge_id;
+    let provider_name = resolved.provider.clone();
+
+    let endpoint = resolved.config_str(&["endpoint", "url", "apiBaseUrl", "api_base_url"]);
     let Some(endpoint) = endpoint else {
-        return VerificationDispatchOutcome::failed(
+        return VerificationDispatchOutcome::pending(
             Some(provider_name),
             "provider_not_configured",
-            "generic_http SMS provider account has no endpoint configured".to_owned(),
+            "generic_http SMS provider account has no endpoint configured; \
+             the record stays queued (sending)"
+                .to_owned(),
         );
     };
 
@@ -709,17 +977,12 @@ async fn dispatch_messaging_verification(
             );
         }
     };
-    let mut request = client.post(endpoint).json(&payload);
-    if let Some(token) = ["token", "apiKey", "api_key"]
-        .iter()
-        .find_map(|key| {
-            resolved
-                .config
-                .get(*key)
-                .and_then(serde_json::Value::as_str)
-        })
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
+    let mut request = client.post(endpoint.clone()).json(&payload);
+    let config_token = resolved.config_str(&["token", "apiKey", "api_key"]);
+    if let Some(token) = resolved
+        .decoded_secret()
+        .filter(|value| !value.trim().is_empty())
+        .or(config_token)
     {
         request = request.bearer_auth(token);
     }
@@ -764,6 +1027,318 @@ async fn dispatch_messaging_verification(
             "provider_request_failed",
             format!("generic_http SMS provider request to {endpoint} failed: {error}"),
         ),
+    }
+}
+
+async fn dispatch_aliyun_sms(
+    pg: &PgPool,
+    context: &VerificationDispatchContext<'_>,
+    resolved: ResolvedVerificationProvider,
+) -> VerificationDispatchOutcome {
+    let provider_name = resolved.provider.clone();
+    let pending_not_configured = |message: String| {
+        VerificationDispatchOutcome::pending(
+            Some(provider_name.clone()),
+            "provider_not_configured",
+            message,
+        )
+    };
+    let Some(access_key_id) = resolved.config_str(&["accessKeyId", "access_key_id"]) else {
+        return pending_not_configured(
+            "aliyun SMS provider account has no accessKeyId configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(access_key_secret) = resolved.decoded_secret() else {
+        return pending_not_configured(
+            "aliyun SMS provider account has no readable access-key secret; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(sign_name) = resolved.sign_name.clone() else {
+        return pending_not_configured(
+            "aliyun SMS provider account has no enabled signature configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(template_code) = resolve_verification_provider_template_id(
+        pg,
+        context.tenant_id,
+        context.organization_id,
+        "aliyun",
+    )
+    .await
+    else {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_template_not_configured",
+            "no synced verification_code template binding exists for provider `aliyun`".to_owned(),
+        );
+    };
+    let Some(code) = extract_verification_code_from_body(context.body) else {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "verification_code_missing_in_body",
+            "rendered verification body carries no six-digit code".to_owned(),
+        );
+    };
+    let region_id = resolved
+        .config_str(&["region", "regionId", "region_id"])
+        .unwrap_or_else(|| "cn-hangzhou".to_owned());
+    let endpoint = resolved
+        .config_str(&["endpoint", "url"])
+        .unwrap_or_else(|| "https://dysmsapi.aliyuncs.com".to_owned());
+    let phone_number = context.target.trim().trim_start_matches('+').to_owned();
+    let template_param = serde_json::json!({ "code": code }).to_string();
+    let timestamp = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let params = aliyun_sms_signed_params(
+        &access_key_id,
+        &access_key_secret,
+        &region_id,
+        &phone_number,
+        &sign_name,
+        &template_code,
+        &template_param,
+        &uuid::Uuid::now_v7().to_string(),
+        &timestamp,
+    );
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            return VerificationDispatchOutcome::failed(
+                Some(provider_name),
+                "provider_request_failed",
+                format!("failed to build SMS provider HTTP client: {error}"),
+            );
+        }
+    };
+    match client.post(&endpoint).form(&params).send().await {
+        Ok(response) => {
+            let http_status = response.status();
+            let body: serde_json::Value = response.json().await.unwrap_or_default();
+            let provider_code = body
+                .get("Code")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if http_status.is_success() && provider_code == "OK" {
+                VerificationDispatchOutcome {
+                    status: "sent".to_owned(),
+                    provider: Some(provider_name),
+                    provider_message_id: body
+                        .get("BizId")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    error_code: None,
+                    error_message: None,
+                }
+            } else {
+                let message = body
+                    .get("Message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("no provider message");
+                let error_code = if provider_code.is_empty() {
+                    format!("provider_http_{}", http_status.as_u16())
+                } else {
+                    provider_code.to_owned()
+                };
+                VerificationDispatchOutcome::failed(
+                    Some(provider_name),
+                    &error_code,
+                    format!("aliyun SMS provider responded {http_status}: {message}"),
+                )
+            }
+        }
+        Err(error) => VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_request_failed",
+            format!("aliyun SMS provider request to {endpoint} failed: {error}"),
+        ),
+    }
+}
+
+async fn dispatch_tencent_sms(
+    pg: &PgPool,
+    context: &VerificationDispatchContext<'_>,
+    resolved: ResolvedVerificationProvider,
+) -> VerificationDispatchOutcome {
+    let provider_name = resolved.provider.clone();
+    let pending_not_configured = |message: String| {
+        VerificationDispatchOutcome::pending(
+            Some(provider_name.clone()),
+            "provider_not_configured",
+            message,
+        )
+    };
+    let Some(secret_id) = resolved.config_str(&["secretId", "secret_id"]) else {
+        return pending_not_configured(
+            "tencent SMS provider account has no secretId configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(app_id) = resolved.config_str(&["appId", "sdkAppId", "sdk_app_id", "app_id"]) else {
+        return pending_not_configured(
+            "tencent SMS provider account has no appId (SdkAppId) configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(secret_key) = resolved.decoded_secret() else {
+        return pending_not_configured(
+            "tencent SMS provider account has no readable secret key; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(sign_name) = resolved.sign_name.clone() else {
+        return pending_not_configured(
+            "tencent SMS provider account has no enabled signature configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let Some(template_id) = resolve_verification_provider_template_id(
+        pg,
+        context.tenant_id,
+        context.organization_id,
+        "tencent",
+    )
+    .await
+    else {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_template_not_configured",
+            "no synced verification_code template binding exists for provider `tencent`".to_owned(),
+        );
+    };
+    let Some(code) = extract_verification_code_from_body(context.body) else {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "verification_code_missing_in_body",
+            "rendered verification body carries no six-digit code".to_owned(),
+        );
+    };
+    let region = resolved
+        .config_str(&["region", "regionId", "region_id"])
+        .unwrap_or_else(|| "ap-guangzhou".to_owned());
+    let endpoint = resolved
+        .config_str(&["endpoint", "url"])
+        .unwrap_or_else(|| "https://sms.tencentcloudapi.com".to_owned());
+    let host = endpoint
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("sms.tencentcloudapi.com")
+        .to_owned();
+    let phone_number = tencent_sms_phone_number(context.target);
+    let payload = serde_json::json!({
+        "PhoneNumberSet": [phone_number],
+        "SdkAppId": app_id,
+        "SignName": sign_name,
+        "TemplateId": template_id,
+        "TemplateParamSet": [code],
+    })
+    .to_string();
+    let timestamp = Utc::now().timestamp();
+    let headers = tencent_sms_headers(&secret_id, &secret_key, &region, &host, &payload, timestamp);
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            return VerificationDispatchOutcome::failed(
+                Some(provider_name),
+                "provider_request_failed",
+                format!("failed to build SMS provider HTTP client: {error}"),
+            );
+        }
+    };
+    let mut request = client.post(&endpoint).body(payload);
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    match request.send().await {
+        Ok(response) => {
+            let http_status = response.status();
+            let body: serde_json::Value = response.json().await.unwrap_or_default();
+            let inner = body.get("Response").cloned().unwrap_or_default();
+            let first_status = inner
+                .get("SendStatus")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|items| items.first())
+                .cloned()
+                .unwrap_or_default();
+            let code_value = first_status
+                .get("Code")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            if http_status.is_success() && code_value == "Ok" {
+                VerificationDispatchOutcome {
+                    status: "sent".to_owned(),
+                    provider: Some(provider_name),
+                    provider_message_id: first_status
+                        .get("SerialNo")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                    error_code: None,
+                    error_message: None,
+                }
+            } else {
+                let (error_code, error_message) = match inner.get("Error") {
+                    Some(error) => (
+                        error
+                            .get("Code")
+                            .and_then(serde_json::Value::as_str)
+                            .filter(|value| !value.is_empty())
+                            .map(str::to_owned),
+                        error
+                            .get("Message")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("no provider message")
+                            .to_owned(),
+                    ),
+                    None => (
+                        None,
+                        first_status
+                            .get("Message")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("no provider message")
+                            .to_owned(),
+                    ),
+                };
+                VerificationDispatchOutcome::failed(
+                    Some(provider_name),
+                    error_code.as_deref().unwrap_or("provider_error"),
+                    format!("tencent SMS provider responded {http_status}: {error_message}"),
+                )
+            }
+        }
+        Err(error) => VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_request_failed",
+            format!("tencent SMS provider request to {endpoint} failed: {error}"),
+        ),
+    }
+}
+
+/// Normalizes a mainland 11-digit number to Tencent's `+86` form and
+/// guarantees a leading `+` for international numbers.
+fn tencent_sms_phone_number(target: &str) -> String {
+    let trimmed = target.trim();
+    if let Some(rest) = trimmed.strip_prefix('+') {
+        format!("+{rest}")
+    } else if trimmed.len() == 11 && trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        format!("+86{trimmed}")
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -841,7 +1416,8 @@ async fn resolve_sms_verification_provider(
     }?;
 
     let row = sqlx::query(
-        "SELECT provider, config_json FROM messaging_sms_account \
+        "SELECT provider, config_json, secret_ciphertext, secret_key_id \
+         FROM messaging_sms_account \
          WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 \
            AND enabled = TRUE AND deleted_at IS NULL",
     )
@@ -868,6 +1444,8 @@ async fn resolve_sms_verification_provider(
         provider: row.get(0),
         config: row.get(1),
         sign_name,
+        secret_ciphertext: row.get(2),
+        secret_key_id: row.get(3),
     })
 }
 
@@ -891,7 +1469,37 @@ async fn resolve_email_verification_provider(
         provider: row.get(0),
         config: row.get(1),
         sign_name: None,
+        secret_ciphertext: None,
+        secret_key_id: None,
     })
+}
+
+/// Resolves the provider-side template id bound for the seeded
+/// `verification_code` template on this provider, when an operator has
+/// synced and approved that binding in the messaging admin console.
+async fn resolve_verification_provider_template_id(
+    pg: &PgPool,
+    tenant_id: i64,
+    organization_id: i64,
+    provider: &str,
+) -> Option<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT tp.provider_template_id FROM messaging_template_provider tp \
+         JOIN messaging_template t ON t.id = tp.template_id \
+         WHERE t.tenant_id = $1 AND t.organization_id = $2 \
+           AND t.template_code = 'verification_code' AND t.channel = 'sms' \
+           AND tp.provider = $3 AND tp.sync_status = 'synced' \
+           AND tp.provider_template_id IS NOT NULL \
+         ORDER BY tp.id LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(provider)
+    .fetch_optional(pg)
+    .await
+    .ok()
+    .flatten()
+    .filter(|value| !value.trim().is_empty())
 }
 
 fn truncate_text(value: &str, max_chars: usize) -> String {
@@ -1026,6 +1634,63 @@ mod tests {
         assert!(messaging_verification_scope_numeric("100001", "0"));
         assert!(!messaging_verification_scope_numeric("tenant_abc", "0"));
         assert!(!messaging_verification_scope_numeric("100001", ""));
+    }
+
+    #[test]
+    fn aliyun_signature_matches_reference_vector() {
+        let params = aliyun_sms_signed_params(
+            "testAK",
+            "testSecret",
+            "cn-hangzhou",
+            "13800000000",
+            "SDKWork",
+            "SMS_001",
+            "{\"code\":\"123456\"}",
+            "nonce-123",
+            "2026-01-01T00:00:00Z",
+        );
+        let signature = params
+            .iter()
+            .find(|(key, _)| key == "Signature")
+            .map(|(_, value)| value.as_str())
+            .expect("signature param");
+        assert_eq!(signature, "9HWFzcwf5S0FtcPqvbr/Nh5eZWk=");
+        assert_eq!(aliyun_percent_encode("a b*c~d"), "a%20b%2Ac~d");
+    }
+
+    #[test]
+    fn tencent_authorization_matches_reference_vector() {
+        let payload = "{\"PhoneNumberSet\":[\"+8613800000000\"],\"SdkAppId\":\"1400000001\",\"SignName\":\"SDKWork\",\"TemplateId\":\"12345\",\"TemplateParamSet\":[\"123456\"]}";
+        let headers = tencent_sms_headers(
+            "AKIDtest",
+            "testSecretKey",
+            "ap-guangzhou",
+            "sms.tencentcloudapi.com",
+            payload,
+            1767225600,
+        );
+        let authorization = headers
+            .iter()
+            .find(|(key, _)| key == "Authorization")
+            .map(|(_, value)| value.as_str())
+            .expect("authorization header");
+        assert_eq!(
+            authorization,
+            "TC3-HMAC-SHA256 Credential=AKIDtest/2026-01-01/sms/tc3_request, \
+             SignedHeaders=content-type;host;x-tc-action, \
+             Signature=31bdcff07440c938e791cb39aff3c691105df42b28921d47434335122b6ca1c3"
+        );
+    }
+
+    #[test]
+    fn code_extraction_and_tencent_phone_normalization() {
+        assert_eq!(
+            extract_verification_code_from_body("您的验证码为 123456，5分钟内有效"),
+            Some("123456".to_owned())
+        );
+        assert_eq!(extract_verification_code_from_body("no code"), None);
+        assert_eq!(tencent_sms_phone_number("13800000000"), "+8613800000000");
+        assert_eq!(tencent_sms_phone_number("+85212345678"), "+85212345678");
     }
 
     #[test]

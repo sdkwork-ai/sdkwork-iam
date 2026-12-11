@@ -230,13 +230,15 @@ pub use installation_readiness::{
 };
 pub use installation_scope_cache::invalidate_installation_scope;
 pub use messaging_verification::{
+    aliyun_percent_encode, aliyun_sms_signed_params, extract_verification_code_from_body,
     generic_http_sms_payload, issue_messaging_verification_challenge,
     mask_messaging_verification_target, messaging_verification_code_hash,
     messaging_verification_enabled, messaging_verification_scope_numeric,
     messaging_verification_table_available, messaging_verification_tables_available,
     messaging_verification_target_hash, messaging_verification_usable,
-    render_messaging_verification_text, verify_and_consume_messaging_challenge,
-    IssuedMessagingVerification, MessagingVerificationIssueRequest, MessagingVerificationRequest,
+    render_messaging_verification_text, tencent_sms_headers,
+    verify_and_consume_messaging_challenge, IssuedMessagingVerification,
+    MessagingVerificationIssueRequest, MessagingVerificationRequest,
     MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
     MESSAGING_VERIFICATION_SCENE_LOGIN, MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
     MESSAGING_VERIFICATION_SCENE_REGISTER, MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
@@ -836,8 +838,9 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
     // missing/short signing master secret must abort startup rather than
     // silently serving traffic with downgraded authentication.
     if is_production_iam_deployment() {
-        assert_production_hardening()
-            .expect("IAM production hardening failed; refusing to build the request context resolver");
+        assert_production_hardening().expect(
+            "IAM production hardening failed; refusing to build the request context resolver",
+        );
     }
     let iam_pool = resolve_iam_database_pool_from_env().await;
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
