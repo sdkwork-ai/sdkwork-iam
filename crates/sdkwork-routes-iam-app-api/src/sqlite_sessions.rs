@@ -11,7 +11,7 @@ use sqlx::{Row, SqlitePool};
 use crate::{
     authorization::enrich_app_context,
     passwords::verify_password_async,
-    state::{LocalIamConfig, LocalIamUser, LocalSession},
+    state::{LocalIamConfig, LocalIamUser, LocalSession, LoginAccountScope},
     tokens::{
         generate_opaque_token, hash_token, read_access_token, read_bearer_header,
         sign_local_session_token, LocalTenantSigningKey,
@@ -46,6 +46,7 @@ pub(crate) async fn authenticate_code_and_create_session(
     code: &str,
     grant_type: &str,
     session_ttl_seconds: u64,
+    requested_scope: Option<LoginAccountScope>,
 ) -> SqliteCodeSessionOutcome {
     if !crate::utils::fixed_verification_code_allowed(config) {
         return SqliteCodeSessionOutcome::NotConfigured;
@@ -90,10 +91,15 @@ pub(crate) async fn authenticate_code_and_create_session(
         return SqliteCodeSessionOutcome::InvalidCredentials;
     }
 
-    let organization_id = match resolve_login_organization(sqlite, tenant_id, &user.id).await {
-        Ok(value) => value,
-        Err(error) => return SqliteCodeSessionOutcome::Failed(error),
-    };
+    let organization_id =
+        match resolve_scoped_login_organization(sqlite, tenant_id, &user.id, requested_scope).await
+        {
+            Ok(value) => value,
+            Err(error) => return SqliteCodeSessionOutcome::Failed(error),
+        };
+    if requested_scope == Some(LoginAccountScope::Enterprise) && organization_id.is_none() {
+        return SqliteCodeSessionOutcome::InvalidCredentials;
+    }
     match create_session(
         sqlite,
         config,
@@ -117,6 +123,7 @@ pub(crate) async fn authenticate_password_and_create_session(
     account: &str,
     password: &str,
     session_ttl_seconds: u64,
+    requested_scope: Option<LoginAccountScope>,
 ) -> SqlitePasswordSessionOutcome {
     let account_key = canonical_identity(account);
     let row = match sqlx::query(
@@ -182,10 +189,15 @@ pub(crate) async fn authenticate_password_and_create_session(
     }
 
     finalize_successful_password_login(sqlite, &user, password, &password_hash).await;
-    let organization_id = match resolve_login_organization(sqlite, tenant_id, &user.id).await {
-        Ok(value) => value,
-        Err(error) => return SqlitePasswordSessionOutcome::Failed(error),
-    };
+    let organization_id =
+        match resolve_scoped_login_organization(sqlite, tenant_id, &user.id, requested_scope).await
+        {
+            Ok(value) => value,
+            Err(error) => return SqlitePasswordSessionOutcome::Failed(error),
+        };
+    if requested_scope == Some(LoginAccountScope::Enterprise) && organization_id.is_none() {
+        return SqlitePasswordSessionOutcome::InvalidCredentials;
+    }
     match create_session(
         sqlite,
         config,
@@ -476,6 +488,23 @@ async fn load_role_exclusions(
             excludes_role_code: row.get(1),
         })
         .collect())
+}
+
+/// Resolves the organization for a scoped login: an explicit personal
+/// login never enters an organization; enterprise and implicit logins use
+/// the single/primary resolution below (the embedded router has no
+/// challenge surface, so a single eligible organization is entered
+/// directly, matching the PostgreSQL implicit-login rule).
+async fn resolve_scoped_login_organization(
+    sqlite: &SqlitePool,
+    tenant_id: &str,
+    user_id: &str,
+    requested_scope: Option<LoginAccountScope>,
+) -> Result<Option<String>, String> {
+    if requested_scope == Some(LoginAccountScope::Personal) {
+        return Ok(None);
+    }
+    resolve_login_organization(sqlite, tenant_id, user_id).await
 }
 
 async fn resolve_login_organization(

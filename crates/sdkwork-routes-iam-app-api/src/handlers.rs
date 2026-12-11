@@ -850,6 +850,7 @@ async fn create_password_login_session(
             &username,
             &password,
             session_ttl_seconds,
+            requested_scope,
         )
         .await
         {
@@ -996,6 +997,7 @@ async fn create_code_login_session(
             &code,
             &grant_type,
             session_ttl_seconds,
+            requested_scope,
         )
         .await
         {
