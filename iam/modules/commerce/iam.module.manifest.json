@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "sdkwork.iam.module",
   "moduleId": "commerce",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "1.2.0",
   "domain": "commerce",
   "owner": "sdkwork-iam",
   "displayName": "commerce module",
@@ -78,6 +78,168 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.memberships.write",
+        "name": "Assign and reconcile membership team seats",
+        "resource": "commerce.memberships",
+        "action": "write",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.accountValue.manage",
+        "name": "Manage account-value packages and token-bank plans",
+        "resource": "commerce.accountValue",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.accountValue.read",
+        "name": "Read account-value catalog and requests",
+        "resource": "commerce.accountValue",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.accountValue.review",
+        "name": "Review account-value refund and withdrawal requests",
+        "resource": "commerce.accountValue",
+        "action": "review",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.afterSales.read",
+        "name": "Read after-sales requests",
+        "resource": "commerce.afterSales",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.afterSales.review",
+        "name": "Review after-sales requests",
+        "resource": "commerce.afterSales",
+        "action": "review",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.orders.fulfill",
+        "name": "Confirm and fulfill order payments",
+        "resource": "commerce.orders",
+        "action": "fulfill",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.tasks.read",
+        "name": "Read dispatch tasks",
+        "resource": "commerce.dispatch.tasks",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.tasks.manage",
+        "name": "Manage dispatch tasks",
+        "resource": "commerce.dispatch.tasks",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.tasks.assign",
+        "name": "Assign and reassign dispatch tasks",
+        "resource": "commerce.dispatch.tasks",
+        "action": "assign",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.workers.read",
+        "name": "Read dispatch workers and credentials",
+        "resource": "commerce.dispatch.workers",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.workers.manage",
+        "name": "Manage dispatch workers and credentials",
+        "resource": "commerce.dispatch.workers",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.policies.read",
+        "name": "Read dispatch policies",
+        "resource": "commerce.dispatch.policies",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.policies.manage",
+        "name": "Manage dispatch policies",
+        "resource": "commerce.dispatch.policies",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.templates.read",
+        "name": "Read dispatch stage templates",
+        "resource": "commerce.dispatch.templates",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.templates.manage",
+        "name": "Manage dispatch stage templates",
+        "resource": "commerce.dispatch.templates",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.earnings.read",
+        "name": "Read dispatch earnings",
+        "resource": "commerce.dispatch.earnings",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
+        "code": "commerce.dispatch.earnings.manage",
+        "name": "Freeze and settle dispatch earnings",
+        "resource": "commerce.dispatch.earnings",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
         "replacementCode": null
       },
       {
