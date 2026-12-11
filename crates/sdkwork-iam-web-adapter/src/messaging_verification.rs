@@ -57,6 +57,32 @@ pub async fn messaging_verification_table_available(pg: &PgPool) -> bool {
     .unwrap_or(false)
 }
 
+/// Scrubs the plaintext verification code (body and subject) from a
+/// spent challenge's send record. Pending records keep the code so an
+/// operator can read it from the detail; once the challenge is consumed,
+/// locked or superseded the durable copy is redacted.
+async fn redact_verification_body(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    outbound_message_id: Option<i64>,
+    timestamp: &str,
+) -> Result<(), String> {
+    let Some(outbound_message_id) = outbound_message_id else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE messaging_outbound_message \
+         SET body = '[verification code redacted]', subject = NULL, \
+             updated_at = $2::timestamptz \
+         WHERE id = $1",
+    )
+    .bind(outbound_message_id)
+    .bind(timestamp)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("redact verification send record failed: {error}"))?;
+    Ok(())
+}
+
 pub async fn verify_and_consume_messaging_challenge(
     pg: &PgPool,
     request: &MessagingVerificationRequest<'_>,
@@ -77,7 +103,7 @@ pub async fn verify_and_consume_messaging_challenge(
         .map_err(|error| format!("begin messaging verification transaction failed: {error}"))?;
 
     let row = sqlx::query(
-        "SELECT id, code_hash, attempt_count, status, verified_at \
+        "SELECT id, code_hash, attempt_count, status, verified_at, outbound_message_id \
          FROM messaging_verification_challenge \
          WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 \
            AND channel = $4 AND target_hash = $5 \
@@ -109,6 +135,7 @@ pub async fn verify_and_consume_messaging_challenge(
     let attempt_count: i32 = row.get(2);
     let challenge_status: String = row.get(3);
     let verified_at: Option<chrono::DateTime<Utc>> = row.get(4);
+    let outbound_message_id: Option<i64> = row.get(5);
     let timestamp = now.to_rfc3339();
 
     // A challenge already marked `verified` by the messaging verify
@@ -138,6 +165,7 @@ pub async fn verify_and_consume_messaging_challenge(
         .execute(&mut *tx)
         .await
         .map_err(|error| format!("burn verified messaging challenge failed: {error}"))?;
+        redact_verification_body(&mut tx, outbound_message_id, &timestamp).await?;
         tx.commit()
             .await
             .map_err(|error| format!("commit verified messaging challenge burn failed: {error}"))?;
@@ -163,6 +191,9 @@ pub async fn verify_and_consume_messaging_challenge(
         .execute(&mut *tx)
         .await
         .map_err(|error| format!("record messaging verification failure failed: {error}"))?;
+        if status == "locked" {
+            redact_verification_body(&mut tx, outbound_message_id, &timestamp).await?;
+        }
         tx.commit()
             .await
             .map_err(|error| format!("commit messaging verification failure failed: {error}"))?;
@@ -179,6 +210,9 @@ pub async fn verify_and_consume_messaging_challenge(
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("mark messaging verification challenge verified failed: {error}"))?;
+    // IAM consumption is terminal for this proof: scrub the plaintext
+    // code from the durable send record (the pending window is over).
+    redact_verification_body(&mut tx, outbound_message_id, &timestamp).await?;
 
     tx.commit()
         .await
@@ -428,11 +462,13 @@ pub async fn issue_messaging_verification_challenge(
 
     // A fresh code supersedes every still-pending code for the same
     // target/scene, so only the most recently sent code can verify.
-    sqlx::query(
+    // Superseded codes are scrubbed from their send records.
+    let superseded = sqlx::query(
         "UPDATE messaging_verification_challenge \
          SET status = 'expired', expired_at = $6::timestamptz, updated_at = $6::timestamptz \
          WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 \
-           AND channel = $4 AND target_hash = $5 AND status = 'pending'",
+           AND channel = $4 AND target_hash = $5 AND status = 'pending' \
+         RETURNING outbound_message_id",
     )
     .bind(tenant_id)
     .bind(organization_id)
@@ -440,9 +476,13 @@ pub async fn issue_messaging_verification_challenge(
     .bind(&channel)
     .bind(&target_hash)
     .bind(&now_text)
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await
     .map_err(|error| format!("expire prior messaging verification challenges failed: {error}"))?;
+    for superseded_row in &superseded {
+        let superseded_outbound_id: Option<i64> = superseded_row.get(0);
+        redact_verification_body(&mut tx, superseded_outbound_id, &now_text).await?;
+    }
 
     let challenge_id = uuid::Uuid::now_v7().to_string();
     let outbound_message_id = next_messaging_row_id();
@@ -1519,55 +1559,64 @@ async fn resolve_sms_verification_provider(
     tenant_id: i64,
     organization_id: i64,
 ) -> Option<ResolvedVerificationProvider> {
-    let account_id = {
-        let rules = sqlx::query(
-            "SELECT chain_json FROM messaging_sms_send_rule \
+    // Candidate accounts in priority order: every enabled step of the
+    // verification_code rule, then the default rule, then any enabled
+    // account. A disabled/deleted step must not shadow healthy fallbacks.
+    let mut candidate_ids: Vec<i64> = Vec::new();
+    let rules = sqlx::query(
+        "SELECT chain_json FROM messaging_sms_send_rule \
+         WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
+           AND scenario IN ('verification_code', 'default') \
+         ORDER BY CASE scenario WHEN 'verification_code' THEN 0 ELSE 1 END, id LIMIT 2",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_all(pg)
+    .await
+    .ok()?;
+    for row in &rules {
+        let chain: serde_json::Value = row.get(0);
+        candidate_ids.extend(verification_chain_step_ids(&chain));
+    }
+    if candidate_ids.is_empty() {
+        let fallback = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM messaging_sms_account \
              WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
-               AND scenario IN ('verification_code', 'default') \
-             ORDER BY CASE scenario WHEN 'verification_code' THEN 0 ELSE 1 END, id LIMIT 2",
+               AND deleted_at IS NULL \
+             ORDER BY id LIMIT 1",
         )
         .bind(tenant_id)
         .bind(organization_id)
-        .fetch_all(pg)
+        .fetch_optional(pg)
         .await
-        .ok()?;
-        let mut found = None;
-        for row in &rules {
-            let chain: serde_json::Value = row.get(0);
-            if let Some(step) = verification_chain_step_ids(&chain).into_iter().next() {
-                found = Some(step);
-                break;
-            }
+        .ok()
+        .flatten();
+        if let Some(id) = fallback {
+            candidate_ids.push(id);
         }
-        match found {
-            Some(id) => Some(id),
-            None => sqlx::query_scalar::<_, i64>(
-                "SELECT id FROM messaging_sms_account \
-                 WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
-                   AND deleted_at IS NULL \
-                 ORDER BY id LIMIT 1",
-            )
-            .bind(tenant_id)
-            .bind(organization_id)
-            .fetch_optional(pg)
-            .await
-            .ok()
-            .flatten(),
-        }
-    }?;
+    }
 
-    let row = sqlx::query(
-        "SELECT provider, config_json, secret_ciphertext, secret_key_id \
-         FROM messaging_sms_account \
-         WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 \
-           AND enabled = TRUE AND deleted_at IS NULL",
-    )
-    .bind(account_id)
-    .bind(tenant_id)
-    .bind(organization_id)
-    .fetch_optional(pg)
-    .await
-    .ok()??;
+    let mut chosen: Option<(i64, sqlx::postgres::PgRow)> = None;
+    for candidate_id in candidate_ids {
+        let row = sqlx::query(
+            "SELECT provider, config_json, secret_ciphertext, secret_key_id \
+             FROM messaging_sms_account \
+             WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 \
+               AND enabled = TRUE AND deleted_at IS NULL",
+        )
+        .bind(candidate_id)
+        .bind(tenant_id)
+        .bind(organization_id)
+        .fetch_optional(pg)
+        .await
+        .ok()
+        .flatten();
+        if let Some(row) = row {
+            chosen = Some((candidate_id, row));
+            break;
+        }
+    }
+    let (account_id, row) = chosen?;
     let sign_name = sqlx::query_scalar::<_, String>(
         "SELECT sign_name FROM messaging_sms_signature \
          WHERE account_id = $1 AND tenant_id = $2 AND organization_id = $3 \

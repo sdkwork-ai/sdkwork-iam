@@ -4106,6 +4106,22 @@ async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
     );
     assert_eq!(register_body["data"]["user"]["phoneVerified"], true);
 
+    // Consumption redacts the plaintext code from the durable record.
+    let redacted_body: String =
+        sqlx::query_scalar("SELECT body FROM messaging_outbound_message WHERE id = $1")
+            .bind(
+                send_record_id
+                    .parse::<i64>()
+                    .expect("numeric send record id"),
+            )
+            .fetch_one(&pg)
+            .await
+            .expect("register send record after consumption");
+    assert!(
+        redacted_body.contains("redacted") && !redacted_body.contains(&register_code),
+        "consumed code must be scrubbed from the send record: {redacted_body}"
+    );
+
     // 4. Phone-code login: request a LOGIN code, then sign in with the
     //    code read from the send record.
     let login_request_response = request_open_registration_json(
@@ -4478,6 +4494,18 @@ async fn local_app_router_email_verification_lifecycle_records_and_verifies() {
     );
     assert_eq!(register_body["data"]["user"]["emailVerified"], true);
 
+    // Consumption redacts the plaintext code from the durable record.
+    let redacted_body: String =
+        sqlx::query_scalar("SELECT body FROM messaging_outbound_message WHERE id = $1")
+            .bind(send_record_id)
+            .fetch_one(&pg)
+            .await
+            .expect("register send record after consumption");
+    assert!(
+        redacted_body.contains("redacted") && !redacted_body.contains(&register_code),
+        "consumed code must be scrubbed from the send record: {redacted_body}"
+    );
+
     let login_request_response = request_open_registration_json(
         &app,
         Method::POST,
@@ -4524,6 +4552,36 @@ async fn local_app_router_email_verification_lifecycle_records_and_verifies() {
     )
     .await;
     assert_eq!(reset_request_response.status(), StatusCode::OK);
+
+    // A second reset request inside the dedup window must not supersede
+    // (or resend) the pending code: clients legitimately call both
+    // request endpoints during one reset flow.
+    let reset_records_after_first: i64 = sqlx::query_scalar(
+        "SELECT COUNT(1) FROM messaging_outbound_message \
+         WHERE tenant_id = 100001 AND organization_id = 0 \
+           AND payload_json->>'sceneCode' = 'RESET_PASSWORD'",
+    )
+    .fetch_one(&pg)
+    .await
+    .expect("count reset send records");
+    let duplicate_reset_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/password_reset_requests",
+        Body::from(json!({ "account": email }).to_string()),
+    )
+    .await;
+    assert_eq!(duplicate_reset_response.status(), StatusCode::OK);
+    let reset_records_after_second: i64 = sqlx::query_scalar(
+        "SELECT COUNT(1) FROM messaging_outbound_message \
+         WHERE tenant_id = 100001 AND organization_id = 0 \
+           AND payload_json->>'sceneCode' = 'RESET_PASSWORD'",
+    )
+    .fetch_one(&pg)
+    .await
+    .expect("count reset send records after duplicate");
+    assert_eq!(reset_records_after_second, reset_records_after_first);
+
     let reset_code =
         extract_six_digit_code(&latest_send_record_body_for_tests(&pg, "RESET_PASSWORD").await);
     let reset_response = request_open_registration_json(

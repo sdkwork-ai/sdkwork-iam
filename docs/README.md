@@ -80,6 +80,10 @@ binding and OAuth phone binding share one issuance contract
    phone-code login, password reset and binding consume the challenge
    atomically server-side; a challenge already marked `verified` by the
    messaging pre-check is accepted fresh (5 minutes) exactly once and burned.
+   Consumption, lockout and supersession scrub the plaintext code from the
+   durable send record (the pending window is the only time it is readable),
+   and password-reset issuance dedupes within 60 seconds so the common
+   double request from clients never sends — or invalidates — twice.
 
 Email follows the same contract (`email_register_verification_required` /
 `email_code_login_enabled`, code login and reset by email code): issuance

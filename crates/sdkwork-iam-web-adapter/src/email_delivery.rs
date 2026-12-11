@@ -228,6 +228,9 @@ impl LineSession {
     }
 
     fn fill(&mut self) -> Result<(), String> {
+        if self.buffer.len() - self.position > 64 * 1024 {
+            return Err("SMTP reply line exceeds 64KiB limit".to_owned());
+        }
         if self.position > 0 {
             self.buffer.drain(..self.position);
             self.position = 0;
@@ -431,12 +434,16 @@ pub fn sendgrid_mail_payload(
     subject: &str,
     html_body: &str,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut payload = serde_json::json!({
         "personalizations": [{ "to": [{ "email": to }] }],
-        "from": { "email": from_address, "name": from_name.unwrap_or_default() },
+        "from": { "email": from_address },
         "subject": subject,
         "content": [{ "type": "text/html", "value": html_body }],
-    })
+    });
+    if let Some(name) = from_name.map(str::trim).filter(|value| !value.is_empty()) {
+        payload["from"]["name"] = serde_json::Value::String(name.to_owned());
+    }
+    payload
 }
 
 pub fn resend_mail_payload(

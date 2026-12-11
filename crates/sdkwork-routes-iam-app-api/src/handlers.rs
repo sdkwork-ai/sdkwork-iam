@@ -2704,33 +2704,55 @@ async fn create_password_reset_request(
             && sdkwork_iam_web_adapter::messaging_verification_scope_numeric(&user.tenant_id, "0")
         {
             let (channel, target) = password_reset_channel_for_account(&account, &user);
-            if let Err(error) = sdkwork_iam_web_adapter::issue_messaging_verification_challenge(
-                pg,
-                &sdkwork_iam_web_adapter::MessagingVerificationIssueRequest {
-                    tenant_id: &user.tenant_id,
-                    organization_id: "0",
-                    scene_code:
-                        sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
-                    channel,
-                    target: &target,
-                    code: &code,
-                },
+            // Clients legitimately request a reset code twice (the
+            // verification-code endpoint and this one). A pending code
+            // issued moments ago for the same target must not be
+            // superseded by a second message: the first code stays valid.
+            let tenant_numeric: i64 = user.tenant_id.trim().parse().unwrap_or(0);
+            let target_hash =
+                sdkwork_iam_web_adapter::messaging_verification_target_hash(&target, channel);
+            let recent_pending: i64 = sqlx::query_scalar(
+                "SELECT COUNT(1) FROM messaging_verification_challenge \
+                 WHERE tenant_id = $1 AND organization_id = 0 \
+                   AND scene_code = 'RESET_PASSWORD' AND channel = $2 \
+                   AND target_hash = $3 AND status = 'pending' \
+                   AND created_at > CURRENT_TIMESTAMP - INTERVAL '60 seconds'",
             )
+            .bind(tenant_numeric)
+            .bind(channel)
+            .bind(&target_hash)
+            .fetch_one(pg)
             .await
-            {
-                if error.starts_with("invalid") {
+            .unwrap_or(0);
+            if recent_pending == 0 {
+                if let Err(error) = sdkwork_iam_web_adapter::issue_messaging_verification_challenge(
+                    pg,
+                    &sdkwork_iam_web_adapter::MessagingVerificationIssueRequest {
+                        tenant_id: &user.tenant_id,
+                        organization_id: "0",
+                        scene_code:
+                            sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
+                        channel,
+                        target: &target,
+                        code: &code,
+                    },
+                )
+                .await
+                {
+                    if error.starts_with("invalid") {
+                        return appbase_error(
+                            StatusCode::BAD_REQUEST,
+                            "iam_email_invalid",
+                            "email address is invalid",
+                        );
+                    }
+                    tracing::error!(%error, "issue messaging password-reset challenge failed");
                     return appbase_error(
-                        StatusCode::BAD_REQUEST,
-                        "iam_email_invalid",
-                        "email address is invalid",
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_verification_unavailable",
+                        "verification code issuance is temporarily unavailable",
                     );
                 }
-                tracing::error!(%error, "issue messaging password-reset challenge failed");
-                return appbase_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "iam_verification_unavailable",
-                    "verification code issuance is temporarily unavailable",
-                );
             }
         }
     }
@@ -2744,10 +2766,11 @@ async fn create_password_reset_request(
 /// Issuance is record-first: when the messaging store is co-deployed, the
 /// outbound send record, its queued delivery attempt and the pending
 /// challenge are committed before any provider is called. The provider
-/// dispatch then flips the record to `sent`, or to `failed` with the
-/// reason (for example `provider_not_configured`) when no SMS/email
-/// provider is configured — the code stays readable in the send-record
-/// detail and verifiable, so phone flows complete either way. Without a
+/// dispatch then flips the record to `sent`, or keeps it `queued`
+/// (sending, with `providerConfigStatus` in its send parameters) when
+/// no SMS/email provider is configured — the code stays readable in
+/// the send-record detail and verifiable, so phone flows complete
+/// either way. Without a
 /// messaging store, local/test deployments stage the fixed dev code in
 /// the ephemeral artifact store as before; a production deployment with
 /// neither store fails closed instead of pretending to accept.
