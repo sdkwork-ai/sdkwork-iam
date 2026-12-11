@@ -14,6 +14,7 @@ mod application_scope;
 mod authorization_policy;
 mod authorization_scope;
 mod dev_runtime;
+mod email_delivery;
 mod embedded_bootstrap;
 mod ephemeral_rate_limit;
 mod framework_events;
@@ -24,7 +25,6 @@ mod iam_session;
 mod installation_lifecycle;
 mod installation_readiness;
 mod installation_scope_cache;
-mod email_delivery;
 mod messaging_verification;
 mod oauth_application_login;
 mod oauth_authorization_server;
@@ -171,6 +171,11 @@ pub use authorization_scope::{
     iam_authorization_scope_provider_from_env, IamSessionAuthorizationScopeSource,
 };
 pub use dev_runtime::allows_dev_authentication_fallback;
+pub use email_delivery::{
+    build_smtp_message, encode_email_header, postmark_mail_payload, resend_mail_payload,
+    send_email_http_api, send_email_smtp, sendgrid_mail_payload, validate_email_address,
+    SmtpDeliveryConfig, SmtpEncryption,
+};
 pub use embedded_bootstrap::{
     connect_iam_postgres_bootstrap_pool, discover_application_manifest_roots,
     ensure_installations_from_app_root_on_pool, ensure_installations_on_pool,
@@ -230,11 +235,6 @@ pub use installation_readiness::{
     INSTALLATION_RECONCILE_REPAIR_OPERATION, INSTALLATION_UPDATE_REPAIR_OPERATION,
 };
 pub use installation_scope_cache::invalidate_installation_scope;
-pub use email_delivery::{
-    build_smtp_message, encode_email_header, postmark_mail_payload, resend_mail_payload,
-    send_email_http_api, send_email_smtp, sendgrid_mail_payload, SmtpDeliveryConfig,
-    SmtpEncryption,
-};
 pub use messaging_verification::{
     aliyun_percent_encode, aliyun_sms_signed_params, extract_verification_code_from_body,
     generic_http_sms_payload, issue_messaging_verification_challenge,

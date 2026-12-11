@@ -2718,6 +2718,13 @@ async fn create_password_reset_request(
             )
             .await
             {
+                if error.starts_with("invalid") {
+                    return appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_email_invalid",
+                        "email address is invalid",
+                    );
+                }
                 tracing::error!(%error, "issue messaging password-reset challenge failed");
                 return appbase_error(
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -2856,6 +2863,13 @@ async fn create_verification_code_request(
         {
             Ok(result) => issued = Some(result),
             Err(error) => {
+                if error.starts_with("invalid") {
+                    return appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_email_invalid",
+                        "email address is invalid",
+                    );
+                }
                 tracing::error!(%error, "issue messaging verification challenge failed");
                 return appbase_error(
                     StatusCode::SERVICE_UNAVAILABLE,

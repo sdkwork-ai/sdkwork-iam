@@ -334,6 +334,12 @@ pub async fn issue_messaging_verification_challenge(
     if target.is_empty() {
         return Err("verification target is required".to_string());
     }
+    if channel == "email" {
+        // Reject malformed addresses before they are recorded or used
+        // as envelope recipients (header/command injection guard).
+        crate::email_delivery::validate_email_address(&target, "verification target")
+            .map_err(|error| format!("invalid email target: {error}"))?;
+    }
     let code = request.code.trim().to_owned();
     if code.is_empty() {
         return Err("verification code is required".to_string());
@@ -999,6 +1005,13 @@ async fn dispatch_email_verification(
                 error_code: None,
                 error_message: None,
             },
+            Err(error) if error.starts_with("not_configured:") => pending(
+                "provider_not_configured",
+                format!(
+                    "{}; the record stays queued (sending)",
+                    error.trim_start_matches("not_configured: ")
+                ),
+            ),
             Err(error) => VerificationDispatchOutcome::failed(
                 Some(provider_name),
                 "provider_request_failed",

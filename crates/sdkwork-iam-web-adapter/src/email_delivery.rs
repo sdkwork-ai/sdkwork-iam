@@ -96,10 +96,38 @@ pub fn build_smtp_message(
     )
 }
 
+/// Validates an envelope address before it reaches the wire: a single
+/// `@`, non-empty local/domain parts, and no whitespace, angle brackets
+/// or control characters (which would allow SMTP header/command
+/// injection through a crafted recipient or sender).
+pub fn validate_email_address(value: &str, field: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    let valid = !trimmed.is_empty()
+        && trimmed.len() <= 320
+        && trimmed.matches('@').count() == 1
+        && trimmed
+            .split_once('@')
+            .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
+        && !trimmed.chars().any(|ch| {
+            ch.is_whitespace()
+                || ch == '<'
+                || ch == '>'
+                || (ch as u32) < 0x20
+                || (ch as u32) == 0x7f
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("invalid email address for {field}: {value:?}"))
+    }
+}
+
 /// Sends one HTML email over SMTP. Runs the blocking dialogue on
 /// `spawn_blocking` (socket timeouts bound every step) so async callers
 /// never block the runtime. `Ok(None)` — SMTP rarely returns a message
-/// id, and the queue text is not surfaced.
+/// id, and the queue text is not surfaced. One bounded retry covers
+/// transient connection failures; authentication rejections (535) are
+/// never retried.
 pub async fn send_email_smtp(
     config: SmtpDeliveryConfig,
     from_address: &str,
@@ -108,24 +136,50 @@ pub async fn send_email_smtp(
     subject: &str,
     html_body: &str,
 ) -> Result<Option<String>, String> {
+    validate_email_address(from_address, "from address")?;
+    validate_email_address(to, "recipient address")?;
     let config = config.clone();
     let from_address = from_address.to_owned();
     let from_name = from_name.map(str::to_owned);
     let to = to.to_owned();
     let subject = subject.to_owned();
     let html_body = html_body.to_owned();
-    tokio::task::spawn_blocking(move || {
-        send_email_smtp_blocking(
-            &config,
-            &from_address,
-            from_name.as_deref(),
-            &to,
-            &subject,
-            &html_body,
-        )
-    })
-    .await
-    .map_err(|error| format!("SMTP delivery task failed: {error}"))?
+
+    let mut last_error = String::new();
+    for attempt in 0..2 {
+        let attempt_config = config.clone();
+        let attempt_from = from_address.clone();
+        let attempt_from_name = from_name.clone();
+        let attempt_to = to.clone();
+        let attempt_subject = subject.clone();
+        let attempt_body = html_body.clone();
+        match tokio::task::spawn_blocking(move || {
+            send_email_smtp_blocking(
+                &attempt_config,
+                &attempt_from,
+                attempt_from_name.as_deref(),
+                &attempt_to,
+                &attempt_subject,
+                &attempt_body,
+            )
+        })
+        .await
+        {
+            Ok(Ok(message_id)) => return Ok(message_id),
+            Ok(Err(error)) => {
+                last_error = error;
+            }
+            Err(join_error) => {
+                return Err(format!("SMTP delivery task failed: {join_error}"));
+            }
+        }
+        // Authentication rejections will not heal on a retry.
+        if last_error.contains("535") || attempt == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Err(last_error)
 }
 
 enum ConnStream {
@@ -326,11 +380,25 @@ fn send_email_smtp_blocking(
 
     if let Some(username) = config.username.as_deref().filter(|v| !v.is_empty()) {
         session.write_line("AUTH LOGIN")?;
-        session.expect_reply(&[334])?;
-        session.write_line(&STANDARD.encode(username.as_bytes()))?;
-        session.expect_reply(&[334])?;
-        session.write_line(&STANDARD.encode(config.secret.as_deref().unwrap_or_default()))?;
-        session.expect_reply(&[235])?;
+        let (login_code, login_line) = session.read_reply()?;
+        if login_code == 334 {
+            session.write_line(&STANDARD.encode(username.as_bytes()))?;
+            session.expect_reply(&[334])?;
+            session.write_line(&STANDARD.encode(config.secret.as_deref().unwrap_or_default()))?;
+            session.expect_reply(&[235])?;
+        } else {
+            // Servers that do not offer LOGIN typically accept PLAIN on
+            // the same session.
+            let plain_token = STANDARD.encode(format!(
+                "\0{}\0{}",
+                username,
+                config.secret.as_deref().unwrap_or_default()
+            ));
+            session.write_line(&format!("AUTH PLAIN {plain_token}"))?;
+            session.expect_reply(&[235]).map_err(|error| {
+                format!("{error} (AUTH LOGIN rejected with {login_code}: {login_line})")
+            })?;
+        }
     }
 
     session.write_line(&format!("MAIL FROM:<{from_address}>"))?;
@@ -432,13 +500,17 @@ pub async fn send_email_http_api(
         .build()
         .map_err(|error| format!("failed to build email API HTTP client: {error}"))?;
 
+    validate_email_address(from_address, "from address")?;
+    validate_email_address(to, "recipient address")?;
     let require_secret = |secret: Option<&str>| -> Result<String, String> {
         secret
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .ok_or_else(|| {
-                format!("{provider} email provider account has no readable secret configured")
+                format!(
+                    "not_configured: {provider} email provider account has no readable secret configured"
+                )
             })
     };
 
@@ -483,7 +555,10 @@ pub async fn send_email_http_api(
             let base = config_str(&["apiBaseUrl", "api_base_url", "endpoint"])
                 .unwrap_or_else(|| "https://api.mailgun.net".to_owned());
             let Some(domain) = config_str(&["domain"]) else {
-                return Err("mailgun email provider account has no domain configured".to_owned());
+                return Err(
+                    "not_configured: mailgun email provider account has no domain configured"
+                        .to_owned(),
+                );
             };
             let from = match from_name.map(str::trim).filter(|value| !value.is_empty()) {
                 Some(name) => format!("{name} <{from_address}>"),
@@ -668,6 +743,99 @@ mod tests {
             "{captured}"
         );
         assert!(captured.contains("123456"), "{captured}");
+    }
+
+    #[test]
+    fn email_address_validation_rejects_injection_shapes() {
+        assert!(validate_email_address("user@example.com", "to").is_ok());
+        assert!(validate_email_address("a@b", "to").is_ok());
+        for invalid in [
+            "user@@example.com",
+            "userexample.com",
+            "@example.com",
+            "user@",
+            "user name@example.com",
+            "user@example.com\r\nRCPT TO:<evil@x.io>",
+            "user<evil>@example.com",
+            "",
+        ] {
+            assert!(
+                validate_email_address(invalid, "to").is_err(),
+                "{invalid:?} must be rejected"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn smtp_auth_plain_fallback_when_login_rejected() {
+        use std::io::{BufRead, BufReader};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock smtp");
+        let port = listener.local_addr().expect("mock smtp addr").port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+                let mut write_line = |line: &str| {
+                    let _ = stream.write_all(format!("{line}\r\n").as_bytes());
+                    let _ = stream.flush();
+                };
+                write_line("220 mock.smtp ready");
+                let mut line = String::new();
+                let mut in_data = false;
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            let upper = line.to_ascii_uppercase();
+                            if in_data {
+                                if line.trim() == "." {
+                                    in_data = false;
+                                    write_line("250 queued");
+                                }
+                                continue;
+                            }
+                            if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+                                write_line("250 mock.smtp");
+                            } else if upper.starts_with("AUTH LOGIN") {
+                                write_line("504 LOGIN not offered");
+                            } else if upper.starts_with("AUTH PLAIN") {
+                                write_line("235 Authentication successful");
+                            } else if upper.starts_with("MAIL FROM") || upper.starts_with("RCPT TO")
+                            {
+                                write_line("250 OK");
+                            } else if upper.trim() == "DATA" {
+                                in_data = true;
+                                write_line("354 go ahead");
+                            } else if upper.starts_with("QUIT") {
+                                write_line("221 Bye");
+                                break;
+                            } else {
+                                write_line("250 OK");
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let config = SmtpDeliveryConfig {
+            host: "127.0.0.1".to_owned(),
+            port,
+            encryption: SmtpEncryption::None,
+            username: Some("no-reply@example.com".to_owned()),
+            secret: Some("mailbox-secret".to_owned()),
+        };
+        let result = send_email_smtp(
+            config,
+            "no-reply@example.com",
+            None,
+            "user@example.com",
+            "Your code",
+            "<p>Your code is 123456</p>",
+        )
+        .await;
+        assert!(result.is_ok(), "plain fallback delivery failed: {result:?}");
     }
 
     #[test]
