@@ -421,14 +421,41 @@ pub async fn issue_messaging_verification_challenge(
             )
         }
         None => {
-            let ttl = default_verification_ttl_seconds(request.scene_code, &channel);
-            let (subject, body) = if channel == "email" {
-                (
-                    Some(DEFAULT_EMAIL_VERIFICATION_SUBJECT_PATTERN.to_owned()),
-                    DEFAULT_EMAIL_VERIFICATION_BODY_PATTERN.to_owned(),
-                )
-            } else {
-                (None, DEFAULT_SMS_VERIFICATION_BODY_PATTERN.to_owned())
+            // Borrow the seeded lowercase-scene policy (login/register/
+            // password_reset) when one exists so operator-tuned TTL and
+            // copy apply to the uppercase IAM scene names too.
+            let seeded = sqlx::query(
+                "SELECT ttl_seconds, message_subject, message_body_pattern \
+                 FROM messaging_verification_policy \
+                 WHERE tenant_id = $1 AND organization_id = $2 \
+                   AND scene_code = $3 AND channel = $4 AND enabled = TRUE \
+                 ORDER BY id LIMIT 1",
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .bind(request.scene_code.to_ascii_lowercase())
+            .bind(&channel)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|error| format!("load seeded verification policy failed: {error}"))?;
+            let (ttl, subject, body) = match &seeded {
+                Some(row) => (
+                    i64::from(row.get::<i32, _>(0)).clamp(30, 3600),
+                    row.get::<Option<String>, _>(1),
+                    row.get::<String, _>(2),
+                ),
+                None => {
+                    let ttl = default_verification_ttl_seconds(request.scene_code, &channel);
+                    let (subject, body) = if channel == "email" {
+                        (
+                            Some(DEFAULT_EMAIL_VERIFICATION_SUBJECT_PATTERN.to_owned()),
+                            DEFAULT_EMAIL_VERIFICATION_BODY_PATTERN.to_owned(),
+                        )
+                    } else {
+                        (None, DEFAULT_SMS_VERIFICATION_BODY_PATTERN.to_owned())
+                    };
+                    (ttl, subject, body)
+                }
             };
             sqlx::query(
                 "INSERT INTO messaging_verification_policy \
@@ -493,6 +520,9 @@ pub async fn issue_messaging_verification_challenge(
         "channel": channel,
         "templateCode": "verification_code",
         "challengeId": challenge_id,
+        // Recorded so an operator can redispatch this exact message
+        // after fixing provider configuration (admin-only surfaces).
+        "target": target,
     });
 
     sqlx::query(
