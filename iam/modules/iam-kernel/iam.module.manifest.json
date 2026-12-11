@@ -666,6 +666,33 @@
         "replacementCode": null
       },
       {
+        "code": "iam.role_menu_policies.manage",
+        "name": "Manage role menu policies",
+        "resource": "iam.role_menu_policies",
+        "action": "manage",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null
+      },
+      {
+        "code": "iam.role_menu_policies.read",
+        "name": "Read role menu policies",
+        "resource": "iam.role_menu_policies",
+        "action": "read",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null
+      },
+      {
+        "code": "iam.role_menu_policies.update",
+        "name": "Update role menu policies",
+        "resource": "iam.role_menu_policies",
+        "action": "update",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null
+      },
+      {
         "code": "iam.roles.create",
         "name": "Create IAM roles",
         "resource": "iam.roles",
@@ -1108,6 +1135,10 @@
     "roleExclusions": [
       {
         "roleCode": "org_finance",
+        "excludesRoleCode": "org_auditor"
+      },
+      {
+        "roleCode": "org_admin",
         "excludesRoleCode": "org_auditor"
       }
     ]

@@ -281,6 +281,11 @@ export interface SdkworkIamService {
       };
       update(organizationId: string, body: Record<string, unknown>): Promise<unknown>;
       /**
+       * Idempotently initializes the organization's own role resources
+       * (standard-role copies with grants, menu policies, and exclusions).
+       */
+      initializeResources(organizationId: string, body?: Record<string, unknown>): Promise<unknown>;
+      /**
        * Organization super administrator. Setting it promotes the person to the
        * organization's single `owner` membership and binds the standard
        * `org_admin` role at organization scope, which is what makes their
@@ -797,6 +802,7 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
             ),
         },
         update: (organizationId, body) => callBackendIam(backendIam, (iam) => iam.organizations, "update", "iam.organizations.update", organizationId, body),
+        initializeResources: (organizationId, body) => callBackendIam(backendIam, (iam) => iam.organizations, "initializeResources", "iam.organizations.initializeResources", organizationId, body ?? {}),
         superAdmin: {
           retrieve: (organizationId) => callBackendIam(backendIam, (iam) => iam.organizations?.superAdmin, "retrieve", "iam.organizations.superAdmin.retrieve", organizationId),
           update: (organizationId, body) => callBackendIam(backendIam, (iam) => iam.organizations?.superAdmin, "update", "iam.organizations.superAdmin.update", organizationId, body),

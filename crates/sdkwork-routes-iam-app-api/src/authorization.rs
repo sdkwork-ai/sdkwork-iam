@@ -1,28 +1,33 @@
 use sqlx::{PgPool, Row};
 
 use sdkwork_iam_bootstrap::{
+    resolve_session_menu_visibility as bootstrap_resolve_session_menu_visibility,
     resolve_session_scopes as bootstrap_resolve_session_scopes,
     resolve_standard_role_codes as bootstrap_resolve_standard_role_codes,
 };
 use sdkwork_iam_context_service::{IamAppContext, IamUserSurface};
 
-/// Resolve `data_scope`, `permission_scope`, user surface, and standard role codes for a session.
+/// Resolve `data_scope`, `permission_scope`, user surface, standard role
+/// codes, and the effective menu-visibility policy for a session.
 pub(crate) async fn resolve_session_authorization(
     pg: &PgPool,
     tenant_id: &str,
     user_id: &str,
     organization_id: Option<&str>,
-) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>), String> {
+) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>, serde_json::Value), String> {
     let user_surface = resolve_user_surface(pg, tenant_id, user_id).await?;
     let (data_scope, permission_scope) =
         bootstrap_resolve_session_scopes(pg, tenant_id, user_id, organization_id).await?;
     let standard_role_codes =
         bootstrap_resolve_standard_role_codes(pg, tenant_id, user_id, organization_id).await?;
+    let menu_visibility =
+        bootstrap_resolve_session_menu_visibility(pg, tenant_id, user_id, organization_id).await?;
     Ok((
         data_scope,
         permission_scope,
         user_surface,
         standard_role_codes,
+        menu_visibility,
     ))
 }
 
@@ -30,10 +35,12 @@ pub(crate) fn enrich_app_context(
     context: IamAppContext,
     user_surface: IamUserSurface,
     standard_role_codes: Vec<String>,
+    menu_visibility: serde_json::Value,
 ) -> IamAppContext {
     IamAppContext {
         user_surface,
         standard_role_codes,
+        menu_visibility,
         ..context
     }
 }

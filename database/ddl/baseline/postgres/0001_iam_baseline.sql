@@ -285,12 +285,13 @@ CREATE TABLE IF NOT EXISTS iam_device (
 CREATE TABLE IF NOT EXISTS iam_role (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL DEFAULT '0',
   code TEXT NOT NULL,
   name TEXT NOT NULL,
   status TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE (tenant_id, code),
+  CONSTRAINT uk_iam_role_tenant_org_code UNIQUE (tenant_id, organization_id, code),
   CONSTRAINT uk_iam_role_tenant_id UNIQUE (tenant_id, id)
 );
 
@@ -326,6 +327,24 @@ CREATE TABLE IF NOT EXISTS iam_role_permission (
     REFERENCES iam_role (tenant_id, id) ON DELETE RESTRICT,
   CONSTRAINT fk_iam_role_permission_permission FOREIGN KEY (permission_id)
     REFERENCES iam_permission (id) ON DELETE RESTRICT
+);
+
+CREATE TABLE IF NOT EXISTS iam_role_menu_policy (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  role_id TEXT NOT NULL,
+  target_kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  visibility TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, role_id, target_kind, target_id),
+  CONSTRAINT fk_iam_role_menu_policy_role FOREIGN KEY (tenant_id, role_id)
+    REFERENCES iam_role (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT ck_iam_role_menu_policy_target_kind
+    CHECK (target_kind IN ('default', 'group', 'page')),
+  CONSTRAINT ck_iam_role_menu_policy_visibility
+    CHECK (visibility IN ('locked', 'hidden'))
 );
 
 CREATE TABLE IF NOT EXISTS iam_role_binding (
@@ -1868,6 +1887,7 @@ CREATE TABLE IF NOT EXISTS iam_oauth_scan_login_config (
   -- 0029_iam_scan_login_enabled). 0 hides every QR mode on the login and
   -- register pages without clearing the per-mode configuration.
   scan_login_enabled INTEGER NOT NULL DEFAULT 1,
+  server_ips JSONB NOT NULL DEFAULT '[]'::jsonb,
   updated_at TEXT NOT NULL
 );
 
@@ -4874,9 +4894,14 @@ BEGIN
         PERFORM sdkwork_iam_revoke_principal_role_bindings(
             OLD.tenant_id, 'organization_membership', OLD.id
         );
-        PERFORM sdkwork_iam_revoke_principal_role_bindings(
-            OLD.tenant_id, 'user', OLD.user_id, OLD.organization_id
-        );
+        -- Tenant-level ('0') user bindings are person-level grants and do
+        -- not depend on any single membership; only organization-scoped
+        -- user bindings follow the membership lifecycle.
+        IF OLD.organization_id <> '0' THEN
+            PERFORM sdkwork_iam_revoke_principal_role_bindings(
+                OLD.tenant_id, 'user', OLD.user_id, OLD.organization_id
+            );
+        END IF;
         UPDATE iam_authz_epoch SET epoch = epoch + 1 WHERE id = 1;
         RETURN OLD;
     END IF;
@@ -4887,11 +4912,11 @@ BEGIN
         PERFORM sdkwork_iam_revoke_principal_role_bindings(
             NEW.tenant_id, 'organization_membership', NEW.id
         );
-        IF NEW.status <> 'active' OR NEW.user_id <> OLD.user_id THEN
+        IF OLD.organization_id <> '0' AND (NEW.status <> 'active' OR NEW.user_id <> OLD.user_id) THEN
             PERFORM sdkwork_iam_revoke_principal_role_bindings(
                 NEW.tenant_id, 'user', OLD.user_id, OLD.organization_id
             );
-        ELSIF NOT EXISTS (
+        ELSIF OLD.organization_id <> '0' AND NOT EXISTS (
             SELECT 1 FROM iam_organization_membership m
             WHERE m.tenant_id = NEW.tenant_id
               AND m.organization_id = OLD.organization_id

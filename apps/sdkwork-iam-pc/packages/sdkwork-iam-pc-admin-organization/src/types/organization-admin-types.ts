@@ -354,6 +354,12 @@ export interface CreateSdkworkIamOrganizationControllerInput {
   service: SdkworkIamService;
 }
 
+export interface SdkworkIamOrganizationInitializeResult {
+  organizationId: string;
+  createdRoleCodes: readonly string[];
+  existingRoleCodes: readonly string[];
+}
+
 export interface SdkworkIamOrganizationController {
   addMembership(organizationId: string, body: SdkworkIamOrganizationMembershipDraft | Record<string, unknown>): Promise<SdkworkIamOrganizationMembership>;
   /**
@@ -462,6 +468,11 @@ export interface SdkworkIamOrganizationController {
     departments: readonly { departmentId: string; isPrimary?: boolean }[],
   ): Promise<readonly { departmentId: string; isPrimary?: boolean }[]>;
   updateOrganization(organizationId: string, body: Partial<SdkworkIamOrganizationDraft>): Promise<SdkworkIamOrganization>;
+  /**
+   * Idempotently initializes the organization's own role resources from the
+   * tenant standard templates (also runs automatically at creation).
+   */
+  initializeOrganizationResources(organizationId: string): Promise<SdkworkIamOrganizationInitializeResult>;
 }
 
 export interface SdkworkIamOrganizationAdminWorkspaceProps {
@@ -528,6 +539,34 @@ export interface SdkworkIamOrganizationAdminWorkspaceProps {
     };
   };
   onOpenStructure?: (organization: SdkworkIamOrganization) => void;
+  /**
+   * Opens the organization's unified management page (definition, super
+   * administrator, resource initialization, and capability entries).
+   * Present: the organization table exposes a "details" row action.
+   */
+  onOpenDetail?: (organization: SdkworkIamOrganization) => void;
+}
+
+export interface SdkworkIamOrganizationDetailWorkspaceProps {
+  controller: SdkworkIamOrganizationController;
+  organizationId: string;
+  onBack?: () => void;
+  onOpenApplications?: (organization: SdkworkIamOrganization) => void;
+  onOpenRoles?: (organization: SdkworkIamOrganization) => void;
+  onOpenStructure?: (organization: SdkworkIamOrganization) => void;
+  permissions: {
+    organizations: {
+      read: boolean;
+      update: boolean;
+    };
+    /** Whether the operator may run resource initialization (`iam.organizations.update`). */
+    initializeResources: boolean;
+    superAdmin: {
+      read: boolean;
+      update: boolean;
+      createUser: boolean;
+    };
+  };
 }
 
 export interface SdkworkIamOrganizationStructureWorkspaceProps {

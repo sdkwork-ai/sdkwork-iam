@@ -368,6 +368,8 @@ describe("SDKWork IAM service", () => {
     const clearSession = vi.fn();
     const logout = vi.fn().mockResolvedValue({ data: { accepted: true } });
     const service = createSdkworkIamService({
+      // `logout` is an optional host-client capability resolved dynamically
+      // by the service; the generated client type does not declare it.
       appbaseAppClient: {
         auth: {
           sessions: {
@@ -376,7 +378,7 @@ describe("SDKWork IAM service", () => {
             },
           },
         },
-      },
+      } as never,
       clearSession,
     });
 

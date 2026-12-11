@@ -418,7 +418,7 @@ async fn upsert_postgres_roles(
                 (id, tenant_id, code, name, status, role_class, module_id, surface, assignable, standard, binding_principal_kind, created_at, updated_at)
             VALUES
                 ($1, $2, $3, $4, 'active', 'platform_standard', 'iam-kernel', $5, 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT(tenant_id, code) DO UPDATE SET
+            ON CONFLICT(tenant_id, organization_id, code) DO UPDATE SET
                 name = excluded.name,
                 status = 'active',
                 role_class = excluded.role_class,
@@ -456,7 +456,7 @@ async fn upsert_postgres_roles(
                 (id, tenant_id, code, name, status, role_class, module_id, surface, assignable, standard, binding_principal_kind, created_at, updated_at)
             VALUES
                 ($1, $2, $3, $4, 'active', 'domain_standard', $5, $6, $7, 1, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT(tenant_id, code) DO UPDATE SET
+            ON CONFLICT(tenant_id, organization_id, code) DO UPDATE SET
                 name = excluded.name,
                 status = 'active',
                 role_class = excluded.role_class,
@@ -537,7 +537,7 @@ async fn upsert_sqlite_roles(
     for definition in IAM_STANDARD_ROLE_DEFINITIONS {
         let role_id = standard_role_id(tenant_id, definition.code);
         sqlx::query(
-            "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?) ON CONFLICT(tenant_id, code) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = excluded.updated_at",
+            "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, created_at, updated_at) VALUES (?, ?, '0', ?, ?, 'active', ?, ?) ON CONFLICT(tenant_id, organization_id, code) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = excluded.updated_at",
         )
         .bind(&role_id)
         .bind(tenant_id)

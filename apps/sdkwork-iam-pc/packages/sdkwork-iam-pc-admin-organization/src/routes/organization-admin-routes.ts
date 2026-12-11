@@ -3,6 +3,7 @@ export const IAM_PC_ADMIN_ORGANIZATION_ROUTES = {
   basePath: "/admin/iam/organizations",
   defaultPath: "/admin/iam/organizations",
   permissionPrefix: "iam.organizations",
+  detailPath: "/admin/iam/organizations/:organizationId",
   structurePath: "/admin/iam/organizations/:organizationId/structure",
   structurePermissionMode: "all",
   structureRequiredPermissions: [

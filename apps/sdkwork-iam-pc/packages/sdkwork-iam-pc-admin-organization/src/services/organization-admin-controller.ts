@@ -18,6 +18,7 @@ import type {
   SdkworkIamOrganization,
   SdkworkIamOrganizationController,
   SdkworkIamOrganizationDraft,
+  SdkworkIamOrganizationInitializeResult,
   SdkworkIamOrganizationLogoMediaResource,
   SdkworkIamOrganizationMembership,
   SdkworkIamOrganizationMembershipDraft,
@@ -812,6 +813,17 @@ export function createSdkworkIamOrganizationController(
         setState({ status: "error" });
         throw error;
       }
+    },
+    initializeOrganizationResources: async (organizationId) => {
+      const normalizedOrganizationId = requireId(organizationId, "organizationId");
+      const result = toOrganizationInitializeResult(
+        await resolved.service.iam.organizations.initializeResources(normalizedOrganizationId, {}),
+        normalizedOrganizationId,
+      );
+      if (!result) {
+        throw new Error("SDKWork IAM organization initialization response is invalid");
+      }
+      return result;
     },
     retrieveSuperAdmin: async (organizationId) => {
       const normalizedOrganizationId = requireId(organizationId, "organizationId");
@@ -1611,6 +1623,23 @@ function singleRosterOrganizationId(
  * absent `assigned` flag is read from the presence of a user id instead of
  * failing the dialog with an opaque error.
  */
+function toOrganizationInitializeResult(
+  value: unknown,
+  organizationId: string,
+): SdkworkIamOrganizationInitializeResult | undefined {
+  const record = toRecord(value);
+  const item = toRecord(record.item);
+  const source = Object.keys(item).length > 0 ? item : record;
+  const toCodes = (raw: unknown): readonly string[] =>
+    Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === "string") : [];
+  return {
+    organizationId:
+      optionalString(source.organizationId) || optionalString(source.organization_id) || organizationId,
+    createdRoleCodes: toCodes(source.createdRoleCodes),
+    existingRoleCodes: toCodes(source.existingRoleCodes),
+  };
+}
+
 function toOrganizationSuperAdmin(
   value: unknown,
   organizationId: string,

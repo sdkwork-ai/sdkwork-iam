@@ -412,6 +412,7 @@ fn session_from_json(value: &Value) -> Option<LocalSession> {
                 app: true,
                 organization_member,
             },
+            menu_visibility: sdkwork_iam_context_service::default_session_menu_visibility(),
             standard_role_codes: Vec::new(),
             display_name: user.display_name.clone(),
             email: user.email.clone().unwrap_or_default(),

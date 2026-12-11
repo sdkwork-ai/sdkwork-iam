@@ -23,6 +23,7 @@ enum IamResource {
     Users,
     Roles,
     RolePermissions,
+    RoleMenuPolicies,
     Permissions,
     Policies,
     ApiKeys,
@@ -92,6 +93,17 @@ fn oauth_account_maintenance_operation(operation_id: &str) -> bool {
 
 fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
     match operation_id {
+        // Organization resource initialization writes the organization's
+        // role resources, so it rides the organization update boundary.
+        "organizations.initializeResources" => Some("iam.organizations.update"),
+        // Enterprise certification review rides the organization read/update
+        // boundary (deciding certification gates what an organization may buy).
+        "enterpriseCertifications.list" | "enterpriseCertifications.retrieve" => {
+            Some("iam.organizations.read")
+        }
+        "enterpriseCertifications.approval.create" | "enterpriseCertifications.rejection.create" => {
+            Some("iam.organizations.update")
+        }
         "installations.create" | "installations.management.create" => {
             Some("iam.installations.provision")
         }
@@ -229,6 +241,9 @@ fn parse_core_operation(operation_id: &str) -> Option<(IamResource, IamAction)> 
     if parts.len() >= 3 && parts[0] == "roles" && parts[1] == "permissions" {
         return Some((IamResource::RolePermissions, parse_action(parts.last()?)?));
     }
+    if parts.len() >= 3 && parts[0] == "roles" && parts[1] == "menuPolicy" {
+        return Some((IamResource::RoleMenuPolicies, parse_action(parts.last()?)?));
+    }
     if parts.len() >= 3 && parts[0] == "groups" && parts[1] == "members" {
         return Some((IamResource::GroupMembers, parse_action(parts.last()?)?));
     }
@@ -349,6 +364,8 @@ fn permission_code(resource: IamResource, action: IamAction) -> &'static str {
         (IamResource::RolePermissions, IamAction::Read) => "iam.role_permissions.read",
         (IamResource::RolePermissions, IamAction::Create) => "iam.role_permissions.create",
         (IamResource::RolePermissions, IamAction::Delete) => "iam.role_permissions.delete",
+        (IamResource::RoleMenuPolicies, IamAction::Read) => "iam.role_menu_policies.read",
+        (IamResource::RoleMenuPolicies, IamAction::Update) => "iam.role_menu_policies.update",
         (IamResource::Permissions, IamAction::Read) => "iam.permissions.read",
         (IamResource::Permissions, IamAction::Create) => "iam.permissions.create",
         (IamResource::Permissions, IamAction::Update) => "iam.permissions.update",
@@ -438,6 +455,31 @@ mod tests {
         assert_eq!(
             iam_backend_permission_for_operation("apiKeys.revoke"),
             Some("iam.api_keys.revoke")
+        );
+    }
+
+    #[test]
+    fn maps_organization_initialize_resources_to_organization_update() {
+        assert_eq!(
+            iam_backend_permission_for_operation("organizations.initializeResources"),
+            Some("iam.organizations.update")
+        );
+    }
+
+    #[test]
+    fn maps_role_menu_policy_operations_to_menu_policy_permissions() {
+        assert_eq!(
+            iam_backend_permission_for_operation("roles.menuPolicy.retrieve"),
+            Some("iam.role_menu_policies.read")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("roles.menuPolicy.update"),
+            Some("iam.role_menu_policies.update")
+        );
+        // Sibling role-permission operations keep their own boundary.
+        assert_eq!(
+            iam_backend_permission_for_operation("roles.permissions.list"),
+            Some("iam.role_permissions.read")
         );
     }
 

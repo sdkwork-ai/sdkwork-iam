@@ -1114,6 +1114,7 @@ async fn create_role_record(
     pg: &PgPool,
     ctx: &WebRequestContext,
     tenant_id: &str,
+    organization_id: &str,
     id: &str,
     code: &str,
     name: &str,
@@ -1121,11 +1122,12 @@ async fn create_role_record(
 ) -> Result<(), RoleCrudError> {
     let mut tx = pg.begin().await?;
     if let Err(error) = sqlx::query(
-        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, 'active', $5, $5)",
+        "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'active', $6, $6)",
     )
     .bind(id)
     .bind(tenant_id)
+    .bind(organization_id)
     .bind(code)
     .bind(name)
     .bind(now)
@@ -1144,7 +1146,7 @@ async fn create_role_record(
         "iam_role.create",
         "iam_role",
         id,
-        json!({ "code": code }),
+        json!({ "code": code, "organizationId": organization_id }),
     )
     .await
     .map_err(|error| RoleCrudError::Database(sqlx::Error::Protocol(error)))?;
@@ -1158,7 +1160,7 @@ fn is_role_code_unique_violation(error: &sqlx::Error) -> bool {
     };
     database_error.code().as_deref() == Some("23505")
         && database_error.table().as_deref() == Some("iam_role")
-        && database_error.constraint().as_deref() == Some("iam_role_tenant_id_code_key")
+        && database_error.constraint().as_deref() == Some("uk_iam_role_tenant_org_code")
 }
 
 async fn revoke_role_bindings_tx(
@@ -1280,11 +1282,53 @@ async fn create_role(
             "code and name are required",
         );
     }
+    // Organization-scoped roles: an organization session always creates
+    // roles inside its own organization; a tenant session may target any
+    // organization (or the tenant level with the '0' sentinel).
+    let caller_organization_id = role_binding_organization_id(&ctx);
+    let requested_organization_id = read_string_field(&body, &["organizationId", "organization_id"])
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let organization_id = match (caller_organization_id.as_deref(), requested_organization_id.as_deref()) {
+        (Some(caller_org), Some(requested)) if requested != "0" && requested != caller_org => {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_role_cross_organization_forbidden",
+                "organization sessions may only create roles in their own organization",
+            );
+        }
+        (Some(caller_org), _) => caller_org.to_string(),
+        (None, Some(requested)) => requested.to_string(),
+        (None, None) => "0".to_string(),
+    };
+    if organization_id != "0" {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS( \
+             SELECT 1 FROM iam_organization \
+             WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
+             )",
+        )
+        .bind(&tenant_id)
+        .bind(&organization_id)
+        .fetch_one(pg)
+        .await;
+        match exists {
+            Ok(true) => {}
+            Ok(false) => {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_role_invalid_organization",
+                    "organizationId does not identify an active organization in this tenant",
+                );
+            }
+            Err(error) => return internal_handler_error("iam_role_create_failed", error),
+        }
+    }
     let id = format!("iamr-{}", Uuid::new_v4());
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
     let name_value = name.as_ref().expect("validated").clone();
-    match create_role_record(pg, &ctx, &tenant_id, &id, &code_value, &name_value, &now).await {
+    match create_role_record(pg, &ctx, &tenant_id, &organization_id, &id, &code_value, &name_value, &now).await {
         Ok(()) => match fetch_role_row(pg, &tenant_id, &id).await {
             Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
             Ok(None) => internal_handler_error(
@@ -1311,6 +1355,34 @@ async fn update_role(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
+    match fetch_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(existing)) => {
+            let role_org = role_row_organization_id(&existing);
+            let caller_org = role_binding_organization_id(&ctx);
+            if !role_organization_visible(&role_org, caller_org.as_deref()) {
+                return appbase_error(
+                    StatusCode::NOT_FOUND,
+                    "iam_role_not_found",
+                    "role not found",
+                );
+            }
+            if !role_organization_manageable(&role_org, caller_org.as_deref()) {
+                return appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_role_cross_organization_forbidden",
+                    "roles of another organization cannot be modified here",
+                );
+            }
+        }
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_role_update_failed", error),
+    }
     let mut assignments = patch_fields(&body);
     assignments.push((
         "updated_at".to_owned(),
@@ -1340,6 +1412,42 @@ async fn delete_role(
     ctx: WebRequestContext,
     Path(role_id): Path<String>,
 ) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    match fetch_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(existing)) => {
+            let role_org = role_row_organization_id(&existing);
+            let caller_org = role_binding_organization_id(&ctx);
+            if !role_organization_visible(&role_org, caller_org.as_deref()) {
+                return appbase_error(
+                    StatusCode::NOT_FOUND,
+                    "iam_role_not_found",
+                    "role not found",
+                );
+            }
+            if !role_organization_manageable(&role_org, caller_org.as_deref()) {
+                return appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_role_cross_organization_forbidden",
+                    "roles of another organization cannot be modified here",
+                );
+            }
+        }
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_role_delete_failed", error),
+    }
     soft_delete(
         &state,
         &ctx,
@@ -1615,6 +1723,7 @@ enum RolePermissionMutationError {
     PermissionNotFound,
     PermissionRetired,
     AssignerForbidden(String),
+    CrossOrganization,
     Conflict(&'static str, &'static str),
     Database(sqlx::Error),
 }
@@ -1625,7 +1734,7 @@ impl From<sqlx::Error> for RolePermissionMutationError {
     }
 }
 
-const ROLE_PERMISSION_ROLE_LOCK_SQL: &str = "SELECT id, status, standard FROM iam_role \
+const ROLE_PERMISSION_ROLE_LOCK_SQL: &str = "SELECT id, status, standard, organization_id FROM iam_role \
      WHERE tenant_id = $1 AND (id = $2 OR code = $2) LIMIT 1 FOR UPDATE";
 const ROLE_PERMISSION_PERMISSION_LOCK_SQL: &str =
     "SELECT id, code, COALESCE(status, 'active') AS status \
@@ -1635,6 +1744,7 @@ async fn lock_role_for_permission_mutation(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: &str,
     role_ref: &str,
+    caller_organization_id: Option<&str>,
 ) -> Result<String, RolePermissionMutationError> {
     let role = sqlx::query(ROLE_PERMISSION_ROLE_LOCK_SQL)
         .bind(tenant_id)
@@ -1648,6 +1758,13 @@ async fn lock_role_for_permission_mutation(
         role_permission_mutation_denial(role.get::<String, _>(1).as_str(), role.get::<i32, _>(2))
     {
         return Err(RolePermissionMutationError::Conflict(code, message));
+    }
+    let role_organization_id: String = role.get(3);
+    if !role_organization_visible(&role_organization_id, caller_organization_id) {
+        return Err(RolePermissionMutationError::NotFound);
+    }
+    if !role_organization_manageable(&role_organization_id, caller_organization_id) {
+        return Err(RolePermissionMutationError::CrossOrganization);
     }
     Ok(role.get(0))
 }
@@ -1674,6 +1791,7 @@ async fn execute_role_permission_mutation_with_audit<F>(
     action: &str,
     tenant_id: &str,
     role_id: &str,
+    caller_organization_id: Option<&str>,
     mutate: F,
 ) -> Result<(String, RolePermissionMutationOutput), RolePermissionMutationError>
 where
@@ -1689,7 +1807,8 @@ where
     >,
 {
     let mut tx = pg.begin().await?;
-    let locked_role_id = lock_role_for_permission_mutation(&mut tx, tenant_id, role_id).await?;
+    let locked_role_id =
+        lock_role_for_permission_mutation(&mut tx, tenant_id, role_id, caller_organization_id).await?;
     let mutation_result = mutate(&mut tx, locked_role_id.clone()).await?;
     if mutation_result.rows_affected > 0 {
         record_backend_mutation_audit_tx(
@@ -1734,6 +1853,11 @@ fn role_permission_mutation_error_response(
             StatusCode::FORBIDDEN,
             "iam_role_permission_assigner_scope_exceeded",
             &message,
+        ),
+        RolePermissionMutationError::CrossOrganization => appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_role_cross_organization_forbidden",
+            "roles of another organization cannot be modified here",
         ),
         RolePermissionMutationError::Conflict(code, message) => {
             appbase_error(StatusCode::CONFLICT, code, message)
@@ -1800,6 +1924,7 @@ async fn create_role_permission(
         "iam_role_permission.create",
         &tenant_id,
         &role_id,
+        role_binding_organization_id(&ctx).as_deref(),
         |tx, locked_role_id| Box::pin(async move {
             let permission =
                 lock_permission_for_role_mutation(tx, &permission_id_insert).await?;
@@ -1859,6 +1984,7 @@ async fn delete_role_permission(
         "iam_role_permission.delete",
         &tenant_id,
         &role_id,
+        role_binding_organization_id(&ctx).as_deref(),
         |tx, locked_role_id| Box::pin(async move {
             let permission = lock_permission_for_role_mutation(tx, &permission_id_delete).await?;
             let permission_id: String = permission.get(0);
@@ -2314,6 +2440,13 @@ async fn create_organization(
             let _ = tx.rollback().await;
             return internal_handler_error("iam_organization_create_failed", error);
         }
+    }
+    // Every new organization starts with its own standard-role resources
+    // cloned from the tenant templates, in the same transaction, so the
+    // organization is fully administrable the moment creation commits.
+    if let Err(error) = initialize_organization_resources_tx(&mut tx, &tenant_id, &id, &now).await {
+        let _ = tx.rollback().await;
+        return internal_handler_error("iam_organization_create_failed", error);
     }
     if let Err(error) = record_backend_mutation_audit_tx(
         &mut *tx,
@@ -3850,8 +3983,8 @@ async fn deactivate_organization_membership(
                        AND manager_membership_id = $2",
                     )
                     .bind(&tenant_id)
-                    .bind(&organization_id)
                     .bind(&membership_id_owned)
+                    .bind(&organization_id)
                     .bind(&now)
                     .execute(&mut **tx)
                     .await?;
@@ -3863,8 +3996,8 @@ async fn deactivate_organization_membership(
                        AND reports_to_membership_id = $2",
                     )
                     .bind(&tenant_id)
-                    .bind(&organization_id)
                     .bind(&membership_id_owned)
+                    .bind(&organization_id)
                     .bind(&now)
                     .execute(&mut **tx)
                     .await?;
@@ -3889,8 +4022,8 @@ async fn deactivate_organization_membership(
                        AND status = 'active'",
                     )
                     .bind(&tenant_id)
-                    .bind(&organization_id)
                     .bind(&membership_id_owned)
+                    .bind(&organization_id)
                     .bind(&now)
                     .execute(&mut **tx)
                     .await?;

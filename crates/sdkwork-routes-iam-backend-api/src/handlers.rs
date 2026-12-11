@@ -51,8 +51,29 @@ use crate::management;
 use crate::oauth_management;
 
 const BACKEND_EPHEMERAL_SCOPE: &str = "iam-backend";
-const BACKEND_RATE_LIMIT_MAX_REQUESTS: u32 = 60;
-const BACKEND_RATE_LIMIT_WINDOW_SECONDS: u32 = 60;
+const BACKEND_RATE_LIMIT_DEFAULT_MAX_REQUESTS: u32 = 60;
+const BACKEND_RATE_LIMIT_DEFAULT_WINDOW_SECONDS: u32 = 60;
+
+/// Backend write rate limits are operator-tunable via
+/// `SDKWORK_IAM_RATE_LIMIT_MAX_REQUESTS` / `SDKWORK_IAM_RATE_LIMIT_WINDOW_SECONDS`
+/// (integration suites raise them so shared-database runs are not throttled
+/// by neighboring tests); unset or invalid values fall back to the
+/// conservative defaults.
+fn backend_rate_limit_max_requests() -> u32 {
+    std::env::var("SDKWORK_IAM_RATE_LIMIT_MAX_REQUESTS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .filter(|value: &u32| *value > 0)
+        .unwrap_or(BACKEND_RATE_LIMIT_DEFAULT_MAX_REQUESTS)
+}
+
+fn backend_rate_limit_window_seconds() -> u32 {
+    std::env::var("SDKWORK_IAM_RATE_LIMIT_WINDOW_SECONDS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .filter(|value: &u32| *value > 0)
+        .unwrap_or(BACKEND_RATE_LIMIT_DEFAULT_WINDOW_SECONDS)
+}
 
 async fn backend_write_rate_limit_middleware(
     State(state): State<BackendIamState>,
@@ -97,8 +118,8 @@ async fn enforce_backend_rate_limit(pg: &PgPool, bucket: &str) -> Option<Respons
         pg,
         BACKEND_EPHEMERAL_SCOPE,
         bucket,
-        BACKEND_RATE_LIMIT_MAX_REQUESTS,
-        BACKEND_RATE_LIMIT_WINDOW_SECONDS,
+        backend_rate_limit_max_requests(),
+        backend_rate_limit_window_seconds(),
     )
     .await
     {

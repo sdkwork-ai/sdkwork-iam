@@ -286,7 +286,7 @@ async fn create_session(
     .await
     .map_err(|error| format!("revoke active SQLite IAM sessions failed: {error}"))?;
 
-    let (data_scope, permission_scope, user_surface, standard_role_codes) =
+    let (data_scope, permission_scope, user_surface, standard_role_codes, menu_visibility) =
         resolve_session_authorization(
             sqlite,
             &user.tenant_id,
@@ -310,6 +310,7 @@ async fn create_session(
         ),
         user_surface,
         standard_role_codes,
+        menu_visibility,
     );
     // The session row stores the resolved scope, never an absent organization:
     // `iam_session.organization_id` is NOT NULL with the platform sentinel
@@ -395,7 +396,7 @@ async fn resolve_session_authorization(
     tenant_id: &str,
     user_id: &str,
     organization_id: Option<&str>,
-) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>), String> {
+) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>, serde_json::Value), String> {
     let organization_id = organization_id.unwrap_or("");
     let rows = sqlx::query(
         "SELECT r.code, b.effect, p.code FROM iam_role_binding b \
@@ -463,6 +464,9 @@ async fn resolve_session_authorization(
             organization_member: !organization_id.is_empty(),
         },
         standard_role_codes,
+        // Local SQLite sessions carry no role menu policies (the table lives
+        // in the Postgres IAM store); the locked-visible default applies.
+        sdkwork_iam_context_service::default_session_menu_visibility(),
     ))
 }
 

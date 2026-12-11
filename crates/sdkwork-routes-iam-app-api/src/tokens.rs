@@ -356,7 +356,7 @@ pub(crate) async fn create_session_record_with_device(
     let now = current_timestamp_utc();
     let expires_at = now + chrono::Duration::seconds(session_ttl_seconds as i64);
 
-    let (data_scope, permission_scope, user_surface, standard_role_codes) =
+    let (data_scope, permission_scope, user_surface, standard_role_codes, menu_visibility) =
         crate::authorization::resolve_session_authorization(
             pg,
             &user.tenant_id,
@@ -370,6 +370,7 @@ pub(crate) async fn create_session_record_with_device(
                 vec!["iam:self".to_string()],
                 IamUserSurface::authenticated_app_user(),
                 Vec::new(),
+                sdkwork_iam_context_service::default_session_menu_visibility(),
             )
         });
 
@@ -388,6 +389,7 @@ pub(crate) async fn create_session_record_with_device(
         ),
         user_surface,
         standard_role_codes,
+        menu_visibility,
     );
 
     // Generate signing key (stored in iam_tenant_signing_key)
@@ -874,6 +876,7 @@ fn build_session_from_row(
             app: app_member,
             organization_member,
         },
+        menu_visibility: sdkwork_iam_context_service::default_session_menu_visibility(),
         standard_role_codes: Vec::new(),
         display_name: display_name.clone(),
         email: email.clone().unwrap_or_default(),
@@ -903,7 +906,7 @@ fn build_session_from_row(
 }
 
 async fn hydrate_session_authorization_context(pg: &PgPool, session: &mut LocalSession) {
-    if let Ok((_, _, _, standard_role_codes)) = crate::authorization::resolve_session_authorization(
+    if let Ok((_, _, _, standard_role_codes, menu_visibility)) = crate::authorization::resolve_session_authorization(
         pg,
         &session.context.tenant_id,
         &session.user.id,
@@ -912,6 +915,7 @@ async fn hydrate_session_authorization_context(pg: &PgPool, session: &mut LocalS
     .await
     {
         session.context.standard_role_codes = standard_role_codes;
+        session.context.menu_visibility = menu_visibility;
     }
 }
 
@@ -1154,7 +1158,7 @@ pub(crate) async fn rotate_current_session_context(
         crate::state::SessionContextSwitch::Personal => None,
         crate::state::SessionContextSwitch::Organization(organization_id) => Some(organization_id),
     };
-    let (data_scope, permission_scope, user_surface, standard_role_codes) =
+    let (data_scope, permission_scope, user_surface, standard_role_codes, menu_visibility) =
         crate::authorization::resolve_session_authorization(
             pg,
             &session.user.tenant_id,
@@ -1178,6 +1182,7 @@ pub(crate) async fn rotate_current_session_context(
         ),
         user_surface,
         standard_role_codes,
+        menu_visibility,
     );
 
     let signing_key = ensure_tenant_signing_key(pg, &session.user.tenant_id).await?;
@@ -1290,7 +1295,7 @@ pub(crate) async fn refresh_session_scopes_from_rbac(
     _config: &LocalIamConfig,
     session: &mut LocalSession,
 ) -> Result<(), String> {
-    let (data_scope, permission_scope, user_surface, standard_role_codes) =
+    let (data_scope, permission_scope, user_surface, standard_role_codes, menu_visibility) =
         crate::authorization::resolve_session_authorization(
             pg,
             &session.user.tenant_id,
@@ -1314,6 +1319,7 @@ pub(crate) async fn refresh_session_scopes_from_rbac(
         ),
         user_surface,
         standard_role_codes,
+        menu_visibility,
     );
 
     // Scope arrays are no longer embedded in the local dual-token JWTs, so

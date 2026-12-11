@@ -1,7 +1,7 @@
 //! Canonical RBAC permission-scope resolution for IAM kernel.
 //! Implements allow/deny binding precedence and role-exclusion (SoD) per IMF spec.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sdkwork_iam_context_service::{
     has_permission_in_scope, permission_matches, IAM_STANDARD_ROLE_CODES,
@@ -404,6 +404,7 @@ pub async fn load_active_allow_role_codes_for_principal(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND b.principal_kind = $2 AND b.principal_id = $3 \
            AND b.scope_kind = $4 AND b.scope_id = $5 \
@@ -481,6 +482,7 @@ pub async fn ensure_role_assignment_allowed_tx(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND b.principal_kind = $2 AND b.principal_id = $3 \
            AND b.scope_kind = $4 AND b.scope_id = $5 \
@@ -719,6 +721,7 @@ pub async fn load_binding_permission_rows(
         "SELECT r.code, b.effect, p.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
          JOIN iam_role_permission rp ON rp.role_id = r.id AND rp.tenant_id = b.tenant_id \
          JOIN iam_permission p ON p.id = rp.permission_id \
          WHERE b.tenant_id = $1 AND b.status = 'active' \
@@ -923,6 +926,7 @@ pub async fn resolve_standard_role_codes(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND r.code = ANY($4) \
            AND {PRINCIPAL_MATCH_SQL} \
@@ -942,6 +946,108 @@ pub async fn resolve_standard_role_codes(
         .into_iter()
         .map(|row| row.get::<String, _>(0))
         .collect())
+}
+
+/// One stored `iam_role_menu_policy` row fed into session merging.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleMenuPolicyRow {
+    pub target_kind: String,
+    pub target_id: String,
+    pub visibility: String,
+}
+
+/// Merges stored role menu-policy rows into the effective session policy.
+///
+/// Precedence is most-restrictive-wins per target: if any of the member's
+/// roles hides a target, the merged entry is `hidden`; otherwise a locked
+/// entry stays `locked`. The default becomes `hidden` only when at least
+/// one role declares a hidden default. The result always carries
+/// `defaultVisibility` and omits empty override maps so the console-side
+/// normalizer sees one canonical shape. This policy is presentation-only;
+/// it never grants page access.
+pub fn merge_role_menu_policies(rows: &[RoleMenuPolicyRow]) -> serde_json::Value {
+    fn absorb(map: &mut BTreeMap<String, bool>, target_id: &str, hidden: bool) {
+        let entry = map.entry(target_id.to_string()).or_insert(false);
+        *entry = *entry || hidden;
+    }
+
+    let mut default_hidden = false;
+    let mut pages: BTreeMap<String, bool> = BTreeMap::new();
+    let mut groups: BTreeMap<String, bool> = BTreeMap::new();
+    for row in rows {
+        let hidden = row.visibility == "hidden";
+        match row.target_kind.as_str() {
+            "default" => {
+                if hidden {
+                    default_hidden = true;
+                }
+            }
+            "group" => absorb(&mut groups, &row.target_id, hidden),
+            "page" => absorb(&mut pages, &row.target_id, hidden),
+            _ => {}
+        }
+    }
+
+    let to_object = |map: &BTreeMap<String, bool>| {
+        serde_json::Value::Object(
+            map.iter()
+                .map(|(key, hidden)| {
+                    (
+                        key.clone(),
+                        serde_json::Value::String(
+                            if *hidden { "hidden" } else { "locked" }.to_string(),
+                        ),
+                    )
+                })
+                .collect(),
+        )
+    };
+
+    serde_json::json!({
+        "defaultVisibility": if default_hidden { "hidden" } else { "locked" },
+        "pages": to_object(&pages),
+        "groups": to_object(&groups),
+    })
+}
+
+/// Resolves the effective menu-visibility policy for a session from the
+/// allow bindings' roles. Deny bindings do not contribute (they remove
+/// permissions; menu presentation follows the surviving roles). Tenant
+/// sessions resolve tenant-scoped bindings the same way permission scope
+/// does. Absent rows yield the locked-visible default.
+pub async fn resolve_session_menu_visibility(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+    organization_id: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let sql = format!(
+        "SELECT mp.target_kind, mp.target_id, mp.visibility \
+         FROM iam_role_binding b \
+         JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+         JOIN iam_role_menu_policy mp ON mp.role_id = r.id AND mp.tenant_id = b.tenant_id \
+         WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
+           AND {PRINCIPAL_MATCH_SQL} \
+           {BINDING_SCOPE_SQL}"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(organization_id.unwrap_or(""))
+        .fetch_all(pg)
+        .await
+        .map_err(|error| format!("resolve session menu visibility failed: {error}"))?;
+
+    let policy_rows = rows
+        .iter()
+        .map(|row| RoleMenuPolicyRow {
+            target_kind: row.get::<String, _>(0),
+            target_id: row.get::<String, _>(1),
+            visibility: row.get::<String, _>(2),
+        })
+        .collect::<Vec<_>>();
+    Ok(merge_role_menu_policies(&policy_rows))
 }
 
 fn dedupe_sorted(mut values: Vec<String>) -> Vec<String> {
@@ -981,6 +1087,50 @@ mod tests {
         ];
         let effective = resolve_effective_permission_codes(&rows, &[]);
         assert!(effective.is_empty());
+    }
+
+    #[test]
+    fn menu_policy_merge_is_most_restrictive_per_target() {
+        let row = |target_kind: &str, target_id: &str, visibility: &str| RoleMenuPolicyRow {
+            target_kind: target_kind.to_string(),
+            target_id: target_id.to_string(),
+            visibility: visibility.to_string(),
+        };
+        // No rows: locked-visible default, empty override maps.
+        assert_eq!(
+            merge_role_menu_policies(&[]),
+            serde_json::json!({"defaultVisibility": "locked", "pages": {}, "groups": {}})
+        );
+        // Hidden dominates locked for the same target across roles.
+        let merged = merge_role_menu_policies(&[
+            row("page", "roles", "locked"),
+            row("page", "roles", "hidden"),
+            row("group", "settings", "locked"),
+            row("group", "settings", "locked"),
+        ]);
+        assert_eq!(
+            merged,
+            serde_json::json!({
+                "defaultVisibility": "locked",
+                "pages": {"roles": "hidden"},
+                "groups": {"settings": "locked"},
+            })
+        );
+        // A hidden default from any role hides the default; unknown kinds and
+        // unknown visibility values are ignored (locked wins by validity).
+        let merged = merge_role_menu_policies(&[
+            row("default", "*", "hidden"),
+            row("bogus", "x", "hidden"),
+            row("page", "seats", "visible"),
+        ]);
+        assert_eq!(
+            merged,
+            serde_json::json!({
+                "defaultVisibility": "hidden",
+                "pages": {"seats": "locked"},
+                "groups": {},
+            })
+        );
     }
 
     #[test]

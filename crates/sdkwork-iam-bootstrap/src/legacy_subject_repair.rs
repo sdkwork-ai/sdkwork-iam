@@ -140,7 +140,13 @@ async fn repair_sqlite_iam_user_id_references(
 }
 
 fn postgres_user_id_reference_updates() -> [&'static str; 10] {
+    // The user row is re-keyed FIRST: inbound foreign keys are dropped for
+    // the transaction, and the role-binding principal-integrity trigger
+    // validates the new principal id against iam_user on every binding
+    // update — updating child references first would fail validation
+    // because the new user row does not exist yet.
     [
+        "UPDATE iam_user SET id = $1 WHERE tenant_id = $2 AND id = $3",
         "UPDATE iam_session SET user_id = $1 WHERE tenant_id = $2 AND user_id = $3",
         "UPDATE iam_credential SET user_id = $1 WHERE tenant_id = $2 AND user_id = $3",
         "UPDATE iam_user_identity SET user_id = $1 WHERE tenant_id = $2 AND user_id = $3",
@@ -150,13 +156,15 @@ fn postgres_user_id_reference_updates() -> [&'static str; 10] {
         "UPDATE iam_tenant_member SET user_id = $1 WHERE tenant_id = $2 AND user_id = $3",
         "UPDATE iam_group_member SET principal_id = $1 WHERE tenant_id = $2 AND principal_kind = 'user' AND principal_id = $3",
         "UPDATE iam_role_binding SET principal_id = $1 WHERE tenant_id = $2 AND principal_kind = 'user' AND principal_id = $3",
-        "UPDATE iam_user SET id = $1 WHERE tenant_id = $2 AND id = $3",
     ]
 }
 
 #[cfg(feature = "sqlite")]
 fn sqlite_user_id_reference_updates() -> [&'static str; 10] {
+    // User row first, mirroring the Postgres ordering (principal triggers
+    // validate against iam_user).
     [
+        "UPDATE iam_user SET id = ?1 WHERE tenant_id = ?2 AND id = ?3",
         "UPDATE iam_session SET user_id = ?1 WHERE tenant_id = ?2 AND user_id = ?3",
         "UPDATE iam_credential SET user_id = ?1 WHERE tenant_id = ?2 AND user_id = ?3",
         "UPDATE iam_user_identity SET user_id = ?1 WHERE tenant_id = ?2 AND user_id = ?3",
@@ -166,7 +174,6 @@ fn sqlite_user_id_reference_updates() -> [&'static str; 10] {
         "UPDATE iam_tenant_member SET user_id = ?1 WHERE tenant_id = ?2 AND user_id = ?3",
         "UPDATE iam_group_member SET principal_id = ?1 WHERE tenant_id = ?2 AND principal_kind = 'user' AND principal_id = ?3",
         "UPDATE iam_role_binding SET principal_id = ?1 WHERE tenant_id = ?2 AND principal_kind = 'user' AND principal_id = ?3",
-        "UPDATE iam_user SET id = ?1 WHERE tenant_id = ?2 AND id = ?3",
     ]
 }
 
@@ -197,9 +204,9 @@ mod tests {
             );
             assert!(
                 updates
-                    .last()
+                    .first()
                     .is_some_and(|sql| sql.contains("iam_user SET id")),
-                "user row must be updated last"
+                "user row must be updated first so principal triggers validate the new id"
             );
         }
     }

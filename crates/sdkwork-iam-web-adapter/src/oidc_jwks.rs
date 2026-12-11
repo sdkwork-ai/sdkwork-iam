@@ -86,8 +86,8 @@ pub async fn provider_signing_keys(provider_code: &str) -> Result<Vec<Jwk>, Stri
             status.as_u16()
         ));
     }
-    let document: Value = serde_json::from_str(&body)
-        .map_err(|_| "JWKS response is not valid JSON".to_string())?;
+    let document: Value =
+        serde_json::from_str(&body).map_err(|_| "JWKS response is not valid JSON".to_string())?;
     let keys = parse_jwks(&document)?;
     if let Ok(mut guard) = cache().lock() {
         guard.insert(provider, (Instant::now(), keys.clone()));

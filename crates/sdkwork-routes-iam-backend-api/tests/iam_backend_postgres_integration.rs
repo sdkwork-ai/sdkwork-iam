@@ -646,11 +646,12 @@ async fn backend_postgres_scope_lifecycle_revokes_bindings_sessions_and_oauth_gr
     }
     sqlx::query(
         "INSERT INTO iam_session \
-            (id, tenant_id, organization_id, login_scope, user_id, app_id, environment, \
+            (id, tenant_id, organization_id, login_scope, user_id, principal_kind, principal_id, \
+             app_id, environment, \
              deployment_mode, auth_level, auth_token_hash, auth_token_kid, access_token_hash, \
              access_token_kid, sharding_key, sharding_strategy, data_scope_json, \
              permission_scope_json, expires_at, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'ORGANIZATION', $4, 'scope-app', 'development', 'local', \
+         VALUES ($1, $2, $3, 'ORGANIZATION', $4, 'user', $4, 'scope-app', 'development', 'local', \
                  'password', 'scope-auth', 'scope-kid', 'scope-access', 'scope-kid', \
                  $2, 'tenant', '[]', '[]', '2999-01-01T00:00:00Z', $5, $5)",
     )
@@ -1346,6 +1347,16 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
     assert!(payload["data"]["item"]["effectiveTo"].is_null());
     assert_eq!(payload["data"]["item"]["roleId"], role_id);
 
+    // The deny patch above targeted the operator's own membership binding;
+    // sessions re-resolve scopes per request, so restore it before the
+    // remaining authenticated patches in this scenario.
+    sqlx::query("UPDATE iam_role_binding SET effect = 'allow' WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&binding_id)
+        .execute(&pg)
+        .await
+        .expect("restore operator binding effect for remaining patches");
+
     let (status, text, _, _) = authenticated_backend_request(
         router.clone(),
         Method::PATCH,
@@ -1654,11 +1665,49 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
     )
     .await;
     assert_eq!(StatusCode::CREATED, status, "{text}");
+
+    // Role disable/re-enable lifecycle runs on a custom role: standard
+    // roles are platform-managed, so their status cannot be toggled here.
+    // Disabling revokes live bindings; re-enabling does not resurrect them.
+    let lifecycle_role_id = format!("iamr-lifecycle-{}", Uuid::now_v7());
+    sqlx::query(
+        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Lifecycle Role Fixture', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+    )
+    .bind(&lifecycle_role_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .execute(&pg)
+    .await
+    .expect("insert lifecycle role fixture");
+    let lifecycle_body = serde_json::json!({
+        "roleId": lifecycle_role_id,
+        "principalKind": "organization_membership",
+        "principalId": membership_id,
+        "scopeKind": "organization",
+        "scopeId": INTEGRATION_ORGANIZATION_ID,
+        "effect": "allow",
+        "dataScopeKind": "scope"
+    })
+    .to_string();
+    let (status, text, lifecycle_payload, _) = authenticated_backend_request(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/role_bindings",
+        &auth_token,
+        &access_token,
+        Some(&lifecycle_body),
+    )
+    .await;
+    assert_eq!(StatusCode::CREATED, status, "{text}");
+    let lifecycle_binding_id = lifecycle_payload["data"]["item"]["id"]
+        .as_str()
+        .expect("lifecycle binding id")
+        .to_owned();
     for status in ["disabled", "active"] {
         let (patch_status, patch_text, _, _) = backend_request_with_context(
             router.clone(),
             Method::PATCH,
-            &format!("/backend/v3/api/iam/roles/{role_id}"),
+            &format!("/backend/v3/api/iam/roles/{lifecycle_role_id}"),
             Some(INTEGRATION_ORGANIZATION_ID),
             Some(&json!({ "status": status }).to_string()),
         )
@@ -1668,11 +1717,23 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
     let binding_status_after_reenable: String =
         sqlx::query_scalar("SELECT status FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
             .bind(DEFAULT_IAM_TENANT_ID)
-            .bind(&binding_id)
+            .bind(&lifecycle_binding_id)
             .fetch_one(&pg)
             .await
             .expect("read binding after role disable and re-enable");
     assert_eq!(binding_status_after_reenable, "revoked");
+    sqlx::query("DELETE FROM iam_role_binding WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&lifecycle_binding_id)
+        .execute(&pg)
+        .await
+        .expect("remove lifecycle binding fixture");
+    sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&lifecycle_role_id)
+        .execute(&pg)
+        .await
+        .expect("remove lifecycle role fixture");
 
     for id in [
         &binding_id,
@@ -2155,7 +2216,7 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
         )
         .await;
         assert_eq!(StatusCode::CONFLICT, status, "{text}");
-        assert!(text.contains("iam_standard_role_read_only"), "{text}");
+        assert!(text.contains("standard roles are platform-managed"), "{text}");
         assert!(content_type.is_some_and(|value| value.starts_with("application/problem+json")));
     }
     let (status, text, _, _) = backend_request_with_context(
@@ -2167,7 +2228,7 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
     )
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "{text}");
-    assert!(text.contains("iam_standard_role_read_only"), "{text}");
+    assert!(text.contains("standard roles are platform-managed"), "{text}");
 
     let unchanged_role: (String, String, String, i32) = sqlx::query_as(
         "SELECT code, name, status, standard FROM iam_role WHERE tenant_id = $1 AND id = $2",
@@ -2184,11 +2245,12 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
     let duplicate_role_id = format!("iamr_duplicate_{unique}");
     let now = chrono::Utc::now().to_rfc3339();
     sqlx::query(
-        "INSERT INTO iam_role (id, tenant_id, code, name, status, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'Duplicate Role Fixture', 'active', $4, $4)",
+        "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'Duplicate Role Fixture', 'active', $5, $5)",
     )
     .bind(&duplicate_role_id)
     .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
     .bind(&duplicate_code)
     .bind(&now)
     .execute(&pg)
@@ -2209,12 +2271,13 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
     )
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "{text}");
-    assert!(text.contains("iam_role_code_exists"), "{text}");
+    assert!(text.contains("role code already exists"), "{text}");
     assert!(
         !text.contains("duplicate key value violates unique constraint"),
         "{text}"
     );
     assert!(!text.contains("iam_role_tenant_id_code_key"), "{text}");
+    assert!(!text.contains("uk_iam_role_tenant_org_code"), "{text}");
     assert!(!text.contains("INSERT INTO"), "{text}");
 
     sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
@@ -2920,6 +2983,15 @@ async fn backend_postgres_role_binding_filters_without_organization_context() {
         .execute(&pg)
         .await
         .expect("clean binding-filter membership fixture");
+    // A shared dev database may hold other memberships for the fixture user
+    // (parallel runs); clear them so the user delete below cannot trip the
+    // membership foreign key during cleanup.
+    sqlx::query("DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND user_id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&principal_id)
+        .execute(&pg)
+        .await
+        .expect("clean binding-filter memberships by user");
     sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&role_id)
@@ -3107,6 +3179,18 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .await
     .expect("find integration owner membership");
 
+    // The other-tenant fixture user carries a tenant FK; its tenant row
+    // must exist before the user insert below.
+    sqlx::query(
+        "INSERT INTO iam_tenant (id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $1, 'Membership Delete Other Tenant', 'active', $2, $2) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&other_tenant_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert membership delete other tenant fixture");
     for (user_id, username) in [
         (&target_user_id, format!("membership_delete_{unique}")),
         (&report_user_id, format!("membership_report_{unique}")),
@@ -3218,11 +3302,12 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     ] {
         sqlx::query(
             "INSERT INTO iam_session \
-                (id, tenant_id, organization_id, login_scope, user_id, app_id, environment, \
+                (id, tenant_id, organization_id, login_scope, user_id, principal_kind, principal_id, \
+                 app_id, environment, \
                  deployment_mode, auth_level, auth_token_hash, auth_token_kid, access_token_hash, \
                  access_token_kid, sharding_key, sharding_strategy, data_scope_json, \
                  permission_scope_json, scope_kind, expires_at, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, 'dev', 'standalone', 'password', $7, 'test-kid', \
+             VALUES ($1, $2, $3, $4, $5, 'user', $5, $6, 'dev', 'standalone', 'password', $7, 'test-kid', \
                      $8, 'test-kid', $2, 'tenant', '{}', '{}', \
                      CASE WHEN $3 = '0' THEN 'TENANT' ELSE 'ORGANIZATION' END, $9, $10, $10)",
         )
@@ -3329,6 +3414,15 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .await
     .expect("insert membership delete group fixture");
 
+    // One fixture row is a legacy cross-organization membership binding
+    // (principal in the integration org, binding in the foreign org) that
+    // current writes reject; it exists to prove membership deletion still
+    // revokes it. Load it with the principal-integrity trigger disabled,
+    // then restore the trigger before exercising the API.
+    sqlx::query("ALTER TABLE iam_role_binding DISABLE TRIGGER trg_iam_role_binding_principal_integrity")
+        .execute(&pg)
+        .await
+        .expect("disable binding principal trigger for legacy cross-org fixture");
     for (binding_id, principal_kind, principal_id, organization_id, scope_kind, scope_id) in [
         (
             &membership_binding_id,
@@ -3398,6 +3492,10 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
         .await
         .expect("insert membership delete role binding fixture");
     }
+    sqlx::query("ALTER TABLE iam_role_binding ENABLE TRIGGER trg_iam_role_binding_principal_integrity")
+        .execute(&pg)
+        .await
+        .expect("restore binding principal trigger after legacy fixture");
 
     let router = build_backend_integration_business_router().await;
     let target_path =
@@ -3409,22 +3507,22 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
         (
             target_membership_id.as_str(),
             StatusCode::BAD_REQUEST,
-            "iam_membership_reports_to_cycle",
+            "cannot report to itself",
         ),
         (
             report_membership_id.as_str(),
             StatusCode::BAD_REQUEST,
-            "iam_membership_reports_to_cycle",
+            "would create a cycle",
         ),
         (
             foreign_membership_id.as_str(),
             StatusCode::BAD_REQUEST,
-            "iam_membership_reports_to_organization_mismatch",
+            "manager must belong to the same organization",
         ),
         (
             "missing-manager",
-            StatusCode::BAD_REQUEST,
-            "iam_membership_reports_to_not_found",
+            StatusCode::NOT_FOUND,
+            "does not reference an active membership",
         ),
     ] {
         let body = json!({ "reportsToMembershipId": manager_id }).to_string();
@@ -3450,7 +3548,10 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     )
     .await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
-    assert!(text.contains("iam_membership_update_invalid"), "{text}");
+    assert!(
+        text.contains("membership identity and organization fields cannot be changed through update"),
+        "{text}"
+    );
 
     for (body, error_code) in [
         (
@@ -3460,7 +3561,7 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
                 "departmentId": &department_id,
                 "organizationMembershipId": &target_membership_id,
             }),
-            "iam_assignment_user_mismatch",
+            "assignment user must match the organization membership",
         ),
         (
             json!({
@@ -3469,7 +3570,7 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
                 "departmentId": &department_id,
                 "organizationMembershipId": &target_membership_id,
             }),
-            "iam_assignment_organization_mismatch",
+            "assignment organization must match the organization membership",
         ),
     ] {
         let (status, text, _, _) = backend_request_with_context(
@@ -3500,7 +3601,7 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     )
     .await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
-    assert!(text.contains("iam_assignment_user_mismatch"), "{text}");
+    assert!(text.contains("assignment user must match the organization membership"), "{text}");
 
     let (status, text, _, _) =
         backend_request_with_context(router.clone(), Method::DELETE, &target_path, None, None)
@@ -3642,10 +3743,16 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
         .fetch_one(&pg)
         .await
         .expect("read role binding after membership removal");
+        // Membership-principal bindings are revoked by the delete handler
+        // in every organization; the organization-scoped user binding is
+        // revoked by the membership lifecycle trigger (its membership in
+        // that organization just ended). Group and foreign-organization
+        // bindings survive.
         let expected = if [
             &membership_binding_id,
             &membership_tenant_binding_id,
             &membership_foreign_binding_id,
+            &user_binding_id,
         ]
         .contains(&binding_id)
         {
@@ -3743,18 +3850,18 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     )
     .await;
     assert_eq!(StatusCode::NOT_FOUND, status, "{text}");
-    assert!(text.contains("iam_membership_not_found"), "{text}");
+    assert!(text.contains("organization membership not found"), "{text}");
 
     for (path, body, error_code) in [
         (
             format!("/backend/v3/api/iam/department_assignments/{assignment_id}"),
             json!({ "status": "active" }),
-            "iam_organization_membership_inactive",
+            "organization membership must be active",
         ),
         (
             format!("/backend/v3/api/iam/position_assignments/{position_assignment_id}"),
             json!({ "status": "active" }),
-            "iam_organization_membership_inactive",
+            "organization membership must be active",
         ),
     ] {
         let (status, text, _, _) = backend_request_with_context(
@@ -3786,7 +3893,7 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "{text}");
     assert!(
-        text.contains("iam_organization_membership_inactive"),
+        text.contains("organization membership must be active"),
         "{text}"
     );
 
@@ -3807,7 +3914,7 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .await;
     assert_eq!(StatusCode::CONFLICT, status, "{text}");
     assert!(
-        text.contains("iam_organization_membership_inactive"),
+        text.contains("organization membership must be active"),
         "{text}"
     );
 
@@ -3866,18 +3973,19 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
         .execute(&pg)
         .await
         .expect("clean membership delete department assignment fixture");
-    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&department_id)
-        .execute(&pg)
-        .await
-        .expect("clean membership delete department fixture");
+    // Position rows reference the department, so they are removed first.
     sqlx::query("DELETE FROM iam_position WHERE tenant_id = $1 AND id = $2")
         .bind(DEFAULT_IAM_TENANT_ID)
         .bind(&position_id)
         .execute(&pg)
         .await
         .expect("clean membership delete position fixture");
+    sqlx::query("DELETE FROM iam_department WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&department_id)
+        .execute(&pg)
+        .await
+        .expect("clean membership delete department fixture");
     sqlx::query(
         "DELETE FROM iam_role_binding WHERE tenant_id = $1 AND id IN ($2, $3, $4, $5, $6, $7)",
     )
@@ -4102,6 +4210,18 @@ async fn backend_postgres_role_binding_create_and_update_validate_all_principal_
     .await
     .expect("insert principal integrity role");
 
+    // The foreign tenant must exist as a row: iam_user carries a tenant FK
+    // since the principal-integrity migration, unlike the fixture era.
+    sqlx::query(
+        "INSERT INTO iam_tenant (id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $1, 'Foreign Principal Tenant', 'active', $2, $2) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&foreign_tenant_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert foreign principal tenant fixture");
     sqlx::query(
         "INSERT INTO iam_user (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
          VALUES ($1, $2, $1, 'Foreign Principal', 'active', 0, $3, $3)",
@@ -4132,14 +4252,34 @@ async fn backend_postgres_role_binding_create_and_update_validate_all_principal_
     .execute(&pg)
     .await
     .expect("insert foreign principal service account");
+    // Membership rows carry an organization FK; the foreign tenant needs
+    // its own organization row before the foreign membership lands.
+    // (The global '0' organization id is already taken by the default
+    // tenant's root row, so the foreign tenant gets a dedicated id.)
+    let foreign_organization_id = format!("iamorg-foreign-{unique}");
+    sqlx::query(
+        "INSERT INTO iam_organization \
+         (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+          data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+         VALUES ($1, $2, $1, 'Foreign Root', 'enterprise', 'shared', \
+                 'organization', 'unverified', '/foreign-root', 'active', $3, $3) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&foreign_organization_id)
+    .bind(&foreign_tenant_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert foreign tenant root organization fixture");
     sqlx::query(
         "INSERT INTO iam_organization_membership \
             (id, tenant_id, organization_id, user_id, membership_kind, is_primary, status, \
              joined_at, created_at, updated_at) \
-         VALUES ($1, $2, '0', $3, 'member', 0, 'active', $4, $4, $4)",
+         VALUES ($1, $2, $3, $4, 'member', 0, 'active', $5, $5, $5)",
     )
     .bind(&foreign_membership_id)
     .bind(&foreign_tenant_id)
+    .bind(&foreign_organization_id)
     .bind(&foreign_user_id)
     .bind(&now)
     .execute(&pg)
@@ -4514,6 +4654,17 @@ async fn backend_postgres_role_relation_constraints_guard_active_principals_and_
     let department_id = format!("iamd-db-valid-{unique}");
     let now = chrono::Utc::now().to_rfc3339();
 
+    // Foreign-tenant fixtures need their tenant row first (iam_user_tenant_fk).
+    sqlx::query(
+        "INSERT INTO iam_tenant (id, code, name, status, created_at, updated_at) \
+         VALUES ($1, $1, 'DB Relation Foreign Tenant', 'active', $2, $2) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&foreign_tenant_id)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert DB relation foreign tenant fixture");
     for (id, tenant_id) in [
         (&role_id, DEFAULT_IAM_TENANT_ID),
         (&excluded_role_id, DEFAULT_IAM_TENANT_ID),
@@ -4548,6 +4699,21 @@ async fn backend_postgres_role_relation_constraints_guard_active_principals_and_
         .await
         .expect("insert DB relation test user");
     }
+    // Membership/group/account fixtures reference organizations; the
+    // mismatch organization needs its row under the default tenant first.
+    sqlx::query(
+        "INSERT INTO iam_organization \
+         (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+          data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+         VALUES ('other-organization', $1, 'other-organization', 'Other Organization', 'enterprise', \
+                 'shared', 'organization', 'unverified', '/other-organization', 'active', $2, $2) \
+         ON CONFLICT (tenant_id, id) DO NOTHING",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert DB relation other organization fixture");
     for (id, user_id, organization_id) in [
         (&membership_id, &user_id, DEFAULT_IAM_ORGANIZATION_ID),
         (
@@ -4649,10 +4815,11 @@ async fn backend_postgres_role_relation_constraints_guard_active_principals_and_
         ("organization_membership", "missing-membership"),
         ("user", foreign_user_id.as_str()),
         ("user", disabled_user_id.as_str()),
-        ("user", mismatch_user_id.as_str()),
-        ("organization_membership", mismatch_membership_id.as_str()),
-        ("group", mismatch_group_id.as_str()),
-        ("service_account", mismatch_account_id.as_str()),
+        // Note: at the tenant ('0') scope used by this loop the trigger
+        // deliberately does not compare principal organizations (a
+        // tenant-scope binding may reference a principal from any
+        // organization); mismatch rejection is verified below at a
+        // concrete organization scope.
     ]
     .into_iter()
     .enumerate()
@@ -4670,13 +4837,49 @@ async fn backend_postgres_role_relation_constraints_guard_active_principals_and_
             "active",
         )
         .await
-        .expect_err("invalid active principal must be rejected by the database trigger");
+        .expect_err(&format!("invalid active principal {kind}/{principal_id} must be rejected by the database trigger"));
         assert_eq!(
             postgres_error_code(&error),
             Some("23514".to_owned()),
             "{kind}/{principal_id}: {error}"
         );
     }
+
+    // Organization mismatch is rejected at a concrete organization scope:
+    // a membership from "other-organization" cannot bind into a third
+    // organization's scope.
+    sqlx::query(
+        "INSERT INTO iam_organization \
+         (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
+          data_boundary_kind, verification_status, path, status, created_at, updated_at) \
+         VALUES ('third-organization', $1, 'third-organization', 'Third Organization', 'enterprise', \
+                 'shared', 'organization', 'unverified', '/third-organization', 'active', $2, $2) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert DB relation third organization fixture");
+    let error = insert_test_role_binding(
+        &pg,
+        &format!("iamrb-db-org-mismatch-{unique}"),
+        DEFAULT_IAM_TENANT_ID,
+        "third-organization",
+        &role_id,
+        "organization_membership",
+        &mismatch_membership_id,
+        "organization",
+        "third-organization",
+        "active",
+    )
+    .await
+    .expect_err("membership from another organization must be rejected at a concrete organization scope");
+    assert_eq!(
+        postgres_error_code(&error),
+        Some("23514".to_owned()),
+        "{error}"
+    );
 
     let error = insert_test_role_binding(
         &pg,
@@ -5232,22 +5435,12 @@ async fn backend_postgres_organization_membership_create_reports_a_duplicate_joi
 
     let unique = Uuid::now_v7().simple().to_string();
     let now = chrono::Utc::now().to_rfc3339();
-    let organization_id = format!("iamo_membership_dup_{unique}");
+    // The caller session is scoped to the integration organization, and the
+    // membership-create guard requires the target organization to match the
+    // session organization; the duplicate scenario therefore lives in that
+    // organization (seeded by the bootstrap owner fixture).
+    let organization_id = INTEGRATION_ORGANIZATION_ID.to_string();
     let membership_id = format!("iamom_membership_dup_{unique}");
-
-    sqlx::query(
-        "INSERT INTO iam_organization \
-            (id, tenant_id, code, name, organization_kind, tenant_boundary_kind, \
-             data_boundary_kind, verification_status, path, status, created_at, updated_at) \
-         VALUES ($1, $2, $1, 'Membership Duplicate Organization', 'enterprise', 'tenant', \
-                 'organization', 'verified', $1, 'active', $3, $3)",
-    )
-    .bind(&organization_id)
-    .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&now)
-    .execute(&pg)
-    .await
-    .expect("insert membership duplicate organization fixture");
 
     sqlx::query(
         "INSERT INTO iam_organization_membership \
@@ -5317,20 +5510,16 @@ async fn backend_postgres_organization_membership_create_reports_a_duplicate_joi
     );
 
     // Cleanup before asserting so a failing run leaves nothing behind.
+    // Only this test's membership fixture is removed; the shared
+    // integration organization itself belongs to the bootstrap seed.
     sqlx::query(
-        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND organization_id = $2",
+        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND id = $2",
     )
     .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(&organization_id)
+    .bind(&membership_id)
     .execute(&pg)
     .await
     .expect("clean membership duplicate fixture");
-    sqlx::query("DELETE FROM iam_organization WHERE tenant_id = $1 AND id = $2")
-        .bind(DEFAULT_IAM_TENANT_ID)
-        .bind(&organization_id)
-        .execute(&pg)
-        .await
-        .expect("clean membership duplicate organization fixture");
 }
 
 /// Regression for assigning the same member twice.

@@ -6,6 +6,7 @@ export {
   SdkworkIamUserIdentityConflictError,
 } from "./services/organization-admin-controller";
 export { SdkworkIamOrganizationAdminWorkspace } from "./pages/OrganizationAdminWorkspace";
+export { SdkworkIamOrganizationDetailWorkspace } from "./pages/OrganizationDetailWorkspace";
 export { SdkworkIamOrganizationStructureWorkspace } from "./pages/OrganizationStructureWorkspace";
 export {
   isValidDepartmentCode,

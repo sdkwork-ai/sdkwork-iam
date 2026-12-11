@@ -431,6 +431,24 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         action: "read",
     },
     PermissionSeed {
+        code: "iam.role_menu_policies.read",
+        name: "Read role menu policies",
+        resource: "iam.role_menu_policies",
+        action: "read",
+    },
+    PermissionSeed {
+        code: "iam.role_menu_policies.update",
+        name: "Update role menu policies",
+        resource: "iam.role_menu_policies",
+        action: "update",
+    },
+    PermissionSeed {
+        code: "iam.role_menu_policies.manage",
+        name: "Manage role menu policies",
+        resource: "iam.role_menu_policies",
+        action: "manage",
+    },
+    PermissionSeed {
         code: "iam.roles.create",
         name: "Create IAM roles",
         resource: "iam.roles",

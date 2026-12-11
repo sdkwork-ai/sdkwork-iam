@@ -231,7 +231,10 @@ mod tests {
     fn production_hardening_rejects_dev_auth_fallback_override() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
+        std::env::set_var(
+            "SDKWORK_IAM_SIGNING_MASTER_SECRET",
+            "test-signing-master-secret-0123456789ab",
+        );
         std::env::set_var("SDKWORK_IAM_ALLOW_DEV_AUTH_FALLBACK", "1");
         let error = assert_production_hardening().expect_err("must reject dev auth fallback");
         assert!(error.contains("DEV_AUTH_FALLBACK"));
@@ -242,7 +245,10 @@ mod tests {
     fn production_hardening_rejects_email_verification_without_messaging() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
+        std::env::set_var(
+            "SDKWORK_IAM_SIGNING_MASTER_SECRET",
+            "test-signing-master-secret-0123456789ab",
+        );
         std::env::set_var("SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED", "true");
         let error = assert_production_hardening()
             .expect_err("must reject email verification without messaging integration");
@@ -269,8 +275,8 @@ mod tests {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
         std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "too-short");
-        let error = assert_production_hardening()
-            .expect_err("must reject short signing master secret");
+        let error =
+            assert_production_hardening().expect_err("must reject short signing master secret");
         assert!(error.contains("at least 32 characters"));
         clear_deployment_env_keys();
     }
@@ -279,7 +285,10 @@ mod tests {
     fn production_hardening_rejects_oauth_client_secret_env_override() {
         let _env_lock = crate::test_env_lock::lock();
         clear_deployment_env_keys();
-        std::env::set_var("SDKWORK_IAM_SIGNING_MASTER_SECRET", "test-signing-master-secret-0123456789ab");
+        std::env::set_var(
+            "SDKWORK_IAM_SIGNING_MASTER_SECRET",
+            "test-signing-master-secret-0123456789ab",
+        );
         std::env::set_var("SDKWORK_IAM_OAUTH_CLIENT_SECRET", "secret");
         let error = assert_production_hardening()
             .expect_err("must reject oauth client secret env override");

@@ -781,6 +781,7 @@ pub(crate) fn app_context_to_json(ctx: &sdkwork_iam_context_service::IamAppConte
             &ctx.login_scope,
         ),
         "permissionScope": ctx.permission_scope, "sessionId": ctx.session_id,
+        "menuVisibility": ctx.menu_visibility,
         "standardRoleCodes": ctx.standard_role_codes,
         "tenantId": ctx.tenant_id, "userId": ctx.user_id
     })

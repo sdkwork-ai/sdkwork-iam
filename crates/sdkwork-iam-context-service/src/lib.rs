@@ -103,6 +103,16 @@ pub enum IamPrincipalKind {
     ServiceAccount,
 }
 
+/// Locked-visible default menu-visibility policy carried when no role
+/// menu policy applies (or resolution has not run yet).
+pub fn default_session_menu_visibility() -> serde_json::Value {
+    serde_json::json!({
+        "defaultVisibility": "locked",
+        "pages": {},
+        "groups": {},
+    })
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IamAppContext {
     pub tenant_id: String,
@@ -118,6 +128,10 @@ pub struct IamAppContext {
     pub auth_level: AuthLevel,
     pub data_scope: Vec<String>,
     pub permission_scope: Vec<String>,
+    /// Effective role menu-visibility policy merged from the member's role
+    /// menu policies (`{defaultVisibility, pages, groups}` JSON). Presentation
+    /// only: it never grants page access. Defaults to locked-visible.
+    pub menu_visibility: serde_json::Value,
     pub user_surface: IamUserSurface,
     pub standard_role_codes: Vec<String>,
     pub display_name: String,
@@ -187,6 +201,7 @@ impl IamAppContext {
             auth_level,
             data_scope,
             permission_scope,
+            menu_visibility: default_session_menu_visibility(),
             user_surface,
             standard_role_codes: Vec::new(),
             display_name: String::new(),

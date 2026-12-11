@@ -124,6 +124,15 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "iam",
         "organizations.superAdmin.update",
     ),
+    // Organization resource initialization: materializes the organization's
+    // own standard-role copies (grants, menu policies, exclusions) from the
+    // tenant templates. Idempotent; also runs automatically on creation.
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/organizations/{organizationId}/initialize_resources",
+        "iam",
+        "organizations.initializeResources",
+    ),
     // Enterprise certification review queue. An operator decides whether a
     // company is certified, which gates what that organization may buy, so every
     // operation is permission-gated rather than merely authenticated.
@@ -562,6 +571,18 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/iam/roles/{roleId}/permissions/{permissionId}",
         "iam",
         "roles.permissions.delete",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/roles/{roleId}/menu_policy",
+        "iam",
+        "roles.menuPolicy.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Put,
+        "/backend/v3/api/iam/roles/{roleId}/menu_policy",
+        "iam",
+        "roles.menuPolicy.update",
     ),
     HttpRoute::dual_token(
         HttpMethod::Post,

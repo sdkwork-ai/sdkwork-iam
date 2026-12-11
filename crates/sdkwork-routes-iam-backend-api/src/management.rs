@@ -33,6 +33,8 @@ use crate::backend_sql::{
     timeline_cursor_page_from_rows, timeline_list_params_or_error, tree_resource_json,
     unique_violation_detail, PatchValue, TimelineListParams, LIST_TOTAL_COLUMN,
 };
+use sdkwork_iam_context_service::{IamRoleSurface, IAM_STANDARD_ROLE_DEFINITIONS};
+
 use crate::handlers::{
     actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,
     assigner_permission_scope, ensure_platform_catalog_access,
@@ -67,6 +69,10 @@ pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<Backen
         .route(
             "/backend/v3/api/iam/roles/{roleId}/permissions/{permissionId}",
             delete(delete_role_permission),
+        )
+        .route(
+            "/backend/v3/api/iam/roles/{roleId}/menu_policy",
+            get(retrieve_role_menu_policy).put(update_role_menu_policy),
         )
         .route(
             "/backend/v3/api/iam/permissions",
@@ -109,6 +115,10 @@ pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<Backen
         .route(
             "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
             get(retrieve_organization_super_admin).put(update_organization_super_admin),
+        )
+        .route(
+            "/backend/v3/api/iam/organizations/{organizationId}/initialize_resources",
+            post(initialize_organization_resources),
         )
         .route(
             "/backend/v3/api/iam/organization_memberships",
@@ -484,21 +494,35 @@ async fn list_roles(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    // Organization sessions see tenant-level roles plus their own
+    // organization's roles; tenant sessions see everything and may narrow
+    // with the `organization_id` query filter.
+    let caller_organization_id = role_binding_organization_id(&ctx);
+    let organization_filter = if caller_organization_id.is_none() {
+        optional_query_value(&query, "organization_id")
+            .or_else(|| optional_query_value(&query, "organizationId"))
+    } else {
+        None
+    };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id, tenant_id, code, name, status, label_i18n, description_i18n, \
-                role_class, standard, \
+                role_class, standard, organization_id, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_role \
          WHERE tenant_id = $1 \
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4 \
                 OR LOWER(label_i18n) LIKE $4) \
-         ORDER BY code, id \
+           AND ($5::text IS NULL OR organization_id = $5) \
+           AND ($6::text IS NULL OR organization_id = '0' OR organization_id = $6) \
+         ORDER BY organization_id, code, id \
          LIMIT $2 OFFSET $3"
     )))
     .bind(&tenant_id)
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(&organization_filter)
+    .bind(&caller_organization_id)
     .fetch_all(pg)
     .await;
 
@@ -523,7 +547,19 @@ async fn retrieve_role(
     };
 
     match fetch_role_row(pg, &tenant_id, &role_id).await {
-        Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
+        Ok(Some(row)) => {
+            if !role_organization_visible(
+                &role_row_organization_id(&row),
+                role_binding_organization_id(&ctx).as_deref(),
+            ) {
+                return appbase_error(
+                    StatusCode::NOT_FOUND,
+                    "iam_role_not_found",
+                    "role not found",
+                );
+            }
+            appbase_ok(role_row_to_json(&row))
+        }
         Ok(None) => appbase_error(
             StatusCode::NOT_FOUND,
             "iam_role_not_found",
@@ -580,6 +616,271 @@ async fn list_role_permissions(
     match rows {
         Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, permission_row_to_json)),
         Err(error) => internal_handler_error("iam_role_permissions_list_failed", error),
+    }
+}
+
+const ROLE_MENU_POLICY_MAX_ENTRIES: usize = 128;
+
+fn role_menu_policy_entries_to_json(rows: &[sqlx::postgres::PgRow]) -> Value {
+    Value::Array(
+        rows.iter()
+            .map(|row| {
+                json!({
+                    "targetKind": row.get::<String, _>(0),
+                    "targetId": row.get::<String, _>(1),
+                    "visibility": row.get::<String, _>(2),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn parse_role_menu_policy_entry(
+    value: &Value,
+) -> Option<(String, String, String)> {
+    let target_kind = read_string_field(value, &["targetKind", "target_kind"])?;
+    if !matches!(target_kind.as_str(), "default" | "group" | "page") {
+        return None;
+    }
+    let visibility = read_string_field(value, &["visibility"])?;
+    if !matches!(visibility.as_str(), "locked" | "hidden") {
+        return None;
+    }
+    let target_id = read_string_field(value, &["targetId", "target_id"]).unwrap_or_default();
+    let target_id = if target_kind == "default" {
+        "*".to_string()
+    } else {
+        target_id.trim().to_string()
+    };
+    if target_kind != "default"
+        && (target_id.is_empty()
+            || target_id.len() > 128
+            || target_id.chars().any(|ch| ch.is_control()))
+    {
+        return None;
+    }
+    Some((target_kind, target_id, visibility))
+}
+
+async fn retrieve_role_menu_policy(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(role_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+
+    let role_row = match fetch_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_role_menu_policy_retrieve_failed", error),
+    };
+    if !role_organization_visible(
+        &role_row_organization_id(&role_row),
+        role_binding_organization_id(&ctx).as_deref(),
+    ) {
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        );
+    }
+    let resolved_role_id: String = role_row.get(0);
+
+    let rows = sqlx::query(
+        "SELECT target_kind, target_id, visibility \
+         FROM iam_role_menu_policy \
+         WHERE tenant_id = $1 AND role_id = $2 \
+         ORDER BY target_kind, target_id",
+    )
+    .bind(&tenant_id)
+    .bind(&resolved_role_id)
+    .fetch_all(pg)
+    .await;
+
+    match rows {
+        Ok(rows) => appbase_ok(json!({
+            "roleId": resolved_role_id,
+            "entries": role_menu_policy_entries_to_json(&rows),
+        })),
+        Err(error) => internal_handler_error("iam_role_menu_policy_retrieve_failed", error),
+    }
+}
+
+async fn update_role_menu_policy(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(role_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+
+    let Some(raw_entries) = body.get("entries").and_then(Value::as_array) else {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_role_menu_policy_invalid",
+            "entries array is required",
+        );
+    };
+    if raw_entries.len() > ROLE_MENU_POLICY_MAX_ENTRIES {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_role_menu_policy_invalid",
+            "too many menu policy entries",
+        );
+    }
+    let mut entries: Vec<(String, String, String)> = Vec::with_capacity(raw_entries.len());
+    for raw in raw_entries {
+        let Some(entry) = parse_role_menu_policy_entry(raw) else {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_menu_policy_invalid",
+                "each entry needs a valid targetKind (default|group|page), targetId, and visibility (locked|hidden)",
+            );
+        };
+        if entries
+            .iter()
+            .any(|existing| existing.0 == entry.0 && existing.1 == entry.1)
+        {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_menu_policy_invalid",
+                "duplicate menu policy target",
+            );
+        }
+        entries.push(entry);
+    }
+
+    let role_row = match fetch_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_role_menu_policy_update_failed", error),
+    };
+    if let Some((code, message)) =
+        role_permission_mutation_denial(&role_row.get::<String, _>(4), role_row.get::<i32, _>(8))
+    {
+        return appbase_error(StatusCode::FORBIDDEN, code, message);
+    }
+    let role_organization_id = role_row_organization_id(&role_row);
+    let caller_organization_id = role_binding_organization_id(&ctx);
+    if !role_organization_visible(&role_organization_id, caller_organization_id.as_deref()) {
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        );
+    }
+    if !role_organization_manageable(&role_organization_id, caller_organization_id.as_deref()) {
+        return appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_role_cross_organization_forbidden",
+            "roles of another organization cannot be modified here",
+        );
+    }
+    let resolved_role_id: String = role_row.get(0);
+
+    let entries_json = Value::Array(
+        entries
+            .iter()
+            .map(|(target_kind, target_id, visibility)| {
+                json!({
+                    "targetKind": target_kind,
+                    "targetId": target_id,
+                    "visibility": visibility,
+                })
+            })
+            .collect(),
+    );
+    let tenant_id_insert = tenant_id.clone();
+    let role_id_insert = resolved_role_id.clone();
+    let entries_insert = entries.clone();
+    let now = Utc::now().to_rfc3339();
+    let result = execute_mutation_with_audit(
+        pg,
+        &ctx,
+        "iam_role_menu_policy.update",
+        "iam_role",
+        resolved_role_id.clone(),
+        json!({ "entries": entries_json }),
+        |tx| {
+            Box::pin(async move {
+                sqlx::query(
+                    "DELETE FROM iam_role_menu_policy WHERE tenant_id = $1 AND role_id = $2",
+                )
+                .bind(&tenant_id_insert)
+                .bind(&role_id_insert)
+                .execute(&mut **tx)
+                .await?;
+                for (index, (target_kind, target_id, visibility)) in
+                    entries_insert.iter().enumerate()
+                {
+                    sqlx::query(
+                        "INSERT INTO iam_role_menu_policy \
+                         (id, tenant_id, role_id, target_kind, target_id, visibility, created_at, updated_at) \
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
+                    )
+                    .bind(format!("iamrmp-{}-{index}", Uuid::new_v4()))
+                    .bind(&tenant_id_insert)
+                    .bind(&role_id_insert)
+                    .bind(target_kind)
+                    .bind(target_id)
+                    .bind(visibility)
+                    .bind(&now)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                Ok(())
+            })
+        },
+    )
+    .await;
+
+    match result {
+        Ok(()) => appbase_ok(json!({
+            "roleId": resolved_role_id,
+            "entries": Value::Array(
+                entries
+                    .iter()
+                    .map(|(target_kind, target_id, visibility)| {
+                        json!({
+                            "targetKind": target_kind,
+                            "targetId": target_id,
+                            "visibility": visibility,
+                        })
+                    })
+                    .collect(),
+            ),
+        })),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_role_menu_policy_update_failed",
+            &error,
+        ),
     }
 }
 
@@ -721,6 +1022,255 @@ async fn retrieve_permission(
             "permission not found",
         ),
         Err(error) => internal_handler_error("iam_permission_retrieve_failed", error),
+    }
+}
+
+/// Initializes one organization's own role resources from the tenant
+/// standard organization-role templates. Idempotent: existing organization
+/// roles keep their identity and grant/menu copies are backfilled with
+/// ON CONFLICT DO NOTHING, so administrators may edit the copies freely
+/// afterwards without affecting other organizations or the templates.
+/// Returns (created role codes, already-existing role codes).
+async fn initialize_organization_resources_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    organization_id: &str,
+    now: &str,
+) -> Result<(Vec<String>, Vec<String>), sqlx::Error> {
+    let template_codes: Vec<&str> = IAM_STANDARD_ROLE_DEFINITIONS
+        .iter()
+        .filter(|definition| definition.surface == IamRoleSurface::Organization)
+        .map(|definition| definition.code)
+        .collect();
+    let templates = sqlx::query(
+        "SELECT id, code, name, role_class, module_id, surface, assignable, \
+                binding_principal_kind, label_i18n, description_i18n \
+         FROM iam_role \
+         WHERE tenant_id = $1 AND organization_id = '0' AND code = ANY($2) \
+         ORDER BY code",
+    )
+    .bind(tenant_id)
+    .bind(&template_codes)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let mut created: Vec<String> = Vec::new();
+    let mut existing: Vec<String> = Vec::new();
+    let mut clone_ids: HashMap<String, String> = HashMap::new();
+    for template in &templates {
+        let template_id: String = template.get(0);
+        let code: String = template.get(1);
+        let existing_id: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM iam_role \
+             WHERE tenant_id = $1 AND organization_id = $2 AND code = $3 \
+             LIMIT 1",
+        )
+        .bind(tenant_id)
+        .bind(organization_id)
+        .bind(&code)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let clone_id = match existing_id {
+            Some(id) => {
+                existing.push(code.clone());
+                id
+            }
+            None => {
+                let id = format!("iamr-{}", Uuid::new_v4());
+                sqlx::query(
+                    "INSERT INTO iam_role \
+                     (id, tenant_id, organization_id, code, name, status, role_class, module_id, \
+                      surface, assignable, standard, binding_principal_kind, label_i18n, \
+                      description_i18n, created_at, updated_at) \
+                     VALUES ($1, $2, $3, $4, $5, 'active', 'organization_standard', $6, $7, $8, 0, $9, $10, $11, $12, $12)",
+                )
+                .bind(&id)
+                .bind(tenant_id)
+                .bind(organization_id)
+                .bind(&code)
+                .bind(template.get::<String, _>(2))
+                .bind(template.try_get::<Option<String>, _>(4).ok().flatten())
+                .bind(template.try_get::<Option<String>, _>(5).ok().flatten().unwrap_or_else(|| "organization".to_string()))
+                .bind(template.try_get::<i32, _>(6).unwrap_or(1))
+                .bind(template.try_get::<Option<String>, _>(7).ok().flatten().unwrap_or_else(|| "organization_membership".to_string()))
+                .bind(template.try_get::<Option<String>, _>(8).ok().flatten())
+                .bind(template.try_get::<Option<String>, _>(9).ok().flatten())
+                .bind(now)
+                .execute(&mut **tx)
+                .await?;
+                created.push(code.clone());
+                id
+            }
+        };
+        clone_ids.insert(code.clone(), clone_id.clone());
+
+        let grants = sqlx::query(
+            "SELECT permission_id FROM iam_role_permission \
+             WHERE tenant_id = $1 AND role_id = $2",
+        )
+        .bind(tenant_id)
+        .bind(&template_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        for grant in &grants {
+            sqlx::query(
+                "INSERT INTO iam_role_permission (id, tenant_id, role_id, permission_id, created_at) \
+                 VALUES ($1, $2, $3, $4, $5) \
+                 ON CONFLICT (tenant_id, role_id, permission_id) DO NOTHING",
+            )
+            .bind(format!("iamrp-{}", Uuid::new_v4()))
+            .bind(tenant_id)
+            .bind(&clone_id)
+            .bind(grant.get::<String, _>(0))
+            .bind(now)
+            .execute(&mut **tx)
+            .await?;
+        }
+
+        let menu_entries = sqlx::query(
+            "SELECT target_kind, target_id, visibility FROM iam_role_menu_policy \
+             WHERE tenant_id = $1 AND role_id = $2",
+        )
+        .bind(tenant_id)
+        .bind(&template_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        for entry in &menu_entries {
+            sqlx::query(
+                "INSERT INTO iam_role_menu_policy \
+                 (id, tenant_id, role_id, target_kind, target_id, visibility, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $7) \
+                 ON CONFLICT (tenant_id, role_id, target_kind, target_id) DO NOTHING",
+            )
+            .bind(format!("iamrmp-{}", Uuid::new_v4()))
+            .bind(tenant_id)
+            .bind(&clone_id)
+            .bind(entry.get::<String, _>(0))
+            .bind(entry.get::<String, _>(1))
+            .bind(entry.get::<String, _>(2))
+            .bind(now)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
+
+    // Copy separation-of-duty exclusions between cloned templates so the
+    // organization copies keep the standard conflict guarantees.
+    let exclusions = sqlx::query(
+        "SELECT r.code, er.code, e.reason, e.module_id \
+         FROM iam_role_exclusion e \
+         JOIN iam_role r ON r.id = e.role_id AND r.tenant_id = e.tenant_id AND r.organization_id = '0' \
+         JOIN iam_role er ON er.id = e.excludes_role_id AND er.tenant_id = e.tenant_id AND er.organization_id = '0' \
+         WHERE e.tenant_id = $1 AND e.status = 'active'",
+    )
+    .bind(tenant_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for exclusion in &exclusions {
+        let role_code: String = exclusion.get(0);
+        let excluded_code: String = exclusion.get(1);
+        let (Some(role_id), Some(excluded_id)) =
+            (clone_ids.get(&role_code), clone_ids.get(&excluded_code))
+        else {
+            continue;
+        };
+        sqlx::query(
+            "INSERT INTO iam_role_exclusion \
+             (id, tenant_id, role_id, excludes_role_id, reason, module_id, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $7) \
+             ON CONFLICT (tenant_id, role_id, excludes_role_id) DO NOTHING",
+        )
+        .bind(format!("iamrex-{}", Uuid::new_v4()))
+        .bind(tenant_id)
+        .bind(role_id)
+        .bind(excluded_id)
+        .bind(exclusion.try_get::<Option<String>, _>(2).ok().flatten())
+        .bind(exclusion.try_get::<Option<String>, _>(3).ok().flatten())
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+
+    Ok((created, existing))
+}
+
+async fn initialize_organization_resources(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(organization_id): Path<String>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let organization_exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS( \
+         SELECT 1 FROM iam_organization \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
+         )",
+    )
+    .bind(&tenant_id)
+    .bind(&organization_id)
+    .fetch_one(pg)
+    .await;
+    match organization_exists {
+        Ok(true) => {}
+        Ok(false) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_organization_not_found",
+                "organization not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_organization_initialize_failed", error),
+    }
+
+    // Ensure the tenant standard templates exist before cloning, so a
+    // freshly provisioned tenant initializes correctly even if no login
+    // bootstrap has materialized its roles yet. Idempotent upsert.
+    if let Err(error) = sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &tenant_id).await {
+        return internal_handler_error("iam_organization_initialize_failed", error);
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let tenant_id_insert = tenant_id.clone();
+    let organization_id_insert = organization_id.clone();
+    let result = execute_mutation_with_audit(
+        pg,
+        &ctx,
+        "iam_organization.initialize_resources",
+        "iam_organization",
+        organization_id.clone(),
+        json!({ "organizationId": organization_id }),
+        |tx| {
+            Box::pin(async move {
+                initialize_organization_resources_tx(
+                    tx,
+                    &tenant_id_insert,
+                    &organization_id_insert,
+                    &now,
+                )
+                .await
+            })
+        },
+    )
+    .await;
+
+    match result {
+        Ok((created, existing)) => appbase_ok(json!({
+            "organizationId": organization_id,
+            "createdRoleCodes": created,
+            "existingRoleCodes": existing,
+        })),
+        Err(error) => appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_organization_initialize_failed",
+            &error,
+        ),
     }
 }
 
@@ -927,7 +1477,7 @@ async fn create_role_binding(
             )
             .await?;
             let role_row = sqlx::query(
-            "SELECT id, code, status FROM iam_role \
+            "SELECT id, code, status, organization_id FROM iam_role \
              WHERE tenant_id = $1 AND (id = $2 OR code = $2) LIMIT 1 FOR UPDATE",
         )
         .bind(&tenant_id)
@@ -947,6 +1497,15 @@ async fn create_role_binding(
             return Err(RoleBindingMutationError::new(
                 RoleBindingErrorKind::Conflict,
                 "role must be active before assigning bindings",
+            ));
+        }
+        // Organization-scoped roles may only be bound inside their own
+        // organization; tenant-level ('0') roles keep the existing scopes.
+        let role_organization_id: String = role_row.get(3);
+        if role_organization_id != "0" && role_organization_id != binding_organization_id {
+            return Err(RoleBindingMutationError::new(
+                RoleBindingErrorKind::Conflict,
+                "organization role can only be bound inside its own organization",
             ));
         }
         if effect == "allow" {
@@ -1945,7 +2504,7 @@ async fn update_role_binding_record(
 
         let now = Utc::now().to_rfc3339();
         let rows_affected = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE iam_role_binding \
+            "UPDATE iam_role_binding b \
              SET organization_id = $13, effect = $4, principal_kind = $5, principal_id = $6, \
                  scope_kind = $7, scope_id = $8, data_scope_kind = $9, \
                  effective_from = $10, effective_to = $11, updated_at = $12 \
@@ -2142,7 +2701,7 @@ async fn delete_role_binding(
             ));
         }
         let rows_affected = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE iam_role_binding \
+            "UPDATE iam_role_binding b \
              SET status = 'revoked', updated_at = $3 \
              WHERE tenant_id = $1 AND id = $4 AND status = 'active' {}",
             role_binding_mutation_scope_sql()
@@ -2700,7 +3259,7 @@ async fn fetch_role_row<'e>(
 ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
     sqlx::query(
         "SELECT id, tenant_id, code, name, status, label_i18n, description_i18n, \
-                role_class, standard \
+                role_class, standard, organization_id \
          FROM iam_role \
          WHERE tenant_id = $1 AND (id = $2 OR code = $2) \
          LIMIT 1",
@@ -2800,12 +3359,34 @@ fn role_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
         "id": row.get::<String, _>(0),
         "labels": role_i18n_map(row, 5),
         "name": row.get::<String, _>(3),
+        "organizationId": row.try_get::<String, _>(9).unwrap_or_else(|_| "0".to_string()),
         "roleClass": row.try_get::<String, _>(7).unwrap_or_default(),
         "roleId": row.get::<String, _>(0),
         "standard": row.try_get::<i32, _>(8).unwrap_or(0) != 0,
         "status": row.get::<String, _>(4),
         "tenantId": row.get::<String, _>(1),
     })
+}
+
+/// A role is visible to a caller when it is tenant-level (`'0'`), belongs to
+/// the caller's organization, or the caller holds a tenant-level session
+/// (platform administration may administer every organization's roles).
+fn role_organization_visible(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
+    role_organization_id == "0"
+        || caller_organization_id.is_none()
+        || caller_organization_id == Some(role_organization_id)
+}
+
+/// A role is manageable when it is visible to the caller: tenant-level
+/// (`'0'`) roles stay manageable by organization sessions exactly as before
+/// (standard-role protection still applies on top), organization roles only
+/// inside their own organization, and tenant sessions manage everything.
+fn role_organization_manageable(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
+    role_organization_visible(role_organization_id, caller_organization_id)
+}
+
+fn role_row_organization_id(row: &sqlx::postgres::PgRow) -> String {
+    row.try_get::<String, _>(9).unwrap_or_else(|_| "0".to_string())
 }
 
 fn permission_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
@@ -3025,15 +3606,9 @@ fn service_account_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     })
 }
 
+#[allow(dead_code)] // referenced by the epoch SQL shape test below
 const AUTHZ_EPOCH_ADVANCE_SQL: &str =
     "UPDATE iam_authz_epoch SET epoch = epoch + 1, updated_at = CURRENT_TIMESTAMP WHERE id = 1";
-
-async fn bump_authz_epoch_tx(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query(AUTHZ_EPOCH_ADVANCE_SQL)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
 
 async fn patch_directory_row(
     pg: &PgPool,
@@ -3046,9 +3621,11 @@ async fn patch_directory_row(
     let mut tx = pg.begin().await?;
     let updated = patch_tenant_row_tx(&mut *tx, tenant_id, table, id, assignments).await?;
     if updated {
-        if table == "iam_group" {
-            bump_authz_epoch_tx(&mut tx).await?;
-        }
+        // No handler-side epoch bump for iam_group: the database triggers
+        // advance the epoch exactly once per authorization-relevant change
+        // (metadata statement trigger, member statement trigger, and the
+        // lifecycle revocation triggers), so an additional bump here would
+        // double-advance it.
         let audit_detail = json!({
             "updatedFields": assignments
                 .iter()

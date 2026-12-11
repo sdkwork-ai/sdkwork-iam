@@ -1360,8 +1360,7 @@ async fn resolve_identity_claims(
         // instead of trusting unverified claims from a TLS response alone.
         if let Some(id_token) = token.id_token.as_deref() {
             if ctx.protocol_family.eq_ignore_ascii_case("oidc") {
-                let keys =
-                    crate::oidc_jwks::provider_signing_keys(&ctx.provider_code).await?;
+                let keys = crate::oidc_jwks::provider_signing_keys(&ctx.provider_code).await?;
                 crate::oidc_jwks::verify_rs256_id_token(id_token, &keys)?;
             }
             if let Some(claims) =

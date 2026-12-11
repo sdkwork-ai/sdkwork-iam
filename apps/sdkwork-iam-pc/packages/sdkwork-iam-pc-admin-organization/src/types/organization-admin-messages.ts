@@ -121,6 +121,7 @@ export interface SdkworkIamOrganizationAdminMessages {
   organizations: {
     applications: string;
     create: string;
+    detail: string;
     delete: string;
     deleteDescriptionTemplate: string;
     deleteTitle: string;
@@ -186,6 +187,27 @@ export interface SdkworkIamOrganizationAdminMessages {
     selectedTemplate: string;
     submit: string;
     title: string;
+  };
+  organizationDetail: {
+    address: string;
+    back: string;
+    contactEmail: string;
+    contactPhone: string;
+    definitionTitle: string;
+    description: string;
+    industryCategory: string;
+    initializeAction: string;
+    initializedTemplate: string;
+    initializing: string;
+    loadError: string;
+    notAssigned: string;
+    openRoles: string;
+    organizationCategory: string;
+    path: string;
+    resourcesHint: string;
+    resourcesTitle: string;
+    superAdminTitle: string;
+    tenantId: string;
   };
   pagination: {
     next: string;

@@ -358,6 +358,28 @@ describe("@sdkwork/iam-pc-admin-organization", () => {
     expect(retrieve).toHaveBeenCalledWith("org-deep");
   });
 
+  it("initializes organization resources through the IAM service and parses the result", async () => {
+    const initializeResources = vi.fn().mockResolvedValue({
+      organizationId: "org-root",
+      createdRoleCodes: ["org_admin", "org_auditor"],
+      existingRoleCodes: ["org_finance"],
+    });
+    const controller = createSdkworkIamOrganizationController({
+      service: {
+        iam: {
+          organizations: { initializeResources },
+        },
+      } as never,
+    });
+
+    await expect(controller.initializeOrganizationResources("org-root")).resolves.toEqual({
+      organizationId: "org-root",
+      createdRoleCodes: ["org_admin", "org_auditor"],
+      existingRoleCodes: ["org_finance"],
+    });
+    expect(initializeResources).toHaveBeenCalledWith("org-root", {});
+  });
+
   it("creates, updates, and deletes organizations, departments, and memberships", async () => {
     const service = {
       iam: {
