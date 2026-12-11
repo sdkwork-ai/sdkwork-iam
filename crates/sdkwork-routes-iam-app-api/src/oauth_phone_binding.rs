@@ -31,8 +31,9 @@ use crate::{
 };
 
 use sdkwork_iam_web_adapter::{
-    messaging_verification_enabled, verify_and_consume_messaging_challenge,
-    AccountBindingPolicyDocument, LocalOAuthProviderProfile, MessagingVerificationRequest,
+    issue_messaging_verification_challenge, messaging_verification_usable,
+    verify_and_consume_messaging_challenge, AccountBindingPolicyDocument,
+    LocalOAuthProviderProfile, MessagingVerificationIssueRequest, MessagingVerificationRequest,
     OauthAssociationChannel,
 };
 
@@ -281,12 +282,37 @@ pub(crate) async fn request_code(
         return Err(OAuthPhoneBindingError::TicketInvalid);
     }
 
-    if !messaging_verification_enabled() && !fixed_verification_code_allowed(config) {
+    let fixed_allowed = fixed_verification_code_allowed(config);
+    let use_messaging =
+        messaging_verification_usable(pg, expected_tenant_id, "0", fixed_allowed).await;
+    if !use_messaging && !fixed_allowed {
         return Err(OAuthPhoneBindingError::VerificationUnavailable);
     }
 
     let mut dev_code = None;
-    if !messaging_verification_enabled() {
+    if use_messaging && !fixed_allowed {
+        // Production issuance is record-first: the send record and pending
+        // challenge land before provider dispatch, and completion consumes
+        // the same challenge. No dev code is staged on the ticket.
+        let code = generate_verification_code();
+        issue_messaging_verification_challenge(
+            pg,
+            &MessagingVerificationIssueRequest {
+                tenant_id: expected_tenant_id,
+                organization_id: "0",
+                scene_code: channel.verification_scene(),
+                channel: match channel {
+                    OauthAssociationChannel::Phone => "sms",
+                    OauthAssociationChannel::Email => "email",
+                },
+                target: &normalized,
+                code: &code,
+            },
+        )
+        .await
+        .map_err(OAuthPhoneBindingError::Storage)?;
+        binding.dev_code = None;
+    } else if fixed_allowed {
         let code = config
             .dev_fixed_verify_code
             .clone()
@@ -546,7 +572,14 @@ async fn verify_binding_code(
     channel: OauthAssociationChannel,
     code: &str,
 ) -> Result<(), OAuthPhoneBindingError> {
-    if messaging_verification_enabled() {
+    if messaging_verification_usable(
+        pg,
+        &binding.tenant_id,
+        "0",
+        fixed_verification_code_allowed(config),
+    )
+    .await
+    {
         return verify_and_consume_messaging_challenge(
             pg,
             &MessagingVerificationRequest {

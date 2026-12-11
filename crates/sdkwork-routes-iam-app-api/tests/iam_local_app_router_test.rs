@@ -24,6 +24,7 @@ const RATE_LIMIT_WINDOW_SECONDS_ENV: &str = "SDKWORK_IAM_RATE_LIMIT_WINDOW_SECON
 const LOGIN_MAX_ATTEMPTS_ENV: &str = "SDKWORK_IAM_LOGIN_MAX_ATTEMPTS";
 const LOGIN_LOCKOUT_MINUTES_ENV: &str = "SDKWORK_IAM_LOGIN_LOCKOUT_MINUTES";
 const CONTACT_BINDING_ENABLED_ENV: &str = "SDKWORK_IAM_CONTACT_BINDING_ENABLED";
+const PHONE_VERIFICATION_REQUIRED_ENV: &str = "SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED";
 const RUNTIME_ENV_KEYS: &[&str] = &[
     VERIFY_CODE_ENV,
     SIGNING_MASTER_SECRET_ENV,
@@ -34,6 +35,7 @@ const RUNTIME_ENV_KEYS: &[&str] = &[
     LOGIN_MAX_ATTEMPTS_ENV,
     LOGIN_LOCKOUT_MINUTES_ENV,
     CONTACT_BINDING_ENABLED_ENV,
+    PHONE_VERIFICATION_REQUIRED_ENV,
 ];
 const CONFIGURED_BOOTSTRAP_USERNAME: &str = "configured-local-owner@sdkwork-iam.test";
 const CONFIGURED_BOOTSTRAP_PASSWORD: &str = "ConfiguredPass#2026";
@@ -3640,6 +3642,431 @@ async fn local_app_router_rejects_code_login_for_unverified_or_phone_accounts() 
     )
     .await;
     assert_eq!(unverified_login_response.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// Minimal messaging-owned tables the verification issuer writes, in the
+/// shapes of the `sdkwork-messaging` baseline. `CREATE TABLE IF NOT EXISTS`
+/// keeps a co-deployed database (baseline already applied) untouched.
+const MESSAGING_VERIFICATION_TEST_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS public.messaging_verification_policy (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    scene_code VARCHAR(160) NOT NULL, channel VARCHAR(32) NOT NULL,
+    ttl_seconds INTEGER NOT NULL DEFAULT 300, max_attempts INTEGER NOT NULL DEFAULT 5,
+    message_subject TEXT, message_body_pattern TEXT NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT uk_test_vpolicy UNIQUE (tenant_id, organization_id, scene_code, channel)
+);
+CREATE TABLE IF NOT EXISTS public.messaging_outbound_message (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    message_key VARCHAR(192) NOT NULL, channel VARCHAR(32) NOT NULL,
+    target_hash VARCHAR(256) NOT NULL, target_masked VARCHAR(256) NOT NULL,
+    subject TEXT, body TEXT NOT NULL, payload_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    idempotency_key VARCHAR(256) NOT NULL, payload_hash VARCHAR(128) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'accepted', created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT,
+    CONSTRAINT uk_test_outbound_key UNIQUE (tenant_id, organization_id, message_key)
+);
+CREATE TABLE IF NOT EXISTS public.messaging_outbound_delivery (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    outbound_message_id BIGINT NOT NULL REFERENCES messaging_outbound_message(id),
+    channel VARCHAR(32) NOT NULL, provider VARCHAR(64), provider_message_id VARCHAR(256),
+    status VARCHAR(32) NOT NULL DEFAULT 'queued', error_code VARCHAR(128), error_message TEXT,
+    sent_at TIMESTAMPTZ, delivered_at TIMESTAMPTZ, failed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS public.messaging_verification_challenge (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    scene_code VARCHAR(160) NOT NULL, channel VARCHAR(32) NOT NULL,
+    target_hash VARCHAR(256) NOT NULL, target_masked VARCHAR(256) NOT NULL,
+    code_hash VARCHAR(256) NOT NULL, status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    attempt_count INTEGER NOT NULL DEFAULT 0, idempotency_key VARCHAR(256) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL, verified_at TIMESTAMPTZ, locked_at TIMESTAMPTZ,
+    expired_at TIMESTAMPTZ, outbound_message_id BIGINT REFERENCES messaging_outbound_message(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (tenant_id, organization_id, scene_code, channel)
+        REFERENCES messaging_verification_policy(tenant_id, organization_id, scene_code, channel),
+    CONSTRAINT uk_test_challenge_idempotency UNIQUE (tenant_id, organization_id, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS public.messaging_sms_account (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    name VARCHAR(128) NOT NULL, provider VARCHAR(64) NOT NULL,
+    config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    secret_ciphertext VARCHAR, secret_key_id VARCHAR, secret_fingerprint VARCHAR,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT
+);
+CREATE TABLE IF NOT EXISTS public.messaging_sms_send_rule (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    scenario VARCHAR(64) NOT NULL, chain_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS public.messaging_sms_signature (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    account_id BIGINT NOT NULL, sign_name VARCHAR(64) NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT
+);
+CREATE TABLE IF NOT EXISTS public.messaging_email_account (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    name VARCHAR(128) NOT NULL, provider VARCHAR(64) NOT NULL,
+    config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    secret_ciphertext VARCHAR, secret_key_id VARCHAR, secret_fingerprint VARCHAR,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, receive_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT
+);
+"#;
+
+async fn ensure_messaging_verification_tables_for_tests(pg: &sqlx::PgPool) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(MESSAGING_VERIFICATION_TEST_DDL))
+        .execute(pg)
+        .await
+        .expect("create messaging verification tables");
+    // Deterministic no-provider scenario for tenant 100001 / org 0.
+    for statement in [
+        "DELETE FROM messaging_verification_challenge WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_outbound_delivery WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_outbound_message WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_sms_signature WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_sms_send_rule WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_sms_account WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_email_account WHERE tenant_id = 100001 AND organization_id = 0",
+    ] {
+        sqlx::query(statement)
+            .execute(pg)
+            .await
+            .expect("clean messaging verification fixtures");
+    }
+}
+
+fn extract_six_digit_code(body: &str) -> String {
+    let mut run = String::new();
+    for ch in body.chars() {
+        if ch.is_ascii_digit() {
+            run.push(ch);
+            if run.len() == 6 {
+                return run;
+            }
+        } else {
+            run.clear();
+        }
+    }
+    panic!("no six-digit code in send record body: {body}");
+}
+
+async fn latest_send_record_body_for_tests(pg: &sqlx::PgPool, scene_code: &str) -> String {
+    sqlx::query_scalar::<_, String>(
+        "SELECT body FROM messaging_outbound_message \
+         WHERE tenant_id = 100001 AND organization_id = 0 \
+           AND payload_json->>'sceneCode' = $1 \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(scene_code)
+    .fetch_one(pg)
+    .await
+    .expect("latest verification send record")
+}
+
+async fn build_router_for_phone_verification() -> axum::Router {
+    let _guard = lock_local_iam_env();
+    prepare_open_registration_database().await;
+    unified_database_env::apply_workspace_postgres_env();
+    let _snapshot = EnvSnapshot::capture(RUNTIME_ENV_KEYS);
+
+    configure_real_local_runtime_env();
+    set_optional_env(VERIFY_CODE_ENV, None);
+    set_optional_env(PHONE_VERIFICATION_REQUIRED_ENV, Some("true"));
+    ensure_default_credential_entry_tenant().await;
+
+    sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_router()
+        .await
+        .expect("router should build")
+}
+
+/// The full phone lifecycle against the messaging store with no SMS
+/// provider configured: every code request still writes its send record
+/// first (queued, then failed/provider_not_configured — never a fake
+/// success), the code is readable from the record body, and registration,
+/// phone-code login and password reset all verify against it.
+#[tokio::test]
+async fn local_app_router_phone_verification_lifecycle_records_and_verifies() {
+    use sqlx::Row;
+
+    let pg = postgres_pool_for_tests().await;
+    ensure_messaging_verification_tables_for_tests(&pg).await;
+    let app = build_router_for_phone_verification().await;
+
+    let phone = format!(
+        "139{:08}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock should be after unix epoch")
+            .as_nanos()
+            % 100_000_000
+    );
+    let password = "PhoneRegister#2026";
+    let new_password = "PhoneRegisterNew#2026";
+
+    // 1. Request a REGISTER code for a phone that has no account yet.
+    let request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "REGISTER",
+                "target": phone,
+                "channel": "sms"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let request_status = request_response.status();
+    let request_body = read_json(request_response).await;
+    assert_eq!(
+        request_status,
+        StatusCode::OK,
+        "phone verification code request failed: {request_body}"
+    );
+    assert_eq!(request_body["data"]["accepted"], true);
+    assert_eq!(request_body["data"]["channel"], "sms");
+    assert_eq!(
+        request_body["data"]["deliveryStatus"], "failed",
+        "no provider configured must not be marked sent: {request_body}"
+    );
+    let send_record_id = request_body["data"]["sendRecordId"]
+        .as_str()
+        .expect("sendRecordId should name the durable send record")
+        .to_string();
+
+    let record = sqlx::query(
+        "SELECT status, body FROM messaging_outbound_message WHERE id = $1",
+    )
+    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .fetch_one(&pg)
+    .await
+    .expect("send record row");
+    assert_eq!(record.get::<String, _>("status"), "failed");
+    let register_code = extract_six_digit_code(&record.get::<String, _>("body"));
+
+    let delivery = sqlx::query(
+        "SELECT status, error_code FROM messaging_outbound_delivery \
+         WHERE outbound_message_id = $1 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .fetch_one(&pg)
+    .await
+    .expect("delivery attempt row");
+    assert_eq!(delivery.get::<String, _>("status"), "failed");
+    assert_eq!(
+        delivery.get::<String, _>("error_code"),
+        "provider_not_configured"
+    );
+
+    let challenge_status: String = sqlx::query_scalar(
+        "SELECT status FROM messaging_verification_challenge \
+         WHERE outbound_message_id = $1",
+    )
+    .bind(send_record_id.parse::<i64>().expect("numeric send record id"))
+    .fetch_one(&pg)
+    .await
+    .expect("challenge row");
+    assert_eq!(challenge_status, "pending");
+
+    // 2. Registration requires the code and rejects a wrong one.
+    let missing_code_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(
+            json!({
+                "username": phone,
+                "phone": phone,
+                "password": password,
+                "confirmPassword": password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(missing_code_response.status(), StatusCode::BAD_REQUEST);
+
+    let wrong_code = if register_code == "000000" {
+        "111111".to_string()
+    } else {
+        "000000".to_string()
+    };
+    let wrong_code_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(
+            json!({
+                "username": phone,
+                "phone": phone,
+                "password": password,
+                "confirmPassword": password,
+                "verificationCode": wrong_code
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(wrong_code_response.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Registration with the recorded code succeeds and marks the
+    //    phone verified, so phone-code login can use it.
+    let register_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(
+            json!({
+                "username": phone,
+                "phone": phone,
+                "password": password,
+                "confirmPassword": password,
+                "verificationCode": register_code
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let register_status = register_response.status();
+    let register_body = read_json(register_response).await;
+    assert_eq!(
+        register_status,
+        StatusCode::OK,
+        "phone registration failed: {register_body}"
+    );
+    assert_eq!(register_body["data"]["user"]["phoneVerified"], true);
+
+    // 4. Phone-code login: request a LOGIN code, then sign in with the
+    //    code read from the send record.
+    let login_request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "LOGIN",
+                "target": phone,
+                "channel": "sms"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(login_request_response.status(), StatusCode::OK);
+    let login_code = extract_six_digit_code(
+        &latest_send_record_body_for_tests(&pg, "LOGIN").await,
+    );
+    let login_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "phone_code",
+                "phone": phone,
+                "code": login_code
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let login_status = login_response.status();
+    let login_body = read_json(login_response).await;
+    assert_eq!(
+        login_status,
+        StatusCode::OK,
+        "phone code login failed: {login_body}"
+    );
+    assert!(login_body["data"]["accessToken"].is_string());
+
+    // 5. Password reset by phone code, then password login.
+    let reset_request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/password_reset_requests",
+        Body::from(json!({ "account": phone }).to_string()),
+    )
+    .await;
+    assert_eq!(reset_request_response.status(), StatusCode::OK);
+    let reset_code = extract_six_digit_code(
+        &latest_send_record_body_for_tests(&pg, "RESET_PASSWORD").await,
+    );
+    let reset_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/password_resets",
+        Body::from(
+            json!({
+                "account": phone,
+                "code": reset_code,
+                "newPassword": new_password,
+                "confirmPassword": new_password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let reset_status = reset_response.status();
+    let reset_body = read_json(reset_response).await;
+    assert_eq!(
+        reset_status,
+        StatusCode::OK,
+        "phone password reset failed: {reset_body}"
+    );
+
+    let password_login_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": phone,
+                "password": new_password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let password_login_status = password_login_response.status();
+    let password_login_body = read_json(password_login_response).await;
+    assert_eq!(
+        password_login_status,
+        StatusCode::OK,
+        "password login after reset failed: {password_login_body}"
+    );
 }
 
 #[tokio::test]

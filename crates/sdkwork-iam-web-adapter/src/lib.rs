@@ -230,9 +230,13 @@ pub use installation_readiness::{
 };
 pub use installation_scope_cache::invalidate_installation_scope;
 pub use messaging_verification::{
-    messaging_verification_code_hash, messaging_verification_enabled,
-    messaging_verification_table_available, messaging_verification_target_hash,
-    verify_and_consume_messaging_challenge, MessagingVerificationRequest,
+    generic_http_sms_payload, issue_messaging_verification_challenge,
+    mask_messaging_verification_target, messaging_verification_code_hash,
+    messaging_verification_enabled, messaging_verification_scope_numeric,
+    messaging_verification_table_available, messaging_verification_tables_available,
+    messaging_verification_target_hash, messaging_verification_usable,
+    render_messaging_verification_text, verify_and_consume_messaging_challenge,
+    IssuedMessagingVerification, MessagingVerificationIssueRequest, MessagingVerificationRequest,
     MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
     MESSAGING_VERIFICATION_SCENE_LOGIN, MESSAGING_VERIFICATION_SCENE_OAUTH_PHONE_BINDING,
     MESSAGING_VERIFICATION_SCENE_REGISTER, MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,

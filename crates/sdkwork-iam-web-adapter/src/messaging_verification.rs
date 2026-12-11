@@ -77,10 +77,11 @@ pub async fn verify_and_consume_messaging_challenge(
         .map_err(|error| format!("begin messaging verification transaction failed: {error}"))?;
 
     let row = sqlx::query(
-        "SELECT id, code_hash, attempt_count \
+        "SELECT id, code_hash, attempt_count, status, verified_at \
          FROM messaging_verification_challenge \
          WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 \
-           AND channel = $4 AND target_hash = $5 AND status = 'pending' \
+           AND channel = $4 AND target_hash = $5 \
+           AND status IN ('pending', 'verified') \
            AND expires_at > $6 \
          ORDER BY created_at DESC \
          FOR UPDATE \
@@ -106,7 +107,42 @@ pub async fn verify_and_consume_messaging_challenge(
     let challenge_id: i64 = row.get(0);
     let stored_code_hash: String = row.get(1);
     let attempt_count: i32 = row.get(2);
+    let challenge_status: String = row.get(3);
+    let verified_at: Option<chrono::DateTime<Utc>> = row.get(4);
     let timestamp = now.to_rfc3339();
+
+    // A challenge already marked `verified` by the messaging verify
+    // surface (the PC/H5 pre-check) is accepted once by IAM's own
+    // register/login/reset endpoints, provided the proof is fresh, and
+    // then burned to `expired` so it can never be replayed. Without this
+    // bridge the client pre-check would consume the proof the server
+    // endpoint then rejects as already spent.
+    if challenge_status == "verified" {
+        let fresh = verified_at.is_some_and(|verified_at| {
+            let age = now.signed_duration_since(verified_at);
+            age.num_seconds() >= 0 && age.num_seconds() <= 300
+        });
+        if !fresh || !secure_compare(&stored_code_hash, &code_hash) {
+            tx.rollback()
+                .await
+                .map_err(|error| format!("rollback stale verified challenge failed: {error}"))?;
+            return Err("verification code is invalid or expired".to_string());
+        }
+        sqlx::query(
+            "UPDATE messaging_verification_challenge \
+             SET status = 'expired', expired_at = $2::timestamptz, updated_at = $2::timestamptz \
+             WHERE id = $1",
+        )
+        .bind(challenge_id)
+        .bind(&timestamp)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("burn verified messaging challenge failed: {error}"))?;
+        tx.commit()
+            .await
+            .map_err(|error| format!("commit verified messaging challenge burn failed: {error}"))?;
+        return Ok(());
+    }
 
     if !secure_compare(&stored_code_hash, &code_hash) {
         let next_attempt_count = attempt_count.saturating_add(1);
@@ -151,6 +187,748 @@ pub async fn verify_and_consume_messaging_challenge(
     Ok(())
 }
 
+/// Whether a tenant/organization scope can address the messaging tables,
+/// whose tenant and organization columns are `BIGINT`. Local test tenants
+/// with non-numeric ids keep using the ephemeral fixed-code store instead.
+pub fn messaging_verification_scope_numeric(tenant_id: &str, organization_id: &str) -> bool {
+    parse_scope_id(tenant_id, "tenant_id").is_ok()
+        && parse_scope_id(organization_id, "organization_id").is_ok()
+}
+
+/// Whether verification reads/writes should use the messaging challenge
+/// store for this deployment: explicitly enabled, or co-deployed against a
+/// database that carries the messaging tables while no dev fixed code is
+/// in play.
+pub async fn messaging_verification_usable(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+    fixed_code_allowed: bool,
+) -> bool {
+    if !messaging_verification_scope_numeric(tenant_id, organization_id) {
+        return false;
+    }
+    messaging_verification_enabled()
+        || (!fixed_code_allowed && messaging_verification_tables_available(pg).await)
+}
+
+/// Masks a verification target the way the messaging send-record surface
+/// does, so an operator can recognise the destination without the full
+/// phone number or email address being the only handle in logs.
+pub fn mask_messaging_verification_target(target: &str, channel: &str) -> String {
+    let trimmed = target.trim();
+    if channel == "email" {
+        return match trimmed.split_once('@') {
+            Some((local, domain)) if !local.is_empty() && !domain.is_empty() => {
+                let first = local.chars().next().unwrap_or_default();
+                format!("{first}***@{domain}")
+            }
+            _ => "***".to_owned(),
+        };
+    }
+    let digits: String = trimmed.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    if digits.len() >= 7 {
+        let head = &digits[..3];
+        let tail = &digits[digits.len() - 4..];
+        format!("{head}****{tail}")
+    } else if digits.is_empty() {
+        "***".to_owned()
+    } else {
+        format!("{}****", &digits[..digits.len().min(2)])
+    }
+}
+
+/// Renders a verification policy body pattern. The supported tokens are
+/// `{{code}}`, `{{ttlMinutes}}` and `{{appName}}` — the same tokens the
+/// seeded messaging verification policies use.
+pub fn render_messaging_verification_text(pattern: &str, code: &str, ttl_minutes: i64) -> String {
+    pattern
+        .replace("{{code}}", code)
+        .replace("{{ttlMinutes}}", &ttl_minutes.to_string())
+        .replace("{{appName}}", "SDKWork")
+}
+
+const DEFAULT_SMS_VERIFICATION_BODY_PATTERN: &str =
+    "您的验证码为 {{code}}，{{ttlMinutes}} 分钟内有效，请勿告知他人。";
+const DEFAULT_EMAIL_VERIFICATION_SUBJECT_PATTERN: &str = "【SDKWork】您的验证码为 {{code}}";
+const DEFAULT_EMAIL_VERIFICATION_BODY_PATTERN: &str =
+    "<p>您好，</p><p>您的验证码为：</p><p style=\"font-size:28px;font-weight:700;letter-spacing:6px;color:#0369a1\">{{code}}</p><p>验证码 {{ttlMinutes}} 分钟内有效。请勿向任何人透露。</p>";
+
+fn default_verification_ttl_seconds(scene_code: &str, channel: &str) -> i64 {
+    match (scene_code, channel) {
+        (MESSAGING_VERIFICATION_SCENE_REGISTER, "sms") => 600,
+        (_, "email") => 600,
+        _ => 300,
+    }
+}
+
+/// One issued verification challenge plus its durable send record.
+#[derive(Clone, Debug)]
+pub struct IssuedMessagingVerification {
+    /// Challenge uuid (the `codeId` clients track).
+    pub challenge_id: String,
+    /// `messaging_outbound_message.id` — the send-record id operators open.
+    pub outbound_message_id: i64,
+    pub expires_at: String,
+    /// Terminal delivery state after the dispatch attempt:
+    /// `sent` when a provider accepted the message, otherwise `failed`
+    /// with the reason recorded on the delivery row.
+    pub delivery_status: String,
+    pub provider: Option<String>,
+}
+
+pub struct MessagingVerificationIssueRequest<'a> {
+    pub tenant_id: &'a str,
+    pub organization_id: &'a str,
+    pub scene_code: &'a str,
+    pub channel: &'a str,
+    pub target: &'a str,
+    pub code: &'a str,
+}
+
+/// Whether every messaging table the issue path writes exists.
+pub async fn messaging_verification_tables_available(pg: &PgPool) -> bool {
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(1) FROM information_schema.tables \
+         WHERE table_schema = 'public' AND table_name IN \
+           ('messaging_verification_challenge', 'messaging_verification_policy', \
+            'messaging_outbound_message', 'messaging_outbound_delivery')",
+    )
+    .fetch_one(pg)
+    .await
+    .unwrap_or(0);
+    count >= 4
+}
+
+/// Issues a verification code record-first, then dispatches it.
+///
+/// The write order is the contract operators rely on:
+///
+/// 1. One transaction inserts the `messaging_outbound_message` send record
+///    and its `messaging_outbound_delivery` attempt in the `queued`
+///    (sending) state — never marked successful up front — plus the
+///    `pending` verification challenge linked to the outbound message.
+/// 2. Only after that commit does dispatch resolve the configured
+///    provider for the tenant and call it. A missing or failing provider
+///    flips the delivery/outbound rows to `failed` with an
+///    `error_code`/`error_message` explaining why; the challenge stays
+///    `pending`, so the code remains usable and readable from the send
+///    record detail (message body) by an operator.
+pub async fn issue_messaging_verification_challenge(
+    pg: &PgPool,
+    request: &MessagingVerificationIssueRequest<'_>,
+) -> Result<IssuedMessagingVerification, String> {
+    if !messaging_verification_tables_available(pg).await {
+        return Err("messaging verification store is not available".to_string());
+    }
+    let tenant_id = parse_scope_id(request.tenant_id, "tenant_id")?;
+    let organization_id = parse_scope_id(request.organization_id, "organization_id")?;
+    let channel = request.channel.trim().to_ascii_lowercase();
+    if !matches!(channel.as_str(), "sms" | "email") {
+        return Err(format!("unsupported verification channel `{channel}`"));
+    }
+    let target = request.target.trim().to_owned();
+    if target.is_empty() {
+        return Err("verification target is required".to_string());
+    }
+    let code = request.code.trim().to_owned();
+    if code.is_empty() {
+        return Err("verification code is required".to_string());
+    }
+    let target_hash = messaging_verification_target_hash(&target, &channel);
+    let target_masked = mask_messaging_verification_target(&target, &channel);
+    let code_hash = messaging_verification_code_hash(&code);
+    let now = Utc::now();
+    let now_text = now.to_rfc3339();
+
+    let mut tx = pg.begin().await.map_err(|error| {
+        format!("begin messaging verification issue transaction failed: {error}")
+    })?;
+
+    // The challenge table carries a composite foreign key to the policy
+    // table, so a scene without a policy row cannot issue at all. Seed the
+    // default policy for this scene on first use instead of failing the
+    // first register/login/reset code request.
+    let policy_row = sqlx::query(
+        "SELECT ttl_seconds, message_subject, message_body_pattern, enabled \
+         FROM messaging_verification_policy \
+         WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 AND channel = $4",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(request.scene_code)
+    .bind(&channel)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| format!("load messaging verification policy failed: {error}"))?;
+
+    let (ttl_seconds, subject_pattern, body_pattern) = match &policy_row {
+        Some(row) => {
+            let enabled: bool = row.get(3);
+            if !enabled {
+                return Err(format!(
+                    "verification policy is disabled for scene `{}` channel `{channel}`",
+                    request.scene_code
+                ));
+            }
+            (
+                i64::from(row.get::<i32, _>(0)).clamp(30, 3600),
+                row.get::<Option<String>, _>(1),
+                row.get::<String, _>(2),
+            )
+        }
+        None => {
+            let ttl = default_verification_ttl_seconds(request.scene_code, &channel);
+            let (subject, body) = if channel == "email" {
+                (
+                    Some(DEFAULT_EMAIL_VERIFICATION_SUBJECT_PATTERN.to_owned()),
+                    DEFAULT_EMAIL_VERIFICATION_BODY_PATTERN.to_owned(),
+                )
+            } else {
+                (None, DEFAULT_SMS_VERIFICATION_BODY_PATTERN.to_owned())
+            };
+            sqlx::query(
+                "INSERT INTO messaging_verification_policy \
+                 (id, uuid, tenant_id, organization_id, scene_code, channel, ttl_seconds, \
+                  max_attempts, message_subject, message_body_pattern, enabled) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 5, $8, $9, TRUE) \
+                 ON CONFLICT (tenant_id, organization_id, scene_code, channel) DO NOTHING",
+            )
+            .bind(next_messaging_row_id())
+            .bind(format!("iam-vpolicy-{}", uuid::Uuid::now_v7()))
+            .bind(tenant_id)
+            .bind(organization_id)
+            .bind(request.scene_code)
+            .bind(&channel)
+            .bind(ttl)
+            .bind(&subject)
+            .bind(&body)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| format!("create messaging verification policy failed: {error}"))?;
+            (ttl, subject, body)
+        }
+    };
+
+    let expires_at = now + chrono::Duration::seconds(ttl_seconds);
+    let ttl_minutes = ttl_seconds.div_euclid(60) + i64::from(ttl_seconds.rem_euclid(60) > 0);
+    let body = render_messaging_verification_text(&body_pattern, &code, ttl_minutes);
+    let subject = subject_pattern
+        .as_deref()
+        .map(|pattern| render_messaging_verification_text(pattern, &code, ttl_minutes));
+
+    // A fresh code supersedes every still-pending code for the same
+    // target/scene, so only the most recently sent code can verify.
+    sqlx::query(
+        "UPDATE messaging_verification_challenge \
+         SET status = 'expired', expired_at = $6::timestamptz, updated_at = $6::timestamptz \
+         WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 \
+           AND channel = $4 AND target_hash = $5 AND status = 'pending'",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(request.scene_code)
+    .bind(&channel)
+    .bind(&target_hash)
+    .bind(&now_text)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("expire prior messaging verification challenges failed: {error}"))?;
+
+    let challenge_id = uuid::Uuid::now_v7().to_string();
+    let outbound_message_id = next_messaging_row_id();
+    let delivery_id = next_messaging_row_id();
+    let payload_json = serde_json::json!({
+        "scenario": "verification_code",
+        "sceneCode": request.scene_code,
+        "channel": channel,
+        "templateCode": "verification_code",
+        "challengeId": challenge_id,
+    });
+
+    sqlx::query(
+        "INSERT INTO messaging_outbound_message \
+         (id, uuid, tenant_id, organization_id, message_key, channel, target_hash, \
+          target_masked, subject, body, payload_json, idempotency_key, payload_hash, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'queued')",
+    )
+    .bind(outbound_message_id)
+    .bind(format!("iam-vcode-{challenge_id}"))
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(format!("out-iam-vcode-{challenge_id}"))
+    .bind(&channel)
+    .bind(&target_hash)
+    .bind(&target_masked)
+    .bind(&subject)
+    .bind(&body)
+    .bind(&payload_json)
+    .bind(format!("iam-vcode-{challenge_id}"))
+    .bind(sha256_hash(body.as_bytes()))
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("insert messaging verification send record failed: {error}"))?;
+
+    sqlx::query(
+        "INSERT INTO messaging_verification_challenge \
+         (id, uuid, tenant_id, organization_id, scene_code, channel, target_hash, \
+          target_masked, code_hash, status, attempt_count, idempotency_key, expires_at, \
+          outbound_message_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', 0, $10, $11::timestamptz, $12)",
+    )
+    .bind(next_messaging_row_id())
+    .bind(&challenge_id)
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(request.scene_code)
+    .bind(&channel)
+    .bind(&target_hash)
+    .bind(&target_masked)
+    .bind(&code_hash)
+    .bind(format!("iam-vcode-ch-{challenge_id}"))
+    .bind(expires_at.to_rfc3339())
+    .bind(outbound_message_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("insert messaging verification challenge failed: {error}"))?;
+
+    sqlx::query(
+        "INSERT INTO messaging_outbound_delivery \
+         (id, uuid, tenant_id, organization_id, outbound_message_id, channel, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'queued')",
+    )
+    .bind(delivery_id)
+    .bind(format!("iam-vdelivery-{challenge_id}"))
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(outbound_message_id)
+    .bind(&channel)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| format!("insert messaging verification delivery attempt failed: {error}"))?;
+
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit messaging verification issue failed: {error}"))?;
+
+    let outcome = dispatch_messaging_verification(
+        pg,
+        &VerificationDispatchContext {
+            tenant_id,
+            organization_id,
+            channel: &channel,
+            target: &target,
+            body: &body,
+            challenge_id: &challenge_id,
+        },
+    )
+    .await;
+
+    let finished_at = Utc::now().to_rfc3339();
+    let delivery_status = outcome.status.clone();
+    sqlx::query(
+        "UPDATE messaging_outbound_delivery \
+         SET provider = $2, provider_message_id = $3, status = $4, error_code = $5, \
+             error_message = $6, \
+             sent_at = CASE WHEN $4 = 'sent' THEN $7::timestamptz ELSE sent_at END, \
+             failed_at = CASE WHEN $4 = 'failed' THEN $7::timestamptz ELSE failed_at END, \
+             updated_at = $7::timestamptz \
+         WHERE id = $1",
+    )
+    .bind(delivery_id)
+    .bind(outcome.provider.as_deref())
+    .bind(outcome.provider_message_id.as_deref())
+    .bind(&delivery_status)
+    .bind(outcome.error_code.as_deref())
+    .bind(outcome.error_message.as_deref())
+    .bind(&finished_at)
+    .execute(pg)
+    .await
+    .map_err(|error| format!("record messaging verification dispatch outcome failed: {error}"))?;
+
+    let mut payload_update = serde_json::Map::new();
+    if let Some(provider) = &outcome.provider {
+        payload_update.insert(
+            "provider".to_string(),
+            serde_json::Value::String(provider.clone()),
+        );
+    }
+    sqlx::query(
+        "UPDATE messaging_outbound_message \
+         SET status = $2, payload_json = payload_json || $3::jsonb, updated_at = $4::timestamptz \
+         WHERE id = $1",
+    )
+    .bind(outbound_message_id)
+    .bind(&delivery_status)
+    .bind(serde_json::Value::Object(payload_update).to_string())
+    .bind(&finished_at)
+    .execute(pg)
+    .await
+    .map_err(|error| format!("record messaging verification send outcome failed: {error}"))?;
+
+    Ok(IssuedMessagingVerification {
+        challenge_id,
+        outbound_message_id,
+        expires_at: expires_at.to_rfc3339(),
+        delivery_status,
+        provider: outcome.provider,
+    })
+}
+
+struct VerificationDispatchOutcome {
+    status: String,
+    provider: Option<String>,
+    provider_message_id: Option<String>,
+    error_code: Option<String>,
+    error_message: Option<String>,
+}
+
+impl VerificationDispatchOutcome {
+    fn failed(provider: Option<String>, error_code: &str, error_message: String) -> Self {
+        Self {
+            status: "failed".to_owned(),
+            provider,
+            provider_message_id: None,
+            error_code: Some(error_code.to_owned()),
+            error_message: Some(truncate_text(&error_message, 512)),
+        }
+    }
+}
+
+struct ResolvedVerificationProvider {
+    provider: String,
+    config: serde_json::Value,
+    sign_name: Option<String>,
+}
+
+/// Builds the form/JSON body a `generic_http` SMS endpoint receives. The
+/// endpoint contract is deliberately minimal and documented on the
+/// provider account: `target`/`phone`, rendered `content`, plus routing
+/// metadata (`signName`, `templateCode`, provider template id when the
+/// template binding resolved one, and the challenge id for correlation).
+pub fn generic_http_sms_payload(
+    target: &str,
+    body: &str,
+    sign_name: Option<&str>,
+    provider_template_id: Option<&str>,
+    challenge_id: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "target": target,
+        "phone": target,
+        "content": body,
+        "body": body,
+        "signName": sign_name,
+        "templateCode": "verification_code",
+        "providerTemplateId": provider_template_id,
+        "challengeId": challenge_id,
+    })
+}
+
+struct VerificationDispatchContext<'a> {
+    tenant_id: i64,
+    organization_id: i64,
+    channel: &'a str,
+    target: &'a str,
+    body: &'a str,
+    challenge_id: &'a str,
+}
+
+async fn dispatch_messaging_verification(
+    pg: &PgPool,
+    context: &VerificationDispatchContext<'_>,
+) -> VerificationDispatchOutcome {
+    let channel = context.channel;
+    let target = context.target;
+    let body = context.body;
+    let challenge_id = context.challenge_id;
+    let resolved = if channel == "sms" {
+        resolve_sms_verification_provider(pg, context.tenant_id, context.organization_id).await
+    } else {
+        resolve_email_verification_provider(pg, context.tenant_id, context.organization_id).await
+    };
+    let Some(resolved) = resolved else {
+        return VerificationDispatchOutcome::failed(
+            None,
+            "provider_not_configured",
+            format!(
+                "no enabled {channel} provider account is configured for this tenant; \
+                 the verification code is recorded in the send record detail"
+            ),
+        );
+    };
+    let provider_name = resolved.provider.clone();
+
+    if channel != "sms" || provider_name != "generic_http" {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name.clone()),
+            "provider_dispatch_not_supported",
+            format!(
+                "{channel} provider `{provider_name}` cannot be dispatched by the IAM \
+                 verification issuer; configure an enabled generic_http SMS provider \
+                 account (for SMS) — the code remains readable in the send record detail"
+            ),
+        );
+    }
+
+    let endpoint = ["endpoint", "url", "apiBaseUrl", "api_base_url"]
+        .iter()
+        .find_map(|key| {
+            resolved
+                .config
+                .get(*key)
+                .and_then(serde_json::Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let Some(endpoint) = endpoint else {
+        return VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_not_configured",
+            "generic_http SMS provider account has no endpoint configured".to_owned(),
+        );
+    };
+
+    let payload = generic_http_sms_payload(
+        target,
+        body,
+        resolved.sign_name.as_deref(),
+        None,
+        challenge_id,
+    );
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            return VerificationDispatchOutcome::failed(
+                Some(provider_name),
+                "provider_request_failed",
+                format!("failed to build SMS provider HTTP client: {error}"),
+            );
+        }
+    };
+    let mut request = client.post(endpoint).json(&payload);
+    if let Some(token) = ["token", "apiKey", "api_key"]
+        .iter()
+        .find_map(|key| {
+            resolved
+                .config
+                .get(*key)
+                .and_then(serde_json::Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        request = request.bearer_auth(token);
+    }
+    match request.send().await {
+        Ok(response) => {
+            let status = response.status();
+            if status.is_success() {
+                let provider_message_id = response
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|value| {
+                        ["id", "messageId", "requestId", "bizId", "code"]
+                            .iter()
+                            .find_map(|key| value.get(*key))
+                            .map(|item| match item {
+                                serde_json::Value::String(text) => text.clone(),
+                                serde_json::Value::Number(number) => number.to_string(),
+                                _ => String::new(),
+                            })
+                            .filter(|text| !text.is_empty())
+                    })
+                    .map(|text| truncate_text(&text, 256));
+                VerificationDispatchOutcome {
+                    status: "sent".to_owned(),
+                    provider: Some(provider_name),
+                    provider_message_id,
+                    error_code: None,
+                    error_message: None,
+                }
+            } else {
+                let detail = response.text().await.unwrap_or_default();
+                VerificationDispatchOutcome::failed(
+                    Some(provider_name),
+                    &format!("provider_http_{}", status.as_u16()),
+                    format!("generic_http SMS provider responded {status}: {detail}"),
+                )
+            }
+        }
+        Err(error) => VerificationDispatchOutcome::failed(
+            Some(provider_name),
+            "provider_request_failed",
+            format!("generic_http SMS provider request to {endpoint} failed: {error}"),
+        ),
+    }
+}
+
+/// Reads one verification routing-chain step id from a stored
+/// `chain_json` value (bare string ids or `{id, enabled}` objects).
+fn verification_chain_step_ids(chain_json: &serde_json::Value) -> Vec<i64> {
+    chain_json
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    serde_json::Value::String(raw) => raw.trim().parse::<i64>().ok(),
+                    serde_json::Value::Object(map) => {
+                        let enabled = map
+                            .get("enabled")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(true);
+                        if !enabled {
+                            return None;
+                        }
+                        map.get("id").and_then(|value| match value {
+                            serde_json::Value::String(raw) => raw.trim().parse::<i64>().ok(),
+                            serde_json::Value::Number(number) => number.as_i64(),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+async fn resolve_sms_verification_provider(
+    pg: &PgPool,
+    tenant_id: i64,
+    organization_id: i64,
+) -> Option<ResolvedVerificationProvider> {
+    let account_id = {
+        let rules = sqlx::query(
+            "SELECT chain_json FROM messaging_sms_send_rule \
+             WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
+               AND scenario IN ('verification_code', 'default') \
+             ORDER BY CASE scenario WHEN 'verification_code' THEN 0 ELSE 1 END, id LIMIT 2",
+        )
+        .bind(tenant_id)
+        .bind(organization_id)
+        .fetch_all(pg)
+        .await
+        .ok()?;
+        let mut found = None;
+        for row in &rules {
+            let chain: serde_json::Value = row.get(0);
+            if let Some(step) = verification_chain_step_ids(&chain).into_iter().next() {
+                found = Some(step);
+                break;
+            }
+        }
+        match found {
+            Some(id) => Some(id),
+            None => sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM messaging_sms_account \
+                 WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
+                   AND deleted_at IS NULL \
+                 ORDER BY id LIMIT 1",
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .fetch_optional(pg)
+            .await
+            .ok()
+            .flatten(),
+        }
+    }?;
+
+    let row = sqlx::query(
+        "SELECT provider, config_json FROM messaging_sms_account \
+         WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 \
+           AND enabled = TRUE AND deleted_at IS NULL",
+    )
+    .bind(account_id)
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()??;
+    let sign_name = sqlx::query_scalar::<_, String>(
+        "SELECT sign_name FROM messaging_sms_signature \
+         WHERE account_id = $1 AND tenant_id = $2 AND organization_id = $3 \
+           AND enabled = TRUE \
+         ORDER BY id LIMIT 1",
+    )
+    .bind(account_id)
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()
+    .flatten();
+    Some(ResolvedVerificationProvider {
+        provider: row.get(0),
+        config: row.get(1),
+        sign_name,
+    })
+}
+
+async fn resolve_email_verification_provider(
+    pg: &PgPool,
+    tenant_id: i64,
+    organization_id: i64,
+) -> Option<ResolvedVerificationProvider> {
+    let row = sqlx::query(
+        "SELECT provider, config_json FROM messaging_email_account \
+         WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
+           AND deleted_at IS NULL \
+         ORDER BY id LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()??;
+    Some(ResolvedVerificationProvider {
+        provider: row.get(0),
+        config: row.get(1),
+        sign_name: None,
+    })
+}
+
+fn truncate_text(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        return value.to_owned();
+    }
+    value.chars().take(max_chars).collect()
+}
+
+/// Monotonic snowflake-shaped row ids for messaging-owned tables. The
+/// messaging plane allocates through its platform id service; this local
+/// fallback keeps co-deployed IAM issuance collision-free per process
+/// (millis << 22 | sequence) exactly like the messaging local generator.
+fn next_messaging_row_id() -> i64 {
+    use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static LAST_MILLIS: AtomicI64 = AtomicI64::new(0);
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    let mut last = LAST_MILLIS.load(Ordering::Relaxed);
+    loop {
+        let now_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(last);
+        let millis = now_millis.max(last);
+        match LAST_MILLIS.compare_exchange(last, millis, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => {
+                let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & ((1 << 22) - 1);
+                return (millis << 22) | sequence as i64;
+            }
+            Err(updated) => last = updated,
+        }
+    }
+}
+
 fn parse_scope_id(value: &str, field: &str) -> Result<i64, String> {
     value
         .trim()
@@ -186,5 +964,77 @@ mod tests {
         let trimmed = messaging_verification_code_hash("123456");
         let padded = messaging_verification_code_hash(" 123456 ");
         assert_eq!(trimmed, padded);
+    }
+
+    #[test]
+    fn target_masking_hides_phone_middle_and_email_local_part() {
+        assert_eq!(
+            mask_messaging_verification_target("+8613800000000", "sms"),
+            "861****0000"
+        );
+        assert_eq!(
+            mask_messaging_verification_target("13800000000", "sms"),
+            "138****0000"
+        );
+        assert_eq!(
+            mask_messaging_verification_target("user@example.com", "email"),
+            "u***@example.com"
+        );
+    }
+
+    #[test]
+    fn body_rendering_substitutes_policy_tokens() {
+        let rendered = render_messaging_verification_text(
+            "您的验证码为 {{code}}，{{ttlMinutes}} 分钟内有效（{{appName}}）",
+            "123456",
+            5,
+        );
+        assert_eq!(rendered, "您的验证码为 123456，5 分钟内有效（SDKWork）");
+    }
+
+    #[test]
+    fn generic_http_payload_carries_target_content_and_correlation() {
+        let payload = generic_http_sms_payload(
+            "13800000000",
+            "您的验证码为 123456",
+            Some("SDKWork"),
+            Some("SMS_001"),
+            "challenge-1",
+        );
+        assert_eq!(payload["target"], "13800000000");
+        assert_eq!(payload["content"], "您的验证码为 123456");
+        assert_eq!(payload["signName"], "SDKWork");
+        assert_eq!(payload["providerTemplateId"], "SMS_001");
+        assert_eq!(payload["challengeId"], "challenge-1");
+        assert_eq!(payload["templateCode"], "verification_code");
+    }
+
+    #[test]
+    fn routing_chain_reads_bare_and_object_steps() {
+        let bare = serde_json::json!(["101", "102"]);
+        assert_eq!(verification_chain_step_ids(&bare), vec![101, 102]);
+        let objects = serde_json::json!([
+            {"id": "201", "enabled": true},
+            {"id": 202, "enabled": false},
+            {"id": "203"}
+        ]);
+        assert_eq!(verification_chain_step_ids(&objects), vec![201, 203]);
+    }
+
+    #[test]
+    fn scope_numeric_requires_both_ids() {
+        assert!(messaging_verification_scope_numeric("100001", "0"));
+        assert!(!messaging_verification_scope_numeric("tenant_abc", "0"));
+        assert!(!messaging_verification_scope_numeric("100001", ""));
+    }
+
+    #[test]
+    fn local_row_ids_are_strictly_increasing() {
+        let mut previous = 0;
+        for _ in 0..1024 {
+            let id = next_messaging_row_id();
+            assert!(id > previous, "ids must increase monotonically");
+            previous = id;
+        }
     }
 }

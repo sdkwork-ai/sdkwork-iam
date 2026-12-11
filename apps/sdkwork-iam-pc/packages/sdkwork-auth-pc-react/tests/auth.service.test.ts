@@ -928,6 +928,60 @@ describe("sdkwork-auth-pc-react service", () => {
     );
   });
 
+  it("falls back to IAM verification_code_requests when no messaging client is mounted", async () => {
+    const iamVerificationCodeCreate = vi.fn().mockResolvedValue({ accepted: true });
+    const sessionsCreate = vi.fn().mockResolvedValue({
+      accessToken: mockAccessToken("runtime-phone-access-token"),
+      authToken: mockAuthToken("runtime-phone-auth-token"),
+    });
+    const controller = createSdkworkIamRuntimeAuthController({
+      getRuntime: () => ({
+        service: {
+          auth: {
+            verificationCodeRequests: {
+              create: iamVerificationCodeCreate,
+            },
+            sessions: {
+              create: sessionsCreate,
+            },
+          },
+        },
+      } as never),
+    });
+
+    await controller.sendVerifyCode({
+      scene: "REGISTER",
+      target: " 13800138000 ",
+      verifyType: "PHONE",
+    });
+    expect(iamVerificationCodeCreate).toHaveBeenCalledWith({
+      channel: "sms",
+      scene: "REGISTER",
+      target: "13800138000",
+    });
+
+    // Without a messaging pre-check the client defers to the server,
+    // which verifies and consumes the IAM-issued challenge atomically.
+    await expect(controller.verifyCode({
+      code: "654321",
+      scene: "LOGIN",
+      target: "13800138000",
+      verifyType: "PHONE",
+    })).resolves.toBe(true);
+
+    await controller.signInWithPhoneCode({
+      code: "654321",
+      phone: "13800138000",
+    });
+    expect(sessionsCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: "654321",
+        grantType: "phone_code",
+        phone: "13800138000",
+      }),
+    );
+  });
+
   it("rejects IAM runtime registration and reset password confirmation mismatches before SDK calls", async () => {
     const registrationsCreate = vi.fn().mockResolvedValue({
       accessToken: mockAccessToken("runtime-registration-access-token"),

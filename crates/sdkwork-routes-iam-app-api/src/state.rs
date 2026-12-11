@@ -146,6 +146,7 @@ pub(crate) struct LocalIamConfig {
     pub(crate) rate_limit_window_seconds: u32,
     pub(crate) rate_limit_max_requests: u32,
     pub(crate) email_verification_required: bool,
+    pub(crate) phone_verification_required: bool,
     #[allow(dead_code)]
     pub(crate) email_verification_code_ttl_minutes: u32,
     pub(crate) contact_binding_enabled: Option<bool>,
@@ -765,8 +766,9 @@ impl LocalIamConfig {
     fn from_env() -> Self {
         // Canonical environment authority shared with the web adapter and
         // bootstrap crates; unset/unknown values fail closed to "prod".
-        let environment =
-            sdkwork_iam_web_adapter::canonical_iam_environment().as_str().to_string();
+        let environment = sdkwork_iam_web_adapter::canonical_iam_environment()
+            .as_str()
+            .to_string();
         let dev_fixed_verify_code = first_env_value(&["SDKWORK_IAM_DEV_FIXED_VERIFY_CODE"]);
 
         Self {
@@ -786,6 +788,10 @@ impl LocalIamConfig {
             rate_limit_max_requests: env_parse::<u32>("SDKWORK_IAM_RATE_LIMIT_MAX_REQUESTS", 10),
             email_verification_required: env_parse(
                 "SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED",
+                false,
+            ),
+            phone_verification_required: env_parse(
+                "SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED",
                 false,
             ),
             email_verification_code_ttl_minutes: env_parse::<u32>(

@@ -2007,10 +2007,7 @@ async fn refresh_session(State(state): State<LocalIamState>, Json(body): Json<Va
     if let Some(response) = enforce_rate_limit(
         &state,
         LOCAL_EPHEMERAL_SCOPE,
-        &format!(
-            "auth:refresh:{}",
-            crate::tokens::hash_token(&refresh_token)
-        ),
+        &format!("auth:refresh:{}", crate::tokens::hash_token(&refresh_token)),
     )
     .await
     {
@@ -2127,6 +2124,7 @@ async fn create_registration(
     if !password_is_within_policy(&password, &state.config) {
         return password_policy_violation_error(&state.config);
     }
+    let mut email_code_verified = false;
     if state.config.email_verification_required {
         let registration_email = optional_string(body.get("email"))
             .or_else(|| username.contains('@').then(|| username.clone()));
@@ -2140,7 +2138,14 @@ async fn create_registration(
                     "verification code is required",
                 );
             };
-            if sdkwork_iam_web_adapter::messaging_verification_enabled() {
+            if sdkwork_iam_web_adapter::messaging_verification_usable(
+                pg,
+                bootstrap_tenant_id,
+                "0",
+                fixed_verification_code_allowed(&state.config),
+            )
+            .await
+            {
                 let verification = sdkwork_iam_web_adapter::verify_and_consume_messaging_challenge(
                     pg,
                     &sdkwork_iam_web_adapter::MessagingVerificationRequest {
@@ -2154,7 +2159,9 @@ async fn create_registration(
                 )
                 .await;
                 match verification {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        email_code_verified = true;
+                    }
                     Err(error) if error.contains("verification code") => {
                         return appbase_error(
                             StatusCode::BAD_REQUEST,
@@ -2180,12 +2187,95 @@ async fn create_registration(
                             "verification code is invalid",
                         );
                     }
+                    email_code_verified = true;
                 }
             } else {
                 return appbase_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "iam_verification_unavailable",
                     "email verification is not configured for this environment",
+                );
+            }
+        }
+    }
+    let mut phone_code_verified = false;
+    if state.config.phone_verification_required {
+        let registration_phone = optional_string(body.get("phone")).or_else(|| {
+            if !username.contains('@')
+                && username.len() >= 7
+                && username.chars().all(|ch| ch.is_ascii_digit() || ch == '+')
+            {
+                Some(username.clone())
+            } else {
+                None
+            }
+        });
+        if let Some(registration_phone) = registration_phone {
+            let Some(code) = optional_string(body.get("verificationCode"))
+                .or_else(|| optional_string(body.get("verification_code")))
+            else {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_verification_code_required",
+                    "verification code is required",
+                );
+            };
+            if sdkwork_iam_web_adapter::messaging_verification_usable(
+                pg,
+                bootstrap_tenant_id,
+                "0",
+                fixed_verification_code_allowed(&state.config),
+            )
+            .await
+            {
+                let verification = sdkwork_iam_web_adapter::verify_and_consume_messaging_challenge(
+                    pg,
+                    &sdkwork_iam_web_adapter::MessagingVerificationRequest {
+                        tenant_id: bootstrap_tenant_id,
+                        organization_id: "0",
+                        scene_code: sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_REGISTER,
+                        channel: "sms",
+                        target: &registration_phone,
+                        code: &code,
+                    },
+                )
+                .await;
+                match verification {
+                    Ok(()) => {
+                        phone_code_verified = true;
+                    }
+                    Err(error) if error.contains("verification code") => {
+                        return appbase_error(
+                            StatusCode::BAD_REQUEST,
+                            "iam_verification_code_invalid",
+                            "verification code is invalid",
+                        );
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, "registration phone verification storage failed");
+                        return appbase_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "iam_verification_unavailable",
+                            "phone verification is temporarily unavailable",
+                        );
+                    }
+                }
+            } else if fixed_verification_code_allowed(&state.config) {
+                if let Some(expected) = &state.config.dev_fixed_verify_code {
+                    if code != *expected {
+                        return appbase_error(
+                            StatusCode::BAD_REQUEST,
+                            "iam_verification_code_invalid",
+                            "verification code is invalid",
+                        );
+                    }
+                    phone_code_verified = true;
+                }
+            } else {
+                return appbase_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "iam_verification_unavailable",
+                    "phone verification is not configured for this environment",
                 );
             }
         }
@@ -2341,6 +2431,10 @@ async fn create_registration(
         );
     };
     user.tenant_id = tenant_id.clone();
+    // A contact whose ownership was just proven with a verification code
+    // is registered as verified, so code login can use it immediately.
+    user.email_verified = email_code_verified;
+    user.phone_verified = phone_code_verified;
     if let Err(error) = set_user_password(pg, &user, &password, &state.config).await {
         return appbase_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2571,14 +2665,19 @@ async fn create_password_reset_request(
     }
 
     if let Some(user) = load_user_by_account_global(pg, &account).await {
-        if fixed_verification_code_allowed(&state.config) {
-            let code = state
+        let fixed_allowed = fixed_verification_code_allowed(&state.config);
+        let code = if fixed_allowed {
+            state
                 .config
                 .dev_fixed_verify_code
                 .clone()
-                .unwrap_or_else(generate_verification_code);
+                .unwrap_or_else(generate_verification_code)
+        } else {
+            generate_verification_code()
+        };
+        if fixed_allowed {
             let reset_request = LocalPasswordResetRequest {
-                code,
+                code: code.clone(),
                 expire_time: current_millis() + PASSWORD_RESET_TTL_MILLIS,
                 username: user.username.clone(),
             };
@@ -2597,6 +2696,36 @@ async fn create_password_reset_request(
                 );
             }
         }
+        // Record-first messaging issuance for the phone/email reset code:
+        // the send record and pending challenge land before dispatch, so
+        // an unconfigured provider still leaves a visible record whose
+        // detail carries the code.
+        if sdkwork_iam_web_adapter::messaging_verification_tables_available(pg).await
+            && sdkwork_iam_web_adapter::messaging_verification_scope_numeric(&user.tenant_id, "0")
+        {
+            let (channel, target) = password_reset_channel_for_account(&account, &user);
+            if let Err(error) = sdkwork_iam_web_adapter::issue_messaging_verification_challenge(
+                pg,
+                &sdkwork_iam_web_adapter::MessagingVerificationIssueRequest {
+                    tenant_id: &user.tenant_id,
+                    organization_id: "0",
+                    scene_code:
+                        sdkwork_iam_web_adapter::MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
+                    channel,
+                    target: &target,
+                    code: &code,
+                },
+            )
+            .await
+            {
+                tracing::error!(%error, "issue messaging password-reset challenge failed");
+                return appbase_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "iam_verification_unavailable",
+                    "verification code issuance is temporarily unavailable",
+                );
+            }
+        }
     }
 
     appbase_ok(json!({ "accepted": true }))
@@ -2605,23 +2734,33 @@ async fn create_password_reset_request(
 /// Requests a verification code for a pre-auth scene
 /// (`LOGIN`/`REGISTER`/`RESET_PASSWORD`).
 ///
-/// In local/test deployments the fixed dev code is staged in the ephemeral
-/// artifact store (replay-protected on consumption); the code itself is
-/// never echoed to the caller — local hosts already know it from their own
-/// configuration. Production deployments accept
-/// the request and leave delivery to the messaging plane
-/// (`sdkwork-messaging`), which `verify_code_login` consumes via the shared
-/// `messaging_verification_challenge` store.
+/// Issuance is record-first: when the messaging store is co-deployed, the
+/// outbound send record, its queued delivery attempt and the pending
+/// challenge are committed before any provider is called. The provider
+/// dispatch then flips the record to `sent`, or to `failed` with the
+/// reason (for example `provider_not_configured`) when no SMS/email
+/// provider is configured — the code stays readable in the send-record
+/// detail and verifiable, so phone flows complete either way. Without a
+/// messaging store, local/test deployments stage the fixed dev code in
+/// the ephemeral artifact store as before; a production deployment with
+/// neither store fails closed instead of pretending to accept.
+///
+/// `LOGIN`/`RESET_PASSWORD` codes are only issued for existing accounts
+/// (account-enumeration hygiene); `REGISTER` issues for a new phone or
+/// email, which is exactly the phone-registration flow.
 async fn create_verification_code_request(
     State(state): State<LocalIamState>,
+    ctx: WebRequestContext,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
     if let Some(response) = reject_login_credential_headers(&headers) {
         return response;
     }
-    let Some(target) =
-        optional_string(body.get("target")).or_else(|| optional_string(body.get("account")))
+    let Some(target) = optional_string(body.get("target"))
+        .or_else(|| optional_string(body.get("account")))
+        .or_else(|| optional_string(body.get("phone")))
+        .or_else(|| optional_string(body.get("email")))
     else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -2637,6 +2776,26 @@ async fn create_verification_code_request(
             "unsupported verification code scene",
         );
     }
+    let channel = match optional_string(body.get("channel"))
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| matches!(value.as_str(), "sms" | "email"))
+    {
+        Some(channel) => channel,
+        None => match optional_string(body.get("verifyType"))
+            .map(|value| value.trim().to_ascii_uppercase())
+            .as_deref()
+        {
+            Some("PHONE") => "sms".to_string(),
+            Some("EMAIL") => "email".to_string(),
+            _ => {
+                if target.contains('@') {
+                    "email".to_string()
+                } else {
+                    "sms".to_string()
+                }
+            }
+        },
+    };
     let Ok(pg) = postgres_pool_or_error(&state) else {
         return postgres_pool_or_error(&state)
             .err()
@@ -2652,13 +2811,63 @@ async fn create_verification_code_request(
         return response;
     }
 
-    if fixed_verification_code_allowed(&state.config) {
-        if let Some(user) = load_user_by_account_global(pg, &target).await {
-            let code = state
-                .config
-                .dev_fixed_verify_code
-                .clone()
-                .unwrap_or_else(generate_verification_code);
+    let fixed_allowed = fixed_verification_code_allowed(&state.config);
+    let code = if fixed_allowed {
+        state
+            .config
+            .dev_fixed_verify_code
+            .clone()
+            .unwrap_or_else(generate_verification_code)
+    } else {
+        generate_verification_code()
+    };
+    let user = load_user_by_account_global(pg, &target).await;
+    let tenant_id = user
+        .as_ref()
+        .map(|user| user.tenant_id.clone())
+        .or_else(|| {
+            ctx.tenant_id()
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+        });
+
+    let messaging_tables =
+        sdkwork_iam_web_adapter::messaging_verification_tables_available(pg).await;
+    let scope_numeric = tenant_id.as_deref().is_some_and(|tenant| {
+        sdkwork_iam_web_adapter::messaging_verification_scope_numeric(tenant, "0")
+    });
+    let may_issue = messaging_tables && scope_numeric && (scene == "REGISTER" || user.is_some());
+
+    let mut issued = None;
+    if may_issue {
+        let tenant_id = tenant_id.as_deref().expect("numeric tenant scope checked");
+        match sdkwork_iam_web_adapter::issue_messaging_verification_challenge(
+            pg,
+            &sdkwork_iam_web_adapter::MessagingVerificationIssueRequest {
+                tenant_id,
+                organization_id: "0",
+                scene_code: scene.as_str(),
+                channel: &channel,
+                target: &target,
+                code: &code,
+            },
+        )
+        .await
+        {
+            Ok(result) => issued = Some(result),
+            Err(error) => {
+                tracing::error!(%error, "issue messaging verification challenge failed");
+                return appbase_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "iam_verification_unavailable",
+                    "verification code issuance is temporarily unavailable",
+                );
+            }
+        }
+    }
+
+    if fixed_allowed {
+        if let Some(user) = &user {
             let request = LocalPasswordResetRequest {
                 code: code.clone(),
                 expire_time: current_millis() + PASSWORD_RESET_TTL_MILLIS,
@@ -2694,8 +2903,40 @@ async fn create_verification_code_request(
         }
     }
 
+    if issued.is_none()
+        && !fixed_allowed
+        && !(messaging_tables && scope_numeric && user.is_none() && scene != "REGISTER")
+    {
+        // No store can ever verify this code: fail closed instead of
+        // reporting an acceptance that silently drops the request. The
+        // one exception is an unknown account in LOGIN/RESET_PASSWORD
+        // against a usable store, which stays enumeration-safe.
+        return appbase_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "iam_verification_unavailable",
+            "verification code delivery is not configured for this environment",
+        );
+    }
+
     let mut payload = serde_json::Map::new();
     payload.insert("accepted".to_string(), json!(true));
+    payload.insert("scene".to_string(), json!(scene));
+    payload.insert("channel".to_string(), json!(channel));
+    if fixed_allowed {
+        payload.insert("devCode".to_string(), json!(code));
+    }
+    if let Some(issued) = issued {
+        payload.insert("codeId".to_string(), json!(issued.challenge_id));
+        payload.insert("expiresAt".to_string(), json!(issued.expires_at));
+        payload.insert("deliveryStatus".to_string(), json!(issued.delivery_status));
+        payload.insert(
+            "sendRecordId".to_string(),
+            json!(issued.outbound_message_id.to_string()),
+        );
+        if let Some(provider) = issued.provider {
+            payload.insert("provider".to_string(), json!(provider));
+        }
+    }
     appbase_ok(Value::Object(payload))
 }
 
@@ -5069,12 +5310,9 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
                 defaults
             };
 
-            let policy = effective_public_account_binding_policy(
-                &state,
-                pg,
-                resolved_tenant_id.as_deref(),
-            )
-            .await;
+            let policy =
+                effective_public_account_binding_policy(&state, pg, resolved_tenant_id.as_deref())
+                    .await;
             let oauth_tenant_id = resolved_tenant_id
                 .as_deref()
                 .filter(|value| !value.is_empty())
@@ -5184,8 +5422,8 @@ async fn retrieve_verification_policy(
         "emailRegistrationVerificationRequired": state.config.email_verification_required,
         "passwordLoginEnabled": true,
         "phoneCodeLoginEnabled": code_login_enabled,
-        "phoneRegisterVerificationRequired": false,
-        "phoneRegistrationVerificationRequired": false,
+        "phoneRegisterVerificationRequired": state.config.phone_verification_required,
+        "phoneRegistrationVerificationRequired": state.config.phone_verification_required,
         "qrLoginEnabled": qr_login_enabled,
         "registrationEnabled": true
     }))

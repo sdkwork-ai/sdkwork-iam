@@ -112,6 +112,9 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
       passwordResetRequests: {
         create(body: Record<string, unknown>): Promise<unknown>;
       };
+      verificationCodeRequests?: {
+        create?(body: Record<string, unknown>): Promise<unknown>;
+      };
       passwordResets: {
         create(body: Record<string, unknown>): Promise<unknown>;
       };
@@ -660,13 +663,26 @@ export function createSdkworkIamRuntimeAuthService(
   async function sendVerifyCode(input: SdkworkAuthSendVerifyCodeInput): Promise<void> {
     const runtime = await readRuntime();
     const createVerificationCode = runtime.service.messaging?.verificationCodes?.create;
-    if (!createVerificationCode) {
+    if (createVerificationCode) {
+      await createVerificationCode({
+        scene: input.scene,
+        target: input.target.trim(),
+        verifyType: input.verifyType,
+      });
+      return;
+    }
+    // No messaging client is mounted (IAM-only deployment): the IAM
+    // app-api `verification_code_requests` endpoint issues the same
+    // record-first challenge and the server verifies it atomically at
+    // register/login/reset time.
+    const createIamVerificationCode = runtime.service.auth.verificationCodeRequests?.create;
+    if (!createIamVerificationCode) {
       throw new Error(methodUnavailableMessage);
     }
-    await createVerificationCode({
+    await createIamVerificationCode({
+      channel: input.verifyType === "PHONE" ? "sms" : "email",
       scene: input.scene,
       target: input.target.trim(),
-      verifyType: input.verifyType,
     });
   }
 
@@ -681,7 +697,11 @@ export function createSdkworkIamRuntimeAuthService(
   ): Promise<boolean> {
     const verifyVerificationCode = runtime.service.messaging?.verificationCodes?.verify;
     if (!verifyVerificationCode) {
-      throw new Error(methodUnavailableMessage);
+      // No messaging pre-check is mounted: defer to the server, whose
+      // register/login/reset endpoints verify and consume the IAM-issued
+      // challenge atomically. Returning true here is not an approval —
+      // it only skips the optional client-side pre-check.
+      return true;
     }
     const result = await verifyVerificationCode({
       code: input.code.trim(),

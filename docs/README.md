@@ -56,6 +56,36 @@ Per `IAM_OAUTH_SPEC.md` section 4.2:
 7. Disable misconfigured integrations via PC admin lifecycle actions to fail closed on inbound OAuth login.
 8. Applications may declare the same registration under `oauth.relyingParty` in `agent.app.config.json`; the embedded bootstrap applies it only when `SDKWORK_IAM_OAUTH_AUTO_REGISTRATION` allows it for the lifecycle (development and test default to enabled, every other lifecycle fails closed).
 
+## Phone / SMS Verification Codes
+
+Phone registration, phone-code login, password reset by phone code, contact
+binding and OAuth phone binding share one issuance contract
+(`crates/sdkwork-iam-web-adapter/src/messaging_verification.rs`):
+
+1. **Record first.** The code request commits the `messaging_outbound_message`
+   send record and its `messaging_outbound_delivery` attempt in `queued`
+   (sending) state — never pre-marked successful — together with the pending
+   `messaging_verification_challenge`.
+2. **Then dispatch.** The configured provider for the tenant is called next
+   (SMS `generic_http` accounts dispatch for real; cloud SMS/email provider
+   adapters in `sdkwork-messaging` remain the long-term owners). A missing or
+   failing provider flips the record to `failed` with
+   `error_code`/`error_message` (for example `provider_not_configured`); the
+   challenge stays pending, so the code remains verifiable and readable from
+   the send-record detail body (message content, send parameters and delivery
+   attempts in the messaging admin console).
+3. **Verify once.** Registration (`SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED`),
+   phone-code login, password reset and binding consume the challenge
+   atomically server-side; a challenge already marked `verified` by the
+   messaging pre-check is accepted fresh (5 minutes) exactly once and burned.
+
+Self-service policy is advertised honestly:
+`phoneRegisterVerificationRequired` in the verification policy reflects
+`SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED` instead of a hardcoded `false`, and
+a production deployment with neither a messaging store nor a dev fixed code
+fails closed (`503 iam_verification_unavailable`) instead of silently
+accepting a code it could never verify.
+
 ## Canon Documents
 
 | Document | Path |

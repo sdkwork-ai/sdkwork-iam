@@ -1,9 +1,8 @@
 use sqlx::{PgPool, Row};
 
 use sdkwork_iam_web_adapter::{
-    messaging_verification_enabled, verify_and_consume_messaging_challenge,
-    MessagingVerificationRequest, MESSAGING_VERIFICATION_SCENE_BIND_EMAIL,
-    MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
+    verify_and_consume_messaging_challenge, MessagingVerificationRequest,
+    MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,
 };
 
 use crate::{
@@ -264,8 +263,13 @@ pub(crate) async fn change_current_user_password(
     if !verify_current_user_password(pg, user, current_password).await? {
         // Count toward the login lockout: a hijacked session must not be
         // able to probe the current password indefinitely.
-        record_failed_password_attempt_for_user(pg, config, user, &canonical_identity(&user.username))
-            .await;
+        record_failed_password_attempt_for_user(
+            pg,
+            config,
+            user,
+            &canonical_identity(&user.username),
+        )
+        .await;
         return Err("current password is invalid".to_string());
     }
     if !password_is_within_policy(new_password, config) {
@@ -295,7 +299,14 @@ async fn validate_bind_verification_code(
         }
     }
 
-    if messaging_verification_enabled() {
+    if sdkwork_iam_web_adapter::messaging_verification_usable(
+        pg,
+        tenant_id,
+        organization_id.unwrap_or("0"),
+        fixed_verification_code_allowed(config),
+    )
+    .await
+    {
         return verify_and_consume_messaging_challenge(
             pg,
             &MessagingVerificationRequest {

@@ -7,9 +7,8 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::Semaphore;
 
 use sdkwork_iam_web_adapter::{
-    messaging_verification_enabled, verify_and_consume_messaging_challenge,
-    MessagingVerificationRequest, MESSAGING_VERIFICATION_SCENE_LOGIN,
-    MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
+    verify_and_consume_messaging_challenge, MessagingVerificationRequest,
+    MESSAGING_VERIFICATION_SCENE_LOGIN, MESSAGING_VERIFICATION_SCENE_RESET_PASSWORD,
 };
 
 use crate::state::*;
@@ -39,13 +38,10 @@ where
     // Bounded wait: under saturation the caller fails closed (verification
     // returns false / hashing fails) instead of queueing unboundedly behind
     // attacker-driven password work.
-    let permit = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        permits.acquire_owned(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let permit = tokio::time::timeout(std::time::Duration::from_secs(10), permits.acquire_owned())
+        .await
+        .ok()?
+        .ok()?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         task()
@@ -798,7 +794,14 @@ pub(crate) async fn validate_password_reset_verification(
     account: &str,
     code: &str,
 ) -> Result<(), PasswordResetVerificationError> {
-    if messaging_verification_enabled() {
+    if sdkwork_iam_web_adapter::messaging_verification_usable(
+        pg,
+        &user.tenant_id,
+        "0",
+        fixed_verification_code_allowed(config),
+    )
+    .await
+    {
         let (channel, target) = password_reset_channel_for_account(account, user);
         return verify_and_consume_messaging_challenge(
             pg,
@@ -875,7 +878,14 @@ pub(crate) async fn verify_code_login(
     account: &str,
     code: &str,
 ) -> Result<(), CodeLoginVerificationError> {
-    if messaging_verification_enabled() {
+    if sdkwork_iam_web_adapter::messaging_verification_usable(
+        pg,
+        &user.tenant_id,
+        "0",
+        fixed_verification_code_allowed(config),
+    )
+    .await
+    {
         let (channel, target) = code_login_channel_for_account(account, user);
         return verify_and_consume_messaging_challenge(
             pg,
