@@ -1,7 +1,8 @@
 use sdkwork_iam_web_adapter::IamAuthorizationPolicy;
 use sdkwork_web_core::{
-    AuthorizationPolicy, HttpRouteManifest, ServerRequestId, WebApiSurface, WebAuthMode,
-    WebLoginScope, WebRequestContext, WebRequestPrincipal, WebTransportFacts,
+    AuthorizationPolicy, HttpMethod, HttpRoute, HttpRouteManifest, RouteAuth, ServerRequestId,
+    WebApiSurface, WebAuthMode, WebLoginScope, WebRequestContext, WebRequestPrincipal,
+    WebTransportFacts,
 };
 
 fn backend_context(login_scope: WebLoginScope, organization_id: Option<&str>) -> WebRequestContext {
@@ -103,6 +104,89 @@ fn backend_api_allows_organization_login_context() {
             Some("iam.users.list"),
         )
         .expect("organization login context should pass backend gate");
+}
+
+fn org_scoped_manifest() -> HttpRouteManifest {
+    HttpRouteManifest::new(&[
+        HttpRoute::new(
+            HttpMethod::Post,
+            "/backend/v3/api/iam/organizations/{organizationId}/memberships",
+            "iam",
+            "iam.memberships.create",
+            RouteAuth::DualToken,
+        )
+        .with_required_permission("iam.memberships.create"),
+        HttpRoute::new(
+            HttpMethod::Get,
+            "/backend/v3/api/iam/tenants",
+            "iam",
+            "iam.tenants.list",
+            RouteAuth::DualToken,
+        )
+        .with_required_permission("iam.tenants.read"),
+    ])
+}
+
+fn backend_context_with_permissions(
+    login_scope: WebLoginScope,
+    organization_id: Option<&str>,
+    permissions: &[&str],
+) -> WebRequestContext {
+    let mut ctx = backend_context(login_scope, organization_id);
+    if let Some(principal) = ctx.principal.as_mut() {
+        principal.scopes.permission_scope = permissions.iter().map(|p| p.to_string()).collect();
+    }
+    ctx
+}
+
+#[test]
+fn personal_session_is_denied_organization_scoped_writes() {
+    let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
+    let ctx = backend_context_with_permissions(
+        WebLoginScope::Tenant,
+        None,
+        &["iam.memberships.create"],
+    );
+    assert!(
+        policy.authorize(&ctx, Some("iam.memberships.create")).is_err(),
+        "personal sessions must not exercise organization-scoped writes"
+    );
+}
+
+#[test]
+fn organization_session_may_exercise_organization_scoped_writes() {
+    let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
+    let ctx = backend_context_with_permissions(
+        WebLoginScope::Organization,
+        Some("org-1"),
+        &["iam.memberships.create"],
+    );
+    policy
+        .authorize(&ctx, Some("iam.memberships.create"))
+        .expect("organization session with the route permission must pass");
+}
+
+#[test]
+fn platform_wildcard_personal_session_bypasses_organization_gate() {
+    let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
+    let ctx = backend_context_with_permissions(
+        WebLoginScope::Tenant,
+        None,
+        &["*", "iam.memberships.create"],
+    );
+    policy
+        .authorize(&ctx, Some("iam.memberships.create"))
+        .expect("platform wildcard grant must pass the organization gate");
+}
+
+#[test]
+fn personal_session_keeps_tenant_scoped_operations() {
+    let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
+    let ctx =
+        backend_context_with_permissions(WebLoginScope::Tenant, None, &["iam.tenants.read"]);
+    policy
+        .authorize(&ctx, Some("iam.tenants.list"))
+        .expect("tenant-scoped operations stay available to personal sessions");
 }
 
 #[test]
