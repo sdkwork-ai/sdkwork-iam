@@ -25,6 +25,7 @@ const LOGIN_MAX_ATTEMPTS_ENV: &str = "SDKWORK_IAM_LOGIN_MAX_ATTEMPTS";
 const LOGIN_LOCKOUT_MINUTES_ENV: &str = "SDKWORK_IAM_LOGIN_LOCKOUT_MINUTES";
 const CONTACT_BINDING_ENABLED_ENV: &str = "SDKWORK_IAM_CONTACT_BINDING_ENABLED";
 const PHONE_VERIFICATION_REQUIRED_ENV: &str = "SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED";
+const EMAIL_VERIFICATION_REQUIRED_ENV: &str = "SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED";
 const RUNTIME_ENV_KEYS: &[&str] = &[
     VERIFY_CODE_ENV,
     SIGNING_MASTER_SECRET_ENV,
@@ -36,6 +37,7 @@ const RUNTIME_ENV_KEYS: &[&str] = &[
     LOGIN_LOCKOUT_MINUTES_ENV,
     CONTACT_BINDING_ENABLED_ENV,
     PHONE_VERIFICATION_REQUIRED_ENV,
+    EMAIL_VERIFICATION_REQUIRED_ENV,
 ];
 const CONFIGURED_BOOTSTRAP_USERNAME: &str = "configured-local-owner@sdkwork-iam.test";
 const CONFIGURED_BOOTSTRAP_PASSWORD: &str = "ConfiguredPass#2026";
@@ -3736,6 +3738,25 @@ CREATE TABLE IF NOT EXISTS public.messaging_email_account (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT
 );
+CREATE TABLE IF NOT EXISTS public.messaging_email_sender (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    account_id BIGINT NOT NULL REFERENCES public.messaging_email_account(id),
+    from_address VARCHAR(320) NOT NULL, from_name VARCHAR(192),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT
+);
+CREATE TABLE IF NOT EXISTS public.messaging_email_send_rule (
+    id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE,
+    tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0,
+    scenario VARCHAR(64) NOT NULL, chain_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version BIGINT NOT NULL DEFAULT 0
+);
 "#;
 
 async fn ensure_messaging_verification_tables_for_tests(pg: &sqlx::PgPool) {
@@ -3743,6 +3764,31 @@ async fn ensure_messaging_verification_tables_for_tests(pg: &sqlx::PgPool) {
         .execute(pg)
         .await
         .expect("create messaging verification tables");
+    // The shared test database resolves unqualified tables through the
+    // first search_path schema, where the earlier tables also live;
+    // mirror the two newest tables there so unqualified cleanup and
+    // resolver queries find them in both schemas.
+    for statement in [
+        "CREATE TABLE IF NOT EXISTS messaging_email_sender (\
+         id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE, \
+         tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0, \
+         account_id BIGINT NOT NULL REFERENCES messaging_email_account(id), \
+         from_address VARCHAR(320) NOT NULL, from_name VARCHAR(192), \
+         enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT, \
+         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+         version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ, deleted_by BIGINT)",
+        "CREATE TABLE IF NOT EXISTS messaging_email_send_rule (\
+         id BIGINT PRIMARY KEY, uuid VARCHAR(64) NOT NULL UNIQUE, \
+         tenant_id BIGINT NOT NULL DEFAULT 0, organization_id BIGINT NOT NULL DEFAULT 0, \
+         scenario VARCHAR(64) NOT NULL, chain_json JSONB NOT NULL DEFAULT '[]'::jsonb, \
+         enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, updated_by BIGINT, \
+         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+         version BIGINT NOT NULL DEFAULT 0)",
+    ] {
+        let _ = sqlx::query(statement).execute(pg).await;
+    }
     // Deterministic no-provider scenario for tenant 100001 / org 0.
     for statement in [
         "DELETE FROM messaging_verification_challenge WHERE tenant_id = 100001 AND organization_id = 0",
@@ -3751,6 +3797,8 @@ async fn ensure_messaging_verification_tables_for_tests(pg: &sqlx::PgPool) {
         "DELETE FROM messaging_sms_signature WHERE tenant_id = 100001 AND organization_id = 0",
         "DELETE FROM messaging_sms_send_rule WHERE tenant_id = 100001 AND organization_id = 0",
         "DELETE FROM messaging_sms_account WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_email_sender WHERE tenant_id = 100001 AND organization_id = 0",
+        "DELETE FROM messaging_email_send_rule WHERE tenant_id = 100001 AND organization_id = 0",
         "DELETE FROM messaging_email_account WHERE tenant_id = 100001 AND organization_id = 0",
     ] {
         sqlx::query(statement)
@@ -3797,11 +3845,87 @@ async fn build_router_for_phone_verification() -> axum::Router {
     configure_real_local_runtime_env();
     set_optional_env(VERIFY_CODE_ENV, None);
     set_optional_env(PHONE_VERIFICATION_REQUIRED_ENV, Some("true"));
+    set_optional_env(EMAIL_VERIFICATION_REQUIRED_ENV, Some("false"));
     ensure_default_credential_entry_tenant().await;
 
     sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_router()
         .await
         .expect("router should build")
+}
+
+async fn build_router_for_email_verification() -> axum::Router {
+    let _guard = lock_local_iam_env();
+    prepare_open_registration_database().await;
+    unified_database_env::apply_workspace_postgres_env();
+    let _snapshot = EnvSnapshot::capture(RUNTIME_ENV_KEYS);
+
+    configure_real_local_runtime_env();
+    set_optional_env(VERIFY_CODE_ENV, None);
+    set_optional_env(PHONE_VERIFICATION_REQUIRED_ENV, Some("false"));
+    set_optional_env(EMAIL_VERIFICATION_REQUIRED_ENV, Some("true"));
+    ensure_default_credential_entry_tenant().await;
+
+    sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_router()
+        .await
+        .expect("router should build")
+}
+
+fn spawn_mock_smtp_server() -> (u16, std::sync::Arc<std::sync::Mutex<String>>) {
+    use std::io::{BufRead, BufReader, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock smtp server");
+    let port = listener.local_addr().expect("mock smtp addr").port();
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let captured_sink = captured.clone();
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+            let mut seen = String::new();
+            let mut write_line = |line: &str| {
+                let _ = stream.write_all(format!("{line}\r\n").as_bytes());
+                let _ = stream.flush();
+            };
+            write_line("220 mock.smtp ready");
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        seen.push_str(&line);
+                        let upper = line.to_ascii_uppercase();
+                        if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+                            write_line("250 mock.smtp");
+                        } else if upper.starts_with("MAIL FROM") || upper.starts_with("RCPT TO") {
+                            write_line("250 OK");
+                        } else if upper.trim() == "DATA" {
+                            write_line("354 End data with <CR><LF>.<CR><LF>");
+                            loop {
+                                line.clear();
+                                match reader.read_line(&mut line) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(_) => {
+                                        seen.push_str(&line);
+                                        if line.trim() == "." {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            write_line("250 queued");
+                        } else if upper.starts_with("QUIT") {
+                            write_line("221 Bye");
+                            break;
+                        } else {
+                            write_line("250 OK");
+                        }
+                    }
+                }
+            }
+            *captured_sink.lock().expect("capture lock") = seen;
+        }
+    });
+    (port, captured)
 }
 
 /// The full phone lifecycle against the messaging store with no SMS
@@ -4245,6 +4369,303 @@ async fn local_app_router_phone_verification_dispatches_to_generic_http_provider
         "DELETE FROM messaging_sms_signature WHERE id = 960000000002",
         "DELETE FROM messaging_sms_send_rule WHERE id = 960000000003",
         "DELETE FROM messaging_sms_account WHERE id = 960000000001",
+    ] {
+        let _ = sqlx::query(statement).execute(&pg).await;
+    }
+}
+
+/// The full email lifecycle against the messaging store with no email
+/// provider configured: code requests write queued send records whose
+/// body carries the code, and email registration (required-mode),
+/// email-code login and password reset all verify against it.
+#[tokio::test]
+async fn local_app_router_email_verification_lifecycle_records_and_verifies() {
+    use sqlx::Row;
+
+    let pg = postgres_pool_for_tests().await;
+    ensure_messaging_verification_tables_for_tests(&pg).await;
+    let app = build_router_for_email_verification().await;
+
+    let email = format!(
+        "{}@sdkwork-iam.test",
+        unique_registration_username("email-lifecycle")
+    );
+    let password = "EmailRegister#2026";
+    let new_password = "EmailRegisterNew#2026";
+
+    let request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "REGISTER",
+                "target": email,
+                "channel": "email"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let request_status = request_response.status();
+    let request_body = read_json(request_response).await;
+    assert_eq!(
+        request_status,
+        StatusCode::OK,
+        "email verification code request failed: {request_body}"
+    );
+    assert_eq!(request_body["data"]["deliveryStatus"], "queued");
+    let send_record_id = request_body["data"]["sendRecordId"]
+        .as_str()
+        .expect("sendRecordId")
+        .parse::<i64>()
+        .expect("numeric send record id");
+
+    let record = sqlx::query(
+        "SELECT status, body, payload_json FROM messaging_outbound_message WHERE id = $1",
+    )
+    .bind(send_record_id)
+    .fetch_one(&pg)
+    .await
+    .expect("email send record row");
+    assert_eq!(record.get::<String, _>("status"), "queued");
+    let record_payload: serde_json::Value = record.get("payload_json");
+    assert_eq!(
+        record_payload["providerConfigStatus"],
+        "provider_not_configured"
+    );
+    let register_code = extract_six_digit_code(&record.get::<String, _>("body"));
+
+    let missing_code_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(
+            json!({
+                "username": email,
+                "email": email,
+                "password": password,
+                "confirmPassword": password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(missing_code_response.status(), StatusCode::BAD_REQUEST);
+
+    let register_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(
+            json!({
+                "username": email,
+                "email": email,
+                "password": password,
+                "confirmPassword": password,
+                "verificationCode": register_code
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let register_status = register_response.status();
+    let register_body = read_json(register_response).await;
+    assert_eq!(
+        register_status,
+        StatusCode::OK,
+        "email registration failed: {register_body}"
+    );
+    assert_eq!(register_body["data"]["user"]["emailVerified"], true);
+
+    let login_request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "LOGIN",
+                "target": email,
+                "channel": "email"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(login_request_response.status(), StatusCode::OK);
+    let login_code = extract_six_digit_code(&latest_send_record_body_for_tests(&pg, "LOGIN").await);
+    let login_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "email_code",
+                "email": email,
+                "code": login_code
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let login_status = login_response.status();
+    let login_body = read_json(login_response).await;
+    assert_eq!(
+        login_status,
+        StatusCode::OK,
+        "email code login failed: {login_body}"
+    );
+
+    let reset_request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/password_reset_requests",
+        Body::from(json!({ "account": email }).to_string()),
+    )
+    .await;
+    assert_eq!(reset_request_response.status(), StatusCode::OK);
+    let reset_code =
+        extract_six_digit_code(&latest_send_record_body_for_tests(&pg, "RESET_PASSWORD").await);
+    let reset_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/password_resets",
+        Body::from(
+            json!({
+                "account": email,
+                "code": reset_code,
+                "newPassword": new_password,
+                "confirmPassword": new_password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let reset_status = reset_response.status();
+    let reset_body = read_json(reset_response).await;
+    assert_eq!(
+        reset_status,
+        StatusCode::OK,
+        "email password reset failed: {reset_body}"
+    );
+
+    let password_login_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(
+            json!({
+                "grantType": "password",
+                "username": email,
+                "password": new_password
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(password_login_response.status(), StatusCode::OK);
+}
+
+/// With an SMTP email account configured (rule chain -> sender ->
+/// account), the REGISTER code request is actually delivered over SMTP
+/// and the record flips to `sent`.
+#[tokio::test]
+async fn local_app_router_email_verification_dispatches_via_smtp() {
+    use sqlx::Row;
+
+    let pg = postgres_pool_for_tests().await;
+    ensure_messaging_verification_tables_for_tests(&pg).await;
+    let (mock_port, captured) = spawn_mock_smtp_server();
+    sqlx::query(
+        "INSERT INTO messaging_email_account \
+         (id, uuid, tenant_id, organization_id, name, provider, config_json, enabled) \
+         VALUES (960000000011, 'test-smtp-account', 100001, 0, 'Mock SMTP', 'smtp', $1, TRUE)",
+    )
+    .bind(json!({
+        "transport": "smtp",
+        "host": "127.0.0.1",
+        "port": mock_port.to_string(),
+        "encryption": "none"
+    }))
+    .execute(&pg)
+    .await
+    .expect("insert smtp email account");
+    sqlx::query(
+        "INSERT INTO messaging_email_sender \
+         (id, uuid, tenant_id, organization_id, account_id, from_address, from_name, enabled) \
+         VALUES (960000000012, 'test-smtp-sender', 100001, 0, 960000000011, \
+                 'no-reply@sdkwork-iam.test', 'SDKWork', TRUE)",
+    )
+    .execute(&pg)
+    .await
+    .expect("insert email sender");
+    sqlx::query(
+        "INSERT INTO messaging_email_send_rule \
+         (id, uuid, tenant_id, organization_id, scenario, chain_json, enabled) \
+         VALUES (960000000013, 'test-smtp-rule', 100001, 0, 'verification_code', $1, TRUE)",
+    )
+    .bind(json!([{ "id": "960000000012", "enabled": true }]))
+    .execute(&pg)
+    .await
+    .expect("insert email send rule");
+
+    let app = build_router_for_email_verification().await;
+    let email = format!(
+        "{}@sdkwork-iam.test",
+        unique_registration_username("email-smtp-dispatch")
+    );
+
+    let request_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/verification_code_requests",
+        Body::from(
+            json!({
+                "scene": "REGISTER",
+                "target": email,
+                "channel": "email"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let request_status = request_response.status();
+    let request_body = read_json(request_response).await;
+    assert_eq!(
+        request_status,
+        StatusCode::OK,
+        "smtp dispatch request failed: {request_body}"
+    );
+    assert_eq!(request_body["data"]["deliveryStatus"], "sent");
+    assert_eq!(request_body["data"]["provider"], "smtp");
+
+    let send_record_id = request_body["data"]["sendRecordId"]
+        .as_str()
+        .expect("sendRecordId")
+        .parse::<i64>()
+        .expect("numeric send record id");
+    let record = sqlx::query("SELECT status, body FROM messaging_outbound_message WHERE id = $1")
+        .bind(send_record_id)
+        .fetch_one(&pg)
+        .await
+        .expect("email send record row");
+    assert_eq!(record.get::<String, _>("status"), "sent");
+    let dispatched_code = extract_six_digit_code(&record.get::<String, _>("body"));
+
+    let captured_data = captured.lock().expect("capture lock").clone();
+    assert!(
+        captured_data.contains(&format!("RCPT TO:<{email}>")),
+        "smtp envelope must target the recipient: {captured_data}"
+    );
+    assert!(
+        captured_data.contains(&dispatched_code),
+        "smtp data must carry the rendered code: {captured_data}"
+    );
+
+    for statement in [
+        "DELETE FROM messaging_email_sender WHERE id = 960000000012",
+        "DELETE FROM messaging_email_send_rule WHERE id = 960000000013",
+        "DELETE FROM messaging_email_account WHERE id = 960000000011",
     ] {
         let _ = sqlx::query(statement).execute(&pg).await;
     }

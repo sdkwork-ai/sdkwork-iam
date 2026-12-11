@@ -81,6 +81,15 @@ binding and OAuth phone binding share one issuance contract
    atomically server-side; a challenge already marked `verified` by the
    messaging pre-check is accepted fresh (5 minutes) exactly once and burned.
 
+Email follows the same contract (`email_register_verification_required` /
+`email_code_login_enabled`, code login and reset by email code): issuance
+records first, then dispatch through `sdkwork-iam-web-adapter`'s email
+delivery (`crates/.../email_delivery.rs` — SMTP-family providers over
+implicit-TLS/STARTTLS/plain with AUTH LOGIN, plus SendGrid/Resend/Mailgun/
+Postmark HTTP APIs). Unconfigured email providers likewise leave the
+record queued with the reason in its send parameters, and the code
+remains readable from the send-record detail body.
+
 Self-service policy is advertised honestly:
 `phoneRegisterVerificationRequired` in the verification policy reflects
 `SDKWORK_IAM_PHONE_VERIFICATION_REQUIRED` instead of a hardcoded `false`, and

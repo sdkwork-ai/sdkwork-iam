@@ -5397,7 +5397,15 @@ async fn retrieve_verification_policy(
         }
         Err(_) => account_binding_policy_to_json(&default_account_binding_policy()),
     };
-    let code_login_enabled = code_login_enabled_for_config(&state.config);
+    // Code login is available with a dev fixed code, an explicitly
+    // enabled messaging store, or a co-deployed messaging database —
+    // matching the consumer-side `messaging_verification_usable` gate so
+    // the login UI never hides a method the server would accept.
+    let code_login_enabled = code_login_enabled_for_config(&state.config)
+        || match postgres_pool_or_error(&state) {
+            Ok(pg) => sdkwork_iam_web_adapter::messaging_verification_tables_available(pg).await,
+            Err(_) => false,
+        };
     // The QR login capability follows the tenant master switch configured in
     // the backend-admin scan-login settings; a database failure keeps the
     // previous fail-open behavior so the login surface stays usable.

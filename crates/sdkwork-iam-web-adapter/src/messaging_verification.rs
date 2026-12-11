@@ -523,6 +523,7 @@ pub async fn issue_messaging_verification_challenge(
             target: &target,
             body: &body,
             challenge_id: &challenge_id,
+            subject: subject.as_deref(),
         },
     )
     .await;
@@ -635,6 +636,8 @@ struct ResolvedVerificationProvider {
     sign_name: Option<String>,
     secret_ciphertext: Option<String>,
     secret_key_id: Option<String>,
+    from_address: Option<String>,
+    from_name: Option<String>,
 }
 
 impl ResolvedVerificationProvider {
@@ -884,6 +887,7 @@ struct VerificationDispatchContext<'a> {
     target: &'a str,
     body: &'a str,
     challenge_id: &'a str,
+    subject: Option<&'a str>,
 }
 
 async fn dispatch_messaging_verification(
@@ -910,15 +914,7 @@ async fn dispatch_messaging_verification(
     let provider_name = resolved.provider.clone();
 
     if channel != "sms" {
-        return VerificationDispatchOutcome::pending(
-            Some(provider_name.clone()),
-            "provider_dispatch_not_supported",
-            format!(
-                "{channel} provider `{provider_name}` dispatch is not wired yet; \
-                 the record stays queued (sending) and the code remains readable \
-                 in the send record detail"
-            ),
-        );
+        return dispatch_email_verification(context, resolved).await;
     }
 
     match provider_name.as_str() {
@@ -934,6 +930,138 @@ async fn dispatch_messaging_verification(
                  in the send record detail"
             ),
         ),
+    }
+}
+
+async fn dispatch_email_verification(
+    context: &VerificationDispatchContext<'_>,
+    resolved: ResolvedVerificationProvider,
+) -> VerificationDispatchOutcome {
+    let provider_name = resolved.provider.clone();
+    let pending = |error_code: &str, message: String| {
+        VerificationDispatchOutcome::pending(Some(provider_name.clone()), error_code, message)
+    };
+    let subject_line = context.subject.unwrap_or("Your verification code");
+    let from_address = resolved
+        .from_address
+        .clone()
+        .or_else(|| resolved.config_str(&["fromAddress", "from_address", "username", "user"]));
+    let Some(from_address) = from_address else {
+        return pending(
+            "provider_not_configured",
+            "email provider account has no sender address configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+
+    let transport = resolved
+        .config_str(&["transport"])
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let http_providers = ["sendgrid", "resend", "mailgun", "postmark"];
+    if transport == "http_api" || http_providers.contains(&provider_name.as_str()) {
+        if !http_providers.contains(&provider_name.as_str()) {
+            return pending(
+                "provider_dispatch_not_supported",
+                format!(
+                    "email provider `{provider_name}` HTTP API dispatch is not wired yet; \
+                     the record stays queued (sending)"
+                ),
+            );
+        }
+        let secret = resolved.decoded_secret();
+        if secret.is_none() {
+            return pending(
+                "provider_not_configured",
+                format!(
+                    "{provider_name} email provider account has no readable secret configured; \
+                     the record stays queued (sending)"
+                ),
+            );
+        }
+        return match crate::email_delivery::send_email_http_api(
+            &provider_name,
+            &resolved.config,
+            secret.as_deref(),
+            &from_address,
+            resolved.from_name.as_deref(),
+            context.target,
+            subject_line,
+            context.body,
+        )
+        .await
+        {
+            Ok(provider_message_id) => VerificationDispatchOutcome {
+                status: "sent".to_owned(),
+                provider: Some(provider_name),
+                provider_message_id,
+                error_code: None,
+                error_message: None,
+            },
+            Err(error) => VerificationDispatchOutcome::failed(
+                Some(provider_name),
+                "provider_request_failed",
+                error,
+            ),
+        };
+    }
+
+    // SMTP-family providers (the seeded catalog default): enterprise
+    // mailboxes and cloud direct-mail products share this transport.
+    let Some(host) = resolved.config_str(&["host", "smtpHost", "smtp_host"]) else {
+        return pending(
+            "provider_not_configured",
+            "SMTP email provider account has no host configured; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    };
+    let encryption = crate::email_delivery::SmtpEncryption::from_config(
+        resolved.config_str(&["encryption"]).as_deref(),
+    );
+    let port = resolved
+        .config_str(&["port", "smtpPort", "smtp_port"])
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or_else(|| encryption.default_port());
+    let secret = resolved.decoded_secret();
+    let configured_username = resolved.config_str(&["username", "user", "account"]);
+    if configured_username.is_some() && secret.is_none() {
+        return pending(
+            "provider_not_configured",
+            "SMTP email provider account has a username but no readable secret; \
+             the record stays queued (sending)"
+                .to_owned(),
+        );
+    }
+    let username = configured_username.or_else(|| secret.as_ref().map(|_| from_address.clone()));
+    let smtp_config = crate::email_delivery::SmtpDeliveryConfig {
+        host,
+        port,
+        encryption,
+        username,
+        secret,
+    };
+    match crate::email_delivery::send_email_smtp(
+        smtp_config,
+        &from_address,
+        resolved.from_name.as_deref(),
+        context.target,
+        subject_line,
+        context.body,
+    )
+    .await
+    {
+        Ok(provider_message_id) => VerificationDispatchOutcome {
+            status: "sent".to_owned(),
+            provider: Some(provider_name),
+            provider_message_id,
+            error_code: None,
+            error_message: None,
+        },
+        Err(error) => {
+            VerificationDispatchOutcome::failed(Some(provider_name), "provider_smtp_error", error)
+        }
     }
 }
 
@@ -1446,6 +1574,8 @@ async fn resolve_sms_verification_provider(
         sign_name,
         secret_ciphertext: row.get(2),
         secret_key_id: row.get(3),
+        from_address: None,
+        from_name: None,
     })
 }
 
@@ -1454,8 +1584,57 @@ async fn resolve_email_verification_provider(
     tenant_id: i64,
     organization_id: i64,
 ) -> Option<ResolvedVerificationProvider> {
+    // Rule-chain first: the `verification_code` (then `default`) send
+    // rule names sender identities in priority order.
+    let rules = sqlx::query(
+        "SELECT chain_json FROM messaging_email_send_rule \
+         WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
+           AND scenario IN ('verification_code', 'default') \
+         ORDER BY CASE scenario WHEN 'verification_code' THEN 0 ELSE 1 END, id LIMIT 2",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_all(pg)
+    .await
+    .ok()?;
+    for rule in &rules {
+        let chain: serde_json::Value = rule.get(0);
+        for sender_id in verification_chain_step_ids(&chain) {
+            if let Some(resolved) =
+                email_provider_for_sender(pg, tenant_id, organization_id, sender_id).await
+            {
+                return Some(resolved);
+            }
+        }
+    }
+
+    // Fallback: the first enabled sender identity, then the first
+    // enabled account (its configured username acts as the sender).
+    let sender_id = sqlx::query_scalar::<_, i64>(
+        "SELECT s.id FROM messaging_email_sender s \
+         JOIN messaging_email_account a ON a.id = s.account_id \
+         WHERE s.tenant_id = $1 AND s.organization_id = $2 \
+           AND s.enabled = TRUE AND s.deleted_at IS NULL \
+           AND a.enabled = TRUE AND a.deleted_at IS NULL \
+         ORDER BY s.id LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()
+    .flatten();
+    if let Some(sender_id) = sender_id {
+        if let Some(resolved) =
+            email_provider_for_sender(pg, tenant_id, organization_id, sender_id).await
+        {
+            return Some(resolved);
+        }
+    }
+
     let row = sqlx::query(
-        "SELECT provider, config_json FROM messaging_email_account \
+        "SELECT provider, config_json, secret_ciphertext, secret_key_id \
+         FROM messaging_email_account \
          WHERE tenant_id = $1 AND organization_id = $2 AND enabled = TRUE \
            AND deleted_at IS NULL \
          ORDER BY id LIMIT 1",
@@ -1465,12 +1644,53 @@ async fn resolve_email_verification_provider(
     .fetch_optional(pg)
     .await
     .ok()??;
+    let config: serde_json::Value = row.get(1);
+    let from_address = config
+        .get("username")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    Some(ResolvedVerificationProvider {
+        provider: row.get(0),
+        config,
+        sign_name: None,
+        secret_ciphertext: row.get(2),
+        secret_key_id: row.get(3),
+        from_address,
+        from_name: None,
+    })
+}
+
+async fn email_provider_for_sender(
+    pg: &PgPool,
+    tenant_id: i64,
+    organization_id: i64,
+    sender_id: i64,
+) -> Option<ResolvedVerificationProvider> {
+    let row = sqlx::query(
+        "SELECT a.provider, a.config_json, a.secret_ciphertext, a.secret_key_id, \
+                s.from_address, s.from_name \
+         FROM messaging_email_sender s \
+         JOIN messaging_email_account a ON a.id = s.account_id \
+         WHERE s.id = $1 AND s.tenant_id = $2 AND s.organization_id = $3 \
+           AND s.enabled = TRUE AND s.deleted_at IS NULL \
+           AND a.enabled = TRUE AND a.deleted_at IS NULL",
+    )
+    .bind(sender_id)
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()??;
     Some(ResolvedVerificationProvider {
         provider: row.get(0),
         config: row.get(1),
         sign_name: None,
-        secret_ciphertext: None,
-        secret_key_id: None,
+        secret_ciphertext: row.get(2),
+        secret_key_id: row.get(3),
+        from_address: row.get(4),
+        from_name: row.get(5),
     })
 }
 

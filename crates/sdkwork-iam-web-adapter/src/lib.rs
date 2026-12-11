@@ -24,6 +24,7 @@ mod iam_session;
 mod installation_lifecycle;
 mod installation_readiness;
 mod installation_scope_cache;
+mod email_delivery;
 mod messaging_verification;
 mod oauth_application_login;
 mod oauth_authorization_server;
@@ -229,6 +230,11 @@ pub use installation_readiness::{
     INSTALLATION_RECONCILE_REPAIR_OPERATION, INSTALLATION_UPDATE_REPAIR_OPERATION,
 };
 pub use installation_scope_cache::invalidate_installation_scope;
+pub use email_delivery::{
+    build_smtp_message, encode_email_header, postmark_mail_payload, resend_mail_payload,
+    send_email_http_api, send_email_smtp, sendgrid_mail_payload, SmtpDeliveryConfig,
+    SmtpEncryption,
+};
 pub use messaging_verification::{
     aliyun_percent_encode, aliyun_sms_signed_params, extract_verification_code_from_body,
     generic_http_sms_payload, issue_messaging_verification_challenge,
