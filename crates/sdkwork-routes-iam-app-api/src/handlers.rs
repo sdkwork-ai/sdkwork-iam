@@ -6299,6 +6299,10 @@ async fn create_oauth_device_authorization_password_completion(
         );
     }
 
+    let requested_scope = match requested_login_account_scope(&body) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     match resolve_password_login_session_outcome(
         &state,
         tenant_id,
@@ -6306,6 +6310,7 @@ async fn create_oauth_device_authorization_password_completion(
         &password,
         Some(device_authorization_id.clone()),
         &runtime_app_id,
+        requested_scope,
     )
     .await
     {
@@ -6394,6 +6399,7 @@ async fn resolve_password_login_session_outcome(
     password: &str,
     qr_session_key: Option<String>,
     runtime_app_id: &str,
+    requested_scope: Option<LoginAccountScope>,
 ) -> PasswordLoginSessionOutcome {
     if let Some(pg) = state.pool.as_postgres() {
         return match authenticate_password(pg, tenant_id, username, password, &state.config).await {
@@ -6405,7 +6411,7 @@ async fn resolve_password_login_session_outcome(
                     qr_session_key,
                     runtime_app_id,
                     None,
-                    None,
+                    requested_scope,
                 )
                 .await
                 {
@@ -6951,7 +6957,13 @@ async fn create_authenticated_session_or_challenge(
     }
     // A personal login never asks the person to pick an organization: the
     // platform context is what they asked for, so it is issued directly.
-    if requested_scope == Some(LoginAccountScope::Personal) {
+    // The same holds for an implicit login that named no account type
+    // (OAuth, QR completion, code login and session bridge surfaces that do
+    // not ask): the default landing context is personal, and entering an
+    // organization is always an explicit act — an explicit enterprise
+    // login or a post-login context switch — never a picker forced on a
+    // personal login.
+    if requested_scope != Some(LoginAccountScope::Enterprise) {
         return match create_session_record_with_device(
             pg,
             &state.config,
@@ -6974,13 +6986,10 @@ async fn create_authenticated_session_or_challenge(
             }
         };
     }
-    // Exactly one eligible organization means there is nothing to choose:
-    // an explicit enterprise login — and an implicit login that named no
-    // account type — signs straight into that organization instead of
-    // showing a one-option picker. An explicit personal login above keeps
-    // its direct personal session, and multiple organizations still go
-    // through the login-context challenge.
-    if requested_scope != Some(LoginAccountScope::Personal) && eligible_memberships.len() == 1 {
+    // An explicit enterprise login with exactly one eligible organization
+    // has nothing to choose, so it signs in to that organization directly
+    // instead of showing a one-option picker.
+    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.len() == 1 {
         let organization_id = eligible_memberships[0].organization_id.clone();
         return match create_session_record_with_device(
             pg,

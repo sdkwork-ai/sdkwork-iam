@@ -1254,12 +1254,15 @@ async fn local_app_router_serves_persona_for_the_signed_in_user_and_rejects_anon
 async fn local_app_router_requires_login_context_selection_for_multi_membership_login() {
     let app = build_router_with_multiple_organizations().await;
 
+    // An explicit enterprise login with several candidates is the picker
+    // path; implicit logins now land in the personal context directly.
     let login_response = request_json(
         &app,
         Method::POST,
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1274,7 +1277,7 @@ async fn local_app_router_requires_login_context_selection_for_multi_membership_
     assert_eq!(login_body["code"].as_i64(), Some(0));
     assert_eq!(
         login_body["data"]["challengeType"],
-        "LOGIN_CONTEXT_SELECTION"
+        "ORGANIZATION_SELECTION"
     );
     assert!(login_body["data"]["options"].is_array());
     let continuation_token = login_body["data"]["continuationToken"]
@@ -1320,7 +1323,7 @@ async fn local_app_router_requires_login_context_selection_for_multi_membership_
 }
 
 #[tokio::test]
-async fn local_app_router_excludes_unverified_and_inactive_organizations_from_login_choices() {
+async fn local_app_router_includes_unverified_but_excludes_inactive_organizations_from_login_choices() {
     let app = build_router_with_configured_owner(&[
         ("org_login_unverified", "Unverified Workspace"),
         ("org_login_inactive", "Inactive Workspace"),
@@ -1350,6 +1353,7 @@ async fn local_app_router_excludes_unverified_and_inactive_organizations_from_lo
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1363,20 +1367,27 @@ async fn local_app_router_excludes_unverified_and_inactive_organizations_from_lo
     let login_body = read_json(login_response).await;
     assert_eq!(
         login_body["data"]["challengeType"],
-        "LOGIN_CONTEXT_SELECTION"
+        "ORGANIZATION_SELECTION"
     );
     let organizations = login_body["data"]["organizations"]
         .as_array()
         .expect("login context challenge should return organization choices");
-    assert_eq!(organizations.len(), 1);
-    assert_eq!(
-        organizations[0]["organizationId"],
-        CONFIGURED_ORGANIZATION_ID
-    );
+    // KYB verification no longer gates login eligibility: the pending
+    // organization is offered; the disabled one is not.
+    assert_eq!(organizations.len(), 2);
+    assert!(organizations
+        .iter()
+        .any(|organization| organization["organizationId"] == CONFIGURED_ORGANIZATION_ID));
+    assert!(organizations
+        .iter()
+        .any(|organization| organization["organizationId"] == "org_login_unverified"));
+    assert!(!organizations
+        .iter()
+        .any(|organization| organization["organizationId"] == "org_login_inactive"));
 }
 
 #[tokio::test]
-async fn local_app_router_revalidates_organization_verification_on_login_continuation() {
+async fn local_app_router_revalidates_organization_active_on_login_continuation() {
     let app = build_router_with_multiple_organizations().await;
     let login_response = request_json(
         &app,
@@ -1384,6 +1395,7 @@ async fn local_app_router_revalidates_organization_verification_on_login_continu
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1400,14 +1412,14 @@ async fn local_app_router_revalidates_organization_verification_on_login_continu
         .to_owned();
 
     sqlx::query(
-        "UPDATE iam_organization SET verification_status = 'pending' \
+        "UPDATE iam_organization SET status = 'disabled' \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(CONFIGURED_TENANT_ID)
     .bind(SECONDARY_ORGANIZATION_ID)
     .execute(&postgres_pool_for_tests().await)
     .await
-    .expect("revoke organization verification after login challenge");
+    .expect("disable organization after login challenge");
 
     let selection_response = request_json(
         &app,
@@ -1435,7 +1447,7 @@ async fn local_app_router_revalidates_organization_verification_on_login_continu
 }
 
 #[tokio::test]
-async fn local_app_router_signs_single_membership_login_straight_into_its_organization() {
+async fn local_app_router_signs_single_membership_implicit_login_in_personally() {
     let app = build_router_with_bootstrap().await;
 
     let login_response = request_json(
@@ -1453,8 +1465,10 @@ async fn local_app_router_signs_single_membership_login_straight_into_its_organi
     )
     .await;
 
-    // Exactly one eligible organization: nothing to choose, so the login
-    // issues the organization session directly without a picker challenge.
+    // An implicit login (no account type requested) always lands in the
+    // personal context directly — enterprise entry requires an explicit
+    // enterprise login or a post-login context switch, never a picker
+    // forced on a personal login.
     assert_eq!(login_response.status(), StatusCode::OK);
     let login_body = read_json(login_response).await;
     assert_eq!(login_body["code"].as_i64(), Some(0));
@@ -1462,18 +1476,18 @@ async fn local_app_router_signs_single_membership_login_straight_into_its_organi
     assert!(login_body["data"]["authToken"].as_str().is_some());
     assert_eq!(
         login_body["data"]["context"]["loginScope"],
-        "ORGANIZATION"
+        "TENANT"
     );
     assert_eq!(
         login_body["data"]["context"]["organizationId"],
-        CONFIGURED_ORGANIZATION_ID
+        "0"
     );
 }
 
 #[tokio::test]
 async fn local_app_router_personal_login_via_login_context_selection() {
-    // A single eligible organization signs in directly since the implicit-login
-    // change, so exercising the picker needs more than one candidate.
+    // Exercising the picker needs an explicit enterprise login with more
+    // than one candidate; implicit logins land in the personal context.
     let app = build_router_with_multiple_organizations().await;
 
     let login_response = request_json(
@@ -1482,6 +1496,7 @@ async fn local_app_router_personal_login_via_login_context_selection() {
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1533,6 +1548,7 @@ async fn local_app_router_login_context_options_carry_organization_ids() {
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1546,11 +1562,13 @@ async fn local_app_router_login_context_options_carry_organization_ids() {
         .as_array()
         .expect("login context challenge should return options");
 
-    let personal = options
-        .iter()
-        .find(|option| option["loginScope"] == "TENANT")
-        .expect("personal option");
-    assert_eq!(personal["organizationId"], "0");
+    // An explicit enterprise login's challenge offers organizations only.
+    assert!(
+        options
+            .iter()
+            .all(|option| option["loginScope"] == "ORGANIZATION"),
+        "enterprise challenge must not offer a personal option"
+    );
 
     let organization_options = options
         .iter()
@@ -1571,8 +1589,8 @@ async fn local_app_router_login_context_options_carry_organization_ids() {
 /// 400 turned a recoverable choice error into a dead login attempt.
 #[tokio::test]
 async fn local_app_router_rejected_context_selection_keeps_continuation() {
-    // One eligible organization no longer produces a continuation at all, so the
-    // rejected-selection path is exercised with two candidates.
+    // The picker is reached via an explicit enterprise login with two
+    // candidates; implicit logins land in the personal context directly.
     let app = build_router_with_multiple_organizations().await;
     let login_body = request_json(
         &app,
@@ -1580,6 +1598,7 @@ async fn local_app_router_rejected_context_selection_keeps_continuation() {
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1657,6 +1676,7 @@ async fn local_app_router_sole_candidate_context_selection_derives_organization(
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1730,9 +1750,8 @@ async fn local_app_router_sole_candidate_context_selection_derives_organization(
 #[tokio::test]
 async fn local_app_router_tenant_member_reads_organization_directory() {
     let app = build_router_with_bootstrap().await;
-    // An implicit login now signs into the only eligible organization. The
-    // directory read under test is the tenant-scope one, so ask for it explicitly
-    // instead of relying on a picker that no longer appears.
+    // The directory read under test is the tenant-scope one, so ask for the
+    // personal context explicitly instead of relying on login defaults.
     let login_response = request_json(
         &app,
         Method::POST,
@@ -3805,6 +3824,7 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
         &format!("/app/v3/api/oauth/device_authorizations/{session_key}/password_completions"),
         Body::from(
             json!({
+                "accountType": "enterprise",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
             })
@@ -3822,7 +3842,7 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
     );
     assert_eq!(
         password_body["data"]["challengeType"],
-        "LOGIN_CONTEXT_SELECTION"
+        "ORGANIZATION_SELECTION"
     );
     assert!(password_body["data"]["authToken"].is_null());
     assert!(password_body["data"]["accessToken"].is_null());
