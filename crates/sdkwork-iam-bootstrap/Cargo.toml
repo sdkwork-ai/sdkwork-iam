@@ -30,6 +30,7 @@ rsa = { version = "0.9", features = ["sha2", "pem"] }
 sqlx = { workspace = true }
 uuid = { version = "1", features = ["v7"] }
 sdkwork-database-id.workspace = true
+sdkwork_utils_rust.workspace = true
 sdkwork_iam_context_service.workspace = true
 sdkwork_iam_module_registry = { workspace = true }
 
