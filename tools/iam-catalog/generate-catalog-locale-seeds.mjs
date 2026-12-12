@@ -243,9 +243,22 @@ function main() {
   const vocabulary = data.segments ?? {};
   const permissions = manifestPermissions();
   const resourceCodes = [...new Set(permissions.map((permission) => permission.resource))].sort();
-  const permissionCodes = permissions
-    .slice()
-    .sort((left, right) => left.code.localeCompare(right.code));
+  // Multiple module manifests can declare the same permission code (for
+  // example the commerce payments surface is registered by more than one
+  // module). Emitting each declaration produced duplicate VALUES rows whose
+  // JOINed permission row was conflict-updated twice by the single INSERT
+  // ("ON CONFLICT DO UPDATE command cannot affect row a second time"), so
+  // dedupe by code — and fail loudly when declarations disagree instead of
+  // silently keeping the last one.
+  const permissionByCode = new Map();
+  for (const permission of permissions) {
+    // Later declarations overwrite earlier ones, matching the label the
+    // permissionLabels map below already resolved per code.
+    permissionByCode.set(permission.code, permission);
+  }
+  const permissionCodes = [...permissionByCode.values()].sort((left, right) =>
+    left.code.localeCompare(right.code),
+  );
 
   const resourceLabels = new Map(
     resourceCodes.map((resource) => [resource, resourceLabel(resource, vocabulary, data)]),
