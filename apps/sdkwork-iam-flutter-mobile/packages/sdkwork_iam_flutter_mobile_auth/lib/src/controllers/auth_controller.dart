@@ -53,11 +53,14 @@ class IamFlutterMobileAuthController {
   /// The failure is recorded in state rather than rethrown: the screen renders
   /// [IamFlutterMobileAuthState.errorMessage], so a form submit needs no try/catch.
   Future<bool> signIn(
-      {required String password, required String username}) async {
+      {required String password,
+      required String username,
+      String? accountType}) async {
     _emit(_state.asSubmitting());
     try {
-      final IamFlutterMobileLoginResult result = await _service
-          .signInWithPassword(password: password, username: username);
+      final IamFlutterMobileLoginResult result =
+          await _service.signInWithPassword(
+              password: password, username: username, accountType: accountType);
       return _applyLoginResult(result);
     } catch (error) {
       _emit(_state.failed('$error'));
@@ -72,11 +75,12 @@ class IamFlutterMobileAuthController {
   Future<bool> signInWithCode({
     required String account,
     required String code,
+    String? accountType,
   }) async {
     _emit(_state.asSubmitting());
     try {
-      final IamFlutterMobileLoginResult result = await _service
-          .signInWithCode(account: account, code: code);
+      final IamFlutterMobileLoginResult result = await _service.signInWithCode(
+          account: account, code: code, accountType: accountType);
       return _applyLoginResult(result);
     } catch (error) {
       _emit(_state.failed(_describe(error)));

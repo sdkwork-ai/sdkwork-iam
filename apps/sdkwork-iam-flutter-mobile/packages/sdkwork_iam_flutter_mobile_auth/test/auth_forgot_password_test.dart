@@ -53,6 +53,7 @@ class _FakeDataSource implements IamFlutterMobileAuthDataSource {
   Future<IamFlutterMobileLoginResult> signInWithPassword({
     required String password,
     required String username,
+    String? accountType,
   }) async {
     return const IamFlutterMobileLoginSessionResult(
       IamFlutterMobileAuthSession(accessToken: 'token', authToken: 'auth'),

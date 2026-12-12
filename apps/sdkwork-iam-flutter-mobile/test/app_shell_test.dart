@@ -61,6 +61,7 @@ class _FakeAuthDataSource implements IamFlutterMobileAuthDataSource {
   Future<IamFlutterMobileLoginResult> signInWithPassword({
     required String password,
     required String username,
+    String? accountType,
   }) async {
     signInCalls += 1;
     session = const IamFlutterMobileAuthSession(

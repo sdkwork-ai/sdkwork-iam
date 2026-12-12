@@ -546,6 +546,7 @@ export function createSdkworkIamRuntimeAuthService(
       bridgeToken,
       email: input.email.trim(),
       grantType: "session_bridge",
+      ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
       name: normalizeOptionalScalar(input.name),
       subject: normalizeOptionalScalar(input.subject),
     }));
@@ -1118,6 +1119,7 @@ export function createSdkworkIamRuntimeAuthService(
     }
 
     const result = toPlatformLoginQrCodeStatus(await completeWithPassword(input.sessionKey.trim(), {
+      ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
       ...(input.channel ? { channel: input.channel } : {}),
       ...(input.confirmPassword ? { confirmPassword: input.confirmPassword } : {}),
       ...(input.email ? { email: input.email.trim() } : {}),

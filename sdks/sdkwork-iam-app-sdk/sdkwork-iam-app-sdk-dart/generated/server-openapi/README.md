@@ -69,15 +69,8 @@ print(result);
 ### oauth
 
 ```dart
-// Account Links list.
-final params = <String, dynamic>{
-  'page': 1,
-  'page_size': 2,
-  'cursor': 'cursor',
-  'sort': 'sort',
-  'q': 'q',
-};
-final result = await client.oauth.accountLinksList(params);
+// Login Follow Qr retrieve.
+final result = await client.oauth.loginFollowQrRetrieve();
 print(result);
 ```
 

@@ -1042,10 +1042,11 @@ function SdkworkAuthPageContent({
       await sendQrEntryCallback(event);
       return controller.confirmLoginQrCode({
         ...payload,
+        ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
         sessionKey: confirmSessionKey,
       });
     })();
-  }, [controller, qrEntryKey, sendQrEntryCallback]);
+  }, [controller, includeLoginAccountType, loginAccountType, qrEntryKey, sendQrEntryCallback]);
 
   /**
    * The pending state the completion call posts to.
@@ -2312,6 +2313,7 @@ function SdkworkAuthPageContent({
                 onSubmit={async (payload) => {
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signInWithSessionBridge({
+                    ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
                     bridgeToken: payload.bridgeToken,
                     email: payload.email,
                     name: payload.name,

@@ -280,6 +280,8 @@ export interface SdkworkAuthEmailLoginInput {
 }
 
 export interface SdkworkAuthSessionBridgeLoginInput {
+  /** Account type the person chose; forwarded as the session login scope. */
+  accountType?: SdkworkAuthAccountType;
   bridgeToken?: string;
   email: string;
   name?: string;
@@ -364,6 +366,8 @@ export interface SdkworkAuthScanLoginMode {
 }
 
 export interface SdkworkAuthLoginQrCodeConfirmInput {
+  /** Account type the person chose for this QR password completion. */
+  accountType?: SdkworkAuthAccountType;
   channel?: "EMAIL" | "PHONE" | string;
   confirmPassword?: string;
   email?: string;
@@ -2144,6 +2148,7 @@ export function createSdkworkAuthService(
     );
     const completion = unwrapAppSdkResponse<SdkworkRemotePlatformQrAuthSession | SdkworkRemoteLoginData>(
       await completeDeviceAuthorizationPassword(sessionKey, {
+        ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
         ...(input.channel ? { channel: input.channel } : {}),
         ...(input.confirmPassword ? { confirmPassword: input.confirmPassword } : {}),
         ...(input.email ? { email: input.email.trim() } : {}),

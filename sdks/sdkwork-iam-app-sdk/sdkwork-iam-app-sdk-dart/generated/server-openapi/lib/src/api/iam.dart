@@ -22,13 +22,15 @@ class IamApi {
   }
 
   /// Department Assignments list.
-  Future<SdkWorkListResponse?> departmentAssignmentsList([int? page, int? pageSize, String? cursor, String? sort, String? q]) async {
+  Future<SdkWorkListResponse?> departmentAssignmentsList([int? page, int? pageSize, String? cursor, String? sort, String? q, String? departmentId, bool? includeDescendants]) async {
     final query = buildQueryString([
       QueryParameterSpec('page', page, 'form', true, false, null),
       QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
       QueryParameterSpec('cursor', cursor, 'form', true, false, null),
       QueryParameterSpec('sort', sort, 'form', true, false, null),
-      QueryParameterSpec('q', q, 'form', true, false, null)
+      QueryParameterSpec('q', q, 'form', true, false, null),
+      QueryParameterSpec('department_id', departmentId, 'form', true, false, null),
+      QueryParameterSpec('include_descendants', includeDescendants, 'form', true, false, null)
     ]);
     final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/department_assignments'), query));
     return (() {
@@ -56,6 +58,111 @@ class IamApi {
   /// Departments tree retrieve.
   Future<SdkWorkResourceResponse?> departmentsTreeRetrieve() async {
     final response = await _client.get(ApiPaths.appPath('/iam/departments/tree'));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Enterprise Certification Profiles list.
+  Future<SdkWorkListResponse?> enterpriseCertificationProfilesList([int? page, int? pageSize, String? cursor, String? sort, String? q]) async {
+    final query = buildQueryString([
+      QueryParameterSpec('page', page, 'form', true, false, null),
+      QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
+      QueryParameterSpec('cursor', cursor, 'form', true, false, null),
+      QueryParameterSpec('sort', sort, 'form', true, false, null),
+      QueryParameterSpec('q', q, 'form', true, false, null)
+    ]);
+    final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/enterprise_certification_profiles'), query));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkListResponse.fromJson(map);
+    })();
+  }
+
+  /// Enterprise Certification Evidence create.
+  Future<SdkWorkResourceResponse?> enterpriseCertificationEvidenceCreate(Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.post(ApiPaths.appPath('/iam/enterprise_certifications/evidence'), body: payload, contentType: 'application/json');
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Invite policy retrieve.
+  Future<SdkWorkResourceResponse?> invitePolicyRetrieve() async {
+    final response = await _client.request('GET', ApiPaths.appPath('/iam/invite/policy'), accessTokenOnly: true);
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites claim create.
+  Future<SdkWorkResourceResponse?> invitesClaimCreate(Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.post(ApiPaths.appPath('/iam/invites/claim'), body: payload, contentType: 'application/json');
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites me retrieve.
+  Future<SdkWorkResourceResponse?> invitesMeRetrieve() async {
+    final response = await _client.get(ApiPaths.appPath('/iam/invites/me'));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites records list.
+  Future<SdkWorkListResponse?> invitesRecordsList([int? page, int? pageSize, String? cursor, String? sort, String? q]) async {
+    final query = buildQueryString([
+      QueryParameterSpec('page', page, 'form', true, false, null),
+      QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
+      QueryParameterSpec('cursor', cursor, 'form', true, false, null),
+      QueryParameterSpec('sort', sort, 'form', true, false, null),
+      QueryParameterSpec('q', q, 'form', true, false, null)
+    ]);
+    final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/invites/records'), query));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkListResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites rewards list.
+  Future<SdkWorkListResponse?> invitesRewardsList([int? page, int? pageSize, String? cursor, String? sort, String? q]) async {
+    final query = buildQueryString([
+      QueryParameterSpec('page', page, 'form', true, false, null),
+      QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
+      QueryParameterSpec('cursor', cursor, 'form', true, false, null),
+      QueryParameterSpec('sort', sort, 'form', true, false, null),
+      QueryParameterSpec('q', q, 'form', true, false, null)
+    ]);
+    final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/invites/rewards'), query));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkListResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites statistics retrieve.
+  Future<SdkWorkResourceResponse?> invitesStatisticsRetrieve() async {
+    final response = await _client.get(ApiPaths.appPath('/iam/invites/statistics'));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Invites validate create.
+  Future<SdkWorkResourceResponse?> invitesValidateCreate(Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.request('POST', ApiPaths.appPath('/iam/invites/validate'), body: payload, contentType: 'application/json', accessTokenOnly: true);
     return (() {
       final map = sdkworkResponseAsMap(response);
       return map == null ? null : SdkWorkResourceResponse.fromJson(map);
@@ -152,18 +259,19 @@ class IamApi {
   }
 
   /// Organization Memberships list.
-  Future<SdkWorkListResponse?> organizationMembershipsList([int? page, int? pageSize, String? cursor, String? sort, String? q]) async {
+  Future<IamOrganizationMembershipListResponse?> organizationMembershipsList([int? page, int? pageSize, String? cursor, String? sort, String? q, String? departmentId]) async {
     final query = buildQueryString([
       QueryParameterSpec('page', page, 'form', true, false, null),
       QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
       QueryParameterSpec('cursor', cursor, 'form', true, false, null),
       QueryParameterSpec('sort', sort, 'form', true, false, null),
-      QueryParameterSpec('q', q, 'form', true, false, null)
+      QueryParameterSpec('q', q, 'form', true, false, null),
+      QueryParameterSpec('department_id', departmentId, 'form', true, false, null)
     ]);
     final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/organization_memberships'), query));
     return (() {
       final map = sdkworkResponseAsMap(response);
-      return map == null ? null : SdkWorkListResponse.fromJson(map);
+      return map == null ? null : IamOrganizationMembershipListResponse.fromJson(map);
     })();
   }
 
@@ -180,6 +288,35 @@ class IamApi {
     return (() {
       final map = sdkworkResponseAsMap(response);
       return map == null ? null : SdkWorkListResponse.fromJson(map);
+    })();
+  }
+
+  /// Organizations enterprise Certification retrieve.
+  Future<SdkWorkResourceResponse?> organizationsEnterpriseCertificationRetrieve(String organizationId) async {
+    final response = await _client.get(ApiPaths.appPath('/iam/organizations/${serializePathParameter(organizationId, const PathParameterSpec('organizationId', 'simple', false))}/enterprise_certification'));
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Organizations enterprise Certification create.
+  Future<SdkWorkResourceResponse?> organizationsEnterpriseCertificationCreate(String organizationId, Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.post(ApiPaths.appPath('/iam/organizations/${serializePathParameter(organizationId, const PathParameterSpec('organizationId', 'simple', false))}/enterprise_certification'), body: payload, contentType: 'application/json');
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Organizations enterprise Certification resubmissions create.
+  Future<SdkWorkResourceResponse?> organizationsEnterpriseCertificationResubmissionsCreate(String organizationId, Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.post(ApiPaths.appPath('/iam/organizations/${serializePathParameter(organizationId, const PathParameterSpec('organizationId', 'simple', false))}/enterprise_certification/resubmissions'), body: payload, contentType: 'application/json');
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
     })();
   }
 
@@ -251,7 +388,7 @@ class IamApi {
   }
 
   /// Role Bindings list.
-  Future<SdkWorkListResponse?> roleBindingsList([int? page, int? pageSize, String? cursor, String? sort, String? q, String? roleId, String? principalKind, String? principalId, String? scopeKind, String? scopeId]) async {
+  Future<IamRoleBindingListResponse?> roleBindingsList([int? page, int? pageSize, String? cursor, String? sort, String? q, String? roleId, String? principalKind, String? principalId, String? scopeKind, String? scopeId]) async {
     final query = buildQueryString([
       QueryParameterSpec('page', page, 'form', true, false, null),
       QueryParameterSpec('page_size', pageSize, 'form', true, false, null),
@@ -267,7 +404,7 @@ class IamApi {
     final response = await _client.get(ApiPaths.appendQueryString(ApiPaths.appPath('/iam/role_bindings'), query));
     return (() {
       final map = sdkworkResponseAsMap(response);
-      return map == null ? null : SdkWorkListResponse.fromJson(map);
+      return map == null ? null : IamRoleBindingListResponse.fromJson(map);
     })();
   }
 

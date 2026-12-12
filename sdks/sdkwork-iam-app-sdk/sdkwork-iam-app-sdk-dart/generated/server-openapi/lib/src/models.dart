@@ -858,19 +858,217 @@ class IamOrganizationMemberListResponse {
   }
 }
 
+class IamOrganizationMembership {
+  final String? id;
+  final String? userId;
+  final String? membershipId;
+  final String? organizationId;
+  final String? tenantId;
+  final String? membershipKind;
+  final String? status;
+  final String? username;
+  final String? displayName;
+  final String? email;
+  final String? phone;
+
+  IamOrganizationMembership({
+    this.id,
+    this.userId,
+    this.membershipId,
+    this.organizationId,
+    this.tenantId,
+    this.membershipKind,
+    this.status,
+    this.username,
+    this.displayName,
+    this.email,
+    this.phone
+  });
+
+  factory IamOrganizationMembership.fromJson(Map<String, dynamic> json) {
+    return IamOrganizationMembership(
+      id: json['id']?.toString(),
+      userId: json['userId']?.toString(),
+      membershipId: json['membershipId']?.toString(),
+      organizationId: json['organizationId']?.toString(),
+      tenantId: json['tenantId']?.toString(),
+      membershipKind: json['membershipKind']?.toString(),
+      status: json['status']?.toString(),
+      username: json['username']?.toString(),
+      displayName: json['displayName']?.toString(),
+      email: json['email']?.toString(),
+      phone: json['phone']?.toString()
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'userId': userId,
+      'membershipId': membershipId,
+      'organizationId': organizationId,
+      'tenantId': tenantId,
+      'membershipKind': membershipKind,
+      'status': status,
+      'username': username,
+      'displayName': displayName,
+      'email': email,
+      'phone': phone,
+    };
+  }
+}
+
+class IamOrganizationMembershipListResponse {
+  final int? code;
+  final dynamic data;
+  final String? traceId;
+
+  IamOrganizationMembershipListResponse({
+    this.code,
+    this.data,
+    this.traceId
+  });
+
+  factory IamOrganizationMembershipListResponse.fromJson(Map<String, dynamic> json) {
+    return IamOrganizationMembershipListResponse(
+      code: json['code'] is int ? json['code'] : null,
+      data: _sdkworkAsMap(json['data']),
+      traceId: json['traceId']?.toString()
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'code': code,
+      'data': data,
+      'traceId': traceId,
+    };
+  }
+}
+
+class IamRoleBinding {
+  final String? id;
+  final String? tenantId;
+  final String? organizationId;
+  final String? roleId;
+  final String? roleCode;
+  final String? principalKind;
+  final String? principalId;
+  final String? principalDisplayName;
+  final String? principalUsername;
+  final String? scopeKind;
+  final String? scopeId;
+  final String? effect;
+  final String? status;
+  final String? dataScopeKind;
+  final String? effectiveFrom;
+  final String? effectiveTo;
+
+  IamRoleBinding({
+    this.id,
+    this.tenantId,
+    this.organizationId,
+    this.roleId,
+    this.roleCode,
+    this.principalKind,
+    this.principalId,
+    this.principalDisplayName,
+    this.principalUsername,
+    this.scopeKind,
+    this.scopeId,
+    this.effect,
+    this.status,
+    this.dataScopeKind,
+    this.effectiveFrom,
+    this.effectiveTo
+  });
+
+  factory IamRoleBinding.fromJson(Map<String, dynamic> json) {
+    return IamRoleBinding(
+      id: json['id']?.toString(),
+      tenantId: json['tenantId']?.toString(),
+      organizationId: json['organizationId']?.toString(),
+      roleId: json['roleId']?.toString(),
+      roleCode: json['roleCode']?.toString(),
+      principalKind: json['principalKind']?.toString(),
+      principalId: json['principalId']?.toString(),
+      principalDisplayName: json['principalDisplayName']?.toString(),
+      principalUsername: json['principalUsername']?.toString(),
+      scopeKind: json['scopeKind']?.toString(),
+      scopeId: json['scopeId']?.toString(),
+      effect: json['effect']?.toString(),
+      status: json['status']?.toString(),
+      dataScopeKind: json['dataScopeKind']?.toString(),
+      effectiveFrom: json['effectiveFrom']?.toString(),
+      effectiveTo: json['effectiveTo']?.toString()
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'tenantId': tenantId,
+      'organizationId': organizationId,
+      'roleId': roleId,
+      'roleCode': roleCode,
+      'principalKind': principalKind,
+      'principalId': principalId,
+      'principalDisplayName': principalDisplayName,
+      'principalUsername': principalUsername,
+      'scopeKind': scopeKind,
+      'scopeId': scopeId,
+      'effect': effect,
+      'status': status,
+      'dataScopeKind': dataScopeKind,
+      'effectiveFrom': effectiveFrom,
+      'effectiveTo': effectiveTo,
+    };
+  }
+}
+
+class IamRoleBindingListResponse {
+  final int? code;
+  final dynamic data;
+  final String? traceId;
+
+  IamRoleBindingListResponse({
+    this.code,
+    this.data,
+    this.traceId
+  });
+
+  factory IamRoleBindingListResponse.fromJson(Map<String, dynamic> json) {
+    return IamRoleBindingListResponse(
+      code: json['code'] is int ? json['code'] : null,
+      data: _sdkworkAsMap(json['data']),
+      traceId: json['traceId']?.toString()
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'code': code,
+      'data': data,
+      'traceId': traceId,
+    };
+  }
+}
+
 class WechatMiniProgramSessionCreateCommand {
   final String? jsCode;
   final String? phoneCode;
   final String? providerCode;
   final String? surfaceCode;
   final String? deviceId;
+  final String? loginScope;
 
   WechatMiniProgramSessionCreateCommand({
     this.jsCode,
     this.phoneCode,
     this.providerCode,
     this.surfaceCode,
-    this.deviceId
+    this.deviceId,
+    this.loginScope
   });
 
   factory WechatMiniProgramSessionCreateCommand.fromJson(Map<String, dynamic> json) {
@@ -879,7 +1077,8 @@ class WechatMiniProgramSessionCreateCommand {
       phoneCode: json['phoneCode']?.toString(),
       providerCode: json['providerCode']?.toString(),
       surfaceCode: json['surfaceCode']?.toString(),
-      deviceId: json['deviceId']?.toString()
+      deviceId: json['deviceId']?.toString(),
+      loginScope: json['loginScope']?.toString()
     );
   }
 
@@ -890,20 +1089,25 @@ class WechatMiniProgramSessionCreateCommand {
       'providerCode': providerCode,
       'surfaceCode': surfaceCode,
       'deviceId': deviceId,
+      'loginScope': loginScope,
     };
   }
 }
 
 class OauthPhoneBindingSessionCreateCommand {
   final String? continuationToken;
+  final String? channel;
   final String? phone;
+  final String? email;
   final String? verificationCode;
   final String? surfaceCode;
   final String? deviceId;
 
   OauthPhoneBindingSessionCreateCommand({
     this.continuationToken,
+    this.channel,
     this.phone,
+    this.email,
     this.verificationCode,
     this.surfaceCode,
     this.deviceId
@@ -912,7 +1116,9 @@ class OauthPhoneBindingSessionCreateCommand {
   factory OauthPhoneBindingSessionCreateCommand.fromJson(Map<String, dynamic> json) {
     return OauthPhoneBindingSessionCreateCommand(
       continuationToken: json['continuationToken']?.toString(),
+      channel: json['channel']?.toString(),
       phone: json['phone']?.toString(),
+      email: json['email']?.toString(),
       verificationCode: json['verificationCode']?.toString(),
       surfaceCode: json['surfaceCode']?.toString(),
       deviceId: json['deviceId']?.toString()
@@ -922,7 +1128,9 @@ class OauthPhoneBindingSessionCreateCommand {
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'continuationToken': continuationToken,
+      'channel': channel,
       'phone': phone,
+      'email': email,
       'verificationCode': verificationCode,
       'surfaceCode': surfaceCode,
       'deviceId': deviceId,
@@ -932,24 +1140,32 @@ class OauthPhoneBindingSessionCreateCommand {
 
 class OauthPhoneBindingVerificationCodeRequestCommand {
   final String? continuationToken;
+  final String? channel;
   final String? phone;
+  final String? email;
 
   OauthPhoneBindingVerificationCodeRequestCommand({
     this.continuationToken,
-    this.phone
+    this.channel,
+    this.phone,
+    this.email
   });
 
   factory OauthPhoneBindingVerificationCodeRequestCommand.fromJson(Map<String, dynamic> json) {
     return OauthPhoneBindingVerificationCodeRequestCommand(
       continuationToken: json['continuationToken']?.toString(),
-      phone: json['phone']?.toString()
+      channel: json['channel']?.toString(),
+      phone: json['phone']?.toString(),
+      email: json['email']?.toString()
     );
   }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'continuationToken': continuationToken,
+      'channel': channel,
       'phone': phone,
+      'email': email,
     };
   }
 }
@@ -961,10 +1177,12 @@ class AppbaseSessionCreateCommand {
   final String? username;
   final String? phone;
   final String? password;
+  final String? code;
   final String? externalToken;
   final String? providerKey;
   final String? tenantId;
   final String? organizationId;
+  final String? loginScope;
   final String? deviceId;
 
   AppbaseSessionCreateCommand({
@@ -974,10 +1192,12 @@ class AppbaseSessionCreateCommand {
     this.username,
     this.phone,
     this.password,
+    this.code,
     this.externalToken,
     this.providerKey,
     this.tenantId,
     this.organizationId,
+    this.loginScope,
     this.deviceId
   });
 
@@ -989,10 +1209,12 @@ class AppbaseSessionCreateCommand {
       username: json['username']?.toString(),
       phone: json['phone']?.toString(),
       password: json['password']?.toString(),
+      code: json['code']?.toString(),
       externalToken: json['externalToken']?.toString(),
       providerKey: json['providerKey']?.toString(),
       tenantId: json['tenantId']?.toString(),
       organizationId: json['organizationId']?.toString(),
+      loginScope: json['loginScope']?.toString(),
       deviceId: json['deviceId']?.toString()
     );
   }
@@ -1005,10 +1227,12 @@ class AppbaseSessionCreateCommand {
       'username': username,
       'phone': phone,
       'password': password,
+      'code': code,
       'externalToken': externalToken,
       'providerKey': providerKey,
       'tenantId': tenantId,
       'organizationId': organizationId,
+      'loginScope': loginScope,
       'deviceId': deviceId,
     };
   }

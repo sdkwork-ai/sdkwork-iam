@@ -29,9 +29,14 @@ abstract class IamFlutterMobileAuthDataSource {
   IamFlutterMobileAuthSession? get currentSession;
 
   /// Exchanges credentials for a final session or an explicit context challenge.
+  ///
+  /// [accountType] is the wire account type the person chose (`enterprise` or
+  /// `personal`); hosts that require a specific login mode forward it as the
+  /// session command's login scope instead of relying on the server default.
   Future<IamFlutterMobileLoginResult> signInWithPassword({
     required String password,
     required String username,
+    String? accountType,
   });
 
   /// Continues a context challenge. No session is committed until this succeeds.
@@ -58,6 +63,7 @@ abstract class IamFlutterMobileAuthExtendedDataSource {
   Future<IamFlutterMobileLoginResult> signInWithCode({
     required String account,
     required String code,
+    String? accountType,
   });
 
   /// Registers [draft] and returns the resulting session or context challenge.
@@ -137,7 +143,8 @@ IamFlutterMobileAuthRegisterProblem? validateIamFlutterMobileAuthRegisterDraft(
   if (draft.account.trim().isEmpty) {
     return IamFlutterMobileAuthRegisterProblem.accountRequired;
   }
-  if (draft.accountType == 'enterprise' && draft.organizationName.trim().isEmpty) {
+  if (draft.accountType == 'enterprise' &&
+      draft.organizationName.trim().isEmpty) {
     return IamFlutterMobileAuthRegisterProblem.organizationNameRequired;
   }
   if (draft.password.length < iamFlutterMobileAuthMinPasswordLength) {
@@ -275,9 +282,10 @@ class IamFlutterMobileAuthService {
   Future<IamFlutterMobileLoginResult> signInWithPassword({
     required String password,
     required String username,
+    String? accountType,
   }) {
-    return _requireDataSource()
-        .signInWithPassword(password: password, username: username);
+    return _requireDataSource().signInWithPassword(
+        password: password, username: username, accountType: accountType);
   }
 
   /// Continues an explicit personal or organization context selection.
@@ -290,6 +298,7 @@ class IamFlutterMobileAuthService {
   Future<IamFlutterMobileLoginResult> signInWithCode({
     required String account,
     required String code,
+    String? accountType,
   }) {
     final String target = account.trim();
     if (target.isEmpty) {
@@ -299,8 +308,8 @@ class IamFlutterMobileAuthService {
     if (verificationCode.isEmpty) {
       throw StateError('A verification code is required.');
     }
-    return _requireExtendedDataSource()
-        .signInWithCode(account: target, code: verificationCode);
+    return _requireExtendedDataSource().signInWithCode(
+        account: target, code: verificationCode, accountType: accountType);
   }
 
   /// Registers [draft].

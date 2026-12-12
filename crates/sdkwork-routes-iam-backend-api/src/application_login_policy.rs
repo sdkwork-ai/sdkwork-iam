@@ -317,6 +317,31 @@ fn validate_policy(policy: &ApplicationLoginPolicy) -> Result<(), String> {
                 .to_owned(),
         );
     }
+    // Registration channels must align with login channels for a dedicated-mode
+    // application: a channel whose login is disabled must not mint accounts
+    // that can never sign in, unless the product records an explicit
+    // register-then-convert flow in the row extensions.
+    let register_then_convert = policy
+        .extensions
+        .get("registerThenConvert")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !register_then_convert {
+        if !policy.personal_login_enabled && policy.personal_registration_enabled {
+            return Err(
+                "personal registration must be disabled when personal login is disabled \
+                 (or record extensions.registerThenConvert for a register-then-convert flow)"
+                    .to_owned(),
+            );
+        }
+        if !policy.enterprise_login_enabled && policy.enterprise_registration_enabled {
+            return Err(
+                "enterprise registration must be disabled when enterprise login is disabled \
+                 (or record extensions.registerThenConvert for a register-then-convert flow)"
+                    .to_owned(),
+            );
+        }
+    }
     Ok(())
 }
 
@@ -491,10 +516,28 @@ mod tests {
         policy.enterprise_login_enabled = false;
         assert!(validate_policy(&policy).is_err());
         policy.enterprise_login_enabled = true;
+        // Reopening one login channel is enough only once registration is
+        // aligned with it (personal login stays closed here).
+        policy.personal_registration_enabled = false;
         assert!(validate_policy(&policy).is_ok());
         // Closing both registration channels stays valid (invite-only onboarding).
         policy.personal_registration_enabled = false;
         policy.enterprise_registration_enabled = false;
+        assert!(validate_policy(&policy).is_ok());
+    }
+
+    #[test]
+    fn dedicated_mode_registration_must_align_with_login_channels() {
+        let mut policy = ApplicationLoginPolicy::deployment_default("app-one");
+        policy.personal_login_enabled = false;
+        // Personal registration stays open while personal login is closed: the
+        // minted accounts could never sign in to this application.
+        assert!(validate_policy(&policy).is_err());
+        policy.personal_registration_enabled = false;
+        assert!(validate_policy(&policy).is_ok());
+        // An explicit register-then-convert extension records the exception.
+        policy.personal_registration_enabled = true;
+        policy.extensions = json!({ "registerThenConvert": true });
         assert!(validate_policy(&policy).is_ok());
     }
 

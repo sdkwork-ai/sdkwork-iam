@@ -44,7 +44,7 @@
     },
     {
       "path": "lib/src/api/iam.dart",
-      "sha256": "51774318084b54fb6210d46ed37f3833989dd1f9018de3987e8ca93663d46d9f"
+      "sha256": "72424eec4c3f6f6148f4abd394e67add7303ceee18624961708761cb3f7b57ec"
     },
     {
       "path": "lib/src/api/oauth.dart",
@@ -68,7 +68,7 @@
     },
     {
       "path": "lib/src/models.dart",
-      "sha256": "b4b92bf396a53152d134cccc673150caf0346bebdf32d396eb5285676c1619ed"
+      "sha256": "98189879bb7e86da9a2624848a6be999f60b0db75ed3aeed0f3d025e15232dfd"
     },
     {
       "path": "LICENSE",
@@ -84,7 +84,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "20acf57a97ba054ca28157f29fb964d79f25778d8c5c5ff52341b4f1cf5f5471"
+      "sha256": "037d18efc5c6539e06ba736f5b380002799e709333a5cbf1368d4ad0308d4205"
     },
     {
       "path": "sdkwork-sdk.json",

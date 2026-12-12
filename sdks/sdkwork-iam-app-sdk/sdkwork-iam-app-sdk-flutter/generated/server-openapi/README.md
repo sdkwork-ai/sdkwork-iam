@@ -60,8 +60,8 @@ print(result);
 
 ### iam
 ```dart
-// Oauth official Account Settings retrieve.
-final result = await client.iam.oauthOfficialAccountSettingsRetrieve();
+// Departments tree retrieve.
+final result = await client.iam.departmentsTreeRetrieve();
 print(result);
 ```
 

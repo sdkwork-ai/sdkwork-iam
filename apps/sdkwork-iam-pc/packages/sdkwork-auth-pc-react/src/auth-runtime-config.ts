@@ -906,13 +906,17 @@ function isSdkworkOrganizationLoginRequiredError(error: unknown): boolean {
   const record = parseErrorRecord(error) ?? parseErrorRecord(candidate);
   const code = typeof record?.code === "string" ? record.code.trim() : "";
   const message = typeof candidate === "string" ? candidate : "";
-  // The client-side organization gate and the backend enterprise-login
+  // The client-side organization gate, the backend enterprise-login
   // rejection (`iam_enterprise_membership_required`, returned when the
-  // account has no active organization membership) surface the same prompt.
+  // account has no active organization membership), and the backend
+  // personal-login refusal on an enterprise-only application
+  // (`iam_personal_login_disabled`) surface the same prompt.
   return code === SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE
     || code === SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE
+    || code === "iam_personal_login_disabled"
     || message.includes(SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE)
-    || message.includes(SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE);
+    || message.includes(SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE)
+    || message.includes("iam_personal_login_disabled");
 }
 
 function isSdkworkAccountAlreadyExistsError(error: unknown): boolean {

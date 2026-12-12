@@ -48,10 +48,15 @@ class IamAuthAppSdkDataSource
   Future<IamFlutterMobileLoginResult> signInWithPassword({
     required String password,
     required String username,
+    String? accountType,
   }) async {
     final Map<String, dynamic> data = await _credentialEntry(
       () => _client.auth.sessionsCreate(
-        AppbaseSessionCreateCommand(password: password, username: username),
+        AppbaseSessionCreateCommand(
+          password: password,
+          username: username,
+          loginScope: _loginScopeForAccountType(accountType),
+        ),
       ),
     );
     final IamLoginContextSelectionChallenge? challenge =
@@ -99,6 +104,13 @@ class IamAuthAppSdkDataSource
     return session;
   }
 
+  String? _loginScopeForAccountType(String? accountType) =>
+      switch (accountType?.trim().toLowerCase()) {
+        'enterprise' => 'ORGANIZATION',
+        'personal' => 'TENANT',
+        _ => null,
+      };
+
   Future<Map<String, dynamic>> _credentialEntry(
     Future<SdkWorkResourceResponse?> Function() request,
   ) async {
@@ -145,17 +157,27 @@ class IamAuthAppSdkDataSource
   Future<IamFlutterMobileLoginResult> signInWithCode({
     required String account,
     required String code,
+    String? accountType,
   }) async {
-    // The generated Dart AppbaseSessionCreateCommand has no `code` field
-    // and the client exposes no raw-request escape hatch, so a code login
-    // cannot be dispatched through the typed SDK until the OpenAPI command
-    // schema gains the field and the SDK is regenerated. Password login
-    // remains available; fail closed instead of sending a codeless request
-    // that the server would reject as a malformed password attempt.
-    throw StateError(
-      'Code sign-in is unavailable in this app build: the generated Dart '
-      'SDK session command cannot carry a verification code yet.',
+    final String target = account.trim();
+    final bool isEmail = target.contains('@');
+    final Map<String, dynamic> data = await _credentialEntry(
+      () => _client.auth.sessionsCreate(
+        AppbaseSessionCreateCommand(
+          grantType: isEmail ? 'email_code' : 'phone_code',
+          email: isEmail ? target : null,
+          phone: isEmail ? null : target,
+          code: code.trim(),
+          loginScope: _loginScopeForAccountType(accountType),
+        ),
+      ),
     );
+    final IamLoginContextSelectionChallenge? challenge =
+        parseIamLoginContextSelectionChallenge(data);
+    if (challenge != null) {
+      return IamFlutterMobileLoginContextSelectionRequiredResult(challenge);
+    }
+    return IamFlutterMobileLoginSessionResult(await _commit(data));
   }
 
   @override

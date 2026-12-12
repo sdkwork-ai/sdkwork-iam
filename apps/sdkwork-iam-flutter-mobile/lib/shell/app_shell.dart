@@ -207,7 +207,9 @@ class IamHomeShell extends StatefulWidget {
 
 class _IamHomeShellState extends State<IamHomeShell> {
   late final Future<_IamShellCopy> _copy = _loadCopy();
-  final IamAuthAppSdkDataSource _dataSource = IamAuthAppSdkDataSource();
+  // Lazy: an injected auth controller (tests) must not touch the runtime
+  // bootstrap singleton, which only exists after bootstrap() ran.
+  late final IamAuthAppSdkDataSource _dataSource = IamAuthAppSdkDataSource();
   late final IamFlutterMobileAuthController _auth = widget.authController ??
       IamFlutterMobileAuthController(
         service: IamFlutterMobileAuthService(dataSource: _dataSource),

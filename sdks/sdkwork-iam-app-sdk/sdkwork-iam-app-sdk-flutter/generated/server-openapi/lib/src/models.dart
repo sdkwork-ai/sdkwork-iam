@@ -1564,13 +1564,15 @@ class WechatMiniProgramSessionCreateCommand {
   final String? providerCode;
   final String? surfaceCode;
   final String? deviceId;
+  final String? loginScope;
 
   WechatMiniProgramSessionCreateCommand({
     required this.jsCode,
     this.phoneCode,
     this.providerCode,
     this.surfaceCode,
-    this.deviceId
+    this.deviceId,
+    this.loginScope
   });
 
   factory WechatMiniProgramSessionCreateCommand.fromJson(Map<String, dynamic> json) {
@@ -1585,7 +1587,8 @@ class WechatMiniProgramSessionCreateCommand {
       phoneCode: json['phoneCode']?.toString(),
       providerCode: json['providerCode']?.toString(),
       surfaceCode: json['surfaceCode']?.toString(),
-      deviceId: json['deviceId']?.toString()
+      deviceId: json['deviceId']?.toString(),
+      loginScope: json['loginScope']?.toString()
     );
   }
 
@@ -1596,20 +1599,25 @@ class WechatMiniProgramSessionCreateCommand {
       'providerCode': providerCode,
       'surfaceCode': surfaceCode,
       'deviceId': deviceId,
+      'loginScope': loginScope,
     };
   }
 }
 
 class OauthPhoneBindingSessionCreateCommand {
   final String continuationToken;
-  final String phone;
+  final String? channel;
+  final String? phone;
+  final String? email;
   final String verificationCode;
   final String? surfaceCode;
   final String? deviceId;
 
   OauthPhoneBindingSessionCreateCommand({
     required this.continuationToken,
-    required this.phone,
+    this.channel,
+    this.phone,
+    this.email,
     required this.verificationCode,
     this.surfaceCode,
     this.deviceId
@@ -1624,13 +1632,9 @@ class OauthPhoneBindingSessionCreateCommand {
         }
         return value;
       })(),
-      phone: (() {
-        final value = json['phone']?.toString();
-        if (value == null) {
-          throw FormatException('OauthPhoneBindingSessionCreateCommand.phone is required');
-        }
-        return value;
-      })(),
+      channel: json['channel']?.toString(),
+      phone: json['phone']?.toString(),
+      email: json['email']?.toString(),
       verificationCode: (() {
         final value = json['verificationCode']?.toString();
         if (value == null) {
@@ -1646,7 +1650,9 @@ class OauthPhoneBindingSessionCreateCommand {
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'continuationToken': continuationToken,
+      'channel': channel,
       'phone': phone,
+      'email': email,
       'verificationCode': verificationCode,
       'surfaceCode': surfaceCode,
       'deviceId': deviceId,
@@ -1656,11 +1662,15 @@ class OauthPhoneBindingSessionCreateCommand {
 
 class OauthPhoneBindingVerificationCodeRequestCommand {
   final String continuationToken;
-  final String phone;
+  final String? channel;
+  final String? phone;
+  final String? email;
 
   OauthPhoneBindingVerificationCodeRequestCommand({
     required this.continuationToken,
-    required this.phone
+    this.channel,
+    this.phone,
+    this.email
   });
 
   factory OauthPhoneBindingVerificationCodeRequestCommand.fromJson(Map<String, dynamic> json) {
@@ -1672,20 +1682,18 @@ class OauthPhoneBindingVerificationCodeRequestCommand {
         }
         return value;
       })(),
-      phone: (() {
-        final value = json['phone']?.toString();
-        if (value == null) {
-          throw FormatException('OauthPhoneBindingVerificationCodeRequestCommand.phone is required');
-        }
-        return value;
-      })()
+      channel: json['channel']?.toString(),
+      phone: json['phone']?.toString(),
+      email: json['email']?.toString()
     );
   }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'continuationToken': continuationToken,
+      'channel': channel,
       'phone': phone,
+      'email': email,
     };
   }
 }
@@ -1702,6 +1710,7 @@ class AppbaseSessionCreateCommand {
   final String? providerKey;
   final String? tenantId;
   final String? organizationId;
+  final String? loginScope;
   final String? deviceId;
 
   AppbaseSessionCreateCommand({
@@ -1716,6 +1725,7 @@ class AppbaseSessionCreateCommand {
     this.providerKey,
     this.tenantId,
     this.organizationId,
+    this.loginScope,
     this.deviceId
   });
 
@@ -1732,6 +1742,7 @@ class AppbaseSessionCreateCommand {
       providerKey: json['providerKey']?.toString(),
       tenantId: json['tenantId']?.toString(),
       organizationId: json['organizationId']?.toString(),
+      loginScope: json['loginScope']?.toString(),
       deviceId: json['deviceId']?.toString()
     );
   }
@@ -1749,6 +1760,7 @@ class AppbaseSessionCreateCommand {
       'providerKey': providerKey,
       'tenantId': tenantId,
       'organizationId': organizationId,
+      'loginScope': loginScope,
       'deviceId': deviceId,
     };
   }
