@@ -28,7 +28,8 @@ pub use bootstrap_operator::{
 };
 pub use constants::*;
 pub use iam_entity_ids::{
-    init_iam_id_generator, new_iam_snowflake_id, new_iam_tenant_id, new_iam_user_id,
+    init_iam_id_generator, new_iam_organization_id, new_iam_snowflake_id, new_iam_tenant_id,
+    new_iam_user_id,
 };
 pub use iam_scope_resolver::{
     effective_iam_organization_code, effective_iam_tenant_code,

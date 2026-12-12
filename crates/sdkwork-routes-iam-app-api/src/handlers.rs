@@ -2570,9 +2570,11 @@ async fn create_self_service_enterprise_organization(
     user_id: &str,
     organization_name: &str,
 ) -> Result<String, String> {
-    let organization_id = format!("iamorg-{}", uuid::Uuid::now_v7());
-    let membership_id = format!("iamom-{}", uuid::Uuid::now_v7());
-    let closure_id = format!("iamoc-{}", uuid::Uuid::now_v7());
+    // Canonical snowflake organization id (SUBJECT_ID_SPEC / IAM_SPEC
+    // §5.2), matching tenant/user minting.
+    let organization_id = sdkwork_iam_bootstrap::new_iam_organization_id();
+    let membership_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
+    let closure_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     // The organization code is the stable directory handle. It is generated
     // rather than derived from the display name so two companies with the same
     // name can still register, and it is short enough to remain a usable path
@@ -7306,21 +7308,31 @@ async fn create_authenticated_session_or_challenge(
     // session bridge) still has to honour the deployment policy: when the
     // operator left exactly one login channel open, that channel is the only
     // possible outcome, so the implicit request resolves to it.
+    // The effective policy binds every grant that funnels into this decision
+    // (password, code, OAuth, QR completion, mini-program, session bridge),
+    // not only the credential-entry handler that pre-checks it: an explicit
+    // request for a disabled channel is refused here, and an implicit request
+    // resolves to the sole open channel when exactly one is enabled.
+    let policy = state
+        .account_scope_policy_for_app(&user.tenant_id, Some(runtime_app_id))
+        .await;
+    if let Some(scope) = requested_scope {
+        if !policy.login_enabled(scope) {
+            return AuthenticatedSessionOutcome::Error(account_scope_login_disabled_error(
+                scope,
+            ));
+        }
+    }
     let requested_scope = match requested_scope {
         Some(scope) => Some(scope),
-        None => {
-            let policy = state
-                .account_scope_policy_for_app(&user.tenant_id, Some(runtime_app_id))
-                .await;
-            match (
-                policy.personal_login_enabled,
-                policy.enterprise_login_enabled,
-            ) {
-                (true, false) => Some(LoginAccountScope::Personal),
-                (false, true) => Some(LoginAccountScope::Enterprise),
-                _ => None,
-            }
-        }
+        None => match (
+            policy.personal_login_enabled,
+            policy.enterprise_login_enabled,
+        ) {
+            (true, false) => Some(LoginAccountScope::Personal),
+            (false, true) => Some(LoginAccountScope::Enterprise),
+            _ => None,
+        },
     };
     // The account-type decision lives here, once, so the 0/1/many rule is
     // readable in one place:
@@ -7355,7 +7367,10 @@ async fn create_authenticated_session_or_challenge(
                     qr_session_key,
                     runtime_app_id,
                     device_id,
-                    false,
+                    // The challenge offers the personal option only when the
+                    // personal channel is enabled for this application: an
+                    // enterprise-only application lists organizations only.
+                    policy.personal_login_enabled,
                 )
                 .await
                 {

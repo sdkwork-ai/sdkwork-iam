@@ -81,6 +81,17 @@ pub fn new_iam_tenant_id() -> String {
     new_iam_snowflake_id()
 }
 
+/// Canonical IAM organization primary key (numeric snowflake string).
+///
+/// `SUBJECT_ID_SPEC` / `IAM_SPEC` §5.2 require organization ids to be
+/// positive snowflake strings mapping to the BIGINT subject scope, like
+/// tenant and user ids. Legacy organizations minted as `iamorg-<uuid>`
+/// remain readable everywhere (the string plane is unchanged); their
+/// numeric-lane projection is `sdkwork_utils_rust::organization_scope_id`.
+pub fn new_iam_organization_id() -> String {
+    new_iam_snowflake_id()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +107,13 @@ mod tests {
     fn iam_tenant_ids_are_positive_numeric_snowflakes() {
         let id = new_iam_tenant_id();
         let parsed = id.parse::<i64>().expect("snowflake tenant id");
+        assert!(parsed > 0);
+    }
+
+    #[test]
+    fn iam_organization_ids_are_positive_numeric_snowflakes() {
+        let id = new_iam_organization_id();
+        let parsed = id.parse::<i64>().expect("snowflake organization id");
         assert!(parsed > 0);
     }
 }

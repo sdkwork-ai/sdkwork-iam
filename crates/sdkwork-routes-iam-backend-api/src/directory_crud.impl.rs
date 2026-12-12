@@ -672,7 +672,7 @@ async fn create_user(
             "username and displayName are required",
         );
     }
-    let id = format!("iamu-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
     let username_value = username.as_ref().expect("validated").clone();
@@ -1324,7 +1324,7 @@ async fn create_role(
             Err(error) => return internal_handler_error("iam_role_create_failed", error),
         }
     }
-    let id = format!("iamr-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
     let name_value = name.as_ref().expect("validated").clone();
@@ -1491,7 +1491,7 @@ async fn create_permission(
             "code, name, resource, and action are required",
         );
     }
-    let id = format!("iamp-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
@@ -1913,7 +1913,7 @@ async fn create_role_permission(
         Err(response) => return response,
     };
 
-    let id_insert = format!("iamrp-{}", Uuid::new_v4());
+    let id_insert = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let tenant_id_insert = tenant_id.clone();
     let permission_id_insert = permission_ref.clone();
@@ -2105,7 +2105,7 @@ async fn create_policy(
             "code and name are required",
         );
     }
-    let id = format!("iampol-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let policy_json = read_policy_json(&body).unwrap_or_else(|| "{}".to_owned());
     let id_insert = id.clone();
@@ -2262,7 +2262,7 @@ async fn ensure_creator_organization_membership_tx(
          VALUES ($1, $2, $3, $4, 'owner', 1, 'active', $5, $5, $5) \
          ON CONFLICT (tenant_id, organization_id, user_id, membership_kind) DO NOTHING",
     )
-    .bind(format!("iamom-{}", Uuid::new_v4()))
+    .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
     .bind(tenant_id)
     .bind(organization_id)
     .bind(user_id)
@@ -2302,7 +2302,10 @@ async fn create_organization(
         Ok(snapshot) => snapshot,
         Err(response) => return response,
     };
-    let id = format!("iamorg-{}", Uuid::new_v4());
+    // Canonical snowflake organization id (SUBJECT_ID_SPEC / IAM_SPEC
+    // §5.2): the same numeric minting as tenant and user ids, so the
+    // organization claim maps straight onto BIGINT subject scopes.
+    let id = sdkwork_iam_bootstrap::new_iam_organization_id();
     let now = Utc::now().to_rfc3339();
     let path = format!("/{}", code.as_ref().expect("validated"));
     // Answer a repeat submit or client retry before opening the transaction.
@@ -2372,7 +2375,7 @@ async fn create_organization(
          (id, tenant_id, ancestor_organization_id, descendant_organization_id, depth, created_at) \
          VALUES ($1, $2, $3, $3, 0, $4)",
     )
-    .bind(format!("iamoc-{}", Uuid::new_v4()))
+    .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
     .bind(&tenant_id)
     .bind(&id)
     .bind(&now)
@@ -2408,7 +2411,7 @@ async fn create_organization(
                  (id, tenant_id, ancestor_organization_id, descendant_organization_id, depth, created_at) \
                  VALUES ($1, $2, $3, $4, $5, $6)",
             )
-            .bind(format!("iamoc-{}", Uuid::new_v4()))
+            .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
             .bind(&tenant_id)
             .bind(ancestor_id)
             .bind(&id)
@@ -2727,7 +2730,7 @@ async fn apply_organization_parent_move(
                      (id, tenant_id, ancestor_organization_id, descendant_organization_id, depth, created_at) \
                      VALUES ($1, $2, $3, $4, $5, $6)",
                 )
-                .bind(format!("iamoc-{}", Uuid::new_v4()))
+                .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
                 .bind(tenant_id)
                 .bind(&ancestor_id)
                 .bind(descendant_id)
@@ -2944,7 +2947,7 @@ async fn create_organization_membership(
             "organizationId and userId are required",
         );
     }
-    let id = format!("iamom-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let organization_id = organization_id.expect("validated");
     let user_id = user_id.expect("validated");
@@ -3537,7 +3540,7 @@ async fn replace_organization_membership_departments(
             .await
             .map(|_| ()),
             None => {
-                let assignment_id = format!("iamda-{}", Uuid::new_v4());
+                let assignment_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
                 sqlx::query(
                     "INSERT INTO iam_department_assignment \
                      (id, tenant_id, organization_id, organization_membership_id, department_id, \
@@ -4168,7 +4171,7 @@ async fn create_department(
             "a department with this code already exists in the organization",
         );
     }
-    let id = format!("iamdept-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now();
     let insert_id = id.clone();
     let code_value = code.as_ref().expect("validated").clone();
@@ -5305,7 +5308,7 @@ async fn create_department_assignment(
             "organizationId, userId, departmentId, and organizationMembershipId are required",
         );
     }
-    let id = format!("iamda-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let organization_id = organization_id.expect("validated");
     let membership_id = membership_id.expect("validated");
     let department_id = department_id.expect("validated");
@@ -5553,7 +5556,7 @@ async fn create_position(
             "organizationId, code, and name are required",
         );
     }
-    let id = format!("iampo-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let organization_id = organization_id.expect("validated");
     let code = code.expect("validated");
@@ -5730,7 +5733,7 @@ async fn create_position_assignment(
             "organizationId, departmentAssignmentId, positionId, and userId are required",
         );
     }
-    let id = format!("iampa-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let organization_id = organization_id.expect("validated");
     let department_assignment_id = department_assignment_id.expect("validated");
     let position_id = position_id.expect("validated");
@@ -6156,7 +6159,7 @@ async fn create_tenant(
     let contact_phone = read_string_field(&body, &["contactPhone", "contact_phone"]);
     let contact_email = read_string_field(&body, &["contactEmail", "contact_email"]);
     let address = read_string_field(&body, &["address"]);
-    let id = format!("iamt-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let insert_id = id.clone();
     let code_value = code.as_ref().expect("validated").clone();
@@ -6483,7 +6486,7 @@ async fn create_tenant_member(
         Ok(false) => {}
         Err(error) => return internal_handler_error("iam_tenant_member_create_failed", error),
     }
-    let id = format!("iamtm-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let member_kind = read_string_field(&body, &["memberKind", "member_kind"])
         .unwrap_or_else(|| "member".to_owned());
@@ -6860,7 +6863,7 @@ async fn create_api_key(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
-    let api_key_id = format!("iamk-{}", Uuid::new_v4());
+    let api_key_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let raw_api_key = format!(
         "sdkwork-ak-{}{}",
         Uuid::new_v4().simple(),
@@ -7124,7 +7127,7 @@ async fn create_group(
         .or_else(|| crate::handlers::organization_id_from_context(&ctx));
     let group_kind = read_string_field(&body, &["groupKind", "group_kind"])
         .unwrap_or_else(|| "general".to_owned());
-    let id = format!("iamgrp-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
@@ -7351,7 +7354,7 @@ async fn create_group_member(
             "principalKind must be user, service_account, or organization_membership",
         );
     }
-    let id = format!("iamgrpm-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
     let id_insert = id.clone();
     let tenant_id_insert = tenant_id.clone();
@@ -7544,7 +7547,7 @@ async fn create_service_account(
         .or_else(|| crate::handlers::organization_id_from_context(&ctx));
     let credential_kind = read_string_field(&body, &["credentialKind", "credential_kind"])
         .unwrap_or_else(|| "api_key".to_owned());
-    let id = format!("iamsa-{}", Uuid::new_v4());
+    let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
     let code_value = code.as_ref().expect("validated").clone();
@@ -8032,7 +8035,7 @@ async fn update_organization_super_admin(
                                 membership_id
                             }
                             None => {
-                                let membership_id = format!("iamom-{}", Uuid::new_v4());
+                                let membership_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
                                 sqlx::query(
                                     "INSERT INTO iam_organization_membership \
                                      (id, tenant_id, organization_id, user_id, membership_kind, \
@@ -8102,7 +8105,7 @@ async fn update_organization_super_admin(
                          effect = EXCLUDED.effect, data_scope_kind = EXCLUDED.data_scope_kind, \
                          status = 'active', updated_at = EXCLUDED.updated_at",
                 )
-                .bind(format!("iamrb-{}", Uuid::new_v4()))
+                .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
                 .bind(&tx_tenant_id)
                 .bind(&tx_organization_id)
                 .bind(&tx_role_id)
