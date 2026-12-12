@@ -44,7 +44,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "eaffeae6c5b8503d514b7211ff4c140d01fd40cbc18ac117e9bc5d1356133157"
+      "sha256": "6baba705b01daf6043e1b5804985d235d48730f359738a59022283aeef3c913c"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -104,7 +104,7 @@
     },
     {
       "path": "src/types/appbase-session-create-command.ts",
-      "sha256": "caef1d88b15901e4178dcb9d554281612f85fadb6a21551776201a98d1ed1a8e"
+      "sha256": "9adc04526530638e10a3dfa6045bad03d7d7514ea1c116f9a1a56d0a46674cef"
     },
     {
       "path": "src/types/authorizations-completions-create-request.ts",
@@ -264,7 +264,7 @@
     },
     {
       "path": "src/types/wechat-mini-program-session-create-command.ts",
-      "sha256": "1e9426c3f07b970967e8ef4e959c205700bbc87da1c6ff6dfb90369c6cffe237"
+      "sha256": "4f661d5210c512f6f57f9a4ff04b1604b0faa723026d3b14151d2e430e175a9a"
     },
     {
       "path": "tsconfig.json",

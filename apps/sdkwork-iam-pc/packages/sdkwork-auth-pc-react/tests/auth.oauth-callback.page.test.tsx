@@ -250,7 +250,7 @@ describe("sdkwork-auth-pc-react oauth callback page", () => {
     fireEvent.click(screen.getByRole("button", { name: /primary workspace/i }));
 
     expect(await within(organizationDialog).findByRole("alert")).toHaveTextContent(
-      "Join an active, verified organization before signing in to this application.",
+      "Signed in with a personal account, but this application requires an organization session. If you belong to an organization, sign in again or contact your administrator. If you do not, ask an administrator to add you to an active organization.",
     );
     expect(selectOrganization).toHaveBeenCalledTimes(1);
     expect(controller.getState().session).toBeNull();

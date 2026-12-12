@@ -1419,6 +1419,7 @@ export {
   PLATFORM_ORGANIZATION_ID,
   resolveSessionLoginScope,
   resolveSessionOrganizationId,
+  SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE,
   SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE,
   SdkworkIamOrganizationLoginRequiredError,
 } from './login-context.ts';

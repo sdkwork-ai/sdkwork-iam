@@ -39,6 +39,7 @@ const body = {
   providerKey: 'providerKey',
   tenantId: 'tenantId',
   organizationId: 'organizationId',
+  loginScope: 'TENANT',
   deviceId: 'deviceId',
 };
 const result = await client.auth.sessions.create(body);
@@ -91,6 +92,7 @@ const body = {
   providerKey: 'providerKey',
   tenantId: 'tenantId',
   organizationId: 'organizationId',
+  loginScope: 'TENANT',
   deviceId: 'deviceId',
 };
 const result = await client.auth.sessions.create(body);
@@ -119,6 +121,7 @@ const body = {
   providerKey: 'providerKey',
   tenantId: 'tenantId',
   organizationId: 'organizationId',
+  loginScope: 'TENANT',
   deviceId: 'deviceId',
 };
 const result = await client.oauth.sessions.create(body);
@@ -149,6 +152,7 @@ try {
     providerKey: 'providerKey',
     tenantId: 'tenantId',
     organizationId: 'organizationId',
+    loginScope: 'TENANT',
     deviceId: 'deviceId',
   };
   const result = await client.auth.sessions.create(body);

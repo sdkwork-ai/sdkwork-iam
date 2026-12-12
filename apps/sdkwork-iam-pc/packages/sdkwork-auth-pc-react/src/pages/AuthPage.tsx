@@ -807,17 +807,25 @@ function SdkworkAuthPageContent({
     ? accountType
     : (accountTypesForMode[0] ?? accountType);
   // The wire field is sent only when it can change the outcome:
-  // - login: only when the deployment offers a choice, because a single open
-  //   channel is already resolved by the server;
+  // - login: when the deployment offers a choice, or when this surface
+  //   requires an organization session, because an implicit login resolves
+  //   to a personal session whenever both channels are open server-side;
   // - registration: also when enterprise is the only channel, because the
   //   server's default registration is personal.
-  const includeLoginAccountType = loginAccountTypes.length > 1;
+  const includeLoginAccountType = requiredLoginScope === "ORGANIZATION"
+    || loginAccountTypes.length > 1;
   const includeRegisterAccountType = registerAccountTypes.length > 1
     || registerAccountTypes[0] === "enterprise";
-  // An explicit account type exists only when the deployment configured the
-  // policy. A product without one keeps the historical behavior, including the
-  // login-context picker.
-  const explicitAccountType = accountScopePolicy ? effectiveAccountType : undefined;
+  // An explicit account type exists when the deployment configured the
+  // policy, or when this surface requires an organization session. A product
+  // with neither keeps the historical behavior, including the login-context
+  // picker.
+  const explicitAccountType = requiredLoginScope === "ORGANIZATION"
+    ? "enterprise"
+    : (accountScopePolicy ? effectiveAccountType : undefined);
+  const loginAccountType = requiredLoginScope === "ORGANIZATION"
+    ? "enterprise"
+    : effectiveAccountType;
   // The account type already tells personal and enterprise apart, so the
   // organization step is an enterprise-only step: it must not offer the
   // personal option (or the tenant-administration shortcut) back to the user.
@@ -954,7 +962,9 @@ function SdkworkAuthPageContent({
   };
 
   const readQrEntryErrorMessage = (error: unknown) => {
-    const message = readSdkworkIdentityErrorMessage(error, copy.qr.entryUnavailable);
+    const message = readSdkworkIdentityErrorMessage(error, copy.qr.entryUnavailable, {
+      organizationLoginRequired: copy.service.organizationLoginRequired,
+    });
     return /invalid or expired qr login code/i.test(message)
       ? copy.qr.entryUnavailable
       : message;
@@ -2245,7 +2255,7 @@ function SdkworkAuthPageContent({
 
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signIn({
-                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
+                    ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
                     password: payload.password,
                     username: payload.account,
                   }), explicitAccountType);
@@ -2265,7 +2275,7 @@ function SdkworkAuthPageContent({
                 onSubmit={async (payload) => {
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signInWithPhoneCode({
-                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
+                    ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
                     code: payload.code,
                     deviceType: "desktop",
                     phone: payload.phone,
@@ -2286,7 +2296,7 @@ function SdkworkAuthPageContent({
                 onSubmit={async (payload) => {
                   await ensureQrEntryCanContinue();
                   await runSessionFlow(() => controller.signInWithEmailCode({
-                    ...(includeLoginAccountType ? { accountType: effectiveAccountType } : {}),
+                    ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
                     code: payload.code,
                     deviceType: "desktop",
                     email: payload.email,

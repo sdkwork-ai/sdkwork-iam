@@ -21,7 +21,7 @@ use sdkwork_iam_web_adapter::{
 use sdkwork_web_core::{WebEnvironment, WebRequestContext};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::{
@@ -503,6 +503,16 @@ fn contact_binding_action_for_user(
     }
 }
 
+/// Rate-limit bucket key derived from a client-supplied continuation token.
+///
+/// The token is credential material and may contain multi-byte characters, so
+/// the key is a hash prefix rather than a byte slice: slicing
+/// `len().min(16)` panics when the boundary falls inside a character, and the
+/// continuation endpoints are reachable without a session.
+fn continuation_rate_limit_bucket(continuation_token: &str) -> String {
+    hash_token(continuation_token).chars().take(16).collect()
+}
+
 async fn enforce_rate_limit(
     state: &LocalIamState,
     tenant_id: &str,
@@ -666,7 +676,7 @@ fn account_scope_login_disabled_error(scope: LoginAccountScope) -> Response {
         LoginAccountScope::Personal => appbase_error(
             StatusCode::FORBIDDEN,
             "iam_personal_login_disabled",
-            "personal login is disabled for this deployment",
+            "Personal login is disabled for this application. Sign in with an organization account instead.",
         ),
         LoginAccountScope::Enterprise => appbase_error(
             StatusCode::FORBIDDEN,
@@ -862,6 +872,26 @@ async fn create_password_login_session(
             crate::sqlite_sessions::SqlitePasswordSessionOutcome::AccountLocked => {
                 invalid_credentials_error()
             }
+            crate::sqlite_sessions::SqlitePasswordSessionOutcome::EnterpriseMembershipRequired => {
+                appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_enterprise_membership_required",
+                    "This account does not belong to an active organization. Ask an administrator to add you to an organization before signing in to this application.",
+                )
+            }
+            crate::sqlite_sessions::SqlitePasswordSessionOutcome::OrganizationSelectionRequired(
+                organizations,
+            ) => {
+                tracing::warn!(
+                    eligible_organizations = organizations.len(),
+                    "embedded enterprise login requires an organization selection"
+                );
+                appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_organization_selection_required",
+                    "enterprise login requires an organization selection",
+                )
+            }
             crate::sqlite_sessions::SqlitePasswordSessionOutcome::InvalidCredentials => {
                 invalid_credentials_error()
             }
@@ -1009,6 +1039,26 @@ async fn create_code_login_session(
             crate::sqlite_sessions::SqliteCodeSessionOutcome::InvalidCredentials => {
                 invalid_credentials_error()
             }
+            crate::sqlite_sessions::SqliteCodeSessionOutcome::EnterpriseMembershipRequired => {
+                appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_enterprise_membership_required",
+                    "This account does not belong to an active organization. Ask an administrator to add you to an organization before signing in to this application.",
+                )
+            }
+            crate::sqlite_sessions::SqliteCodeSessionOutcome::OrganizationSelectionRequired(
+                organizations,
+            ) => {
+                tracing::warn!(
+                    eligible_organizations = organizations.len(),
+                    "embedded enterprise login requires an organization selection"
+                );
+                appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_organization_selection_required",
+                    "enterprise login requires an organization selection",
+                )
+            }
             crate::sqlite_sessions::SqliteCodeSessionOutcome::NotConfigured => appbase_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "iam_code_login_verification_unavailable",
@@ -1132,7 +1182,7 @@ async fn create_session_organization_selection(
         LOCAL_EPHEMERAL_SCOPE,
         &format!(
             "auth:org_selection:{}",
-            &continuation_token[..continuation_token.len().min(16)]
+            continuation_rate_limit_bucket(&continuation_token)
         ),
     )
     .await
@@ -1286,7 +1336,7 @@ async fn create_session_login_context_selection(
         LOCAL_EPHEMERAL_SCOPE,
         &format!(
             "auth:login_context:{}",
-            &continuation_token[..continuation_token.len().min(16)]
+            continuation_rate_limit_bucket(&continuation_token)
         ),
     )
     .await
@@ -7248,6 +7298,8 @@ async fn create_authenticated_session_or_challenge(
                 return AuthenticatedSessionOutcome::Error(directory_query_error(error));
             }
         };
+    // One entry per organization, not one per membership row: the decision
+    // below counts the enterprises this person can actually sign in to.
     let eligible_memberships = login_eligible_organization_memberships(memberships);
     let session_ttl_seconds = state.session_ttl_seconds(&user.tenant_id).await;
     // A surface that does not ask for an account type (OAuth, QR completion,
@@ -7270,126 +7322,150 @@ async fn create_authenticated_session_or_challenge(
             }
         }
     };
-    // An enterprise login is an organization login: a person with no
-    // organization membership has nothing to sign in to, and inventing a
-    // personal session would silently ignore the requested account type.
-    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.is_empty() {
-        return AuthenticatedSessionOutcome::Error(appbase_error(
-            StatusCode::FORBIDDEN,
-            "iam_enterprise_membership_required",
-            "enterprise login requires an active organization membership",
-        ));
-    }
-    // A personal login never asks the person to pick an organization: the
-    // platform context is what they asked for, so it is issued directly.
-    // The same holds for an implicit login that named no account type
-    // (OAuth, QR completion, code login and session bridge surfaces that do
-    // not ask): the default landing context is personal, and entering an
-    // organization is always an explicit act — an explicit enterprise
-    // login or a post-login context switch — never a picker forced on a
-    // personal login.
-    if requested_scope != Some(LoginAccountScope::Enterprise) {
-        return match create_session_record_with_device(
-            pg,
-            &state.config,
-            user,
-            None,
-            runtime_app_id,
-            device_id,
-            session_ttl_seconds,
-        )
-        .await
-        {
-            Ok(session) => AuthenticatedSessionOutcome::Session(session),
-            Err(error) => {
-                tracing::error!(%error, "authenticated session creation failed");
-                AuthenticatedSessionOutcome::Error(appbase_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "iam_session_create_failed",
-                    &error,
-                ))
+    // The account-type decision lives here, once, so the 0/1/many rule is
+    // readable in one place:
+    //
+    //   * personal — explicit, or an implicit login that named no account type
+    //     (OAuth, QR completion, code login, session bridge): the platform
+    //     context is what was asked for and is issued directly. Entering an
+    //     organization is always an explicit act, never a picker forced on a
+    //     personal login.
+    //   * enterprise with 0 eligible organizations — there is nothing to sign
+    //     in to, and inventing a personal session would silently ignore the
+    //     requested account type.
+    //   * enterprise with exactly 1 — nothing to choose, so sign in directly
+    //     instead of showing a one-option picker.
+    //   * enterprise with more than 1 — only the person may choose.
+    let enterprise_decision = decide_enterprise_login(&eligible_memberships);
+    let target_organization_id = if requested_scope == Some(LoginAccountScope::Enterprise) {
+        match enterprise_decision {
+            EnterpriseLoginDecision::Organization(organization_id) => Some(organization_id),
+            EnterpriseLoginDecision::MembershipRequired => {
+                return AuthenticatedSessionOutcome::Error(appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_enterprise_membership_required",
+                    "This account does not belong to an active organization. Ask an administrator to add you to an organization before signing in to this application.",
+                ));
             }
-        };
-    }
-    // An explicit enterprise login with exactly one eligible organization
-    // has nothing to choose, so it signs in to that organization directly
-    // instead of showing a one-option picker.
-    if requested_scope == Some(LoginAccountScope::Enterprise) && eligible_memberships.len() == 1 {
-        let organization_id = eligible_memberships[0].organization_id.clone();
-        return match create_session_record_with_device(
-            pg,
-            &state.config,
-            user,
-            Some(organization_id),
-            runtime_app_id,
-            device_id,
-            session_ttl_seconds,
-        )
-        .await
-        {
-            Ok(session) => AuthenticatedSessionOutcome::Session(session),
-            Err(error) => {
-                tracing::error!(%error, "authenticated session creation failed");
-                AuthenticatedSessionOutcome::Error(appbase_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "iam_session_create_failed",
-                    &error,
-                ))
-            }
-        };
-    }
-    match eligible_memberships.len() {
-        0 => {
-            match create_session_record_with_device(
-                pg,
-                &state.config,
-                user,
-                None,
-                runtime_app_id,
-                device_id,
-                session_ttl_seconds,
-            )
-            .await
-            {
-                Ok(session) => AuthenticatedSessionOutcome::Session(session),
-                Err(error) => {
-                    tracing::error!(%error, "authenticated session creation failed");
-                    AuthenticatedSessionOutcome::Error(appbase_error(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "iam_session_create_failed",
+            EnterpriseLoginDecision::SelectionRequired => {
+                return match login_context_selection_challenge_json(
+                    state,
+                    user,
+                    eligible_memberships,
+                    qr_session_key,
+                    runtime_app_id,
+                    device_id,
+                    false,
+                )
+                .await
+                {
+                    Ok(challenge) => AuthenticatedSessionOutcome::Challenge(challenge),
+                    Err(error) => AuthenticatedSessionOutcome::Error(appbase_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_ephemeral_unavailable",
                         &error,
-                    ))
-                }
+                    )),
+                };
             }
         }
-        _ => match login_context_selection_challenge_json(
-            state,
-            user,
-            eligible_memberships,
-            qr_session_key,
-            runtime_app_id,
-            device_id,
-            requested_scope != Some(LoginAccountScope::Enterprise),
-        )
-        .await
-        {
-            Ok(challenge) => AuthenticatedSessionOutcome::Challenge(challenge),
-            Err(error) => AuthenticatedSessionOutcome::Error(appbase_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "iam_ephemeral_unavailable",
+    } else {
+        None
+    };
+    match create_session_record_with_device(
+        pg,
+        &state.config,
+        user,
+        target_organization_id,
+        runtime_app_id,
+        device_id,
+        session_ttl_seconds,
+    )
+    .await
+    {
+        Ok(session) => AuthenticatedSessionOutcome::Session(session),
+        Err(error) => {
+            tracing::error!(%error, "authenticated session creation failed");
+            AuthenticatedSessionOutcome::Error(appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_session_create_failed",
                 &error,
-            )),
-        },
+            ))
+        }
     }
 }
 
+/// One login candidate per organization, highest privilege first.
+///
+/// The 0/1/many login decision counts organizations, but
+/// `iam_organization_membership` may legally hold several active rows for the
+/// same organization (the uniqueness key includes `membership_kind`). Collapsing
+/// by `organization_id` keeps a second row from turning one enterprise into a
+/// two-option picker, and keeps the continuation's `organization_ids` free of
+/// duplicates that would otherwise defeat the single-candidate completion.
 fn login_eligible_organization_memberships(
     memberships: Vec<LocalOrganizationMembership>,
 ) -> Vec<LocalOrganizationMembership> {
-    memberships
+    let mut ranked = memberships
         .into_iter()
-        .filter(|membership| !is_platform_organization_id(&membership.organization_id))
-        .collect()
+        .filter(|membership| {
+            !membership.organization_id.trim().is_empty()
+                && !is_platform_organization_id(&membership.organization_id)
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        membership_kind_rank(&left.membership_type)
+            .cmp(&membership_kind_rank(&right.membership_type))
+            .then_with(|| right.primary.cmp(&left.primary))
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    let mut seen = BTreeSet::new();
+    ranked.retain(|membership| seen.insert(membership.organization_id.clone()));
+    ranked.sort_by(|left, right| {
+        right
+            .primary
+            .cmp(&left.primary)
+            .then_with(|| left.organization_id.cmp(&right.organization_id))
+    });
+    ranked
+}
+
+/// Privilege order of a membership kind: an `owner` row must never be shadowed
+/// by the person's own employee row in the same organization.
+fn membership_kind_rank(kind: &str) -> u8 {
+    match kind {
+        "owner" => 0,
+        "admin" => 1,
+        _ => 2,
+    }
+}
+
+/// What an explicit enterprise login may do, decided purely from the number of
+/// distinct enterprises the account belongs to.
+///
+/// Kept separate from the session plumbing so the 0/1/many rule is a value a
+/// test can assert instead of a side effect inside an async handler.
+#[derive(Debug, PartialEq, Eq)]
+enum EnterpriseLoginDecision {
+    /// Zero eligible enterprises: the login is refused rather than downgraded
+    /// to a personal session, which would ignore the requested account type.
+    MembershipRequired,
+    /// Exactly one enterprise: sign in to it directly, no picker.
+    Organization(String),
+    /// More than one enterprise: only the person may choose, so the server
+    /// never resolves the target itself.
+    SelectionRequired,
+}
+
+fn decide_enterprise_login(
+    eligible_memberships: &[LocalOrganizationMembership],
+) -> EnterpriseLoginDecision {
+    let Some((only, rest)) = eligible_memberships.split_first() else {
+        return EnterpriseLoginDecision::MembershipRequired;
+    };
+    if rest.is_empty() {
+        return EnterpriseLoginDecision::Organization(only.organization_id.clone());
+    }
+    EnterpriseLoginDecision::SelectionRequired
 }
 
 /// Login-eligible memberships: active membership in an active organization.
@@ -7405,7 +7481,7 @@ async fn active_organization_memberships_for_user(
         "SELECT m.id, m.tenant_id, m.organization_id, m.user_id, m.membership_kind, m.is_primary, m.status \
          FROM iam_organization_membership m \
          JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
-         WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
+         WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status IN ('active', '1') \
            AND o.status = 'active' \
          ORDER BY m.is_primary DESC, m.organization_id, m.id \
          LIMIT $3",
@@ -7486,7 +7562,7 @@ async fn has_active_organization_membership(
         "SELECT 1 FROM iam_organization_membership m \
          JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
          WHERE m.tenant_id = $1 AND m.organization_id = $2 AND m.user_id = $3 \
-           AND m.status = 'active' AND o.status = 'active' \
+           AND m.status IN ('active', '1') AND o.status = 'active' \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -8492,7 +8568,114 @@ fn row_user_from_join(row: &sqlx::postgres::PgRow, user_id: &str, offset: usize)
 
 #[cfg(test)]
 mod tests {
-    use super::{directory_organization_scope, sole_allowed_organization_id};
+    use super::{
+        decide_enterprise_login, directory_organization_scope,
+        login_eligible_organization_memberships, sole_allowed_organization_id,
+        EnterpriseLoginDecision,
+    };
+    use crate::state::{LocalIamUser, LocalOrganizationMembership};
+
+    fn login_test_user() -> LocalIamUser {
+        LocalIamUser {
+            display_name: "Test".to_string(),
+            email: None,
+            email_verified: false,
+            id: "user-1".to_string(),
+            last_login_at: None,
+            password_changed_at: None,
+            phone: None,
+            phone_verified: false,
+            tenant_id: "tenant-1".to_string(),
+            username: "tester".to_string(),
+        }
+    }
+
+    fn login_test_membership(
+        organization_id: &str,
+        membership_kind: &str,
+        primary: bool,
+        id: &str,
+    ) -> LocalOrganizationMembership {
+        LocalOrganizationMembership {
+            id: id.to_string(),
+            membership_type: membership_kind.to_string(),
+            order: 0,
+            organization_id: organization_id.to_string(),
+            primary,
+            status: "active".to_string(),
+            tenant_id: "tenant-1".to_string(),
+            user: login_test_user(),
+            user_id: "user-1".to_string(),
+        }
+    }
+
+    /// The platform sentinel is the personal context, never an enterprise the
+    /// person could be asked to choose, so it must not reach the 0/1/many count.
+    #[test]
+    fn platform_organization_is_not_a_login_candidate() {
+        assert!(
+            login_eligible_organization_memberships(vec![login_test_membership(
+                "0", "owner", false, "m-0"
+            )])
+            .is_empty()
+        );
+        assert!(
+            login_eligible_organization_memberships(vec![login_test_membership(
+                "  ", "owner", false, "m-blank"
+            )])
+            .is_empty()
+        );
+    }
+
+    /// A person may hold several active rows in one organization (the uniqueness
+    /// key includes `membership_kind`). The login decision counts organizations,
+    /// so two rows must stay one candidate and keep the highest privilege.
+    #[test]
+    fn several_rows_in_one_organization_count_as_one_candidate() {
+        let candidates = login_eligible_organization_memberships(vec![
+            login_test_membership("org-a", "employee", true, "m-employee"),
+            login_test_membership("org-a", "owner", false, "m-owner"),
+        ]);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].organization_id, "org-a");
+        assert_eq!(candidates[0].membership_type, "owner");
+    }
+
+    /// Distinct organizations each stay a candidate — more than one is what
+    /// forces the caller to choose — and the primary organization leads.
+    #[test]
+    fn distinct_organizations_stay_distinct_and_primary_leads() {
+        let candidates = login_eligible_organization_memberships(vec![
+            login_test_membership("org-b", "employee", false, "m-b"),
+            login_test_membership("org-a", "admin", true, "m-a"),
+        ]);
+        let ids = candidates
+            .iter()
+            .map(|candidate| candidate.organization_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, vec!["org-a", "org-b"]);
+    }
+
+    /// The enterprise-login rule itself: zero enterprises refuse the login,
+    /// exactly one signs in directly, more than one is the caller's choice.
+    #[test]
+    fn enterprise_login_decision_follows_the_zero_one_many_rule() {
+        assert_eq!(
+            decide_enterprise_login(&[]),
+            EnterpriseLoginDecision::MembershipRequired
+        );
+        assert_eq!(
+            decide_enterprise_login(&[login_test_membership("org-a", "employee", false, "m-1")]),
+            EnterpriseLoginDecision::Organization("org-a".to_string())
+        );
+        assert_eq!(
+            decide_enterprise_login(&[
+                login_test_membership("org-a", "employee", false, "m-1"),
+                login_test_membership("org-b", "employee", false, "m-2"),
+            ]),
+            EnterpriseLoginDecision::SelectionRequired
+        );
+    }
 
     /// A tenant-level access token carries organization scope `0`. The directory
     /// list must then stay unnarrowed: binding `"0"` as an organization filter

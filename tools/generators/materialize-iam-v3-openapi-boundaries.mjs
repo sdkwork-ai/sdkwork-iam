@@ -2747,6 +2747,12 @@ function buildSchemas() {
           description:
             'Opaque client device identity. Sessions are replaced per application per device, so the same device signing in again revokes only its own previous session instead of every session of the application. Carried forward across refresh and the phone-binding step.',
         },
+        loginScope: {
+          type: 'string',
+          enum: ['TENANT', 'ORGANIZATION'],
+          description:
+            'Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type.',
+        },
       },
     },
     OauthPhoneBindingSessionCreateCommand: {
@@ -2926,6 +2932,12 @@ function buildSchemas() {
         organizationId: {
           type: 'string',
           description: 'Verified organization id supplied by an external user-center session exchange when the upstream identity resolved an organization scope.',
+        },
+        loginScope: {
+          type: 'string',
+          enum: ['TENANT', 'ORGANIZATION'],
+          description:
+            'Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type.',
         },
         deviceId: {
           type: 'string',

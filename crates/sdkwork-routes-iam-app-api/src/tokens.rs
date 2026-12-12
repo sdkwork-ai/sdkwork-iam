@@ -315,7 +315,7 @@ pub(crate) async fn create_session_record_with_device(
             "SELECT 1 FROM iam_organization_membership m \
              JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
              WHERE m.tenant_id = $1 AND m.organization_id = $2 AND m.user_id = $3 \
-               AND m.status = 'active' AND o.status = 'active' \
+               AND m.status IN ('active', '1') AND o.status = 'active' \
              LIMIT 1",
         )
         .bind(&user.tenant_id)

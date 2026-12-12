@@ -9,4 +9,6 @@ export interface WechatMiniProgramSessionCreateCommand {
   surfaceCode?: string;
   /** Opaque client device identity. Sessions are replaced per application per device, so the same device signing in again revokes only its own previous session instead of every session of the application. Carried forward across refresh and the phone-binding step. */
   deviceId?: string;
+  /** Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type. */
+  loginScope?: 'TENANT' | 'ORGANIZATION';
 }

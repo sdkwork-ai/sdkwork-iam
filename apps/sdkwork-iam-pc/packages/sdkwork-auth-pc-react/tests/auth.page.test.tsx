@@ -4307,6 +4307,32 @@ describe("sdkwork-auth-pc-react page", () => {
     });
   });
 
+  it("sends the enterprise account type when the surface requires an organization session without a configured policy", async () => {
+    const { controller } = renderAuthPage("/auth/login", {
+      runtimeConfig: {
+        requiredLoginScope: "ORGANIZATION",
+      },
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+
+    fireEvent.change(screen.getByLabelText(/^account$/i), {
+      target: { value: "operator@sdkwork.ai" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(controller.service.signIn).toHaveBeenCalledWith({
+        accountType: "enterprise",
+        password: "secret",
+        username: "operator@sdkwork.ai",
+      });
+    });
+  });
+
   it("registers a new enterprise with its organization name when that channel is enabled", async () => {
     const { controller } = renderAuthPage("/auth/register", {
       runtimeConfig: {

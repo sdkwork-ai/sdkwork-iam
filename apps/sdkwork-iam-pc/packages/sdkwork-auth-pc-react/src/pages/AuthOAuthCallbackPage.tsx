@@ -345,6 +345,9 @@ function SdkworkAuthOAuthCallbackPageContent({
         const message = readSdkworkIdentityErrorMessage(
           error,
           copy.common.requestFailed,
+          {
+            organizationLoginRequired: copy.service.organizationLoginRequired,
+          },
         );
         const normalizedMessage = normalizeSdkworkAuthThirdPartyLoginErrorMessage(message, {
           genericProviderError: copy.callback.genericProviderError,

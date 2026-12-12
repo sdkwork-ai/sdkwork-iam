@@ -12,6 +12,7 @@ import {
 } from "../src/index.ts";
 import { createSdkworkIamRuntimeAuthService } from "../src/auth-iam-runtime.ts";
 import { scheduleSdkworkAuthSessionRefresh } from "../src/auth-iam-runtime.ts";
+import { readSdkworkIdentityErrorMessage } from "../src/auth-runtime-config.ts";
 
 interface LocalAuthTestUser {
   email: string;
@@ -4640,6 +4641,73 @@ describe("runtime token refresh", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("forwards the chosen account type as loginScope on runtime sign-in", async () => {
+    const create = vi.fn().mockResolvedValue({
+      accessToken: mockAccessToken("initial"),
+      authToken: mockAuthToken("initial"),
+      refreshToken: "refresh-token-1",
+    });
+    const runtime = {
+      service: {
+        auth: {
+          sessions: {
+            create,
+            current: {
+              delete: vi.fn(),
+              retrieve: vi.fn(),
+            },
+          },
+        },
+      },
+      tokenStore: (() => {
+        let stored: Record<string, unknown> = {};
+        return {
+          clear: vi.fn().mockResolvedValue(undefined),
+          get: vi.fn(async () => stored),
+          set: vi.fn(async (session: Record<string, unknown>) => {
+            stored = session;
+          }),
+        };
+      })(),
+    };
+    const service = createSdkworkIamRuntimeAuthService({
+      getRuntime: () => runtime as never,
+    });
+
+    await service.signIn({ accountType: "enterprise", password: "secret", username: "sdkwork" });
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({
+      grantType: "password",
+      loginScope: "ORGANIZATION",
+      username: "sdkwork",
+    }));
+
+    await service.signIn({ accountType: "personal", password: "secret", username: "sdkwork" });
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({
+      grantType: "password",
+      loginScope: "TENANT",
+      username: "sdkwork",
+    }));
+  });
+
+  it("maps the backend enterprise membership rejection to the organization-required prompt", () => {
+    const backendError = Object.assign(
+      new Error("This account does not belong to an active organization."),
+      { code: "iam_enterprise_membership_required" },
+    );
+
+    expect(readSdkworkIdentityErrorMessage(backendError, "Sign in failed.", {
+      organizationLoginRequired: "organization required copy",
+    })).toBe("organization required copy");
+    // Without the mapping the raw backend message is never the prompt either:
+    // a credential-style fallback applies, so the localized copy wins whenever
+    // the caller supplies it.
+    expect(readSdkworkIdentityErrorMessage(
+      new Error("iam_enterprise_membership_required"),
+      "Sign in failed.",
+      { organizationLoginRequired: "organization required copy" },
+    )).toBe("organization required copy");
   });
 
   it("reports an expired session when the refresh token is rejected", async () => {

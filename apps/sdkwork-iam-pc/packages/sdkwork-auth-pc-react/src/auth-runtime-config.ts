@@ -19,6 +19,7 @@ export type {
 } from "@sdkwork/iam-contracts";
 import {
   isSdkworkAuthLoginMethod,
+  SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE,
   SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE,
   isSdkworkAuthOAuthProviderRegion,
   isSdkworkAuthRecoveryMethod,
@@ -905,8 +906,13 @@ function isSdkworkOrganizationLoginRequiredError(error: unknown): boolean {
   const record = parseErrorRecord(error) ?? parseErrorRecord(candidate);
   const code = typeof record?.code === "string" ? record.code.trim() : "";
   const message = typeof candidate === "string" ? candidate : "";
+  // The client-side organization gate and the backend enterprise-login
+  // rejection (`iam_enterprise_membership_required`, returned when the
+  // account has no active organization membership) surface the same prompt.
   return code === SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE
-    || message.includes(SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE);
+    || code === SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE
+    || message.includes(SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE)
+    || message.includes(SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE);
 }
 
 function isSdkworkAccountAlreadyExistsError(error: unknown): boolean {

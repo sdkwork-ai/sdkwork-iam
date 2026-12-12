@@ -91,7 +91,9 @@ export function SdkworkAccountPasswordLoginForm({
       });
     } catch (error) {
       sdkToast.error(
-        readSdkworkIdentityErrorMessage(error, copy.service.signInFailed),
+        readSdkworkIdentityErrorMessage(error, copy.service.signInFailed, {
+          organizationLoginRequired: copy.service.organizationLoginRequired,
+        }),
       );
     } finally {
       setIsSubmitting(false);

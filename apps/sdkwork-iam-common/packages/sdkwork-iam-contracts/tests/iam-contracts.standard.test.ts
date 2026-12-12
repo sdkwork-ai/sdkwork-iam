@@ -29,7 +29,7 @@ describe("SDKWork IAM standard contracts", () => {
     expect(() => assertIamSessionLoginScope({ loginScope: "TENANT", organizationId: "0" }, "ORGANIZATION"))
       .toThrow(SdkworkIamOrganizationLoginRequiredError);
     expect(() => assertIamSessionLoginScope(undefined, "ORGANIZATION"))
-      .toThrow("active, verified organization");
+      .toThrow("personal account");
   });
 
   it("keeps app and backend API prefixes aligned with the v3 standard", () => {

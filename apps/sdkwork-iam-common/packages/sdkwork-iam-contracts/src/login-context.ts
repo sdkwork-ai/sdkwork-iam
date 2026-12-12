@@ -43,11 +43,24 @@ export function resolveSessionLoginScope(input: {
 
 export const SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE = 'iam_organization_login_required' as const;
 
+/**
+ * Backend rejection code for an enterprise login whose account has no active
+ * organization membership (`iam_enterprise_membership_required` from the IAM
+ * app-api). Frontends map it to the same localized organization-required
+ * prompt as the client-side organization gate.
+ */
+export const SDKWORK_IAM_ENTERPRISE_MEMBERSHIP_REQUIRED_CODE =
+  'iam_enterprise_membership_required' as const;
+
 export class SdkworkIamOrganizationLoginRequiredError extends Error {
   readonly code = SDKWORK_IAM_ORGANIZATION_LOGIN_REQUIRED_CODE;
 
   constructor() {
-    super('This application requires an active, verified organization account.');
+    super(
+      'Signed in with a personal account, but this application requires an organization session. '
+      + 'If you belong to an organization, sign in again or contact your administrator. '
+      + 'If you do not, ask an administrator to add you to an active organization.',
+    );
     this.name = 'SdkworkIamOrganizationLoginRequiredError';
   }
 }

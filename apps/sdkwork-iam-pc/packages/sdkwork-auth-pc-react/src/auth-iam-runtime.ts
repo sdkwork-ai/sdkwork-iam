@@ -526,6 +526,10 @@ export function createSdkworkIamRuntimeAuthService(
       grantType: "password",
       password: input.password,
       username: input.username.trim(),
+      // Forward the chosen account type: without it the server resolves an
+      // implicit login to a personal session even when the caller requires an
+      // organization session.
+      ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
     }));
     return commitStoredSession(runtime, session);
   }
@@ -566,6 +570,7 @@ export function createSdkworkIamRuntimeAuthService(
       deviceType: normalizeOptionalScalar(input.deviceType),
       email: input.email.trim(),
       grantType: "email_code",
+      ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
     }));
     return commitStoredSession(runtime, session);
   }
@@ -588,6 +593,7 @@ export function createSdkworkIamRuntimeAuthService(
       deviceType: normalizeOptionalScalar(input.deviceType),
       grantType: "phone_code",
       phone: input.phone.trim(),
+      ...(input.accountType ? { loginScope: input.accountType === "enterprise" ? "ORGANIZATION" : "TENANT" } : {}),
     }));
     return commitStoredSession(runtime, session);
   }
@@ -608,6 +614,7 @@ export function createSdkworkIamRuntimeAuthService(
       );
     }
     const session = toAuthSession(await runtime.service.auth.registrations.create({
+      ...(input.accountType ? { accountType: input.accountType } : {}),
       channel: input.channel,
       confirmPassword: input.confirmPassword,
       email: normalizeOptionalScalar(input.email),

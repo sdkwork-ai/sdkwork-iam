@@ -22,12 +22,24 @@ use crate::{
 pub(crate) enum SqlitePasswordSessionOutcome {
     Authenticated(LocalSession),
     AccountLocked,
+    /// The credentials are valid but the requested enterprise login has no
+    /// organization to enter. Reported as its own outcome, never as a credential
+    /// failure: the password was right and the caller has to change something
+    /// else.
+    EnterpriseMembershipRequired,
+    /// More than one eligible organization and no selection surface on the
+    /// embedded router: fail closed with the candidates instead of picking one.
+    OrganizationSelectionRequired(Vec<String>),
     InvalidCredentials,
     Failed(String),
 }
 
 pub(crate) enum SqliteCodeSessionOutcome {
     Authenticated(LocalSession),
+    /// See `SqlitePasswordSessionOutcome::EnterpriseMembershipRequired`.
+    EnterpriseMembershipRequired,
+    /// See `SqlitePasswordSessionOutcome::OrganizationSelectionRequired`.
+    OrganizationSelectionRequired(Vec<String>),
     InvalidCredentials,
     NotConfigured,
     Failed(String),
@@ -94,12 +106,16 @@ pub(crate) async fn authenticate_code_and_create_session(
     let organization_id =
         match resolve_scoped_login_organization(sqlite, tenant_id, &user.id, requested_scope).await
         {
-            Ok(value) => value,
+            Ok(ScopedLoginOrganization::Personal) => None,
+            Ok(ScopedLoginOrganization::Organization(organization_id)) => Some(organization_id),
+            Ok(ScopedLoginOrganization::MembershipRequired) => {
+                return SqliteCodeSessionOutcome::EnterpriseMembershipRequired;
+            }
+            Ok(ScopedLoginOrganization::SelectionRequired(organizations)) => {
+                return SqliteCodeSessionOutcome::OrganizationSelectionRequired(organizations);
+            }
             Err(error) => return SqliteCodeSessionOutcome::Failed(error),
         };
-    if requested_scope == Some(LoginAccountScope::Enterprise) && organization_id.is_none() {
-        return SqliteCodeSessionOutcome::InvalidCredentials;
-    }
     match create_session(
         sqlite,
         config,
@@ -170,8 +186,7 @@ pub(crate) async fn authenticate_password_and_create_session(
         .flatten()
         .and_then(|value| chrono::DateTime::parse_from_rfc3339(&value).ok())
         .map(|value| value.with_timezone(&chrono::Utc));
-    let password_valid =
-        verify_password_async(password_hash.clone(), password.to_owned()).await;
+    let password_valid = verify_password_async(password_hash.clone(), password.to_owned()).await;
     if locked_until.is_some_and(|value| value > current_timestamp_utc()) {
         return if password_valid {
             SqlitePasswordSessionOutcome::AccountLocked
@@ -192,12 +207,16 @@ pub(crate) async fn authenticate_password_and_create_session(
     let organization_id =
         match resolve_scoped_login_organization(sqlite, tenant_id, &user.id, requested_scope).await
         {
-            Ok(value) => value,
+            Ok(ScopedLoginOrganization::Personal) => None,
+            Ok(ScopedLoginOrganization::Organization(organization_id)) => Some(organization_id),
+            Ok(ScopedLoginOrganization::MembershipRequired) => {
+                return SqlitePasswordSessionOutcome::EnterpriseMembershipRequired;
+            }
+            Ok(ScopedLoginOrganization::SelectionRequired(organizations)) => {
+                return SqlitePasswordSessionOutcome::OrganizationSelectionRequired(organizations);
+            }
             Err(error) => return SqlitePasswordSessionOutcome::Failed(error),
         };
-    if requested_scope == Some(LoginAccountScope::Enterprise) && organization_id.is_none() {
-        return SqlitePasswordSessionOutcome::InvalidCredentials;
-    }
     match create_session(
         sqlite,
         config,
@@ -494,30 +513,61 @@ async fn load_role_exclusions(
         .collect())
 }
 
-/// Resolves the organization for a scoped login: an explicit personal
-/// login never enters an organization; enterprise and implicit logins use
-/// the single/primary resolution below (the embedded router has no
-/// challenge surface, so a single eligible organization is entered
-/// directly, matching the PostgreSQL implicit-login rule).
+/// Outcome of resolving the account type of one login on the embedded router.
+enum ScopedLoginOrganization {
+    /// Personal login: an explicit personal request, or an implicit login that
+    /// named no account type. It always lands in the personal context, whatever
+    /// memberships exist — the same rule the PostgreSQL router applies.
+    Personal,
+    /// Enterprise login with exactly one eligible organization: sign in to it
+    /// directly instead of showing a one-option picker.
+    Organization(String),
+    /// Enterprise login with no eligible organization: there is nothing to sign
+    /// in to, and a personal session would silently ignore the request.
+    MembershipRequired,
+    /// Enterprise login with more than one eligible organization: only the
+    /// caller may choose. The embedded router has no selection surface, so the
+    /// login fails closed with the candidates instead of resolving it on their
+    /// behalf.
+    SelectionRequired(Vec<String>),
+}
+
+/// Resolves the account type of a scoped login for the embedded SQLite router.
+///
+/// This applies the same 0/1/many rule as the PostgreSQL router. The embedded
+/// router differs only in that it cannot host the selection challenge, so a
+/// multi-enterprise login is refused rather than resolved by the server.
 async fn resolve_scoped_login_organization(
     sqlite: &SqlitePool,
     tenant_id: &str,
     user_id: &str,
     requested_scope: Option<LoginAccountScope>,
-) -> Result<Option<String>, String> {
-    if requested_scope == Some(LoginAccountScope::Personal) {
-        return Ok(None);
+) -> Result<ScopedLoginOrganization, String> {
+    if requested_scope != Some(LoginAccountScope::Enterprise) {
+        return Ok(ScopedLoginOrganization::Personal);
     }
-    resolve_login_organization(sqlite, tenant_id, user_id).await
+    let organizations = eligible_login_organization_ids(sqlite, tenant_id, user_id).await?;
+    match organizations.split_first() {
+        None => Ok(ScopedLoginOrganization::MembershipRequired),
+        Some((only, rest)) if rest.is_empty() => {
+            Ok(ScopedLoginOrganization::Organization(only.clone()))
+        }
+        Some(_) => Ok(ScopedLoginOrganization::SelectionRequired(organizations)),
+    }
 }
 
-async fn resolve_login_organization(
+/// Login-eligible organization ids of one user, one id per organization.
+///
+/// The ordering makes the primary organization lead, but it only decides which
+/// row represents an organization: it never authorizes the server to pick a
+/// login target on the caller's behalf.
+async fn eligible_login_organization_ids(
     sqlite: &SqlitePool,
     tenant_id: &str,
     user_id: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Vec<String>, String> {
     let rows = sqlx::query(
-        "SELECT organization_id, is_primary FROM iam_organization_membership \
+        "SELECT organization_id FROM iam_organization_membership \
          WHERE tenant_id = ? AND user_id = ? AND status = 'active' AND organization_id <> '0' \
          ORDER BY is_primary DESC, organization_id LIMIT 201",
     )
@@ -526,16 +576,18 @@ async fn resolve_login_organization(
     .fetch_all(sqlite)
     .await
     .map_err(|error| format!("load SQLite IAM login organizations failed: {error}"))?;
-    if rows.is_empty() {
-        return Ok(None);
+    let mut organizations = Vec::new();
+    let mut seen = BTreeSet::new();
+    for row in rows {
+        let organization_id: String = row.get(0);
+        if organization_id.trim().is_empty() {
+            continue;
+        }
+        if seen.insert(organization_id.clone()) {
+            organizations.push(organization_id);
+        }
     }
-    if rows.len() == 1 || rows[0].get::<i32, _>(1) != 0 {
-        return Ok(Some(rows[0].get(0)));
-    }
-    Err(
-        "multiple active organizations require an explicit primary organization for SQLite login"
-            .to_owned(),
-    )
+    Ok(organizations)
 }
 
 async fn ensure_signing_key(
