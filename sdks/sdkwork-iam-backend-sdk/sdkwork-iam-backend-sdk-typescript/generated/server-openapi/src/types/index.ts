@@ -51,6 +51,7 @@ export type { IamEnterpriseOrderLinkConfirmCommand } from './iam-enterprise-orde
 export type { IamEnterpriseSeatAssignCommand } from './iam-enterprise-seat-assign-command';
 export type { IamInstallationCredentialPolicyUpdateCommand } from './iam-installation-credential-policy-update-command';
 export type { IamInstallationCredentialPolicyResponse } from './iam-installation-credential-policy-response';
+export type { IamLocaleText } from './iam-locale-text';
 export type { IamOrganizationMembership } from './iam-organization-membership';
 export type { IamOrganizationMembershipListResponse } from './iam-organization-membership-list-response';
 export type { IamRoleBinding } from './iam-role-binding';

@@ -38,18 +38,43 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''));
 }
 
-/** Table name -> { tenant: boolean, org: boolean } from the baseline DDL. */
+/**
+ * Table name -> { tenant: boolean, org: boolean } from the authoritative schema.
+ *
+ * The module's schema is the baseline *plus* every forward migration
+ * (`baseline-plus-migrations` in `database/README.md`), and a table introduced
+ * by an unfolded migration is still a runtime table with a scope. Reading only
+ * the baseline made those tables invisible: their `tenant_id` was never bound by
+ * this gate, and a classification for them read as "absent from the DDL" even
+ * though the migration creates them. Scan both, in upgrade order.
+ */
 function readTableColumns(root) {
-  const sql = fs.readFileSync(path.join(root, DDL_PATH), 'utf8');
   const columns = new Map();
   const tablePattern =
     /CREATE TABLE(?:\s+IF NOT EXISTS)?\s+(?:[a-z_]+\.)?([a-z0-9_]+)\s*\(([\s\S]*?)\n\);/giu;
-  let match;
-  while ((match = tablePattern.exec(sql)) !== null) {
-    columns.set(match[1].toLowerCase(), {
-      tenant: /\btenant_id\b/u.test(match[2]),
-      org: /\borganization_id\b/u.test(match[2]),
-    });
+  const dropPattern = /DROP TABLE(?:\s+IF EXISTS)?\s+([a-z0-9_]+)/giu;
+  const sources = [path.join(root, DDL_PATH)];
+  const migrationsDir = path.join(root, 'database/migrations/postgres');
+  if (fs.existsSync(migrationsDir)) {
+    for (const entry of fs.readdirSync(migrationsDir).filter((name) => name.endsWith('.up.sql')).sort()) {
+      sources.push(path.join(migrationsDir, entry));
+    }
+  }
+  for (const source of sources) {
+    const sql = fs
+      .readFileSync(source, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//gu, ' ')
+      .replace(/--[^\n]*/gu, ' ');
+    let match;
+    while ((match = tablePattern.exec(sql)) !== null) {
+      columns.set(match[1].toLowerCase(), {
+        tenant: /\btenant_id\b/u.test(match[2]),
+        org: /\borganization_id\b/u.test(match[2]),
+      });
+    }
+    while ((match = dropPattern.exec(sql)) !== null) {
+      columns.delete(match[1].toLowerCase());
+    }
   }
   return columns;
 }
@@ -105,6 +130,19 @@ function sqlFragments(text) {
   while ((match = literal.exec(text)) !== null) {
     const body = match[2] ?? match[3] ?? '';
     if (SQL_VERB.test(body) && /\biam_[a-z_]+\b/u.test(body)) {
+      // A literal that is only compared or asserted is not executed SQL. The
+      // in-crate contract tests assert on the *shape* of a statement (for
+      // example `handler.contains("INSERT INTO iam_tenant_member")`), and
+      // reading those needles as runtime statements produces a violation that
+      // no correct handler can satisfy: there is no tenant_id to bind in an
+      // assertion string. Only literals reached from the current statement are
+      // skipped; the same statement text inside a real query call is still
+      // scanned.
+      const statementStart = text.lastIndexOf(';', match.index);
+      const prefix = text.slice(statementStart + 1, match.index);
+      if (/assert(?:_eq|_ne)?!\(|\.contains\(|\.starts_with\(|\.ends_with\(|\.split_once\(/u.test(prefix)) {
+        continue;
+      }
       fragments.push({ start: match.index, sql: body });
     }
   }

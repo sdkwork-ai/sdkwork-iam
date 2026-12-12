@@ -72,6 +72,7 @@
     "_sdkwork:verify": "pnpm run check:pnpm-scripts && pnpm run check:structure && pnpm run check:database && pnpm run check:iam-application-bootstrap && pnpm run check:app-composition && pnpm run check:api-envelope && pnpm run check:pagination && pnpm run check:gateway-assembly && pnpm run check:iam-client-parity && pnpm run typecheck && pnpm run api:materialize && pnpm run test:governance-node && pnpm run test:rust-workspace && pnpm check:cors-standard",
     "_sdkwork:clean": "node scripts/sdkwork-command.mjs clean",
     "check:release-access-token:require-anchor": "node ../sdkwork-specs/tools/check-release-access-token-env.mjs --root . --require-anchor",
+    "check:iam-catalog-locale-seeds": "node tools/iam-catalog/generate-catalog-locale-seeds.mjs --check",
     "check:sql-scope": "node scripts/check-sql-tenant-scope.mjs --root ."
   },
   "devDependencies": {

@@ -21,7 +21,12 @@ import type {
   SdkworkIamPermissionAdminWorkspaceProps,
   SdkworkIamPermissionDraft,
 } from "../types/permission-admin-types";
-import { CatalogField, formatMessage, toErrorMessage } from "../components/catalog-form";
+import {
+  CatalogField,
+  formatMessage,
+  localizedLabel,
+  toErrorMessage,
+} from "../components/catalog-form";
 import { CatalogPagination } from "@sdkwork/iam-pc-admin-core";
 
 const emptyPermissionDraft = (): SdkworkIamPermissionDraft => ({ code: "", name: "" });
@@ -201,11 +206,25 @@ export function SdkworkIamPermissionAdminWorkspace({
   };
 
   const columns = useMemo<DataTableColumn<SdkworkIamPermission>[]>(() => [
-    { id: "name", header: copy.permission, cell: (item) => item.name },
+    {
+      id: "name",
+      header: copy.permission,
+      // The catalog row carries the localized labels (`labels`) and the
+      // canonical English `name`; render the caller's locale and fall back to
+      // the canonical copy, never to the raw permission code.
+      cell: (item) => localizedLabel(item.labels, locale, item.name),
+    },
     { id: "code", header: copy.permissionCode, cell: (item) => item.code },
-    { id: "resource", header: copy.resource, cell: (item) => item.resource || "—" },
+    {
+      id: "resource",
+      header: copy.resource,
+      // Resource groups are catalog rows too: prefer the localized group label,
+      // then its canonical English name, then the stable resource code.
+      cell: (item) =>
+        localizedLabel(item.resourceLabels, locale, item.resourceName || item.resource || "—"),
+    },
     { id: "action", header: copy.action, cell: (item) => item.action || "—" },
-  ], [copy]);
+  ], [copy, locale]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">

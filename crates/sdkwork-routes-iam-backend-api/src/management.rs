@@ -505,16 +505,25 @@ async fn list_roles(
         None
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT id, tenant_id, code, name, status, label_i18n, description_i18n, \
-                role_class, standard, organization_id, \
+        "SELECT r.id, r.tenant_id, r.code, r.name, r.status, \
+                COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{{}}'::jsonb) AS descriptions, \
+                r.role_class, r.standard, r.organization_id, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
-         FROM iam_role \
-         WHERE tenant_id = $1 \
-           AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4 \
-                OR LOWER(label_i18n) LIKE $4) \
-           AND ($5::text IS NULL OR organization_id = $5) \
-           AND ($6::text IS NULL OR organization_id = '0' OR organization_id = $6) \
-         ORDER BY organization_id, code, id \
+         FROM iam_role r \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_role_translation t WHERE t.role_id = r.id \
+         ) tr ON TRUE \
+         WHERE r.tenant_id = $1 \
+           AND ($4::text IS NULL OR LOWER(r.code) LIKE $4 OR LOWER(r.name) LIKE $4 \
+                OR EXISTS (SELECT 1 FROM iam_role_translation q \
+                           WHERE q.role_id = r.id AND LOWER(q.label) LIKE $4)) \
+           AND ($5::text IS NULL OR r.organization_id = $5) \
+           AND ($6::text IS NULL OR r.organization_id = '0' OR r.organization_id = $6) \
+         ORDER BY r.organization_id, r.code, r.id \
          LIMIT $2 OFFSET $3"
     )))
     .bind(&tenant_id)
@@ -593,10 +602,29 @@ async fn list_role_permissions(
     let resource = optional_query_value(&query, "resource");
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.code, p.name, p.resource, p.action, \
+                COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{{}}'::jsonb) AS descriptions, \
+                COALESCE(pr.name, p.resource) AS resource_name, \
+                COALESCE(prt.labels, '{{}}'::jsonb) AS resource_labels, \
+                COALESCE(prt.descriptions, '{{}}'::jsonb) AS resource_descriptions, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_role_permission rp \
          JOIN iam_permission p ON p.id = rp.permission_id \
          JOIN iam_role r ON r.id = rp.role_id AND r.tenant_id = rp.tenant_id \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_translation t WHERE t.permission_id = p.id \
+         ) tr ON TRUE \
+         LEFT JOIN iam_permission_resource pr ON pr.resource_code = p.resource \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_resource_translation t \
+           WHERE t.resource_code = p.resource \
+         ) prt ON TRUE \
          WHERE rp.tenant_id = $1 AND rp.role_id = $2 \
            AND ($5::text IS NULL OR LOWER(p.code) LIKE $5 OR LOWER(p.name) LIKE $5 \
                 OR LOWER(p.resource) LIKE $5 OR LOWER(p.action) LIKE $5) \
@@ -919,8 +947,27 @@ async fn list_permissions(
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.code, p.name, p.resource, p.action, \
+                COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{{}}'::jsonb) AS descriptions, \
+                COALESCE(pr.name, p.resource) AS resource_name, \
+                COALESCE(prt.labels, '{{}}'::jsonb) AS resource_labels, \
+                COALESCE(prt.descriptions, '{{}}'::jsonb) AS resource_descriptions, \
                 (rp.id IS NOT NULL) AS assigned, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_permission p \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_translation t WHERE t.permission_id = p.id \
+         ) tr ON TRUE \
+         LEFT JOIN iam_permission_resource pr ON pr.resource_code = p.resource \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_resource_translation t \
+           WHERE t.resource_code = p.resource \
+         ) prt ON TRUE \
          LEFT JOIN iam_role r ON r.id = $5 AND r.tenant_id = $7 \
          LEFT JOIN iam_role_permission rp ON rp.permission_id = p.id \
            AND rp.role_id = r.id AND rp.tenant_id = r.tenant_id \
@@ -946,7 +993,7 @@ async fn list_permissions(
         Ok(rows) => appbase_ok(page_json_from_rows(rows, &params, |row| {
             let mut permission = permission_row_to_json(row);
             if role_id.is_some() {
-                permission["assigned"] = json!(row.get::<bool, _>(5));
+                permission["assigned"] = json!(row.get::<bool, _>(10));
             }
             permission
         })),
@@ -970,12 +1017,23 @@ async fn list_permission_resources(
     };
     let search_pattern = list_search_pattern(&query);
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT resource, COUNT(*)::BIGINT AS permission_count, \
+        "SELECT r.resource_code, r.name, \
+                COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{{}}'::jsonb) AS descriptions, \
+                COUNT(p.id)::BIGINT AS permission_count, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
-         FROM iam_permission \
-         WHERE ($3::text IS NULL OR LOWER(resource) LIKE $3) \
-         GROUP BY resource \
-         ORDER BY resource \
+         FROM iam_permission_resource r \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_resource_translation t \
+           WHERE t.resource_code = r.resource_code \
+         ) tr ON TRUE \
+         LEFT JOIN iam_permission p ON p.resource = r.resource_code \
+         WHERE ($3::text IS NULL OR LOWER(r.resource_code) LIKE $3 OR LOWER(r.name) LIKE $3) \
+         GROUP BY r.resource_code, r.name, r.sort_order, tr.labels, tr.descriptions \
+         ORDER BY r.sort_order, r.resource_code \
          LIMIT $1 OFFSET $2"
     )))
     .bind(params.page_size)
@@ -1005,9 +1063,28 @@ async fn retrieve_permission(
     };
 
     let row = sqlx::query(
-        "SELECT id, code, name, resource, action \
-         FROM iam_permission \
-         WHERE id = $1 OR code = $1 \
+        "SELECT p.id, p.code, p.name, p.resource, p.action, \
+                COALESCE(tr.labels, '{}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{}'::jsonb) AS descriptions, \
+                COALESCE(pr.name, p.resource) AS resource_name, \
+                COALESCE(prt.labels, '{}'::jsonb) AS resource_labels, \
+                COALESCE(prt.descriptions, '{}'::jsonb) AS resource_descriptions \
+         FROM iam_permission p \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_translation t WHERE t.permission_id = p.id \
+         ) tr ON TRUE \
+         LEFT JOIN iam_permission_resource pr ON pr.resource_code = p.resource \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_permission_resource_translation t \
+           WHERE t.resource_code = p.resource \
+         ) prt ON TRUE \
+         WHERE p.id = $1 OR p.code = $1 \
          LIMIT 1",
     )
     .bind(&permission_id)
@@ -3258,10 +3335,18 @@ async fn fetch_role_row<'e>(
     role_id: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
     sqlx::query(
-        "SELECT id, tenant_id, code, name, status, label_i18n, description_i18n, \
-                role_class, standard, organization_id \
-         FROM iam_role \
-         WHERE tenant_id = $1 AND (id = $2 OR code = $2) \
+        "SELECT r.id, r.tenant_id, r.code, r.name, r.status, \
+                COALESCE(tr.labels, '{}'::jsonb) AS labels, \
+                COALESCE(tr.descriptions, '{}'::jsonb) AS descriptions, \
+                r.role_class, r.standard, r.organization_id \
+         FROM iam_role r \
+         LEFT JOIN LATERAL ( \
+           SELECT jsonb_object_agg(t.locale, t.label) AS labels, \
+                  jsonb_object_agg(t.locale, t.description) \
+                    FILTER (WHERE t.description IS NOT NULL) AS descriptions \
+           FROM iam_role_translation t WHERE t.role_id = r.id \
+         ) tr ON TRUE \
+         WHERE r.tenant_id = $1 AND (r.id = $2 OR r.code = $2) \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -3334,20 +3419,21 @@ fn media_delivery_url(image: &Value) -> Option<String> {
         .filter(|url| !url.starts_with("drive://"))
 }
 
-/// Reads one locale-map column into a JSON object.
+/// Reads one aggregated locale map into a JSON object.
 ///
-/// A role's display text is machine vocabulary on the wire: `labels` and
-/// `descriptions` carry the locale maps verbatim (`{"zh-CN": "组织管理员"}`), and
-/// the caller renders the sentence in its own locale. The server never picks a
-/// language for the client, so the response body does not vary by
-/// `Accept-Language` and no `Content-Language` / `Vary` negotiation is involved.
-/// Display resolution is map[locale] -> `name`, where `name` stays the fallback
-/// for an uncovered locale and for tenant-authored roles. A damaged or absent
-/// map degrades to `{}` rather than failing the read.
-fn role_i18n_map(row: &sqlx::postgres::PgRow, index: usize) -> Value {
-    row.try_get::<String, _>(index)
+/// Display text is machine vocabulary on the wire: `labels` and `descriptions`
+/// carry the locale maps verbatim (`{"zh-CN": "组织管理员"}`), and the caller
+/// renders the sentence in its own locale. The server never picks a language for
+/// the client (I18N_SPEC.md section 3 keeps locale resolution out of handlers), so
+/// the response body does not vary by `Accept-Language` and no
+/// `Content-Language` / `Vary` negotiation is involved. Display resolution is
+/// map[locale] -> `name`, where `name` stays the fallback for an uncovered locale
+/// and for tenant-authored roles. A damaged or absent map degrades to `{}` rather
+/// than failing the read.
+fn locale_map(row: &sqlx::postgres::PgRow, index: usize) -> Value {
+    row.try_get::<Option<Value>, _>(index)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .flatten()
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))
 }
@@ -3355,9 +3441,9 @@ fn role_i18n_map(row: &sqlx::postgres::PgRow, index: usize) -> Value {
 fn role_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     json!({
         "code": row.get::<String, _>(2),
-        "descriptions": role_i18n_map(row, 6),
+        "descriptions": locale_map(row, 6),
         "id": row.get::<String, _>(0),
-        "labels": role_i18n_map(row, 5),
+        "labels": locale_map(row, 5),
         "name": row.get::<String, _>(3),
         "organizationId": row.try_get::<String, _>(9).unwrap_or_else(|_| "0".to_string()),
         "roleClass": row.try_get::<String, _>(7).unwrap_or_default(),
@@ -3393,17 +3479,26 @@ fn permission_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     json!({
         "action": row.get::<String, _>(4),
         "code": row.get::<String, _>(1),
+        "descriptions": locale_map(row, 6),
         "id": row.get::<String, _>(0),
+        "labels": locale_map(row, 5),
         "name": row.get::<String, _>(2),
         "permissionId": row.get::<String, _>(0),
         "resource": row.get::<String, _>(3),
+        "resourceDescriptions": locale_map(row, 9),
+        "resourceLabels": locale_map(row, 8),
+        "resourceName": row.get::<String, _>(7),
     })
 }
 
 fn permission_resource_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     json!({
-        "permissionCount": row.get::<i64, _>(1).to_string(),
+        "descriptions": locale_map(row, 3),
+        "labels": locale_map(row, 2),
+        "name": row.get::<String, _>(1),
+        "permissionCount": row.get::<i64, _>(4).to_string(),
         "resource": row.get::<String, _>(0),
+        "resourceCode": row.get::<String, _>(0),
     })
 }
 

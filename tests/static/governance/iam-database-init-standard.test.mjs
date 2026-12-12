@@ -191,10 +191,14 @@ test("role catalog keeps language-neutral columns in common and display copy in 
       `localeSets.${locale} must declare the role label seed`,
     );
     const roleLabels = readText(`database/seeds/locales/${locale}/${roleLabelFile}`);
-    assert.match(roleLabels, /UPDATE iam_role AS r/u);
-    assert.match(roleLabels, new RegExp(`jsonb_build_object\\('${locale}',`, "u"));
-    assert.match(roleLabels, /WHERE r\.standard = 1/u);
-    assert.match(roleLabels, /r\.code = v\.code/u);
+    // Role display copy lives in `iam_role_translation` (0073), one row per
+    // (role, locale). The locale seed inserts that row for the standard catalog
+    // and merges the same key on re-run, so a locale activation still needs no
+    // schema change and no tenant literal.
+    assert.match(roleLabels, /INSERT INTO iam_role_translation/u);
+    assert.match(roleLabels, new RegExp(`SELECT r\\.id, '${locale}'`, "u"));
+    assert.match(roleLabels, /JOIN iam_role r ON r\.code = v\.code AND r\.standard = 1/u);
+    assert.match(roleLabels, /ON CONFLICT \(role_id, locale\) DO UPDATE SET/u);
   }
 });
 
@@ -510,6 +514,8 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0059_iam_role_principal_integrity.up.sql",
   "migrations/postgres/0064_iam_invite_program.up.sql",
   "migrations/postgres/0065_iam_official_account_message.up.sql",
+  "migrations/postgres/0068_iam_application_login_policy.up.sql",
+  "migrations/postgres/0073_iam_rbac_catalog_localization.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [

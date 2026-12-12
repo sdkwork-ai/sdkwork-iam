@@ -63,10 +63,24 @@ export interface SdkworkIamRole {
 export interface SdkworkIamPermission {
   action?: string;
   code: string;
+  /** Locale map of permission descriptions keyed by BCP 47 tag; empty when untranslated. */
+  descriptions?: Readonly<Record<string, string>>;
   id: string;
+  /**
+   * Locale map of permission labels keyed by BCP 47 tag
+   * (`{"zh-CN": "IAM · 角色 · 查看"}`), served verbatim as machine vocabulary.
+   * Render through `localizedLabel(labels, locale, name)`.
+   */
+  labels?: Readonly<Record<string, string>>;
   name: string;
   permissionId: string;
   resource?: string;
+  /** Locale map of the resource group's descriptions. */
+  resourceDescriptions?: Readonly<Record<string, string>>;
+  /** Locale map of the resource group's labels; empty when untranslated. */
+  resourceLabels?: Readonly<Record<string, string>>;
+  /** Canonical English label of the permission's resource group. */
+  resourceName?: string;
 }
 
 export interface SdkworkIamPolicy {

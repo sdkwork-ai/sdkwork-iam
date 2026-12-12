@@ -32,8 +32,14 @@ impl IamTables {
     pub const MFA_FACTOR: &'static str = "iam_mfa_factor";
     pub const DEVICE: &'static str = "iam_device";
     pub const ROLE: &'static str = "iam_role";
+    pub const ROLE_TRANSLATION: &'static str = "iam_role_translation";
+    pub const ROLE_MENU_POLICY: &'static str = "iam_role_menu_policy";
     pub const ROLE_BINDING: &'static str = "iam_role_binding";
     pub const PERMISSION: &'static str = "iam_permission";
+    pub const PERMISSION_TRANSLATION: &'static str = "iam_permission_translation";
+    pub const PERMISSION_RESOURCE: &'static str = "iam_permission_resource";
+    pub const PERMISSION_RESOURCE_TRANSLATION: &'static str =
+        "iam_permission_resource_translation";
     pub const POLICY: &'static str = "iam_policy";
     pub const ROLE_PERMISSION: &'static str = "iam_role_permission";
     pub const API_KEY: &'static str = "iam_api_key";
@@ -124,8 +130,13 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::MFA_FACTOR,
         IamTables::DEVICE,
         IamTables::ROLE,
+        IamTables::ROLE_TRANSLATION,
+        IamTables::ROLE_MENU_POLICY,
         IamTables::ROLE_BINDING,
         IamTables::PERMISSION,
+        IamTables::PERMISSION_TRANSLATION,
+        IamTables::PERMISSION_RESOURCE,
+        IamTables::PERMISSION_RESOURCE_TRANSLATION,
         IamTables::POLICY,
         IamTables::ROLE_PERMISSION,
         IamTables::API_KEY,

@@ -240,4 +240,37 @@ describe("@sdkwork/iam-pc-admin-permission", () => {
       },
     ]);
   });
+
+  it("keeps the localized permission and resource-group copy the backend serves", async () => {
+    const service = {
+      iam: {
+        permissions: {
+          list: vi.fn().mockResolvedValue([
+            {
+              action: "read",
+              code: "iam.roles.read",
+              descriptions: {},
+              id: "permission-1",
+              labels: { "en-US": "Roles · Read", "zh-CN": "角色 · 查看" },
+              name: "Roles · Read",
+              resource: "iam.roles",
+              resourceDescriptions: {},
+              resourceLabels: { "zh-CN": "角色" },
+              resourceName: "Roles",
+            },
+          ]),
+        },
+      },
+    };
+
+    const controller = createSdkworkIamPermissionController({ service: service as never });
+
+    await expect(controller.listPermissions()).resolves.toEqual([
+      expect.objectContaining({
+        labels: { "en-US": "Roles · Read", "zh-CN": "角色 · 查看" },
+        resourceLabels: { "zh-CN": "角色" },
+        resourceName: "Roles",
+      }),
+    ]);
+  });
 });

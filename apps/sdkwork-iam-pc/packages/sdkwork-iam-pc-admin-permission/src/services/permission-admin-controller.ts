@@ -588,10 +588,17 @@ function toPermission(value: unknown): SdkworkIamPermission | undefined {
   return {
     action: optionalString(record.action),
     code,
+    descriptions: optionalLocaleMap(record.descriptions) ?? optionalLocaleMap(record.description_i18n),
     id: optionalString(record.id) || permissionId,
+    labels: optionalLocaleMap(record.labels) ?? optionalLocaleMap(record.label_i18n),
     name: optionalString(record.name) || optionalString(record.permissionName) || code,
     permissionId,
     resource: optionalString(record.resource),
+    resourceDescriptions:
+      optionalLocaleMap(record.resourceDescriptions)
+      ?? optionalLocaleMap(record.resource_descriptions),
+    resourceLabels: optionalLocaleMap(record.resourceLabels) ?? optionalLocaleMap(record.resource_labels),
+    resourceName: optionalString(record.resourceName) || optionalString(record.resource_name),
   };
 }
 
@@ -687,4 +694,3 @@ function requireId(value: unknown, name: string): string {
 
   return normalized;
 }
-

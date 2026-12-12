@@ -15,6 +15,9 @@ const GENERATED_IAM_SDK_SURFACE_ADDITIONS = [
   "iam.oauth.resourceAuthorizations.capabilityInvocations.create",
   "iam.organizationMemberships.departments.update",
   "iam.organizationMemberships.roster.list",
+  // Present in the backend OpenAPI contract (`POST /iam/organizations/{organizationId}/initialize_resources`)
+  // and in the regenerated generated SDK port; the facade exposes it verbatim.
+  "iam.organizations.initializeResources",
   "oauth.authorizations.create",
 ] as const;
 

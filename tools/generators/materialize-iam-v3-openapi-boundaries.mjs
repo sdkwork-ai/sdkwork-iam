@@ -2289,6 +2289,15 @@ function buildSchemas() {
       additionalProperties: { type: 'string' },
       description: 'Locale to display-text map, for example {"zh-CN":"学员","en-US":"Learner"}.',
     },
+    IamLocaleText: {
+      type: 'object',
+      additionalProperties: { type: 'string' },
+      description:
+        'Locale tag to display-text map, for example {"zh-CN":"角色","en-US":"Role"}. The server '
+        + 'serves the persisted catalog copy verbatim - no Accept-Language negotiation and no '
+        + 'Content-Language/Vary variance - and the caller resolves its own locale, falling back '
+        + 'to the canonical English name.',
+    },
     IamPersonaRole: {
       type: 'object',
       additionalProperties: false,
@@ -2609,9 +2618,16 @@ function buildSchemas() {
     IamPermissionResource: {
       type: 'object',
       additionalProperties: false,
-      required: ['resource', 'permissionCount'],
+      required: ['resource', 'resourceCode', 'name', 'labels', 'descriptions', 'permissionCount'],
+      description:
+        'One permission resource group. `name` is the canonical English label; `labels` and '
+        + '`descriptions` carry the persisted translations keyed by locale.',
       properties: {
-        resource: { type: 'string' },
+        resource: { type: 'string', description: 'Stable resource code, the permission grouping key.' },
+        resourceCode: { type: 'string', description: 'The same stable resource code, explicit field name.' },
+        name: { type: 'string', description: 'Canonical English label used when a locale has no translation.' },
+        labels: { $ref: '#/components/schemas/IamLocaleText' },
+        descriptions: { $ref: '#/components/schemas/IamLocaleText' },
         permissionCount: {
           type: 'string',
           format: 'int64',

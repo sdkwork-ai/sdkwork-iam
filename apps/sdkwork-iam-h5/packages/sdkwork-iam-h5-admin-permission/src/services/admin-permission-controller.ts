@@ -125,11 +125,18 @@ function toPermission(value: unknown): SdkworkIamH5AdminPermission | undefined {
   if (!id) return undefined;
   const resource = readString(record.resource);
   const action = readString(record.action);
+  const labels = readLocaleMap(record.labels) ?? readLocaleMap(record.label_i18n);
+  const resourceLabels =
+    readLocaleMap(record.resourceLabels) ?? readLocaleMap(record.resource_labels);
+  const resourceName = readString(record.resourceName) ?? readString(record.resource_name);
   return {
     id,
     code: readString(record.code) ?? readString(record.name) ?? id,
     ...(resource === undefined ? {} : { resource }),
     ...(action === undefined ? {} : { action }),
+    ...(labels === undefined ? {} : { labels }),
+    ...(resourceLabels === undefined ? {} : { resourceLabels }),
+    ...(resourceName === undefined ? {} : { resourceName }),
   };
 }
 

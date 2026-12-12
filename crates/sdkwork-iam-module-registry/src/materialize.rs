@@ -304,6 +304,13 @@ async fn upsert_postgres_permissions_from_catalog(
     merged: &crate::merge::MergedIamCatalog,
 ) -> Result<(), String> {
     for (entry, module_id) in merged.permissions.values() {
+        upsert_postgres_permission_resource(
+            tx,
+            &entry.resource,
+            module_id,
+            &permission_domain(&entry.code),
+        )
+        .await?;
         sqlx::query(
             r#"
             INSERT INTO iam_permission
@@ -336,6 +343,67 @@ async fn upsert_postgres_permissions_from_catalog(
         .await
         .map_err(|error| format!("upsert permission {} failed: {error}", entry.code))?;
     }
+    Ok(())
+}
+
+/// Canonical English label for a permission resource code.
+///
+/// The module manifests own permission codes, actions, and the resource each
+/// permission belongs to; they carry a human `displayName` for the module but no
+/// display name for the resource group. The canonical label is therefore derived
+/// from the stable code so every environment produces the same value without a
+/// second authored catalog: `appstore.listings.admin` -> `Appstore Listings
+/// Admin`. Localized labels are seeded per locale
+/// (`iam_permission_resource_translation`) and override this fallback.
+pub(crate) fn permission_resource_display_name(resource_code: &str) -> String {
+    if resource_code == "*" {
+        return "All Resources".to_string();
+    }
+    resource_code
+        .split(['.', '_', '-'])
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            let mut characters = segment.chars();
+            match characters.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), characters.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Registers the resource group a permission belongs to.
+///
+/// `iam_permission.resource` is a foreign key, so materialization must create the
+/// resource row first. An existing row keeps its canonical name when a later
+/// manifest run reports the same code: the derived name is only a fallback for a
+/// code no catalog has described yet.
+async fn upsert_postgres_permission_resource(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    resource_code: &str,
+    module_id: &str,
+    domain: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        r#"
+        INSERT INTO iam_permission_resource
+            (resource_code, module_id, domain, name, status, sort_order, created_at, updated_at)
+        VALUES
+            ($1, $2, $3, $4, 'active', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON CONFLICT (resource_code) DO UPDATE SET
+            module_id = excluded.module_id,
+            domain = excluded.domain,
+            updated_at = CURRENT_TIMESTAMP
+        "#,
+    )
+    .bind(resource_code)
+    .bind(module_id)
+    .bind(domain)
+    .bind(permission_resource_display_name(resource_code))
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("upsert permission resource {resource_code} failed: {error}"))?;
     Ok(())
 }
 
@@ -491,29 +559,37 @@ async fn upsert_postgres_roles(
 
     // Standard roles inherit the platform's localized display text, so a newly
     // provisioned tenant renders the catalog in the caller's language instead of
-    // falling back to the English `name`. The canonical map is the newest
-    // sibling standard row for the same code that already carries one (the
-    // bootstrap tenant's locale seed is the usual source); a tenant-local map is
-    // never overwritten, and an absent canonical row leaves `{}` in place, which
-    // is the correct "no translation yet" state.
+    // falling back to the English `name`. The canonical copy is the newest
+    // sibling standard role row with the same code that already carries a
+    // translation (the bootstrap tenant's locale seed is the usual source); a
+    // tenant-local translation is never overwritten, and an absent canonical row
+    // leaves the role with no translation, which is the correct "no translation
+    // yet" state. Writing `iam_role_translation` instead of the row's display
+    // columns also keeps this propagation out of the authorization-epoch
+    // trigger: localized copy is not a grant.
     sqlx::query(
         r#"
-        UPDATE iam_role AS target
-        SET label_i18n = canonical.label_i18n,
-            description_i18n = canonical.description_i18n,
-            updated_at = CURRENT_TIMESTAMP
-        FROM (
-            SELECT DISTINCT ON (code) code, label_i18n, description_i18n
-            FROM iam_role
-            WHERE standard = 1
-              AND label_i18n <> '{}'
-              AND tenant_id <> $1
-            ORDER BY code, updated_at DESC, tenant_id
-        ) AS canonical
+        INSERT INTO iam_role_translation (
+            role_id, locale, label, description, version, created_at, updated_at
+        )
+        SELECT
+            target.id, canonical.locale, canonical.label, canonical.description,
+            canonical.version, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        FROM iam_role AS target
+        JOIN LATERAL (
+            SELECT DISTINCT ON (translation.locale)
+                   translation.locale, translation.label, translation.description,
+                   translation.version
+            FROM iam_role_translation AS translation
+            JOIN iam_role AS source ON source.id = translation.role_id
+            WHERE source.standard = 1
+              AND source.code = target.code
+              AND source.tenant_id <> $1
+            ORDER BY translation.locale, translation.updated_at DESC, source.tenant_id
+        ) AS canonical ON TRUE
         WHERE target.tenant_id = $1
           AND target.standard = 1
-          AND target.code = canonical.code
-          AND target.label_i18n = '{}'
+        ON CONFLICT (role_id, locale) DO NOTHING
         "#,
     )
     .bind(tenant_id)

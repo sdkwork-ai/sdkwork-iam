@@ -56,7 +56,16 @@ function collectDdlTableNames() {
       return;
     }
     for (const entry of fs.readdirSync(absoluteDir).filter((name) => name.endsWith(suffix)).sort()) {
-      const sql = fs.readFileSync(path.join(absoluteDir, entry), 'utf8');
+      // SQL comments are prose, not schema. A migration header that explains
+      // itself ("CREATE TABLE on a new table", "the CREATE TABLE below") would
+      // otherwise materialize a table literally named by the sentence fragment
+      // after the phrase. Strip comment bodies - exactly as
+      // sdkwork-specs/tools/materialize-database-contract-from-baseline.mjs
+      // does - before scanning for DDL verbs.
+      const sql = fs
+        .readFileSync(path.join(absoluteDir, entry), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//gu, ' ')
+        .replace(/--[^\n]*/gu, ' ');
       const statements =
         /CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z0-9_]+)|ALTER TABLE(?: IF EXISTS)?\s+([a-z0-9_]+)\s+RENAME TO\s+([a-z0-9_]+)|DROP TABLE(?: IF EXISTS)?\s+([a-z0-9_]+)/gi;
       for (const match of sql.matchAll(statements)) {
@@ -161,7 +170,7 @@ assert.deepEqual(
   registryTables,
   'baseline + postgres migrations must materialize the same IAM tables as contract registries',
 );
-assert.equal(registryTables.length, 84, 'IAM database contract must currently own 84 tables');
+assert.equal(registryTables.length, 89, 'IAM database contract must currently own 89 tables');
 
 const enterpriseSeatUp = fs
   .readFileSync(

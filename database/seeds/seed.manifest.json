@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "sdkwork.database.seed",
-  "i18nVersion": "1.2.0",
+  "i18nVersion": "1.3.0",
   "defaultLocale": "zh-CN",
   "fallbackLocale": "zh-CN",
   "supportedLocales": [
@@ -19,19 +19,21 @@
   ],
   "localeSets": {
     "zh-CN": {
-      "version": "1.2.0",
+      "version": "1.3.0",
       "required": true,
-      "checksum": "sha256:f2cff3dc50ca9291e78c939ff66388ef0d8293eb3abcfbdbe28349c81bf0300c",
+      "checksum": "sha256:60a6c400b3c7a133bebba47825cf899048754d82f976ee5e86e81358c220be94",
       "files": [
         "locales/zh-CN/001_iam_locale_display.sql",
         "locales/zh-CN/002_iam_persona_labels.sql",
-        "locales/zh-CN/003_iam_role_labels.sql"
+        "locales/zh-CN/003_iam_role_labels.sql",
+        "locales/zh-CN/004_iam_permission_resource_labels.sql",
+        "locales/zh-CN/005_iam_permission_labels.sql"
       ]
     },
     "en-US": {
-      "version": "1.2.0",
+      "version": "1.3.0",
       "required": false,
-      "checksum": "sha256:6e1bcab9ccf489876fea1be354d1bda63421fcc246e9a775ec1e75a819d85e3d",
+      "checksum": "sha256:cb251d6674a1532efe26e50a8f6d4f8c41d24f2690111e8bddbe691d9eaf230a",
       "files": [
         "locales/en-US/001_iam_persona_labels.sql",
         "locales/en-US/002_iam_role_labels.sql"
@@ -55,7 +57,9 @@
       "locales": {
         "zh-CN": [
           "002_iam_persona_labels.sql",
-          "003_iam_role_labels.sql"
+          "003_iam_role_labels.sql",
+          "004_iam_permission_resource_labels.sql",
+          "005_iam_permission_labels.sql"
         ],
         "en-US": [
           "001_iam_persona_labels.sql",
@@ -74,7 +78,9 @@
         "zh-CN": [
           "001_iam_locale_display.sql",
           "002_iam_persona_labels.sql",
-          "003_iam_role_labels.sql"
+          "003_iam_role_labels.sql",
+          "004_iam_permission_resource_labels.sql",
+          "005_iam_permission_labels.sql"
         ],
         "en-US": [
           "001_iam_persona_labels.sql",

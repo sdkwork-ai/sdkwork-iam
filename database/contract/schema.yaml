@@ -261,3 +261,18 @@ tables:
   - name: iam_application_login_policy
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_role_menu_policy
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_role_translation
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_resource
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_resource_translation
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_translation
+    lifecycle_status: active
+    owner: sdkwork-iam

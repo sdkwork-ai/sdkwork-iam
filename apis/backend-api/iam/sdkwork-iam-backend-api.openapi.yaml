@@ -3341,8 +3341,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
-        "x-sdkwork-required-surface": "organizationMember",
-        "x-sdkwork-permission": "iam.organizations.read"
+        "x-sdkwork-required-surface": "organizationMember"
       }
     },
     "/backend/v3/api/iam/enterprise_certifications/{certificationId}": {
@@ -3479,8 +3478,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
-        "x-sdkwork-required-surface": "organizationMember",
-        "x-sdkwork-permission": "iam.organizations.read"
+        "x-sdkwork-required-surface": "organizationMember"
       }
     },
     "/backend/v3/api/iam/enterprise_certifications/{certificationId}/approval": {
@@ -3627,8 +3625,7 @@
               }
             }
           }
-        },
-        "x-sdkwork-permission": "iam.organizations.update"
+        }
       }
     },
     "/backend/v3/api/iam/enterprise_certifications/{certificationId}/rejection": {
@@ -3775,8 +3772,7 @@
               }
             }
           }
-        },
-        "x-sdkwork-permission": "iam.organizations.update"
+        }
       }
     },
     "/backend/v3/api/iam/groups": {
@@ -41460,6 +41456,13 @@
           }
         ]
       },
+      "IamLocaleText": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "Locale tag to display-text map, for example {\"zh-CN\":\"角色\",\"en-US\":\"Role\"}. The server serves the persisted catalog copy verbatim - no Accept-Language negotiation and no Content-Language/Vary variance - and the caller resolves its own locale, falling back to the canonical English name."
+      },
       "IamOrganizationMembership": {
         "type": "object",
         "additionalProperties": false,
@@ -41676,11 +41679,31 @@
         "additionalProperties": false,
         "required": [
           "resource",
+          "resourceCode",
+          "name",
+          "labels",
+          "descriptions",
           "permissionCount"
         ],
+        "description": "One permission resource group. `name` is the canonical English label; `labels` and `descriptions` carry the persisted translations keyed by locale.",
         "properties": {
           "resource": {
-            "type": "string"
+            "type": "string",
+            "description": "Stable resource code, the permission grouping key."
+          },
+          "resourceCode": {
+            "type": "string",
+            "description": "The same stable resource code, explicit field name."
+          },
+          "name": {
+            "type": "string",
+            "description": "Canonical English label used when a locale has no translation."
+          },
+          "labels": {
+            "$ref": "#/components/schemas/IamLocaleText"
+          },
+          "descriptions": {
+            "$ref": "#/components/schemas/IamLocaleText"
           },
           "permissionCount": {
             "type": "string",

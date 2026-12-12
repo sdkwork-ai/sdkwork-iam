@@ -17,7 +17,13 @@ export type SdkworkIamH5AdminPermissionServicePort = Pick<SdkworkIamService, "ia
 export interface SdkworkIamH5AdminPermission {
   readonly id: string;
   readonly code: string;
+  /** Locale map of permission labels keyed by BCP 47 tag. */
+  readonly labels?: Readonly<Record<string, string>>;
   readonly resource?: string;
+  /** Locale map of the resource group's labels. */
+  readonly resourceLabels?: Readonly<Record<string, string>>;
+  /** Canonical English label of the permission's resource group. */
+  readonly resourceName?: string;
   readonly action?: string;
 }
 

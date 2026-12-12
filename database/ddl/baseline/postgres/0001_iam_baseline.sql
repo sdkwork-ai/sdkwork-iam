@@ -4894,14 +4894,9 @@ BEGIN
         PERFORM sdkwork_iam_revoke_principal_role_bindings(
             OLD.tenant_id, 'organization_membership', OLD.id
         );
-        -- Tenant-level ('0') user bindings are person-level grants and do
-        -- not depend on any single membership; only organization-scoped
-        -- user bindings follow the membership lifecycle.
-        IF OLD.organization_id <> '0' THEN
-            PERFORM sdkwork_iam_revoke_principal_role_bindings(
-                OLD.tenant_id, 'user', OLD.user_id, OLD.organization_id
-            );
-        END IF;
+        PERFORM sdkwork_iam_revoke_principal_role_bindings(
+            OLD.tenant_id, 'user', OLD.user_id, OLD.organization_id
+        );
         UPDATE iam_authz_epoch SET epoch = epoch + 1 WHERE id = 1;
         RETURN OLD;
     END IF;
@@ -4912,11 +4907,11 @@ BEGIN
         PERFORM sdkwork_iam_revoke_principal_role_bindings(
             NEW.tenant_id, 'organization_membership', NEW.id
         );
-        IF OLD.organization_id <> '0' AND (NEW.status <> 'active' OR NEW.user_id <> OLD.user_id) THEN
+        IF NEW.status <> 'active' OR NEW.user_id <> OLD.user_id THEN
             PERFORM sdkwork_iam_revoke_principal_role_bindings(
                 NEW.tenant_id, 'user', OLD.user_id, OLD.organization_id
             );
-        ELSIF OLD.organization_id <> '0' AND NOT EXISTS (
+        ELSIF NOT EXISTS (
             SELECT 1 FROM iam_organization_membership m
             WHERE m.tenant_id = NEW.tenant_id
               AND m.organization_id = OLD.organization_id
@@ -5320,119 +5315,8 @@ CREATE INDEX IF NOT EXISTS iam_official_account_message_account_created_idx
 
 CREATE INDEX IF NOT EXISTS iam_official_account_message_status_idx
     ON iam_official_account_message (tenant_id, status, updated_at DESC);
--- end folded migrations
--- Authored baseline DDL after this marker is not a byte-for-byte fold of a
--- migration file: it is part of the greenfield snapshot (for example the
--- enterprise-certification tables, which are also shipped by migration 0063
--- for databases initialized earlier). Keeping it outside the folded-block
--- range stops the fold tool from absorbing it into the previous block.
-
--- Enterprise (company) certification, added by migration
--- 0063_iam_enterprise_certification. The coarse state lives on
--- iam_organization.verification_status; these tables own the review attempts,
--- the people a certification collects, and the evidence admission records.
-CREATE TABLE IF NOT EXISTS iam_enterprise_certification (
-    id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL DEFAULT '0',
-    jurisdiction TEXT NOT NULL,
-    entity_type TEXT NOT NULL,
-    subject_id_type TEXT NOT NULL,
-    subject_id TEXT NOT NULL,
-    subject_id_checksum TEXT,
-    registration_country TEXT,
-    tax_id TEXT,
-    legal_name TEXT NOT NULL,
-    trading_name TEXT,
-    registered_address TEXT,
-    license_evidence_id TEXT,
-    supporting_evidence_ids TEXT NOT NULL DEFAULT '[]',
-    verification_method TEXT NOT NULL DEFAULT 'manual',
-    vendor_reference TEXT,
-    status TEXT NOT NULL DEFAULT 'pending',
-    submitted_at TIMESTAMPTZ,
-    decided_at TIMESTAMPTZ,
-    reviewed_by TEXT,
-    rejection_reason TEXT,
-    reviewer_comment TEXT,
-    valid_from TIMESTAMPTZ,
-    valid_until TIMESTAMPTZ,
-    submitted_by TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_iam_enterprise_certification_status
-        CHECK (status IN ('unverified', 'pending', 'verified', 'rejected', 'expired', 'revoked')),
-    CONSTRAINT ck_iam_enterprise_certification_jurisdiction
-        CHECK (jurisdiction IN ('CN', 'OVERSEAS')),
-    CONSTRAINT ck_iam_enterprise_certification_method
-        CHECK (verification_method IN ('manual', 'vendor'))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_active_subject
-    ON iam_enterprise_certification (tenant_id, subject_id_type, subject_id)
-    WHERE status IN ('pending', 'verified');
-CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_organization
-    ON iam_enterprise_certification (tenant_id, organization_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_review_queue
-    ON iam_enterprise_certification (tenant_id, status, submitted_at);
-
-CREATE TABLE IF NOT EXISTS iam_organization_representative (
-    id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL DEFAULT '0',
-    certification_id TEXT,
-    role TEXT NOT NULL,
-    full_name TEXT NOT NULL,
-    phone TEXT NOT NULL,
-    phone_country_code TEXT,
-    email TEXT,
-    id_document_type TEXT,
-    id_document_number TEXT,
-    id_document_country TEXT,
-    attestation_accepted_at TIMESTAMPTZ,
-    status TEXT NOT NULL DEFAULT 'active',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_iam_organization_representative_role
-        CHECK (role IN ('legal_representative', 'business_administrator')),
-    CONSTRAINT ck_iam_organization_representative_status
-        CHECK (status IN ('active', 'archived'))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_organization_representative_role
-    ON iam_organization_representative (tenant_id, organization_id, role)
-    WHERE status = 'active';
-CREATE INDEX IF NOT EXISTS ix_iam_organization_representative_certification
-    ON iam_organization_representative (certification_id);
-
-CREATE TABLE IF NOT EXISTS iam_enterprise_certification_evidence (
-    id TEXT PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
-    organization_id TEXT NOT NULL DEFAULT '0',
-    certification_id TEXT,
-    evidence_kind TEXT NOT NULL,
-    mime_type TEXT NOT NULL,
-    byte_size BIGINT NOT NULL,
-    sha256 TEXT NOT NULL,
-    object_key TEXT NOT NULL,
-    original_file_name TEXT,
-    uploaded_by TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'uploaded',
-    expires_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_iam_enterprise_certification_evidence_status
-        CHECK (status IN ('uploaded', 'attached', 'rejected'))
-);
-CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_evidence_scope
-    ON iam_enterprise_certification_evidence (tenant_id, organization_id, created_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_evidence_digest
-    ON iam_enterprise_certification_evidence (tenant_id, organization_id, sha256);
-CREATE INDEX IF NOT EXISTS ix_iam_organization_verification_status
-    ON iam_organization (tenant_id, verification_status);
 
 -- folded migration: migrations/postgres/0068_iam_application_login_policy.up.sql
--- ---------------------------------------------------------------------------
--- Per-application login verification configuration: one optional row per
--- (tenant, application). An absent row means "deployment default policy".
--- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS iam_application_login_policy (
     id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     tenant_id TEXT NOT NULL,
@@ -5462,3 +5346,241 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_application_login_policy_scope
 
 CREATE INDEX IF NOT EXISTS ix_iam_application_login_policy_tenant_application
     ON iam_application_login_policy (tenant_id, application_id, updated_at DESC);
+
+COMMENT ON TABLE iam_application_login_policy IS
+    'Per-application login verification configuration: which account-type channels (personal/enterprise login and registration) one deployed application offers. Absent row = deployment default policy.';
+COMMENT ON COLUMN iam_application_login_policy.application_id IS
+    'Deploy application anchor (wire `appId`) resolved by credential entry and carried by the session context. Shared by every installation/environment of that application.';
+COMMENT ON COLUMN iam_application_login_policy.extensions_json IS
+    'Reserved namespaced extensions for future application-configuration sections (login security, MFA, password policy). Must be a JSON object; unknown keys are preserved verbatim.';
+COMMENT ON COLUMN iam_application_login_policy.revision IS
+    'Optimistic-concurrency revision; incremented on every write, stale writes are refused with 409.';
+
+-- folded migration: migrations/postgres/0073_iam_rbac_catalog_localization.up.sql
+-- ---------------------------------------------------------------------------
+-- 1. Role translations and retirement of the 0032 JSON map columns
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS iam_role_translation (
+  role_id TEXT NOT NULL,
+  locale TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT,
+  version BIGINT NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (role_id, locale),
+  CONSTRAINT fk_iam_role_translation_role FOREIGN KEY (role_id)
+    REFERENCES iam_role (id) ON DELETE CASCADE,
+  CONSTRAINT ck_iam_role_translation_locale
+    CHECK (locale ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'),
+  CONSTRAINT ck_iam_role_translation_label
+    CHECK (BTRIM(label) <> ''),
+  CONSTRAINT ck_iam_role_translation_version
+    CHECK (version >= 0)
+);
+
+COMMENT ON TABLE iam_role_translation IS
+  'Localized role display copy keyed by (role_id, locale); iam_role.name is the canonical fallback.';
+
+INSERT INTO iam_role_translation (
+  role_id, locale, label, description, version, created_at, updated_at
+)
+SELECT
+  r.id,
+  k.locale,
+  COALESCE(NULLIF(BTRIM(r.label_i18n::jsonb ->> k.locale), ''), r.name),
+  NULLIF(BTRIM(r.description_i18n::jsonb ->> k.locale), ''),
+  0,
+  r.updated_at,
+  r.updated_at
+FROM iam_role r
+CROSS JOIN LATERAL (
+  SELECT jsonb_object_keys(
+           CASE WHEN jsonb_typeof(r.label_i18n::jsonb) = 'object'
+                THEN r.label_i18n::jsonb ELSE '{}'::jsonb END
+         ) AS locale
+  UNION
+  SELECT jsonb_object_keys(
+           CASE WHEN jsonb_typeof(r.description_i18n::jsonb) = 'object'
+                THEN r.description_i18n::jsonb ELSE '{}'::jsonb END
+         ) AS locale
+) AS k
+WHERE COALESCE(r.label_i18n, '{}') <> '{}'
+   OR COALESCE(r.description_i18n, '{}') <> '{}'
+ON CONFLICT (role_id, locale) DO UPDATE SET
+  label = EXCLUDED.label,
+  description = COALESCE(EXCLUDED.description, iam_role_translation.description),
+  updated_at = EXCLUDED.updated_at;
+
+ALTER TABLE iam_role
+  DROP CONSTRAINT IF EXISTS ck_iam_role_label_i18n,
+  DROP CONSTRAINT IF EXISTS ck_iam_role_description_i18n;
+
+ALTER TABLE iam_role
+  DROP COLUMN IF EXISTS label_i18n,
+  DROP COLUMN IF EXISTS description_i18n;
+
+-- The role catalog materializer copies the canonical localized copy onto a
+-- newly provisioned tenant's standard roles. That copy used to be one UPDATE
+-- of the map columns; it is now a row-level copy in `iam_role_translation`, so
+-- this lookup must stay cheap.
+CREATE INDEX IF NOT EXISTS idx_iam_role_translation_locale
+  ON iam_role_translation (locale, role_id);
+
+-- ---------------------------------------------------------------------------
+-- 2. Resource-group catalog for `iam_permission.resource`
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS iam_permission_resource (
+  resource_code TEXT PRIMARY KEY,
+  module_id TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CONSTRAINT ck_iam_permission_resource_code
+    CHECK (BTRIM(resource_code) <> ''),
+  CONSTRAINT ck_iam_permission_resource_name
+    CHECK (BTRIM(name) <> ''),
+  CONSTRAINT ck_iam_permission_resource_status
+    CHECK (status IN ('active', 'retired'))
+);
+
+COMMENT ON TABLE iam_permission_resource IS
+  'Stable resource-group identity for iam_permission.resource; name is the canonical English label, translations live in iam_permission_resource_translation.';
+
+INSERT INTO iam_permission_resource (
+  resource_code, module_id, domain, name, status, sort_order, created_at, updated_at
+)
+SELECT
+  p.resource,
+  MIN(p.module_id),
+  MIN(p.domain),
+  INITCAP(REPLACE(REPLACE(p.resource, '_', ' '), '.', ' ')),
+  'active',
+  0,
+  CURRENT_TIMESTAMP,
+  CURRENT_TIMESTAMP
+FROM iam_permission p
+GROUP BY p.resource
+ON CONFLICT (resource_code) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS iam_permission_resource_translation (
+  resource_code TEXT NOT NULL,
+  locale TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT,
+  version BIGINT NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (resource_code, locale),
+  CONSTRAINT fk_iam_permission_resource_translation_resource
+    FOREIGN KEY (resource_code)
+    REFERENCES iam_permission_resource (resource_code) ON DELETE CASCADE,
+  CONSTRAINT ck_iam_permission_resource_translation_locale
+    CHECK (locale ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'),
+  CONSTRAINT ck_iam_permission_resource_translation_label
+    CHECK (BTRIM(label) <> ''),
+  CONSTRAINT ck_iam_permission_resource_translation_version
+    CHECK (version >= 0)
+);
+
+-- ---------------------------------------------------------------------------
+-- 3. Permission translations and the resource reference
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS iam_permission_translation (
+  permission_id TEXT NOT NULL,
+  locale TEXT NOT NULL,
+  label TEXT NOT NULL,
+  description TEXT,
+  version BIGINT NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (permission_id, locale),
+  CONSTRAINT fk_iam_permission_translation_permission FOREIGN KEY (permission_id)
+    REFERENCES iam_permission (id) ON DELETE CASCADE,
+  CONSTRAINT ck_iam_permission_translation_locale
+    CHECK (locale ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'),
+  CONSTRAINT ck_iam_permission_translation_label
+    CHECK (BTRIM(label) <> ''),
+  CONSTRAINT ck_iam_permission_translation_version
+    CHECK (version >= 0)
+);
+
+COMMENT ON TABLE iam_permission_translation IS
+  'Localized permission display copy keyed by (permission_id, locale); iam_permission.name is the canonical fallback.';
+
+CREATE INDEX IF NOT EXISTS idx_iam_permission_translation_locale
+  ON iam_permission_translation (locale, permission_id);
+
+-- A permission always belongs to a resource group. The catalog materializer
+-- registers the group before it upserts the permission, but an operator-created
+-- permission (`POST /iam/permissions`) and any future writer arrive through this
+-- table alone. Registering the group here keeps the foreign key below a real
+-- invariant instead of a rule every writer has to remember, and it guarantees a
+-- resource page can never count a permission whose group is missing.
+CREATE OR REPLACE FUNCTION iam_register_permission_resource()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_name TEXT;
+BEGIN
+    v_name := CASE
+        WHEN NEW.resource = '*' THEN 'All Resources'
+        ELSE INITCAP(REPLACE(REPLACE(NEW.resource, '_', ' '), '.', ' '))
+    END;
+    INSERT INTO iam_permission_resource (
+        resource_code, module_id, domain, name, status, sort_order, created_at, updated_at
+    )
+    VALUES (
+        NEW.resource,
+        COALESCE(NULLIF(NEW.module_id, ''), 'legacy'),
+        COALESCE(NULLIF(NEW.domain, ''), 'unknown'),
+        v_name,
+        'active',
+        0,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+    )
+    ON CONFLICT (resource_code) DO NOTHING;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_iam_permission_register_resource ON iam_permission;
+CREATE TRIGGER trg_iam_permission_register_resource
+  BEFORE INSERT OR UPDATE OF resource ON iam_permission
+  FOR EACH ROW EXECUTE FUNCTION iam_register_permission_resource();
+
+ALTER TABLE iam_permission
+  DROP CONSTRAINT IF EXISTS fk_iam_permission_resource;
+
+ALTER TABLE iam_permission
+  ADD CONSTRAINT fk_iam_permission_resource FOREIGN KEY (resource)
+    REFERENCES iam_permission_resource (resource_code) ON DELETE RESTRICT NOT VALID;
+
+ALTER TABLE iam_permission
+  VALIDATE CONSTRAINT fk_iam_permission_resource;
+
+-- ---------------------------------------------------------------------------
+-- 4. Query-path indexes
+-- ---------------------------------------------------------------------------
+
+-- Permission list filters by resource and orders by code; the resource page
+-- aggregates permission counts per resource.
+CREATE INDEX IF NOT EXISTS idx_iam_permission_resource_code
+  ON iam_permission (resource, code);
+
+-- The role catalog materializer and the permission list filter by module.
+CREATE INDEX IF NOT EXISTS idx_iam_permission_module_status
+  ON iam_permission (module_id, status);
+
+-- The backend role list filters by tenant, organization visibility, and status.
+CREATE INDEX IF NOT EXISTS idx_iam_role_tenant_organization_status
+  ON iam_role (tenant_id, organization_id, status);
+-- end folded migrations
