@@ -518,6 +518,17 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0073_iam_rbac_catalog_localization.up.sql",
   "migrations/postgres/0074_iam_enterprise_seat_reconcile_insert_and_manual_release.up.sql",
   "migrations/postgres/0075_iam_enterprise_directory_seat_reconcile.up.sql",
+  "migrations/postgres/0058_iam_enterprise_order_cancellation_reason.up.sql",
+  "migrations/postgres/0060_iam_permission_id_canonicalization.up.sql",
+  "migrations/postgres/0061_iam_oauth_authorization_session_binding.up.sql",
+  "migrations/postgres/0062_iam_organization_soft_delete_columns.up.sql",
+  "migrations/postgres/0063_iam_enterprise_certification.up.sql",
+  "migrations/postgres/0066_iam_oauth_provider_catalog_deactivate_unsupported.up.sql",
+  "migrations/postgres/0067_iam_enterprise_certification_organization_default.up.sql",
+  "migrations/postgres/0069_iam_role_menu_policy.up.sql",
+  "migrations/postgres/0070_iam_role_organization_scope.up.sql",
+  "migrations/postgres/0071_iam_oauth_scan_login_server_ips_repair.up.sql",
+  "migrations/postgres/0072_iam_membership_lifecycle_tenant_user_bindings.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
