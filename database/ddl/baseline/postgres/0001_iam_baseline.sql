@@ -5886,4 +5886,621 @@ $$;
 DROP TRIGGER IF EXISTS trg_iam_organization_enterprise_seats ON iam_organization;
 CREATE TRIGGER trg_iam_organization_enterprise_seats AFTER INSERT OR UPDATE OR DELETE ON iam_organization
     FOR EACH ROW EXECUTE FUNCTION iam_enterprise_organization_reconcile();
+-- folded migration: migrations/postgres/0058_iam_enterprise_order_cancellation_reason.up.sql
+-- sdkwork:migration
+-- id: 0058_iam_enterprise_order_cancellation_reason
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Cancelling a pending enterprise order carried no reason. The
+--   termination flow already persists and audits a justification
+--   (`termination_reason` / `termination_note`), but the cancel command was a
+--   bare status flip, so an operator could retire an issued authorization
+--   without leaving any accounting for it. Add the matching cancellation
+--   reason column so the command can record a bounded, trimmed justification
+--   next to the order and in the append-only lifecycle ledger.
+--   See docs/architecture/tech/TECH-application-enterprise-authorization.md.
+-- reversible: true
+-- rollback: down-migration (drops the one added column; every value the
+--   previous schema carried is untouched, only the cancellation note is lost)
+-- transactional: true
+-- lock: access-exclusive on iam_application_enterprise_order; one row per
+--   published authorization, so the rewrite is small
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+-- Optional: a pending order can still be cancelled with a single click, so the
+-- column stays nullable. When a reason is supplied the service trims it and
+-- rejects blank or over-long input before writing, and the check below keeps
+-- the same 1..=200 bound as the termination reason so a direct SQL write cannot
+-- smuggle unbounded audit text into the row.
+ALTER TABLE iam_application_enterprise_order
+    ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
+
+ALTER TABLE iam_application_enterprise_order
+    ADD CONSTRAINT ck_iam_application_enterprise_order_cancellation_reason
+    CHECK (
+        cancellation_reason IS NULL
+        OR (length(cancellation_reason) BETWEEN 1 AND 200)
+    );
+
+COMMENT ON COLUMN iam_application_enterprise_order.cancellation_reason IS
+    'Optional 1..=200-character reason recorded when the publisher cancels a pending_authorization order; mirrored into the cancelled ledger event payload.';
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0060_iam_permission_id_canonicalization.up.sql
+-- sdkwork:migration
+-- id: 0060_iam_permission_id_canonicalization
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: 0047 renamed the installation permission codes from
+--   `iam.tenant_applications.*` to `iam.installations.*` but left the primary
+--   key untouched, so those rows still carry the historical
+--   `iam-permission-iam-tenant-applications-*` ids. The module catalog
+--   materializer derives every id as `iam-permission-` plus the code with each
+--   character outside [a-z0-9] replaced by `-`, and its permission upsert is
+--   ON CONFLICT(code) -- it can never rewrite an existing primary key. The grant
+--   it then writes points at the canonical id that does not exist yet, so
+--   iam_role_permission rejected the insert with
+--   fk_iam_role_permission_permission and IAM bootstrap crashed on every start.
+--   This migration canonicalizes such ids and re-points grants in one
+--   transaction. The single referencing constraint is dropped for the rewrite
+--   and restored afterwards, so referential integrity is unchanged.
+-- reversible: true
+-- rollback: down-migration
+-- transactional: true
+-- lock: exclusive
+-- lock_timeout: 5s
+-- statement_timeout: 120s
+
+BEGIN;
+
+ALTER TABLE iam_role_permission
+    DROP CONSTRAINT IF EXISTS fk_iam_role_permission_permission;
+
+-- 1. Partial-migration guard: when a code has both a legacy-id row and a
+--    canonical-id row, move grants onto the canonical row and delete the
+--    duplicate legacy row so the code stays unique.
+UPDATE iam_role_permission AS grant_row
+SET permission_id = canonical.id
+FROM iam_permission AS legacy
+JOIN iam_permission AS canonical
+  ON canonical.code = legacy.code
+ AND canonical.id = 'iam-permission-' || regexp_replace(legacy.code, '[^a-z0-9]', '-', 'g')
+WHERE grant_row.permission_id = legacy.id
+  AND legacy.id <> canonical.id;
+
+DELETE FROM iam_permission AS legacy
+USING iam_permission AS canonical
+WHERE canonical.code = legacy.code
+  AND canonical.id = 'iam-permission-' || regexp_replace(legacy.code, '[^a-z0-9]', '-', 'g')
+  AND legacy.id <> canonical.id;
+
+-- 2. Re-point every remaining grant at the canonical id of its permission.
+UPDATE iam_role_permission AS grant_row
+SET permission_id = 'iam-permission-' || regexp_replace(permission.code, '[^a-z0-9]', '-', 'g')
+FROM iam_permission AS permission
+WHERE grant_row.permission_id = permission.id
+  AND permission.id <> 'iam-permission-' || regexp_replace(permission.code, '[^a-z0-9]', '-', 'g');
+
+-- 3. Canonicalize the permission primary keys themselves.
+UPDATE iam_permission AS permission
+SET id = 'iam-permission-' || regexp_replace(permission.code, '[^a-z0-9]', '-', 'g')
+WHERE permission.id <> 'iam-permission-' || regexp_replace(permission.code, '[^a-z0-9]', '-', 'g');
+
+ALTER TABLE iam_role_permission
+    ADD CONSTRAINT fk_iam_role_permission_permission
+    FOREIGN KEY (permission_id) REFERENCES iam_permission(id) ON DELETE RESTRICT;
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0061_iam_oauth_authorization_session_binding.up.sql
+-- sdkwork:migration
+-- id: 0061_iam_oauth_authorization_session_binding
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Bind each OAuth grant to the exact IAM session and authorization
+--   context that approved it. Exchange and refresh fail closed when that
+--   session, application, environment, organization, or authorization epoch no
+--   longer matches. Existing grants remain historical and cannot refresh until
+--   their users authorize again because their authorizing session is unknown.
+-- reversible: false
+-- rollback: forward-fix (dropping these columns would discard security bindings)
+-- transactional: true
+-- lock: table
+-- lock_timeout: 5s
+-- statement_timeout: 120s
+-- backfill_plan: none; legacy grants fail closed on refresh
+
+BEGIN;
+
+ALTER TABLE iam_oauth_grant
+  ADD COLUMN IF NOT EXISTS authorization_session_id TEXT,
+  ADD COLUMN IF NOT EXISTS authorization_app_id TEXT,
+  ADD COLUMN IF NOT EXISTS authorization_environment TEXT,
+  ADD COLUMN IF NOT EXISTS authorization_authz_epoch BIGINT;
+
+ALTER TABLE iam_oauth_grant
+  ADD CONSTRAINT fk_iam_oauth_grant_authorization_session
+  FOREIGN KEY (authorization_session_id)
+  REFERENCES iam_session(id)
+  ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_grant_authorization_session
+  ON iam_oauth_grant(authorization_session_id)
+  WHERE authorization_session_id IS NOT NULL;
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0062_iam_organization_soft_delete_columns.up.sql
+-- sdkwork:migration
+-- id: 0062_iam_organization_soft_delete_columns
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: The OAuth authorization-session binding added in 0061
+--   (`load_authorizing_session`) re-checks that the session's organization and
+--   membership are still live before it anchors a grant, and it tests
+--   `is_deleted = 0` on both rows. Neither `iam_organization` nor
+--   `iam_organization_membership` ever carried that column: soft delete exists
+--   only on `iam_user`, while organizations are retired through `status`. The
+--   statement therefore failed at parse time on every desktop authorization
+--   completion ("column o.is_deleted does not exist"), which the hosted page
+--   reports to the app as `server_error` and turns into a dead login. Add the
+--   two markers the query already assumes so the schema and the authorization
+--   server agree; every existing row is not deleted.
+-- reversible: false
+-- rollback: forward-fix (dropping the columns would discard which rows were
+--   retired; the rollback-safe form is to leave them in place, and the
+--   previous release never reads them)
+-- transactional: true
+-- lock: access-exclusive on iam_organization and iam_organization_membership
+--   for the metadata-only ADD COLUMN; PostgreSQL 11+ stores the constant
+--   default in the catalog, so no row is rewritten
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; `NOT NULL DEFAULT 0` materializes for existing rows
+--   without a rewrite, so every organization and membership is "not deleted"
+
+BEGIN;
+
+ALTER TABLE iam_organization
+    ADD COLUMN IF NOT EXISTS is_deleted INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE iam_organization_membership
+    ADD COLUMN IF NOT EXISTS is_deleted INTEGER NOT NULL DEFAULT 0;
+
+COMMENT ON COLUMN iam_organization.is_deleted IS
+    'Soft-delete marker enforced by the OAuth authorizing-session binding; 0 = live. Retirement of an organization still runs through status.';
+COMMENT ON COLUMN iam_organization_membership.is_deleted IS
+    'Soft-delete marker enforced by the OAuth authorizing-session binding; 0 = live. Leaving an organization still runs through status/left_at.';
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0063_iam_enterprise_certification.up.sql
+-- sdkwork:migration
+-- id: 0063_iam_enterprise_certification
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Self-service enterprise (company) certification for an
+--   organization. `iam_organization.verification_status` already exists in the
+--   baseline and owns the coarse state machine; this migration adds the review
+--   submission aggregate and the representative directory it collects.
+--
+--   Three customer-facing states are expressed on iam_organization:
+--     unverified -> pending -> verified | rejected
+--   with `expired` and `revoked` reachable from `verified`, and
+--   `rejected -> pending` re-entry when the applicant resubmits.
+--
+--   iam_enterprise_certification keeps one row per review attempt so the
+--   reviewer sees what was submitted, not only the latest revision, and so an
+--   appeal keeps the rejected evidence available. Existing rows are unaffected:
+--   every organization currently `verified` by an operator keeps its status.
+-- reversible: false
+-- rollback: forward-fix (dropping the tables would discard submitted
+--   certification evidence, reviewer decisions, and representative data that
+--   cannot be reconstructed; DATABASE_FRAMEWORK_SPEC.md section 7.1 forbids a
+--   lossy .down.sql)
+-- transactional: true
+-- lock: lightweight (CREATE TABLE / CREATE INDEX only; one nullable column add)
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+-- One review attempt of an organization's enterprise certification.
+--
+-- `organization_id` is the certified subject. The applicant columns are
+-- historical: they record who submitted this attempt even if that membership is
+-- later revoked, which is what a compliance reviewer must be able to answer.
+CREATE TABLE IF NOT EXISTS iam_enterprise_certification (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
+    -- 'CN' | 'OVERSEAS' - selects the schema profile, not a separate flow.
+    jurisdiction TEXT NOT NULL,
+    -- Legal entity type within the jurisdiction, e.g. 'company' | 'partnership'
+    -- for OVERSEAS and 'enterprise_legal_person' | 'individual_business' |
+    -- 'branch' for CN. Validated against the profile catalog in the routes.
+    entity_type TEXT NOT NULL,
+    -- 'unified_social_credit_code' (CN) | 'registration_number' (OVERSEAS) ...
+    subject_id_type TEXT NOT NULL,
+    -- The canonical registration identifier; unique per tenant and type while
+    -- the attempt is not rejected, so two accounts cannot certify one company
+    -- concurrently.
+    subject_id TEXT NOT NULL,
+    subject_id_checksum TEXT,
+    -- Overseas-only ISO 3166-1 alpha-2 registration country.
+    registration_country TEXT,
+    -- Overseas-only tax identifier; CN derives tax identity from the credit code.
+    tax_id TEXT,
+    -- Registered legal name exactly as printed on the certificate of record.
+    legal_name TEXT NOT NULL,
+    -- Trading / brand name, free text, optional.
+    trading_name TEXT,
+    -- Overseas-only registered address (street level).
+    registered_address TEXT,
+    -- Primary evidence: business license (CN) / certificate of incorporation.
+    license_evidence_id TEXT,
+    -- Secondary evidence, JSON array of evidence ids (authorization letter,
+    -- identification document of the legal representative, etc.).
+    supporting_evidence_ids TEXT NOT NULL DEFAULT '[]',
+    -- 'manual' (operator review) | 'vendor' (KYB adapter produced a decision).
+    verification_method TEXT NOT NULL DEFAULT 'manual',
+    -- The KYB provider reference when verification_method = 'vendor'.
+    vendor_reference TEXT,
+    -- unverified | pending | verified | rejected | expired | revoked
+    status TEXT NOT NULL DEFAULT 'pending',
+    submitted_at TIMESTAMPTZ,
+    decided_at TIMESTAMPTZ,
+    -- Reviewer user id; NULL until an operator decides.
+    reviewed_by TEXT,
+    rejection_reason TEXT,
+    -- Reviewer-facing note, never shown to the applicant verbatim.
+    reviewer_comment TEXT,
+    -- Validity window of an approved certification.
+    valid_from TIMESTAMPTZ,
+    valid_until TIMESTAMPTZ,
+    submitted_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_enterprise_certification_status
+        CHECK (status IN ('unverified', 'pending', 'verified', 'rejected', 'expired', 'revoked')),
+    CONSTRAINT ck_iam_enterprise_certification_jurisdiction
+        CHECK (jurisdiction IN ('CN', 'OVERSEAS')),
+    CONSTRAINT ck_iam_enterprise_certification_method
+        CHECK (verification_method IN ('manual', 'vendor'))
+);
+
+-- One organization has at most one attempt that still blocks a new one.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_active_subject
+    ON iam_enterprise_certification (tenant_id, subject_id_type, subject_id)
+    WHERE status IN ('pending', 'verified');
+
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_organization
+    ON iam_enterprise_certification (tenant_id, organization_id, created_at DESC);
+
+-- The operator review queue reads pending attempts oldest first.
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_review_queue
+    ON iam_enterprise_certification (tenant_id, status, submitted_at);
+
+-- People the certification collects. `role` is closed:
+--   legal_representative  - the legal representative / director
+--   business_administrator - the person who operates the account day to day
+CREATE TABLE IF NOT EXISTS iam_organization_representative (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
+    -- The review attempt that collected this person, when it came from one.
+    certification_id TEXT,
+    role TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    -- E.164 phone of the representative; used for contact and verification.
+    phone TEXT NOT NULL,
+    phone_country_code TEXT,
+    email TEXT,
+    -- CN legal representative identity document (居民身份证). Stored in full
+    -- because a compliance reviewer must see it; the read API projects a masked
+    -- form for anyone who is not the organization owner.
+    id_document_type TEXT,
+    id_document_number TEXT,
+    -- Overseas representatives carry a passport / national id instead.
+    id_document_country TEXT,
+    -- Whether the person confirmed they are the representative. Recorded as an
+    -- attestation: the platform does not impersonate verification of consent.
+    attestation_accepted_at TIMESTAMPTZ,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_organization_representative_role
+        CHECK (role IN ('legal_representative', 'business_administrator')),
+    CONSTRAINT ck_iam_organization_representative_status
+        CHECK (status IN ('active', 'archived'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_organization_representative_role
+    ON iam_organization_representative (tenant_id, organization_id, role)
+    WHERE status = 'active';
+
+CREATE INDEX IF NOT EXISTS ix_iam_organization_representative_certification
+    ON iam_organization_representative (certification_id);
+
+-- Media admission for certification evidence.
+--
+-- Evidence bytes live in the media store; this table is the admission record
+-- that makes an `evidenceId` resolvable only inside the tenant that uploaded it
+-- and only for the organization that owns the attempt. `object_key` is server
+-- generated (content addressed), never a client-supplied path.
+CREATE TABLE IF NOT EXISTS iam_enterprise_certification_evidence (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    organization_id TEXT NOT NULL DEFAULT '0',
+    certification_id TEXT,
+    -- 'business_license' | 'certificate_of_incorporation' | 'authorization_letter'
+    -- | 'legal_representative_id' | 'other'
+    evidence_kind TEXT NOT NULL,
+    -- Server-side MIME after magic-byte sniffing, not the client Content-Type.
+    mime_type TEXT NOT NULL,
+    byte_size BIGINT NOT NULL,
+    sha256 TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    original_file_name TEXT,
+    uploaded_by TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uploaded',
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_iam_enterprise_certification_evidence_status
+        CHECK (status IN ('uploaded', 'attached', 'rejected'))
+);
+
+CREATE INDEX IF NOT EXISTS ix_iam_enterprise_certification_evidence_scope
+    ON iam_enterprise_certification_evidence (tenant_id, organization_id, created_at DESC);
+
+-- Idempotency for the upload handshake: the same tenant cannot re-upload
+-- identical bytes as two evidence rows, so a retried request resolves instead of
+-- duplicating storage.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_iam_enterprise_certification_evidence_digest
+    ON iam_enterprise_certification_evidence (tenant_id, organization_id, sha256);
+
+-- The submission timestamp is owned by the first transition to `pending`.
+CREATE INDEX IF NOT EXISTS ix_iam_organization_verification_status
+    ON iam_organization (tenant_id, verification_status);
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0066_iam_oauth_provider_catalog_deactivate_unsupported.up.sql
+-- sdkwork:migration
+-- id: 0066_iam_oauth_provider_catalog_deactivate_unsupported
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: The seeded provider catalog advertised Instagram, Snapchat, and
+--   Xiaomi with no authorization, token, or userinfo endpoints, so selecting
+--   them in the login selector could only fail. The builtin catalog no longer
+--   lists them; this migration deactivates the rows older deployments already
+--   seeded so the selector stops offering an unusable provider. No rows are
+--   deleted, and the rows can be reactivated once a transport is implemented.
+-- reversible: true
+-- rollback: down-migration (sets status back to active for the same rows)
+-- transactional: true
+-- lock: row-level on iam_oauth_provider_catalog (three named rows)
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; only status changes for the three named provider rows
+
+BEGIN;
+
+UPDATE iam_oauth_provider_catalog
+SET status = 'inactive',
+    updated_at = CURRENT_TIMESTAMP
+WHERE owner_tenant_id = '0'
+  AND provider_code IN ('instagram', 'snapchat', 'xiaomi')
+  AND status = 'active';
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0067_iam_enterprise_certification_organization_default.up.sql
+-- sdkwork:migration
+-- id: 0067_iam_enterprise_certification_organization_default
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: DATABASE_SPEC DB089 requires every `organization_id` column to be
+--   `NOT NULL DEFAULT '0'`, so a tenant-scope predicate may omit the column and
+--   a tenant-wide row is explicit. The enterprise certification tables created
+--   by 0063 declared the column without a default; the baseline now declares
+--   it, and this migration aligns databases initialized before that fix.
+-- reversible: true
+-- rollback: down-migration (drops the three defaults again; no data changes)
+-- transactional: true
+-- lock: access-exclusive metadata-only ALTER COLUMN on three tables
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; DEFAULT applies to future inserts only, and existing
+--   rows keep the organization they already reference
+
+BEGIN;
+
+ALTER TABLE iam_enterprise_certification
+    ALTER COLUMN organization_id SET DEFAULT '0';
+
+ALTER TABLE iam_organization_representative
+    ALTER COLUMN organization_id SET DEFAULT '0';
+
+ALTER TABLE iam_enterprise_certification_evidence
+    ALTER COLUMN organization_id SET DEFAULT '0';
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0069_iam_role_menu_policy.up.sql
+-- sdkwork:migration
+-- id: 0069_iam_role_menu_policy
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Per-role console menu visibility policy.
+--
+--   Role permission grants already decide which console pages a member may
+--   open. This table records the administrator-configured presentation of
+--   those pages in the enterprise admin console navigation: for each role,
+--   visibility overrides per navigation target (`default` / `group` /
+--   `page`) with value `locked` (entry stays visible but denies access) or
+--   `hidden` (entry is not rendered). Target identifiers are the frontend
+--   console's page/group ids and are stored opaquely; IAM validates shape
+--   only. The effective policy merged across a member's roles is resolved
+--   at session creation and carried in the session context
+--   (`menuVisibility`) next to `permissionScope`; it never grants access.
+--
+--   * Tenant-owned like `iam_role` itself (no organization_id): a role is a
+--     tenant-scoped template, and organization-scoped bindings decide which
+--     members receive it.
+--   * One row per (role, target); absent rows mean "no override" and the
+--     console default (locked-visible) applies.
+-- reversible: false
+-- rollback: forward-fix (dropping the table would discard administrator
+--   saved menu policies that cannot be reconstructed;
+--   DATABASE_FRAMEWORK_SPEC.md section 7.1 forbids a lossy .down.sql)
+-- transactional: true
+-- lock: access-exclusive metadata-only CREATE TABLE on a new table
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; existing roles simply have no policy rows and
+--   resolve to the console default
+
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS iam_role_menu_policy (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  role_id TEXT NOT NULL,
+  target_kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  visibility TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (tenant_id, role_id, target_kind, target_id),
+  CONSTRAINT fk_iam_role_menu_policy_role FOREIGN KEY (tenant_id, role_id)
+    REFERENCES iam_role (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT ck_iam_role_menu_policy_target_kind
+    CHECK (target_kind IN ('default', 'group', 'page')),
+  CONSTRAINT ck_iam_role_menu_policy_visibility
+    CHECK (visibility IN ('locked', 'hidden'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_iam_role_menu_policy_tenant_role
+  ON iam_role_menu_policy (tenant_id, role_id);
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0070_iam_role_organization_scope.up.sql
+-- Folded section carries only the index: the organization_id column and
+-- uk_iam_role_tenant_org_code already exist inline in the consolidated
+-- CREATE TABLE above; the standalone body would re-add them.
+CREATE INDEX IF NOT EXISTS idx_iam_role_tenant_organization
+    ON iam_role (tenant_id, organization_id);
+
+-- folded migration: migrations/postgres/0071_iam_oauth_scan_login_server_ips_repair.up.sql
+-- sdkwork:migration
+-- id: 0071_iam_oauth_scan_login_server_ips_repair
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Repair drift where migration 0037 is recorded as applied but
+--   `iam_oauth_scan_login_config.server_ips` is absent (database rebuilt
+--   from an older baseline without replaying migrations). The baseline now
+--   declares the column; this idempotent statement aligns existing
+--   databases that recorded 0037 without the column actually landing.
+-- reversible: false
+-- rollback: forward-fix (same rationale as 0037: dropping the column would
+--   discard the operator's allowlist)
+-- transactional: true
+-- lock: lightweight
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; existing rows take the '[]' default
+
+BEGIN;
+
+ALTER TABLE iam_oauth_scan_login_config
+  ADD COLUMN IF NOT EXISTS server_ips JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0072_iam_membership_lifecycle_tenant_user_bindings.up.sql
+-- sdkwork:migration
+-- id: 0072_iam_membership_lifecycle_tenant_user_bindings
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Tenant-level user role bindings must survive membership
+--   disable/delete. Migration 0059's membership lifecycle trigger revoked
+--   `user` principal bindings in the membership's organization scope
+--   unconditionally; for the tenant sentinel organization ('0') that also
+--   revoked person-level tenant-scoped bindings, which do not depend on
+--   any single membership. This replacement restricts the user-binding
+--   revocation to organization-scoped memberships (organization_id <> '0'),
+--   matching the principal-lifecycle contract exercised by the backend
+--   integration suite. Membership-principal revocation is unchanged.
+-- reversible: false
+-- rollback: forward-fix (restoring the unconditional revocation would
+--   reintroduce the tenant-binding loss; a function replacement is safe
+--   to supersede with a newer CREATE OR REPLACE)
+-- transactional: true
+-- lock: access-exclusive metadata-only CREATE OR REPLACE FUNCTION
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+-- backfill_plan: none; bindings already revoked under the old semantics
+--   are not auto-restored (operators re-grant if needed)
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION sdkwork_iam_revoke_membership_role_bindings()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        PERFORM sdkwork_iam_revoke_principal_role_bindings(
+            OLD.tenant_id, 'organization_membership', OLD.id
+        );
+        IF OLD.organization_id <> '0' THEN
+            PERFORM sdkwork_iam_revoke_principal_role_bindings(
+                OLD.tenant_id, 'user', OLD.user_id, OLD.organization_id
+            );
+        END IF;
+        UPDATE iam_authz_epoch SET epoch = epoch + 1 WHERE id = 1;
+        RETURN OLD;
+    END IF;
+
+    IF NEW.status <> 'active'
+       OR NEW.organization_id <> OLD.organization_id
+       OR NEW.user_id <> OLD.user_id THEN
+        PERFORM sdkwork_iam_revoke_principal_role_bindings(
+            NEW.tenant_id, 'organization_membership', NEW.id
+        );
+        IF OLD.organization_id <> '0' AND (NEW.status <> 'active' OR NEW.user_id <> OLD.user_id) THEN
+            PERFORM sdkwork_iam_revoke_principal_role_bindings(
+                NEW.tenant_id, 'user', OLD.user_id, OLD.organization_id
+            );
+        ELSIF OLD.organization_id <> '0' AND NOT EXISTS (
+            SELECT 1 FROM iam_organization_membership m
+            WHERE m.tenant_id = NEW.tenant_id
+              AND m.organization_id = OLD.organization_id
+              AND m.user_id = NEW.user_id
+              AND m.status = 'active'
+              AND m.id <> NEW.id
+        ) THEN
+            PERFORM sdkwork_iam_revoke_principal_role_bindings(
+                NEW.tenant_id, 'user', NEW.user_id, OLD.organization_id
+            );
+        END IF;
+        IF NEW.organization_id <> OLD.organization_id OR NEW.user_id <> OLD.user_id THEN
+            PERFORM sdkwork_iam_revoke_principal_role_bindings(
+                NEW.tenant_id, 'user', NEW.user_id, NEW.organization_id
+            );
+        END IF;
+        UPDATE iam_authz_epoch SET epoch = epoch + 1 WHERE id = 1;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+COMMIT;
+
 -- end folded migrations
