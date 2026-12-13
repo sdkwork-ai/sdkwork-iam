@@ -29,15 +29,16 @@ use sdkwork_iam_web_adapter::{
     create_enterprise_seat_blacklist, create_enterprise_seat_policy,
     delete_enterprise_seat_blacklist, delete_enterprise_seat_policy, ensure_enterprise_order_scope,
     enterprise_order_error_detail, enterprise_order_to_json, enterprise_order_with_link_to_json,
-    export_enterprise_seats, list_enterprise_order_events, list_enterprise_orders,
-    list_enterprise_orders_for_enterprise, list_enterprise_seat_blacklist,
+    export_enterprise_seats, list_enterprise_application_options, list_enterprise_order_events,
+    list_enterprise_orders, list_enterprise_orders_for_enterprise, list_enterprise_seat_blacklist,
     list_enterprise_seat_policies, list_enterprise_seats, parse_enterprise_order_cancel_command,
-    parse_enterprise_order_create_command, parse_enterprise_order_terminate_command,
-    parse_enterprise_seat_assign_command, release_enterprise_seat,
-    request_enterprise_order_termination, resolve_enterprise_management_scope,
-    retrieve_enterprise_order, retrieve_enterprise_seat_policy, update_enterprise_order,
-    update_enterprise_seat_policy, EnterpriseManagementScope, EnterpriseOrder,
-    EnterpriseOrderErrorKind, EnterpriseSeatPolicyDisposition,
+    parse_enterprise_order_create_command, parse_enterprise_order_subscribe_command,
+    parse_enterprise_order_terminate_command, parse_enterprise_seat_assign_command,
+    release_enterprise_seat, request_enterprise_order_termination,
+    resolve_enterprise_management_scope, retrieve_enterprise_order, subscribe_enterprise_order,
+    retrieve_enterprise_seat_policy, update_enterprise_order, update_enterprise_seat_policy,
+    EnterpriseManagementScope, EnterpriseOrder, EnterpriseOrderErrorKind,
+    EnterpriseSeatPolicyDisposition,
 };
 use sdkwork_utils_rust::{offset_list_page_data, sdkwork_resource_json};
 use sdkwork_web_core::WebRequestContext;
@@ -62,6 +63,8 @@ const PUBLISHER_ORDER_CANCEL: &str = "/backend/v3/api/iam/tenants/{tenantId}/app
 const PUBLISHER_ORDER_TERMINATE: &str = "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/terminate";
 const PUBLISHER_ORDER_EVENTS: &str = "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/events";
 const ENTERPRISE_ORDERS: &str = "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders";
+const ENTERPRISE_APPLICATIONS: &str =
+    "/backend/v3/api/iam/tenants/{tenantId}/enterprise_applications";
 const ENTERPRISE_ORDER_SEATS: &str =
     "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats";
 const ENTERPRISE_ORDER: &str = "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}";
@@ -100,7 +103,14 @@ pub(crate) fn apply_application_enterprise_order_routes(
         .route(PUBLISHER_ORDER_CANCEL, post(cancel_order_handler))
         .route(PUBLISHER_ORDER_TERMINATE, post(request_termination_handler))
         .route(PUBLISHER_ORDER_EVENTS, get(list_events_handler))
-        .route(ENTERPRISE_ORDERS, get(list_enterprise_orders_handler))
+        .route(
+            ENTERPRISE_ORDERS,
+            get(list_enterprise_orders_handler).post(subscribe_order_handler),
+        )
+        .route(
+            ENTERPRISE_APPLICATIONS,
+            get(list_enterprise_applications_handler),
+        )
         .route(
             ENTERPRISE_ORDER,
             get(retrieve_enterprise_order_handler).patch(update_enterprise_order_handler),
@@ -493,6 +503,79 @@ async fn list_enterprise_orders_handler(
     }
 }
 
+async fn subscribe_order_handler(
+    State(state): State<BackendIamState>,
+    context: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let pg = match postgres_pool_or_error(&state) {
+        Ok(pg) => pg,
+        Err(response) => return response,
+    };
+    if let Err(response) = ensure_target_tenant_access(&context, &tenant_id) {
+        return response;
+    }
+    let command = match parse_enterprise_order_subscribe_command(&body) {
+        Ok(command) => command,
+        Err(message) => return order_error(message, "iam_enterprise_order_subscribe_failed"),
+    };
+    match subscribe_enterprise_order(pg, &tenant_id, &actor_id(&context), &command).await {
+        Ok(mut order) => {
+            if let Ok(scope) = resolve_enterprise_management_scope(
+                pg,
+                &tenant_id,
+                &actor_id(&context),
+                "iam.enterprise_orders.manage",
+            )
+            .await
+            {
+                order.management_scope = Some(scope.kind);
+            }
+            created(sdkwork_resource_json(enterprise_order_to_json(&order)))
+        }
+        Err(message) => order_error(message, "iam_enterprise_order_subscribe_failed"),
+    }
+}
+
+async fn list_enterprise_applications_handler(
+    State(state): State<BackendIamState>,
+    context: WebRequestContext,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let pg = match postgres_pool_or_error(&state) {
+        Ok(pg) => pg,
+        Err(response) => return response,
+    };
+    if let Err(response) = ensure_target_tenant_access(&context, &tenant_id) {
+        return response;
+    }
+    let params = match list_page_params_or_error(&query) {
+        Ok(params) => params,
+        Err(response) => return response,
+    };
+    match list_enterprise_application_options(
+        pg,
+        &tenant_id,
+        &actor_id(&context),
+        query.get("q").map(String::as_str),
+        i64::from(params.page_size),
+        params.offset,
+    )
+    .await
+    {
+        Ok((options, total)) => {
+            let items = options
+                .iter()
+                .map(|option| serde_json::to_value(option).unwrap_or_else(|_| json!({})))
+                .collect::<Vec<_>>();
+            appbase_ok(list_page_json(items, total, params))
+        }
+        Err(message) => order_error(message, "iam_enterprise_application_list_failed"),
+    }
+}
+
 async fn list_seats_handler(
     State(state): State<BackendIamState>,
     context: WebRequestContext,
@@ -561,11 +644,17 @@ async fn assign_seat_handler(
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
-    let (_, scope) = match enterprise_order_access(pg, &context, &tenant_id, &order_id, true).await
+    let (_, scope) = match enterprise_order_access(pg, &context, &tenant_id, &order_id, false).await
     {
         Ok(access) => access,
         Err(response) => return response,
     };
+    if scope.kind == "self" {
+        return order_error(
+            "enterprise_order_forbidden:self scope cannot assign seats".to_owned(),
+            "iam_enterprise_seat_assign_failed",
+        );
+    }
     match assign_enterprise_seat(pg, &tenant_id, &actor_id, &order_id, &command, &scope).await {
         Ok(seat) => created(sdkwork_resource_json(
             serde_json::to_value(&seat).unwrap_or_else(|_| json!({})),
@@ -590,7 +679,7 @@ async fn release_seat_handler(
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
-    let (_, scope) = match enterprise_order_access(pg, &context, &tenant_id, &order_id, true).await
+    let (_, scope) = match enterprise_order_access(pg, &context, &tenant_id, &order_id, false).await
     {
         Ok(access) => access,
         Err(response) => return response,

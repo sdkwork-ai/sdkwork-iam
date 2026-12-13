@@ -168,8 +168,10 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         | "publisherEnterpriseOrders.retrieve"
         | "enterpriseOrders.events.list"
         | "enterpriseGrants.list"
+        | "enterpriseApplications.list"
         | "enterpriseSeats.list" => Some("iam.enterprise_orders.read"),
-        "enterpriseOrders.create"
+        "enterpriseOrders.subscribe"
+        | "enterpriseOrders.create"
         | "enterpriseOrders.cancel"
         | "enterpriseOrders.terminate"
         | "enterpriseSeats.create"

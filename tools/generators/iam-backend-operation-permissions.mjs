@@ -100,8 +100,10 @@ function explicitBootstrapPermission(operationId) {
     case 'publisherEnterpriseOrders.retrieve':
     case 'enterpriseOrders.events.list':
     case 'enterpriseGrants.list':
+    case 'enterpriseApplications.list':
     case 'enterpriseSeats.list':
       return 'iam.enterprise_orders.read';
+    case 'enterpriseOrders.subscribe':
     case 'enterpriseOrders.create':
     case 'enterpriseOrders.cancel':
     case 'enterpriseOrders.terminate':

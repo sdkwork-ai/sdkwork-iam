@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 use crate::application_enterprise_order::{
     conflict, ensure_enterprise_order_scope, forbidden, insert_event, invalid,
-    load_enterprise_order_for_scope, not_found, resolve_enterprise_management_scope,
-    EnterpriseManagementScope, EnterpriseOrder, EnterpriseOrderUpdateCommand, MODE_SEAT,
-    ORDER_STATUS_ACTIVE,
+    invalidate_enterprise_reconcile_gate_for_tenant, load_enterprise_order_for_scope, not_found,
+    resolve_enterprise_management_scope, EnterpriseManagementScope, EnterpriseOrder,
+    EnterpriseOrderUpdateCommand, MODE_SEAT, ORDER_STATUS_ACTIVE,
 };
 
 fn id(prefix: &str) -> String {
@@ -159,6 +159,7 @@ async fn lock_order(
         seat_count: row.get("seat_count"),
         seat_name: row.get("seat_name"),
         active_seat_count: None,
+        scoped_active_seat_count: None,
         management_scope: None,
         duration_months: row.get("duration_months"),
         order_status: row.get("order_status"),
@@ -219,10 +220,10 @@ fn active(order: &EnterpriseOrder) -> Result<(), String> {
 fn validate_order_update(command: &EnterpriseOrderUpdateCommand) -> Result<(), String> {
     if command.seat_name.as_deref().is_some_and(|value| {
         let length = value.trim().chars().count();
-        !(1..=100).contains(&length)
+        !(1..=200).contains(&length)
     }) {
         return Err(invalid(
-            "seatName must contain 1..=100 characters after trimming",
+            "seatName must contain 1..=200 characters after trimming",
         ));
     }
     if command
@@ -285,6 +286,9 @@ pub async fn update_enterprise_order(
     tx.commit()
         .await
         .map_err(|e| internal("commit order resize failed", e))?;
+    // Enlarged capacity must be fillable at once: reopen every subject's
+    // reconciliation window instead of waiting out the interval.
+    invalidate_enterprise_reconcile_gate_for_tenant(tenant_id);
     load_enterprise_order_for_scope(pg, tenant_id, order_id).await
 }
 
@@ -295,12 +299,12 @@ async fn validate_policy_department(
     department_id: &str,
     allocation_type: &str,
     excluded_policy_id: Option<&str>,
-) -> Result<String, String> {
-    let department: Option<(String, String)> = sqlx::query_as(
-        "SELECT d.id, d.name FROM iam_department d WHERE d.tenant_id = $1 AND d.organization_id = $2 AND d.id = $3 AND d.status = 'active'",
+) -> Result<(String, String), String> {
+    let department: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT d.id, d.name, d.organization_id FROM iam_department d WHERE d.tenant_id = $1 AND ($2 = '0' OR d.organization_id = $2) AND d.id = $3 AND d.status = 'active'",
     ).bind(tenant_id).bind(&order.enterprise_organization_id).bind(department_id).fetch_optional(&mut **tx).await
         .map_err(|e| internal("load policy department failed", e))?;
-    let Some((id, name)) = department else {
+    let Some((id, name, department_organization_id)) = department else {
         return Err(invalid(
             "department must belong to the order's enterprise organization",
         ));
@@ -325,7 +329,7 @@ async fn validate_policy_department(
          ON p.tenant_id = c.tenant_id AND p.organization_id = c.organization_id AND p.department_id = c.ancestor_department_id \
          WHERE c.tenant_id = $1 AND c.organization_id = $2 AND c.descendant_department_id = $3 AND c.depth > 0 AND p.order_id = $4 \
            AND ($5::text IS NULL OR p.id <> $5))",
-    ).bind(tenant_id).bind(&order.enterprise_organization_id).bind(&id).bind(&order.id).bind(excluded_policy_id).fetch_one(&mut **tx).await
+    ).bind(tenant_id).bind(&department_organization_id).bind(&id).bind(&order.id).bind(excluded_policy_id).fetch_one(&mut **tx).await
         .map_err(|e| internal("check parent seat policy failed", e))?;
     if parent {
         return Err(conflict("a parent department already has a seat policy"));
@@ -335,14 +339,14 @@ async fn validate_policy_department(
          ON p.tenant_id = c.tenant_id AND p.organization_id = c.organization_id AND p.department_id = c.descendant_department_id \
          WHERE c.tenant_id = $1 AND c.organization_id = $2 AND c.ancestor_department_id = $3 AND c.depth > 0 AND p.order_id = $4 AND p.allocation_type = $5 \
            AND ($6::text IS NULL OR p.id <> $6))",
-    ).bind(tenant_id).bind(&order.enterprise_organization_id).bind(&id).bind(&order.id).bind(allocation_type).bind(excluded_policy_id).fetch_one(&mut **tx).await
+    ).bind(tenant_id).bind(&department_organization_id).bind(&id).bind(&order.id).bind(allocation_type).bind(excluded_policy_id).fetch_one(&mut **tx).await
         .map_err(|e| internal("check child seat policy failed", e))?;
     if conflicting_child {
         return Err(conflict(
             "a child department already has a policy of the same allocation type",
         ));
     }
-    Ok(name)
+    Ok((name, department_organization_id))
 }
 
 fn policy_from_row(row: &sqlx::postgres::PgRow) -> EnterpriseSeatPolicy {
@@ -432,15 +436,9 @@ pub async fn create_enterprise_seat_policy(
         .map_err(|e| internal("begin seat policy create failed", e))?;
     let order = lock_order(&mut tx, tenant_id, order_id).await?;
     active(&order)?;
-    let name = validate_policy_department(
-        &mut tx,
-        tenant_id,
-        &order,
-        department_id,
-        &command.allocation_type,
-        None,
-    )
-    .await?;
+    // Fail closed on organization scope before department/conflict lookups
+    // can leak existence details; tenant-wide ('0') orders resolve their
+    // department's organization inside validation and are checked below.
     if scope.kind == "organization"
         && order.enterprise_organization_id != "0"
         && !scope
@@ -451,9 +449,27 @@ pub async fn create_enterprise_seat_policy(
             "seat policy is outside the caller's organization scope",
         ));
     }
+    let (name, department_organization_id) = validate_policy_department(
+        &mut tx,
+        tenant_id,
+        &order,
+        department_id,
+        &command.allocation_type,
+        None,
+    )
+    .await?;
+    if scope.kind == "organization"
+        && !scope
+            .organization_ids
+            .contains(&department_organization_id)
+    {
+        return Err(forbidden(
+            "seat policy is outside the caller's organization scope",
+        ));
+    }
     let policy_id = id("iaesp");
     sqlx::query("INSERT INTO iam_application_enterprise_seat_policy (id, tenant_id, order_id, application_id, organization_id, department_id, department_name, allocation_type, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
-        .bind(&policy_id).bind(tenant_id).bind(order_id).bind(&order.application_id).bind(&order.enterprise_organization_id).bind(department_id).bind(name).bind(&command.allocation_type).bind(actor_id)
+        .bind(&policy_id).bind(tenant_id).bind(order_id).bind(&order.application_id).bind(&department_organization_id).bind(department_id).bind(name).bind(&command.allocation_type).bind(actor_id)
         .execute(&mut *tx).await.map_err(|e| {
             if e.as_database_error().is_some_and(|d| d.code().as_deref() == Some("23505")) { conflict("the department already has a seat policy") } else { internal("insert seat policy failed", e) }
         })?;
@@ -547,7 +563,7 @@ pub async fn update_enterprise_seat_policy(
         ));
     }
     let next = allocation_type.unwrap_or(&existing.allocation_type);
-    let name = validate_policy_department(
+    let (name, _) = validate_policy_department(
         &mut tx,
         tenant_id,
         &order,
@@ -843,9 +859,9 @@ async fn ensure_seat_visible(
     if blacklisted {
         return Err(conflict("blacklisted seats cannot be bulk released"));
     }
-    if method != "manual" {
+    if method == "department_auto" {
         return Err(conflict(
-            "department-policy seats must be released through their policy",
+            "automatic department-policy seats must be released through their policy or the member blocklist",
         ));
     }
     match scope.kind.as_str() {
@@ -861,7 +877,7 @@ async fn ensure_seat_visible(
             .bind(tenant_id)
             .bind(&user_id)
             .bind(&scope.department_ids)
-            .bind(&organization_id)
+            .bind(vec![organization_id])
             .bind(seat_id)
             .fetch_one(&mut **tx)
             .await
@@ -911,7 +927,12 @@ pub async fn bulk_release_enterprise_seats(
     order_id: &str,
     command: &EnterpriseSeatBulkReleaseCommand,
 ) -> Result<EnterpriseSeatBulkReleaseResult, String> {
-    let (_, scope) = ensure_enterprise_order_scope(pg, tenant_id, actor_id, order_id, true).await?;
+    let (_, scope) = ensure_enterprise_order_scope(pg, tenant_id, actor_id, order_id, false).await?;
+    if scope.kind == "self" {
+        return Err(forbidden(
+            "self scope cannot bulk release seats; use the single-seat release for your own seat",
+        ));
+    }
     let ids = validate_bulk_release(command)?;
     let mut tx = pg
         .begin()
@@ -927,7 +948,7 @@ pub async fn bulk_release_enterprise_seats(
         ));
     }
     for (seat_id, user_id) in &validated {
-        let updated = sqlx::query("UPDATE iam_application_enterprise_seat SET seat_status = 'released', released_by = $3, released_at = NOW(), updated_at = NOW(), version = version + 1 WHERE tenant_id = $1 AND order_id = $2 AND id = $4 AND seat_status = 'active' AND allocation_method = 'manual' AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_seat_blacklist b WHERE b.tenant_id = $1 AND b.order_id = $2 AND b.user_id = iam_application_enterprise_seat.user_id)")
+        let updated = sqlx::query("UPDATE iam_application_enterprise_seat SET seat_status = 'released', released_by = $3, released_at = NOW(), updated_at = NOW(), version = version + 1 WHERE tenant_id = $1 AND order_id = $2 AND id = $4 AND seat_status = 'active' AND allocation_method IN ('manual', 'department_login') AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_seat_blacklist b WHERE b.tenant_id = $1 AND b.order_id = $2 AND b.user_id = iam_application_enterprise_seat.user_id)")
             .bind(tenant_id).bind(order_id).bind(actor_id).bind(seat_id).execute(&mut *tx).await.map_err(|e| internal("bulk release seat failed", e))?;
         if updated.rows_affected() != 1 {
             return Err(conflict(format!("seat {seat_id} is no longer releasable")));
@@ -956,6 +977,10 @@ pub async fn bulk_release_enterprise_seats(
     tx.commit()
         .await
         .map_err(|e| internal("commit bulk release failed", e))?;
+    // Freed capacity must be refillable at once (policy seats for waiting
+    // members) and released members must stop authorizing immediately:
+    // reopen the reconciliation window like single-seat release does.
+    invalidate_enterprise_reconcile_gate_for_tenant(tenant_id);
     Ok(EnterpriseSeatBulkReleaseResult {
         items: ids
             .into_iter()
@@ -1151,7 +1176,7 @@ mod tests {
             seat_count: Some(1_000_000),
         };
         assert!(validate_order_update(&command).is_ok());
-        for name in ["", "   ", &"x".repeat(101)] {
+        for name in ["", "   ", &"x".repeat(201)] {
             assert!(validate_order_update(&EnterpriseOrderUpdateCommand {
                 seat_name: Some(name.to_owned()),
                 seat_count: None,

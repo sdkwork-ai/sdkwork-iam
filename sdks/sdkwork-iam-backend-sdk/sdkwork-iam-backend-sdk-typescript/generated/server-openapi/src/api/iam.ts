@@ -1,7 +1,7 @@
 import { backendApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { AppbaseAccessCredentialCreateCommand, AppbaseInstallationEnableCommand, AppbaseInstallationProvisionCommand, AppbaseInstallationUpdateCommand, AppbaseOperationCommand, IamEnterpriseOrder, IamEnterpriseOrderCancelCommand, IamEnterpriseOrderCreateCommand, IamEnterpriseOrderEvent, IamEnterpriseOrderLinkConfirmCommand, IamEnterpriseOrderSeat, IamEnterpriseOrderTerminateCommand, IamEnterpriseOrderUpdateCommand, IamEnterpriseOrderWithLink, IamEnterpriseSeatAssignCommand, IamEnterpriseSeatBlacklistCommand, IamEnterpriseSeatBlacklistEntry, IamEnterpriseSeatBulkReleaseCommand, IamEnterpriseSeatExportCommand, IamEnterpriseSeatPolicy, IamEnterpriseSeatPolicyCommand, IamEnterpriseSeatPolicyUpdateCommand, IamInstallationCredential, IamInstallationCredentialCreateCommand, IamInstallationCredentialPolicyUpdateCommand, IamInstallationCredentialRotateCommand, IamInstallationCredentialWithSecret, IamInstallationEnvironment, IamInstallationEnvironmentUpsertCommand, IamInstallationManagementProvisionCommand, IamInstallationManagementUpdateCommand, IamInstallationStatusCommand, IamOrganizationMembership, IamPermissionResource, IamRoleBinding, IamRoleBindingUpdateCommand, PageInfo, SdkWorkCommandData, SdkWorkPageData, ServiceAccountCredentialCreateCommand, ServiceAccountCredentialRevokeCommand, ServiceAccountTokenExchangeCommand } from '../types';
+import type { AppbaseAccessCredentialCreateCommand, AppbaseInstallationEnableCommand, AppbaseInstallationProvisionCommand, AppbaseInstallationUpdateCommand, AppbaseOperationCommand, IamEnterpriseApplicationOption, IamEnterpriseOrder, IamEnterpriseOrderCancelCommand, IamEnterpriseOrderCreateCommand, IamEnterpriseOrderEvent, IamEnterpriseOrderLinkConfirmCommand, IamEnterpriseOrderSeat, IamEnterpriseOrderSubscribeCommand, IamEnterpriseOrderTerminateCommand, IamEnterpriseOrderUpdateCommand, IamEnterpriseOrderWithLink, IamEnterpriseSeatAssignCommand, IamEnterpriseSeatBlacklistCommand, IamEnterpriseSeatBlacklistEntry, IamEnterpriseSeatBulkReleaseCommand, IamEnterpriseSeatExportCommand, IamEnterpriseSeatPolicy, IamEnterpriseSeatPolicyCommand, IamEnterpriseSeatPolicyUpdateCommand, IamInstallationCredential, IamInstallationCredentialCreateCommand, IamInstallationCredentialPolicyUpdateCommand, IamInstallationCredentialRotateCommand, IamInstallationCredentialWithSecret, IamInstallationEnvironment, IamInstallationEnvironmentUpsertCommand, IamInstallationManagementProvisionCommand, IamInstallationManagementUpdateCommand, IamInstallationStatusCommand, IamOrganizationMembership, IamPermissionResource, IamRoleBinding, IamRoleBindingUpdateCommand, PageInfo, SdkWorkCommandData, SdkWorkPageData, ServiceAccountCredentialCreateCommand, ServiceAccountCredentialRevokeCommand, ServiceAccountTokenExchangeCommand } from '../types';
 
 
 export interface IamUsersListParams {
@@ -212,6 +212,7 @@ export class IamEnterpriseSeatBlacklistApi {
 }
 
 export interface IamEnterpriseGrantsListParams {
+  status?: 'pending_authorization' | 'active' | 'pending_termination' | 'terminated' | 'cancelled';
   page?: number;
   pageSize?: number;
   cursor?: string;
@@ -231,6 +232,7 @@ export class IamEnterpriseGrantsApi {
 /** Enterprise Grants list. */
   async list(tenantId: string, params?: IamEnterpriseGrantsListParams, requestOptions?: ApiRequestOptions): Promise<{ items: IamEnterpriseOrder[]; pageInfo: PageInfo; }> {
     const query = buildQueryString([
+      { name: 'status', value: params?.status, style: 'form', explode: true, allowReserved: false },
       { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
       { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
       { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
@@ -267,6 +269,35 @@ export class IamEnterpriseOrderAuthorizationsApi {
 /** Enterprise Order Authorizations create. */
   async create(tenantId: string, body: IamEnterpriseOrderLinkConfirmCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
     return this.client.request<IamEnterpriseOrder>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/enterprise_order_authorizations`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
+export interface IamEnterpriseApplicationsListParams {
+  page?: number;
+  pageSize?: number;
+  cursor?: string;
+  sort?: string;
+  q?: string;
+}
+
+export class IamEnterpriseApplicationsApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Enterprise Applications list. */
+  async list(tenantId: string, params?: IamEnterpriseApplicationsListParams, requestOptions?: ApiRequestOptions): Promise<{ items: IamEnterpriseApplicationOption[]; pageInfo: PageInfo; }> {
+    const query = buildQueryString([
+      { name: 'page', value: params?.page, style: 'form', explode: true, allowReserved: false },
+      { name: 'page_size', value: params?.pageSize, style: 'form', explode: true, allowReserved: false },
+      { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
+      { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
+      { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<{ items: IamEnterpriseApplicationOption[]; pageInfo: PageInfo; }>(appendQueryString(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/enterprise_applications`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
 }
 
@@ -380,6 +411,11 @@ export class IamEnterpriseOrdersApi {
 /** Enterprise Orders terminate. */
   async terminate(tenantId: string, applicationId: string, orderId: string, body: IamEnterpriseOrderTerminateCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrderWithLink> {
     return this.client.request<IamEnterpriseOrderWithLink>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/applications/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/enterprise_orders/${serializePathParameter(orderId, { name: 'orderId', style: 'simple', explode: false })}/terminate`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** Enterprise Orders subscribe. */
+  async subscribe(tenantId: string, body: IamEnterpriseOrderSubscribeCommand, requestOptions?: ApiRequestOptions): Promise<IamEnterpriseOrder> {
+    return this.client.request<IamEnterpriseOrder>(backendApiPath(`/iam/tenants/${serializePathParameter(tenantId, { name: 'tenantId', style: 'simple', explode: false })}/enterprise_orders`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
   }
 
 /** Enterprise Orders retrieve. */
@@ -2202,6 +2238,7 @@ export class IamApi {
   public readonly tenants: IamTenantsApi;
   public readonly enterpriseOrders: IamEnterpriseOrdersApi;
   public readonly publisherEnterpriseOrders: IamPublisherEnterpriseOrdersApi;
+  public readonly enterpriseApplications: IamEnterpriseApplicationsApi;
   public readonly enterpriseOrderAuthorizations: IamEnterpriseOrderAuthorizationsApi;
   public readonly enterpriseOrderTerminations: IamEnterpriseOrderTerminationsApi;
   public readonly enterpriseGrants: IamEnterpriseGrantsApi;
@@ -2242,6 +2279,7 @@ export class IamApi {
     this.tenants = new IamTenantsApi(client);
     this.enterpriseOrders = new IamEnterpriseOrdersApi(client);
     this.publisherEnterpriseOrders = new IamPublisherEnterpriseOrdersApi(client);
+    this.enterpriseApplications = new IamEnterpriseApplicationsApi(client);
     this.enterpriseOrderAuthorizations = new IamEnterpriseOrderAuthorizationsApi(client);
     this.enterpriseOrderTerminations = new IamEnterpriseOrderTerminationsApi(client);
     this.enterpriseGrants = new IamEnterpriseGrantsApi(client);

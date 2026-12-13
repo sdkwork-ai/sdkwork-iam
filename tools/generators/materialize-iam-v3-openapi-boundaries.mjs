@@ -500,6 +500,20 @@ function buildOperation(surface, route) {
     };
   }
 
+  // Subscribing creates the order (already authorized), so it answers 201
+  // like the publisher create even though the action is not named `create`.
+  if (route.operationId === 'enterpriseOrders.subscribe') {
+    delete operation.responses[200];
+    operation.responses[201] = jsonResponse('Created', successSchemaRef);
+  }
+
+  if (route.operationId === 'enterpriseGrants.list') {
+    operation.parameters.push(queryParameter('status', {
+      type: 'string',
+      enum: ['pending_authorization', 'active', 'pending_termination', 'terminated', 'cancelled'],
+    }));
+  }
+
   if (route.operationId === 'enterpriseSeatPolicies.delete') {
     operation.parameters.push(queryParameter('disposition', {
       type: 'string',
@@ -1167,6 +1181,9 @@ function requestBodySchemaRef(route) {
   if (operationId === 'enterpriseOrders.create') {
     return '#/components/schemas/IamEnterpriseOrderCreateCommand';
   }
+  if (operationId === 'enterpriseOrders.subscribe') {
+    return '#/components/schemas/IamEnterpriseOrderSubscribeCommand';
+  }
   if (operationId === 'enterpriseOrders.update' || operationId === 'enterpriseGrants.update') {
     return '#/components/schemas/IamEnterpriseOrderUpdateCommand';
   }
@@ -1335,6 +1352,8 @@ function typedListSuccessSchemaRef(route) {
       return '#/components/schemas/IamEnterpriseSeatPolicyListResponse';
     case 'enterpriseSeatBlacklist.list':
       return '#/components/schemas/IamEnterpriseSeatBlacklistListResponse';
+    case 'enterpriseApplications.list':
+      return '#/components/schemas/IamEnterpriseApplicationListResponse';
     default:
       return undefined;
   }
@@ -1365,6 +1384,8 @@ function typedResourceSuccessSchemaRef(route) {
     case 'enterpriseOrders.create':
     case 'enterpriseOrders.terminate':
       return '#/components/schemas/IamEnterpriseOrderWithLinkResponse';
+    case 'enterpriseOrders.subscribe':
+      return '#/components/schemas/IamEnterpriseOrderResponse';
     case 'enterpriseSeats.create':
       return '#/components/schemas/IamEnterpriseOrderSeatResponse';
     case 'enterpriseOrders.update':
@@ -1840,6 +1861,7 @@ function buildSchemas() {
         authorizationMode: { type: 'string', enum: ['all_members', 'seat'] },
         seatCount: { type: ['integer', 'null'] },
         activeSeatCount: { type: 'integer', minimum: 0 },
+        scopedActiveSeatCount: { type: 'integer', minimum: 0, description: 'Active seats inside the caller management scope; present only on the enterprise grants list for non-tenant scopes.' },
         seatName: { type: ['string', 'null'], maxLength: 200 },
         managementScope: { type: 'string', enum: ['tenant', 'organization', 'department', 'department_and_children', 'self'] },
         durationMonths: { type: 'integer', enum: [3, 6, 12] },
@@ -2209,6 +2231,34 @@ function buildSchemas() {
         organizationId: { type: 'string' },
       },
     },
+    IamEnterpriseOrderSubscribeCommand: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'publisherTenantId',
+        'applicationId',
+        'seatCount',
+        'durationMonths',
+      ],
+      properties: {
+        publisherTenantId: { type: 'string', minLength: 1, maxLength: 200 },
+        applicationId: { type: 'string', minLength: 1, maxLength: 200 },
+        enterpriseOrganizationId: { type: 'string', maxLength: 200 },
+        seatName: { type: ['string', 'null'], maxLength: 200 },
+        seatCount: { type: 'integer', minimum: 1, maximum: 1_000_000 },
+        durationMonths: { type: 'integer', enum: [3, 6, 12] },
+      },
+    },
+    IamEnterpriseApplicationOption: {
+      type: 'object', additionalProperties: false,
+      required: ['publisherTenantId', 'applicationId', 'displayName'],
+      properties: {
+        publisherTenantId: { type: 'string' },
+        applicationId: { type: 'string' },
+        displayName: { type: 'string' },
+      },
+    },
+    IamEnterpriseApplicationListResponse: listDataResponse('IamEnterpriseApplicationOption'),
     IamEnterpriseOrderTerminateCommand: {
       type: 'object',
       additionalProperties: false,

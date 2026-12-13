@@ -11,6 +11,8 @@ export interface IamEnterpriseOrder {
   authorizationMode: 'all_members' | 'seat';
   seatCount?: number | null;
   activeSeatCount?: number;
+  /** Active seats inside the caller management scope; present only on the enterprise grants list for non-tenant scopes. */
+  scopedActiveSeatCount?: number;
   seatName?: string | null;
   managementScope?: 'tenant' | 'organization' | 'department' | 'department_and_children' | 'self';
   durationMonths: 3 | 6 | 12;

@@ -4,11 +4,13 @@
 //! --test enterprise_seat_management_postgres -- --ignored`.
 
 use sdkwork_iam_web_adapter::{
-    bulk_release_enterprise_seats, create_enterprise_seat_policy, delete_enterprise_seat_blacklist,
-    delete_enterprise_seat_policy, export_enterprise_seats, list_enterprise_seat_blacklist,
+    assign_enterprise_seat, bulk_release_enterprise_seats, create_enterprise_seat_policy,
+    delete_enterprise_seat_blacklist, delete_enterprise_seat_policy, export_enterprise_seats,
+    list_enterprise_application_options, list_enterprise_seat_blacklist,
     list_enterprise_seat_policies, reconcile_enterprise_authorization_seats,
     release_enterprise_seat, resolve_enterprise_management_scope, retrieve_enterprise_seat_policy,
-    update_enterprise_order, update_enterprise_seat_policy, EnterpriseOrderUpdateCommand,
+    subscribe_enterprise_order, update_enterprise_order, update_enterprise_seat_policy,
+    EnterpriseOrderSubscribeCommand, EnterpriseOrderUpdateCommand, EnterpriseSeatAssignCommand,
     EnterpriseSeatBlacklistCommand, EnterpriseSeatBulkReleaseCommand, EnterpriseSeatExportCommand,
     EnterpriseSeatPolicyCommand, EnterpriseSeatPolicyDisposition,
     EnterpriseSeatPolicyUpdateCommand,
@@ -25,19 +27,24 @@ static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
     let serial = TEST_LOCK.lock().await;
+    // An explicitly configured URL means the operator asked for a real run:
+    // a connection failure must fail loudly instead of passing vacuously.
     let url = std::env::var("SDKWORK_DATABASE_URL").ok()?;
     let pg = PgPoolOptions::new()
         .max_connections(1)
         .connect(url.trim())
         .await
-        .ok()?;
+        .expect("connect to SDKWORK_DATABASE_URL");
     sqlx::raw_sql(
         r#"
         CREATE TEMP TABLE iam_user (
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, display_name TEXT NOT NULL,
-            status TEXT NOT NULL);
+            status TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '');
+        CREATE TEMP TABLE iam_tenant (id TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TEMP TABLE iam_tenant_member (
-            tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL);
+            tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL,
+            joined_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '',
+            id TEXT NOT NULL DEFAULT '');
         CREATE TEMP TABLE iam_organization (
             id TEXT NOT NULL, tenant_id TEXT NOT NULL, status TEXT NOT NULL,
             PRIMARY KEY (tenant_id, id));
@@ -46,7 +53,7 @@ async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
             user_id TEXT NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL);
         CREATE TEMP TABLE iam_department (
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, organization_id TEXT NOT NULL,
-            name TEXT NOT NULL, status TEXT NOT NULL);
+            name TEXT NOT NULL, status TEXT NOT NULL, parent_department_id TEXT);
         CREATE TEMP TABLE iam_department_closure (
             tenant_id TEXT NOT NULL, organization_id TEXT NOT NULL,
             ancestor_department_id TEXT NOT NULL, descendant_department_id TEXT NOT NULL,
@@ -76,7 +83,9 @@ async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
             id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
             provider TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE TEMP TABLE iam_application_installation (
-            tenant_id TEXT NOT NULL, deploy_application_id TEXT NOT NULL);
+            tenant_id TEXT NOT NULL, deploy_application_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'enabled',
+            display_name TEXT NOT NULL DEFAULT '');
         CREATE TEMP TABLE iam_application_enterprise_order (
             id TEXT PRIMARY KEY, order_no TEXT NOT NULL, tenant_id TEXT NOT NULL,
             organization_id TEXT NOT NULL, application_id TEXT NOT NULL,
@@ -85,6 +94,7 @@ async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
             seat_count INTEGER, seat_name TEXT, duration_months INTEGER NOT NULL,
             order_status TEXT NOT NULL, contact_name TEXT NOT NULL, contact_phone TEXT NOT NULL,
             authorized_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, terminated_at TIMESTAMPTZ,
+            metadata_json TEXT NOT NULL DEFAULT '{}', created_by TEXT,
             termination_reason TEXT, termination_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by TEXT,
             version BIGINT NOT NULL DEFAULT 0, deleted_at TIMESTAMPTZ,
@@ -143,6 +153,22 @@ async fn connect() -> Option<(PgPool, tokio::sync::MutexGuard<'static, ()>)> {
         .execute(&pg)
         .await
         .expect("install canonical lifecycle triggers");
+    // 0074 repairs the reconcile function and the directory triggers'
+    // INSERT branches; install it over the 0056 definitions under test.
+    let repair = include_str!(
+        "../../../database/migrations/postgres/0074_iam_enterprise_seat_reconcile_insert_and_manual_release.up.sql"
+    );
+    sqlx::raw_sql(repair)
+        .execute(&pg)
+        .await
+        .expect("install 0074 reconcile repair");
+    let directory_repair = include_str!(
+        "../../../database/migrations/postgres/0075_iam_enterprise_directory_seat_reconcile.up.sql"
+    );
+    sqlx::raw_sql(directory_repair)
+        .execute(&pg)
+        .await
+        .expect("install 0075 directory reconcile triggers");
     Some((pg, serial))
 }
 
@@ -159,8 +185,9 @@ async fn seed_base(pg: &PgPool, capacity: i32) {
             ('enterprise', 'admin-role', 'export');
         INSERT INTO iam_role_binding VALUES
             ('enterprise', 'admin-role', 'user', 'admin', 'tenant', '0', 'allow', 'tenant', 'active', NULL, NULL);
-        INSERT INTO iam_tenant_member VALUES ('enterprise', 'admin', 'active');
-        INSERT INTO iam_application_installation VALUES ('enterprise', 'app-1');
+        INSERT INTO iam_tenant_member VALUES ('enterprise', 'admin', 'active', '', '');
+        INSERT INTO iam_application_installation VALUES ('enterprise', 'app-1', 'enabled', 'App One');
+        INSERT INTO iam_tenant VALUES ('enterprise', 'Enterprise'), ('publisher', 'Publisher');
         "#,
     )
     .execute(pg)
@@ -181,12 +208,12 @@ async fn seed_base(pg: &PgPool, capacity: i32) {
 }
 
 async fn seed_department_user(pg: &PgPool, user: &str, department: &str, name: &str) {
-    sqlx::query("INSERT INTO iam_user VALUES ($1, 'enterprise', $1, 'active')")
+    sqlx::query("INSERT INTO iam_user VALUES ($1, 'enterprise', $1, 'active', '13800000000')")
         .bind(user)
         .execute(pg)
         .await
         .expect("seed user");
-    sqlx::query("INSERT INTO iam_tenant_member VALUES ('enterprise', $1, 'active')")
+    sqlx::query("INSERT INTO iam_tenant_member VALUES ('enterprise', $1, 'active', '', '')")
         .bind(user)
         .execute(pg)
         .await
@@ -197,7 +224,7 @@ async fn seed_department_user(pg: &PgPool, user: &str, department: &str, name: &
         .execute(pg)
         .await
         .expect("seed organization membership");
-    sqlx::query("INSERT INTO iam_department VALUES ($1, 'enterprise', 'org-1', $2, 'active')")
+    sqlx::query("INSERT INTO iam_department VALUES ($1, 'enterprise', 'org-1', $2, 'active', NULL) ON CONFLICT (id) DO NOTHING")
         .bind(department)
         .bind(name)
         .execute(pg)
@@ -372,7 +399,7 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
     seed_department_user(&pg, "alice", "child", "Child").await;
     seed_department_user(&pg, "bob", "other", "Other").await;
     sqlx::query(
-        "INSERT INTO iam_department VALUES ('parent', 'enterprise', 'org-1', 'Parent', 'active')",
+        "INSERT INTO iam_department VALUES ('parent', 'enterprise', 'org-1', 'Parent', 'active', NULL)",
     )
     .execute(&pg)
     .await
@@ -434,22 +461,16 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
     .fetch_one(&pg)
     .await
     .expect("load login seat");
-    let release_error = release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
+    // Login-policy seats are releasable like manual ones: the member loses
+    // access now and receives a seat again only at their next sign-in.
+    release_enterprise_seat(&pg, TENANT, "admin", ORDER, &alice_seat, &scope)
         .await
-        .expect_err(
-            "login-policy seats cannot be released by hand: reconciliation would re-grant them",
-        );
-    assert!(
-        release_error.contains("department-policy"),
-        "unexpected release error: {release_error}"
-    );
+        .expect("login-policy seats can be released by hand");
     assert_eq!(
         active_count(&pg, "alice").await,
-        1,
-        "a refused release must not change the seat"
+        0,
+        "the released login seat is gone"
     );
-    // The refused release kept the login seat, so the routine authorization
-    // check now passes instead of reporting a missing seat.
     sdkwork_iam_web_adapter::ensure_user_enterprise_authorization(
         &pg,
         TENANT,
@@ -458,7 +479,15 @@ async fn primary_assignment_policy_priority_login_and_membership_changes_reconci
         APPLICATION,
     )
     .await
-    .expect("the retained login seat keeps routine authorization valid");
+    .expect_err("a released login seat no longer authorizes routine requests");
+    reconcile_enterprise_authorization_seats(&pg, TENANT, Some("alice"), true, Some(APPLICATION))
+        .await
+        .expect("login reconciliation after release");
+    assert_eq!(
+        active_count(&pg, "alice").await,
+        1,
+        "the member receives a seat again at their next sign-in"
+    );
 
     sqlx::query(
         "UPDATE iam_organization_membership SET status = 'inactive' WHERE user_id = 'alice'",
@@ -830,12 +859,12 @@ async fn patch_scope_and_dedicated_export_permission_are_enforced() {
         ("dept-admin", "department", "eng", "department_and_children"),
         ("self-admin", "tenant", "0", "self"),
     ] {
-        sqlx::query("INSERT INTO iam_user VALUES ($1, 'enterprise', $1, 'active')")
+        sqlx::query("INSERT INTO iam_user VALUES ($1, 'enterprise', $1, 'active', '13800000000')")
             .bind(user)
             .execute(&pg)
             .await
             .expect("seed scoped actor");
-        sqlx::query("INSERT INTO iam_tenant_member VALUES ('enterprise', $1, 'active')")
+        sqlx::query("INSERT INTO iam_tenant_member VALUES ('enterprise', $1, 'active', '', '')")
             .bind(user)
             .execute(&pg)
             .await
@@ -879,7 +908,7 @@ async fn patch_scope_and_dedicated_export_permission_are_enforced() {
         .execute(&pg)
         .await
         .expect("seed other organization");
-    sqlx::query("INSERT INTO iam_department VALUES ('other-dept', 'enterprise', 'org-2', 'Other', 'active')")
+    sqlx::query("INSERT INTO iam_department VALUES ('other-dept', 'enterprise', 'org-2', 'Other', 'active', NULL)")
         .execute(&pg).await.expect("seed other department");
     sqlx::query("INSERT INTO iam_application_enterprise_seat_policy VALUES ('other-policy', 'enterprise', 'order-1', 'app-1', 'org-2', 'other-dept', 'Other', 'auto', 'admin')")
         .execute(&pg).await.expect("seed out-of-scope policy");
@@ -972,4 +1001,181 @@ async fn patch_scope_and_dedicated_export_permission_are_enforced() {
     .await
     .expect("bulk release kept manual seat");
     assert!(released.all_or_nothing);
+}
+
+#[tokio::test]
+#[ignore]
+async fn self_service_subscription_activates_and_enables_seat_assignment() {
+    let Some((pg, _serial)) = connect().await else {
+        return;
+    };
+    // Same directory seed as `seed_base`, but without its pre-existing order:
+    // the subscription under test must create the live order itself.
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO iam_organization VALUES ('org-1', 'enterprise', 'active');
+        INSERT INTO iam_role VALUES ('admin-role', 'enterprise', 'active');
+        INSERT INTO iam_permission VALUES
+            ('read', 'iam.enterprise_orders.read'), ('manage', 'iam.enterprise_orders.manage'),
+            ('export', 'iam.enterprise_seats.export');
+        INSERT INTO iam_role_permission VALUES
+            ('enterprise', 'admin-role', 'read'), ('enterprise', 'admin-role', 'manage'),
+            ('enterprise', 'admin-role', 'export');
+        INSERT INTO iam_role_binding VALUES
+            ('enterprise', 'admin-role', 'user', 'admin', 'tenant', '0', 'allow', 'tenant', 'active', NULL, NULL);
+        INSERT INTO iam_tenant_member VALUES ('enterprise', 'admin', 'active', '', '');
+        INSERT INTO iam_user VALUES ('admin', 'enterprise', 'Admin', 'active', '13800000000');
+        INSERT INTO iam_tenant VALUES ('enterprise', 'Enterprise'), ('publisher', 'Publisher');
+        INSERT INTO iam_application_installation VALUES ('publisher', 'app-1', 'enabled', 'App One');
+        "#,
+    )
+    .execute(&pg)
+    .await
+    .expect("seed subscription fixture");
+
+    let (options, total) = list_enterprise_application_options(&pg, TENANT, "admin", None, 20, 0)
+        .await
+        .expect("list subscribable applications");
+    assert_eq!(total, 1);
+    assert_eq!(options[0].publisher_tenant_id, "publisher");
+    assert_eq!(options[0].application_id, APPLICATION);
+    assert_eq!(options[0].display_name, "App One");
+
+    let command = EnterpriseOrderSubscribeCommand {
+        publisher_tenant_id: "publisher".to_owned(),
+        application_id: APPLICATION.to_owned(),
+        enterprise_organization_id: None,
+        seat_name: Some("Professional".to_owned()),
+        seat_count: 5,
+        duration_months: 12,
+    };
+    let order = subscribe_enterprise_order(&pg, TENANT, "admin", &command)
+        .await
+        .expect("self-service subscription activates immediately");
+    assert_eq!(order.order_status, "active");
+    assert_eq!(order.authorization_mode, "seat");
+    assert_eq!(order.seat_count, Some(5));
+    assert_eq!(order.enterprise_name, "Enterprise");
+    assert!(order.authorized_at.is_some());
+    assert!(order.expires_at.is_some());
+
+    let conflict = subscribe_enterprise_order(&pg, TENANT, "admin", &command)
+        .await
+        .expect_err("second live subscription conflicts");
+    assert!(
+        conflict.contains("already has a live enterprise order"),
+        "{conflict}"
+    );
+
+    seed_department_user(&pg, "alice", "dept-1", "Product").await;
+    let scope = resolve_enterprise_management_scope(&pg, TENANT, "admin", "iam.enterprise_orders.manage")
+        .await
+        .expect("admin scope");
+    let seat = assign_enterprise_seat(
+        &pg,
+        TENANT,
+        "admin",
+        &order.id,
+        &EnterpriseSeatAssignCommand {
+            user_id: "alice".to_owned(),
+            organization_id: None,
+        },
+        &scope,
+    )
+    .await
+    .expect("seat assignable on the subscribed order immediately");
+    assert_eq!(seat.user_id, "alice");
+
+    let events: Vec<(String, String)> = sqlx::query_as(
+        "SELECT event_type, actor_kind FROM iam_application_enterprise_order_event \
+          WHERE order_id = $1 ORDER BY created_at, id",
+    )
+    .bind(&order.id)
+    .fetch_all(&pg)
+    .await
+    .expect("load subscription events");
+    assert_eq!(
+        events,
+        vec![
+            ("created".to_owned(), "enterprise_admin".to_owned()),
+            ("authorized".to_owned(), "enterprise_admin".to_owned()),
+            ("seat_assigned".to_owned(), "enterprise_admin".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore]
+async fn directory_insert_trigger_assigns_auto_seats_and_recycles_departed_manual_seats() {
+    let Some((pg, _serial)) = connect().await else {
+        return;
+    };
+    seed_base(&pg, 10).await;
+    seed_department_user(&pg, "alice", "dept-1", "Product").await;
+    create_enterprise_seat_policy(
+        &pg,
+        TENANT,
+        "admin",
+        ORDER,
+        &EnterpriseSeatPolicyCommand {
+            department_id: "dept-1".to_owned(),
+            allocation_type: "auto".to_owned(),
+        },
+    )
+    .await
+    .expect("create auto policy");
+    assert_eq!(active_count(&pg, "alice").await, 1);
+
+    // A member joining after the policy exists is seated by the INSERT
+    // triggers alone — no explicit reconcile call.
+    seed_department_user(&pg, "bob", "dept-1", "Product").await;
+    assert_eq!(
+        active_count(&pg, "bob").await,
+        1,
+        "department assignment insert must reconcile automatic seats"
+    );
+
+    // Deactivating the department recycles its policy seats at the write
+    // itself (directory trigger), without waiting for a lazy reconcile.
+    sqlx::query("UPDATE iam_department SET status = 'inactive' WHERE id = 'dept-1'")
+        .execute(&pg)
+        .await
+        .expect("deactivate department");
+    assert_eq!(
+        active_count(&pg, "bob").await,
+        0,
+        "department deactivation must recycle policy seats immediately"
+    );
+    assert_eq!(active_count(&pg, "alice").await, 0);
+
+    // A manual seat survives a department change but is recycled when the
+    // member leaves the tenant.
+    seed_department_user(&pg, "carol", "dept-2", "Ops").await;
+    let scope =
+        resolve_enterprise_management_scope(&pg, TENANT, "admin", "iam.enterprise_orders.manage")
+            .await
+            .expect("resolve assign scope");
+    assign_enterprise_seat(
+        &pg,
+        TENANT,
+        "admin",
+        ORDER,
+        &EnterpriseSeatAssignCommand {
+            user_id: "carol".to_owned(),
+            organization_id: None,
+        },
+        &scope,
+    )
+    .await
+    .expect("assign manual seat");
+    assert_eq!(active_count(&pg, "carol").await, 1);
+    sqlx::query("UPDATE iam_tenant_member SET status = 'inactive' WHERE user_id = 'carol'")
+        .execute(&pg)
+        .await
+        .expect("deactivate tenant member");
+    assert_eq!(
+        active_count(&pg, "carol").await,
+        0,
+        "departed member's manual seat must be recycled"
+    );
 }

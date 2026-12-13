@@ -151,7 +151,7 @@ impl EnterpriseManagementScope {
                AND sc_d.organization_id = sc_da.organization_id \
                AND sc_d.id = sc_da.department_id AND sc_d.status = 'active' \
              WHERE sc_da.tenant_id = $1 AND sc_da.organization_id = s.organization_id \
-               AND s.organization_id = ${org_param} \
+               AND s.organization_id = ANY(${org_param}::text[]) \
                AND sc_da.user_id = s.user_id AND sc_da.status = 'active' \
                AND sc_da.department_id = ANY(${dept_param}::text[]) \
                AND EXISTS (SELECT 1 FROM iam_organization_membership sc_m \
@@ -296,6 +296,24 @@ pub async fn resolve_enterprise_management_scope(
         .await
         .map_err(|error| internal("expand enterprise department scope failed", error))?;
     }
+    // Department bindings never populated organization_ids, but the seat
+    // filters bind the organization list for every scope kind; backfill it
+    // from the bound departments' own organizations.
+    if matches!(scope.kind.as_str(), "department" | "department_and_children")
+        && scope.organization_ids.is_empty()
+        && !scope.department_ids.is_empty()
+    {
+        scope.organization_ids = sqlx::query_scalar(
+            "SELECT DISTINCT organization_id FROM iam_department \
+              WHERE tenant_id = $1 AND id = ANY($2::text[]) AND status = 'active' \
+              ORDER BY organization_id",
+        )
+        .bind(tenant_id)
+        .bind(&scope.department_ids)
+        .fetch_all(pg)
+        .await
+        .map_err(|error| internal("resolve enterprise department organizations failed", error))?;
+    }
     if (scope.kind == "organization" && scope.organization_ids.is_empty())
         || (matches!(
             scope.kind.as_str(),
@@ -340,7 +358,7 @@ pub async fn ensure_enterprise_order_scope(
             ));
         }
         "department" | "department_and_children" => {
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_department d WHERE d.tenant_id = $1 AND d.organization_id = $2 AND d.status = 'active' AND d.id = ANY($3::text[]))")
+            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_department d WHERE d.tenant_id = $1 AND ($2 = '0' OR d.organization_id = $2) AND d.status = 'active' AND d.id = ANY($3::text[]))")
                 .bind(tenant_id).bind(&order.enterprise_organization_id).bind(&scope.department_ids).fetch_one(pg).await
                 .map_err(|error| internal("check enterprise order department scope failed", error))?;
             if !visible {
@@ -413,6 +431,33 @@ pub struct EnterpriseOrderCreateCommand {
     pub contact_phone: String,
 }
 
+/// Self-service subscription command: an enterprise administrator orders a
+/// seat pool for their own enterprise and the order is authorized in the same
+/// transaction, so the seats are assignable as soon as the call returns.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnterpriseOrderSubscribeCommand {
+    /// Publisher tenant that owns the application.
+    pub publisher_tenant_id: String,
+    /// Deployment application anchor (`deploy_application_id`).
+    pub application_id: String,
+    #[serde(default)]
+    pub enterprise_organization_id: Option<String>,
+    #[serde(default)]
+    pub seat_name: Option<String>,
+    pub seat_count: i32,
+    pub duration_months: i32,
+}
+
+/// One enterprise-licensable application a buyer may subscribe to.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnterpriseApplicationOption {
+    pub publisher_tenant_id: String,
+    pub application_id: String,
+    pub display_name: String,
+}
+
 /// Termination request command.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -471,6 +516,11 @@ pub struct EnterpriseOrder {
     pub seat_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_seat_count: Option<i64>,
+    /// Active seats inside the caller's management scope, filled only by
+    /// the enterprise grants list for non-tenant scopes. `active_seat_count`
+    /// stays enterprise-wide so remaining capacity remains derivable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scoped_active_seat_count: Option<i64>,
     /// Filled by enterprise handlers after resolving the caller's actual RBAC scope.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub management_scope: Option<String>,
@@ -584,7 +634,7 @@ fn enterprise_expiry_is_due(expires_at: Option<&str>, now: DateTime<Utc>) -> boo
 const ENTERPRISE_RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 const ENTERPRISE_RECONCILE_MAX_ENTRIES: usize = 8192;
 
-type EnterpriseReconcileKey = (String, String, String);
+type EnterpriseReconcileKey = (String, String, String, bool);
 
 #[derive(Default)]
 struct EnterpriseReconcileGate {
@@ -592,25 +642,37 @@ struct EnterpriseReconcileGate {
 }
 
 impl EnterpriseReconcileGate {
-    /// Whether this key is due for a reconciliation, recording the attempt.
-    fn is_due(&self, key: EnterpriseReconcileKey) -> bool {
+    /// Whether this key is due for a reconciliation. Login-triggered passes
+    /// (`include_login=true`) are a distinct key: a plain authenticated
+    /// request must never consume the login pass's window, or the first
+    /// app-token exchange after a login policy is configured would be
+    /// denied until the window expires.
+    fn is_due(&self, key: &EnterpriseReconcileKey) -> bool {
+        let seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        match seen.get(key) {
+            Some(last) => {
+                std::time::Instant::now().duration_since(*last) >= ENTERPRISE_RECONCILE_INTERVAL
+            }
+            None => true,
+        }
+    }
+
+    /// Records a completed reconciliation. Only successes are recorded, so a
+    /// failed pass retries on the next request instead of being suppressed.
+    fn record(&self, key: EnterpriseReconcileKey) {
         let mut seen = self
             .seen
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        let now = std::time::Instant::now();
-        match seen.get(&key) {
-            Some(last) if now.duration_since(*last) < ENTERPRISE_RECONCILE_INTERVAL => false,
-            _ => {
-                if !seen.contains_key(&key) && seen.len() >= ENTERPRISE_RECONCILE_MAX_ENTRIES {
-                    // Bounded capacity: forgetting every key only costs one extra
-                    // reconciliation per live key inside the next window.
-                    seen.clear();
-                }
-                seen.insert(key, now);
-                true
-            }
+        if !seen.contains_key(&key) && seen.len() >= ENTERPRISE_RECONCILE_MAX_ENTRIES {
+            // Bounded capacity: forgetting every key only costs one extra
+            // reconciliation per live key inside the next window.
+            seen.clear();
         }
+        seen.insert(key, std::time::Instant::now());
     }
 }
 
@@ -623,16 +685,38 @@ fn enterprise_reconcile_key(
     tenant_id: &str,
     user_id: &str,
     application_id: &str,
+    include_login: bool,
 ) -> EnterpriseReconcileKey {
     (
         tenant_id.to_owned(),
         user_id.to_owned(),
         application_id.to_owned(),
+        include_login,
     )
 }
 
-fn enterprise_reconcile_is_due(tenant_id: &str, user_id: &str, application_id: &str) -> bool {
-    enterprise_reconcile_gate().is_due(enterprise_reconcile_key(tenant_id, user_id, application_id))
+fn enterprise_reconcile_is_due(
+    tenant_id: &str,
+    user_id: &str,
+    application_id: &str,
+    include_login: bool,
+) -> bool {
+    enterprise_reconcile_gate()
+        .is_due(&enterprise_reconcile_key(tenant_id, user_id, application_id, include_login))
+}
+
+fn enterprise_reconcile_record(
+    tenant_id: &str,
+    user_id: &str,
+    application_id: &str,
+    include_login: bool,
+) {
+    enterprise_reconcile_gate().record(enterprise_reconcile_key(
+        tenant_id,
+        user_id,
+        application_id,
+        include_login,
+    ));
 }
 
 /// Force the next request for this subject to reconcile seats again.
@@ -645,7 +729,7 @@ pub fn invalidate_enterprise_reconcile_gate(tenant_id: &str, user_id: &str) {
         .seen
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
-    seen.retain(|(entry_tenant, entry_user, _), _| {
+    seen.retain(|(entry_tenant, entry_user, _, _), _| {
         !(entry_tenant == tenant_id && entry_user == user_id)
     });
 }
@@ -657,7 +741,7 @@ pub fn invalidate_enterprise_reconcile_gate_for_tenant(tenant_id: &str) {
         .seen
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
-    seen.retain(|(entry_tenant, _, _), _| entry_tenant != tenant_id);
+    seen.retain(|(entry_tenant, _, _, _), _| entry_tenant != tenant_id);
 }
 
 /// Enforces enterprise grants for user credentials on applications that have orders.
@@ -717,7 +801,12 @@ async fn ensure_user_enterprise_authorization_with_login(
     // reads the current seat rows on every request, so a reconciliation that is
     // skipped only delays the *repair* of seat state, never widens a grant — the
     // decision query is the enforcement point and it is never cached.
-    if enterprise_reconcile_is_due(enterprise_tenant_id, user_id, deploy_application_id) {
+    if enterprise_reconcile_is_due(
+        enterprise_tenant_id,
+        user_id,
+        deploy_application_id,
+        include_login,
+    ) {
         reconcile_enterprise_authorization_seats(
             pg,
             enterprise_tenant_id,
@@ -726,6 +815,12 @@ async fn ensure_user_enterprise_authorization_with_login(
             Some(deploy_application_id),
         )
         .await?;
+        enterprise_reconcile_record(
+            enterprise_tenant_id,
+            user_id,
+            deploy_application_id,
+            include_login,
+        );
     }
     // The installation row is hard-deleted (`delete_installation` issues a
     // `DELETE FROM iam_application_installation`), so its presence is the
@@ -844,6 +939,7 @@ fn order_from_row(row: &sqlx::postgres::PgRow) -> EnterpriseOrder {
         seat_count: row.get("seat_count"),
         seat_name: row.get("seat_name"),
         active_seat_count: row.try_get("active_seat_count").ok(),
+        scoped_active_seat_count: None,
         management_scope: None,
         duration_months: row.get("duration_months"),
         order_status: row.get("order_status"),
@@ -1060,6 +1156,363 @@ pub async fn create_enterprise_order(
     })
 }
 
+fn validate_subscribe(
+    command: &EnterpriseOrderSubscribeCommand,
+    enterprise_tenant_id: &str,
+) -> Result<String, String> {
+    for (field, value) in [
+        ("publisherTenantId", command.publisher_tenant_id.as_str()),
+        ("applicationId", command.application_id.as_str()),
+    ] {
+        let value = value.trim();
+        if value.is_empty() || value.chars().count() > 200 {
+            return Err(invalid(format!("{field} must be 1..=200 characters")));
+        }
+    }
+    if command.publisher_tenant_id.trim() == enterprise_tenant_id.trim() {
+        return Err(invalid(
+            "publisherTenantId must differ from the subscribing enterprise tenant",
+        ));
+    }
+    if !(1..=1_000_000).contains(&command.seat_count) {
+        return Err(invalid("seatCount must be between 1 and 1000000"));
+    }
+    if !matches!(command.duration_months, 3 | 6 | 12) {
+        return Err(invalid("durationMonths must be 3, 6 or 12"));
+    }
+    if let Some(seat_name) = command.seat_name.as_deref() {
+        if seat_name.trim().chars().count() > 200 {
+            return Err(invalid("seatName must be at most 200 characters"));
+        }
+    }
+    let enterprise_organization_id = command
+        .enterprise_organization_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("0")
+        .to_owned();
+    if enterprise_organization_id.chars().count() > 200 {
+        return Err(invalid(
+            "enterpriseOrganizationId must be at most 200 characters",
+        ));
+    }
+    Ok(enterprise_organization_id)
+}
+
+/// Self-service subscription: the enterprise administrator orders a seat pool
+/// for their own enterprise; the order is created already authorized
+/// (`active`, expiry clock starting now) in the same transaction, under the
+/// same publisher-installation and one-live-order gates as a
+/// publisher-created order.
+pub async fn subscribe_enterprise_order(
+    pg: &PgPool,
+    enterprise_tenant_id: &str,
+    actor_id: &str,
+    command: &EnterpriseOrderSubscribeCommand,
+) -> Result<EnterpriseOrder, String> {
+    let mut enterprise_organization_id = validate_subscribe(command, enterprise_tenant_id)?;
+    let publisher_tenant_id = command.publisher_tenant_id.trim();
+    let application_id = command.application_id.trim();
+
+    let scope = resolve_enterprise_management_scope(
+        pg,
+        enterprise_tenant_id,
+        actor_id,
+        "iam.enterprise_orders.manage",
+    )
+    .await?;
+    if !scope.can_manage_order() {
+        return Err(forbidden(
+            "only tenant and organization administrators can subscribe to enterprise seats",
+        ));
+    }
+    // A tenant-wide ('0') order is an enterprise-wide commitment: only a
+    // tenant-scope administrator may create one. Organization administrators
+    // default to their single organization and must name it explicitly when
+    // they administer several.
+    if enterprise_organization_id == "0" && scope.kind == "organization" {
+        if scope.organization_ids.len() == 1 {
+            enterprise_organization_id = scope.organization_ids[0].clone();
+        } else {
+            return Err(forbidden(
+                "specify enterpriseOrganizationId: a tenant-wide subscription requires a tenant administrator",
+            ));
+        }
+    }
+    if enterprise_organization_id != "0"
+        && scope.kind == "organization"
+        && !scope
+            .organization_ids
+            .contains(&enterprise_organization_id)
+    {
+        return Err(forbidden(
+            "enterprise organization is outside the caller's organization scope",
+        ));
+    }
+    if enterprise_organization_id != "0" {
+        let organization_active: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM iam_organization \
+              WHERE tenant_id = $1 AND id = $2 AND status = 'active')",
+        )
+        .bind(enterprise_tenant_id)
+        .bind(&enterprise_organization_id)
+        .fetch_one(pg)
+        .await
+        .map_err(|error| internal("check enterprise organization failed", error))?;
+        if !organization_active {
+            return Err(invalid(
+                "enterpriseOrganizationId does not name an active organization in this tenant",
+            ));
+        }
+    }
+
+    let owned_by_publisher: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM iam_application_installation \
+         WHERE tenant_id = $1 AND deploy_application_id = $2)",
+    )
+    .bind(publisher_tenant_id)
+    .bind(application_id)
+    .fetch_one(pg)
+    .await
+    .map_err(|error| internal("check publisher application installation failed", error))?;
+    if !owned_by_publisher {
+        return Err(not_found(format!(
+            "application {} is not installed for the publisher tenant",
+            application_id
+        )));
+    }
+
+    let enterprise_name: String = sqlx::query_scalar(
+        "SELECT COALESCE(NULLIF(name, ''), id) FROM iam_tenant WHERE id = $1",
+    )
+    .bind(enterprise_tenant_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| internal("load enterprise tenant name failed", error))?
+    .unwrap_or_else(|| enterprise_tenant_id.to_owned());
+    let contact_name: String = sqlx::query_scalar(
+        "SELECT display_name FROM iam_user WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(enterprise_tenant_id)
+    .bind(actor_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| internal("load subscriber contact failed", error))?
+    .map(|value: String| value.trim().to_owned())
+    .filter(|value| !value.is_empty())
+    .unwrap_or_else(|| enterprise_name.clone());
+    let contact_phone: String = sqlx::query_scalar(
+        "SELECT COALESCE(phone, '') FROM iam_user WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(enterprise_tenant_id)
+    .bind(actor_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| internal("load subscriber contact phone failed", error))?
+    .map(|value: String| value.trim().to_owned())
+    .unwrap_or_default();
+
+    let order_id = prefixed_id("iaeord");
+    let now = Utc::now();
+    let expires_at =
+        now + Months::new(u32::try_from(command.duration_months).unwrap_or(12));
+
+    let mut transaction = pg
+        .begin()
+        .await
+        .map_err(|error| internal("begin enterprise subscription failed", error))?;
+
+    let claimed: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM iam_application_enterprise_order \
+         WHERE tenant_id = $1 AND application_id = $2 AND enterprise_tenant_id = $3 \
+           AND order_status IN ('pending_authorization', 'active', 'pending_termination') \
+           AND deleted_at IS NULL LIMIT 1",
+    )
+    .bind(publisher_tenant_id)
+    .bind(application_id)
+    .bind(enterprise_tenant_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| internal("check live enterprise order failed", error))?;
+    if claimed.is_some() {
+        return Err(conflict(
+            "this application already has a live enterprise order for that enterprise",
+        ));
+    }
+
+    sqlx::query(
+        "INSERT INTO iam_application_enterprise_order \
+         (id, order_no, tenant_id, organization_id, application_id, enterprise_tenant_id, \
+          enterprise_organization_id, enterprise_name, authorization_mode, seat_count, seat_name, \
+          duration_months, order_status, contact_name, contact_phone, authorized_at, expires_at, \
+          metadata_json, created_by, updated_by, created_at, updated_at, version) \
+         VALUES ($1, $2, $3, '0', $4, $5, $6, $7, 'seat', $8, $9, $10, 'active', \
+                 $11, $12, $13, $14, '{}', $15, $15, $13, $13, 0)",
+    )
+    .bind(&order_id)
+    .bind(order_no())
+    .bind(publisher_tenant_id)
+    .bind(application_id)
+    .bind(enterprise_tenant_id)
+    .bind(&enterprise_organization_id)
+    .bind(&enterprise_name)
+    .bind(command.seat_count)
+    .bind(
+        command
+            .seat_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+    )
+    .bind(command.duration_months)
+    .bind(&contact_name)
+    .bind(&contact_phone)
+    .bind(now)
+    .bind(expires_at)
+    .bind(actor_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        // A concurrent subscribe won the one-live-order race: surface the
+        // same conflict as the pre-check instead of a 503.
+        if error
+            .as_database_error()
+            .is_some_and(|db| db.code().as_deref() == Some("23505"))
+        {
+            conflict("this application already has a live enterprise order for that enterprise")
+        } else {
+            internal("insert enterprise subscription order failed", error)
+        }
+    })?;
+
+    insert_event(
+        &mut transaction,
+        publisher_tenant_id,
+        &order_id,
+        "created",
+        "enterprise_admin",
+        Some(actor_id),
+        json!({
+            "authorizationMode": MODE_SEAT,
+            "durationMonths": command.duration_months,
+            "selfService": true,
+        }),
+    )
+    .await?;
+    insert_event(
+        &mut transaction,
+        publisher_tenant_id,
+        &order_id,
+        "authorized",
+        "enterprise_admin",
+        Some(actor_id),
+        json!({ "expiresAt": expires_at.to_rfc3339(), "selfService": true }),
+    )
+    .await?;
+
+    let row = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
+         WHERE tenant_id = $1 AND id = $2"
+    )))
+    .bind(publisher_tenant_id)
+    .bind(&order_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| internal("load subscribed enterprise order failed", error))?;
+
+    transaction
+        .commit()
+        .await
+        .map_err(|error| internal("commit enterprise subscription failed", error))?;
+
+    Ok(order_from_row(&row))
+}
+
+/// Lists applications other tenants publish for enterprise subscription:
+/// enabled installations carrying a deploy anchor, deduplicated per
+/// (publisher tenant, application).
+pub async fn list_enterprise_application_options(
+    pg: &PgPool,
+    enterprise_tenant_id: &str,
+    actor_id: &str,
+    q: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<EnterpriseApplicationOption>, i64), String> {
+    resolve_enterprise_management_scope(
+        pg,
+        enterprise_tenant_id,
+        actor_id,
+        "iam.enterprise_orders.read",
+    )
+    .await?;
+    let pattern = q
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| format!("%{}%", value.to_lowercase()))
+        .unwrap_or_default();
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ( \
+           SELECT 1 FROM iam_application_installation i \
+            WHERE i.deploy_application_id IS NOT NULL \
+              AND TRIM(i.deploy_application_id) <> '' \
+              AND i.tenant_id <> $1 AND i.status = 'enabled' \
+              AND ($2 = '' OR LOWER(i.display_name) LIKE $2 \
+                   OR LOWER(i.deploy_application_id) LIKE $2) \
+              AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_order o \
+                               WHERE o.tenant_id = i.tenant_id \
+                                 AND o.application_id = i.deploy_application_id \
+                                 AND o.enterprise_tenant_id = $1 \
+                                 AND o.order_status IN ('pending_authorization', 'active', 'pending_termination') \
+                                 AND o.deleted_at IS NULL) \
+            GROUP BY i.tenant_id, i.deploy_application_id \
+         ) grouped",
+    )
+    .bind(enterprise_tenant_id)
+    .bind(&pattern)
+    .fetch_one(pg)
+    .await
+    .map_err(|error| internal("count enterprise application options failed", error))?;
+    let rows = sqlx::query(
+        "SELECT i.tenant_id AS publisher_tenant_id, \
+                i.deploy_application_id AS application_id, \
+                MAX(i.display_name) AS display_name \
+           FROM iam_application_installation i \
+          WHERE i.deploy_application_id IS NOT NULL \
+            AND TRIM(i.deploy_application_id) <> '' \
+            AND i.tenant_id <> $1 AND i.status = 'enabled' \
+            AND ($2 = '' OR LOWER(i.display_name) LIKE $2 \
+                 OR LOWER(i.deploy_application_id) LIKE $2) \
+            AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_order o \
+                             WHERE o.tenant_id = i.tenant_id \
+                               AND o.application_id = i.deploy_application_id \
+                               AND o.enterprise_tenant_id = $1 \
+                               AND o.order_status IN ('pending_authorization', 'active', 'pending_termination') \
+                               AND o.deleted_at IS NULL) \
+          GROUP BY i.tenant_id, i.deploy_application_id \
+          ORDER BY display_name ASC, publisher_tenant_id ASC, application_id ASC \
+          LIMIT $3 OFFSET $4",
+    )
+    .bind(enterprise_tenant_id)
+    .bind(&pattern)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| internal("list enterprise application options failed", error))?;
+    Ok((
+        rows.iter()
+            .map(|row| EnterpriseApplicationOption {
+                publisher_tenant_id: row.get("publisher_tenant_id"),
+                application_id: row.get("application_id"),
+                display_name: row.get("display_name"),
+            })
+            .collect(),
+        total,
+    ))
+}
+
 /// Lists the publisher's orders for one application, newest first.
 pub async fn list_enterprise_orders(
     pg: &PgPool,
@@ -1130,7 +1583,7 @@ pub async fn list_enterprise_orders_for_enterprise(
     // that decision.
     let visibility = match scope.kind.as_str() {
         "tenant" => "TRUE".to_owned(),
-        "organization" => "o.enterprise_organization_id = ANY($4::text[])".to_owned(),
+        "organization" => "(o.enterprise_organization_id = ANY($4::text[]) OR o.enterprise_organization_id = '0')".to_owned(),
         "department" | "department_and_children" => "EXISTS (SELECT 1 FROM iam_application_enterprise_seat ss JOIN iam_department_assignment sda ON sda.tenant_id = ss.tenant_id AND sda.user_id = ss.user_id AND sda.status = 'active' WHERE ss.tenant_id = o.enterprise_tenant_id AND ss.order_id = o.id AND sda.organization_id = ss.organization_id AND sda.department_id = ANY($5::text[])) OR EXISTS (SELECT 1 FROM iam_application_enterprise_seat_policy spp JOIN iam_department_assignment sda ON sda.tenant_id = spp.tenant_id AND sda.department_id = spp.department_id AND sda.status = 'active' WHERE spp.order_id = o.id AND sda.department_id = ANY($5::text[]))".to_owned(),
         _ => "EXISTS (SELECT 1 FROM iam_application_enterprise_seat ss WHERE ss.tenant_id = $1 AND ss.order_id = o.id AND ss.user_id = $3)".to_owned(),
     };
@@ -1175,7 +1628,55 @@ pub async fn list_enterprise_orders_for_enterprise(
     .fetch_all(pg)
     .await
     .map_err(|error| internal("list granted enterprise orders failed", error))?;
-    Ok((rows.iter().map(order_from_row).collect(), total))
+    let mut orders: Vec<EnterpriseOrder> = rows.iter().map(order_from_row).collect();
+    // Scoped callers must see their in-scope assigned count, not the
+    // enterprise-wide one the shared ORDER_COLUMNS subquery computes:
+    // the seat lists they manage are scope-filtered, so the overview
+    // numbers must describe the same rows.
+    if scope.kind != "tenant" {
+        for order in &mut orders {
+            let scoped_count: i64 = match scope.kind.as_str() {
+                "organization" => sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM iam_application_enterprise_seat s \
+                      WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.seat_status = 'active' \
+                        AND s.organization_id = ANY($3::text[])",
+                )
+                .bind(enterprise_tenant_id)
+                .bind(&order.id)
+                .bind(&scope.organization_ids)
+                .fetch_one(pg)
+                .await
+                .map_err(|error| internal("count scoped active seats failed", error))?,
+                "department" | "department_and_children" => {
+                    let filter = scope.department_seat_filter_sql(3, 4);
+                    sqlx::query_scalar(AssertSqlSafe(format!(
+                        "SELECT COUNT(*) FROM iam_application_enterprise_seat s \
+                          WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.seat_status = 'active' AND ({filter})"
+                    )))
+                    .bind(enterprise_tenant_id)
+                    .bind(&order.id)
+                    .bind(&scope.organization_ids)
+                    .bind(&scope.department_ids)
+                    .fetch_one(pg)
+                    .await
+                    .map_err(|error| internal("count scoped active seats failed", error))?
+                }
+                _ => sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM iam_application_enterprise_seat s \
+                      WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.seat_status = 'active' \
+                        AND s.user_id = $3",
+                )
+                .bind(enterprise_tenant_id)
+                .bind(&order.id)
+                .bind(actor_id)
+                .fetch_one(pg)
+                .await
+                .map_err(|error| internal("count scoped active seats failed", error))?,
+            };
+            order.scoped_active_seat_count = Some(scoped_count);
+        }
+    }
+    Ok((orders, total))
 }
 
 async fn load_order(
@@ -1577,6 +2078,7 @@ pub async fn authorize_enterprise_order(
         .commit()
         .await
         .map_err(|error| internal("commit enterprise authorization failed", error))?;
+    invalidate_enterprise_reconcile_gate_for_tenant(enterprise_tenant_id);
     load_order(pg, &link.tenant_id, &link.order_id).await
 }
 
@@ -2244,14 +2746,15 @@ pub async fn release_enterprise_seat(
     let Some((user_id, method, organization_id)) = target else {
         return Err(not_found("active seat not found"));
     };
-    // Policy-granted seats cannot be released by hand: the reconciliation
-    // function re-grants them on the next directory or sign-in event, so a
-    // successful release would silently undo itself. Auto seats are reclaimed
-    // through the member blocklist; first-sign-in seats through the department
-    // policy or the blocklist.
-    if method != "manual" {
+    // Automatic department-policy seats cannot be released by hand: the
+    // reconciliation function re-grants them immediately, so a successful
+    // release would silently undo itself; they are reclaimed through the
+    // member blocklist or by deleting the policy. First-sign-in seats are
+    // releasable like manual ones — the member simply receives a seat again
+    // at their next sign-in while the policy stands.
+    if method == "department_auto" {
         return Err(conflict(
-            "department-policy seats must be released through their policy or the member blocklist",
+            "automatic department-policy seats must be released through their policy or the member blocklist",
         ));
     }
     match scope.kind.as_str() {
@@ -2378,6 +2881,13 @@ pub fn parse_enterprise_order_create_command(
     serde_json::from_value(body.clone()).map_err(|error| invalid(format!("invalid body: {error}")))
 }
 
+/// Parses an `EnterpriseOrderSubscribeCommand` from the request body.
+pub fn parse_enterprise_order_subscribe_command(
+    body: &Value,
+) -> Result<EnterpriseOrderSubscribeCommand, String> {
+    serde_json::from_value(body.clone()).map_err(|error| invalid(format!("invalid body: {error}")))
+}
+
 /// Parses a `EnterpriseOrderTerminateCommand` from the request body.
 pub fn parse_enterprise_order_terminate_command(
     body: &Value,
@@ -2439,7 +2949,7 @@ mod tests {
         };
         let filter = scope.seat_filter_sql(8, 9, 10);
         assert!(filter.contains("sc_da.organization_id = s.organization_id"));
-        assert!(filter.contains("s.organization_id = $9"));
+        assert!(filter.contains("s.organization_id = ANY($9::text[])"));
         assert!(filter.contains("sc_da.department_id = ANY($10::text[])"));
         assert!(filter.contains("sc_da.status = 'active'"));
         assert!(filter.contains("sc_d.status = 'active'"));
@@ -2499,6 +3009,58 @@ mod tests {
         assert!(validate_create(&command).is_err());
         command.duration_months = 6;
         assert!(validate_create(&command).is_ok());
+    }
+
+    fn subscribe_command() -> EnterpriseOrderSubscribeCommand {
+        EnterpriseOrderSubscribeCommand {
+            publisher_tenant_id: "100001".to_owned(),
+            application_id: "app_demo".to_owned(),
+            enterprise_organization_id: None,
+            seat_name: None,
+            seat_count: 25,
+            duration_months: 12,
+        }
+    }
+
+    #[test]
+    fn a_subscribe_command_validates_seat_bounds_duration_and_planes() {
+        assert_eq!(
+            validate_subscribe(&subscribe_command(), "100002").expect("valid"),
+            "0"
+        );
+        let mut command = subscribe_command();
+        command.publisher_tenant_id = "100002".to_owned();
+        assert!(validate_subscribe(&command, "100002")
+            .expect_err("same-tenant subscribe")
+            .starts_with(INVALID_PREFIX));
+        let mut command = subscribe_command();
+        command.seat_count = 0;
+        assert!(validate_subscribe(&command, "100002").is_err());
+        command.seat_count = 1_000_001;
+        assert!(validate_subscribe(&command, "100002").is_err());
+        let mut command = subscribe_command();
+        command.duration_months = 9;
+        assert!(validate_subscribe(&command, "100002").is_err());
+        let mut command = subscribe_command();
+        command.enterprise_organization_id = Some("  org-9  ".to_owned());
+        assert_eq!(
+            validate_subscribe(&command, "100002").expect("org scoped"),
+            "org-9"
+        );
+    }
+
+    #[test]
+    fn a_subscribe_body_deserializes_from_the_wire_shape() {
+        let body = json!({
+            "publisherTenantId": "100001",
+            "applicationId": "app_demo",
+            "seatCount": 10,
+            "durationMonths": 6,
+        });
+        let command = parse_enterprise_order_subscribe_command(&body).expect("subscribe body");
+        assert_eq!(command.publisher_tenant_id, "100001");
+        assert_eq!(command.seat_count, 10);
+        assert_eq!(command.duration_months, 6);
     }
 
     #[test]
@@ -2576,6 +3138,7 @@ mod tests {
             seat_count: None,
             seat_name: None,
             active_seat_count: None,
+            scoped_active_seat_count: None,
             management_scope: None,
             duration_months: 12,
             order_status: ORDER_STATUS_CANCELLED.to_owned(),
@@ -2657,15 +3220,20 @@ mod tests {
         let app = "gate-app-once";
 
         assert!(
-            enterprise_reconcile_is_due(tenant, user, app),
+            enterprise_reconcile_is_due(tenant, user, app, false),
             "first request reconciles"
         );
+        enterprise_reconcile_record(tenant, user, app, false);
         assert!(
-            !enterprise_reconcile_is_due(tenant, user, app),
+            !enterprise_reconcile_is_due(tenant, user, app, false),
             "a second request inside the window reuses the reconciliation"
         );
         assert!(
-            enterprise_reconcile_is_due(tenant, "gate-other-user", app),
+            enterprise_reconcile_is_due(tenant, user, app, true),
+            "a login pass has its own window and is not consumed by a plain pass"
+        );
+        assert!(
+            enterprise_reconcile_is_due(tenant, "gate-other-user", app, false),
             "the window is per subject, not per tenant"
         );
     }
@@ -2676,12 +3244,13 @@ mod tests {
         let user = "gate-user-invalidate";
         let app = "gate-app-invalidate";
 
-        assert!(enterprise_reconcile_is_due(tenant, user, app));
-        assert!(!enterprise_reconcile_is_due(tenant, user, app));
+        assert!(enterprise_reconcile_is_due(tenant, user, app, false));
+        enterprise_reconcile_record(tenant, user, app, false);
+        assert!(!enterprise_reconcile_is_due(tenant, user, app, false));
 
         invalidate_enterprise_reconcile_gate(tenant, user);
         assert!(
-            enterprise_reconcile_is_due(tenant, user, app),
+            enterprise_reconcile_is_due(tenant, user, app, false),
             "a seat write must be enforced on the next request"
         );
     }
@@ -2691,12 +3260,14 @@ mod tests {
         let tenant = "gate-tenant-wide";
         let app = "gate-app-wide";
 
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app));
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app));
-        assert!(!enterprise_reconcile_is_due(tenant, "wide-user-a", app));
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
+        enterprise_reconcile_record(tenant, "wide-user-a", app, false);
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app, false));
+        enterprise_reconcile_record(tenant, "wide-user-b", app, false);
+        assert!(!enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
 
         invalidate_enterprise_reconcile_gate_for_tenant(tenant);
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app));
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app));
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
+        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app, false));
     }
 }
