@@ -32,7 +32,7 @@
 -- than seeded copy. Adding or activating a locale therefore needs no schema
 -- change and no edit to this file.
 --
--- Idempotency: INSERT ... ON CONFLICT (tenant_id, code) DO UPDATE only refreshes catalog
+-- Idempotency: INSERT ... ON CONFLICT (tenant_id, organization_id, code) DO UPDATE only refreshes catalog
 -- metadata, keeps the existing primary key, leaves `label_i18n` /
 -- `description_i18n` untouched, and never deletes roles. Re-running is safe.
 
@@ -75,7 +75,7 @@ VALUES
   ('iam-role-100001-mcp-workspace-user', '100001', 'mcp_workspace_user', 'MCP Workspace User', 'active', 'domain_standard', 'mcp', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-appstore-admin-operator', '100001', 'appstore_admin_operator', 'App Store Admin Operator', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-appstore-publisher', '100001', 'appstore_publisher', 'App Store Publisher', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-ON CONFLICT (tenant_id, code) DO UPDATE SET
+ON CONFLICT (tenant_id, organization_id, code) DO UPDATE SET
   name = EXCLUDED.name,
   role_class = EXCLUDED.role_class,
   module_id = EXCLUDED.module_id,
