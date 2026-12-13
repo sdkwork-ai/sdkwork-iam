@@ -516,6 +516,8 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0065_iam_official_account_message.up.sql",
   "migrations/postgres/0068_iam_application_login_policy.up.sql",
   "migrations/postgres/0073_iam_rbac_catalog_localization.up.sql",
+  "migrations/postgres/0074_iam_enterprise_seat_reconcile_insert_and_manual_release.up.sql",
+  "migrations/postgres/0075_iam_enterprise_directory_seat_reconcile.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
