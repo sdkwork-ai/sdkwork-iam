@@ -187,6 +187,21 @@ pub trait IamOrganizationDirectory: Send + Sync {
         organization_id: &'a str,
     ) -> IamDirectoryFuture<'a, Option<IamOrganizationRecord>>;
 
+    /// Load the IAM user id of the organization's owner.
+    ///
+    /// Sibling modules must not encode the role vocabulary (`owner`), so a
+    /// module that needs the organization owner asks IAM for the fact instead
+    /// of walking the roster and matching `membership_kind`. A missing owner or
+    /// an inactive organization answers `None`.
+    fn load_organization_owner_user_id<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+    ) -> IamDirectoryFuture<'a, Option<String>> {
+        let _ = (tenant_id, organization_id);
+        Box::pin(async { Ok(None) })
+    }
+
     /// Count the active members of one organization.
     fn count_active_members<'a>(
         &'a self,
@@ -292,6 +307,37 @@ impl IamOrganizationDirectory for SqlxIamOrganizationDirectory {
                 directory_error("failed to load the organization directory row", error)
             })?;
             row.as_ref().map(organization_record).transpose()
+        })
+    }
+
+    fn load_organization_owner_user_id<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+    ) -> IamDirectoryFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                r#"
+                SELECT user_id
+                FROM iam_organization_membership
+                WHERE tenant_id = CAST($1 AS TEXT)
+                  AND organization_id = CAST($2 AS TEXT)
+                  AND membership_kind = 'owner'
+                  AND status = 'active'
+                ORDER BY is_primary DESC, joined_at ASC
+                LIMIT 1
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| {
+                IamDirectoryError::new(format!(
+                    "failed to load organization owner for {organization_id}: {error}"
+                ))
+            })?;
+            Ok(row.map(|row| row.get::<String, _>("user_id")))
         })
     }
 

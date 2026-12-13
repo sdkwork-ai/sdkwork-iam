@@ -109,6 +109,41 @@ describe("organization administration workspace", () => {
     expect(onOpenApplications).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }));
   });
 
+  it("appends a host-injected row action without teaching IAM about the capability", async () => {
+    const controller = createController();
+    const onGrantSeatSubscription = vi.fn();
+    render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOrganizationAdminWorkspace
+          controller={controller as never}
+          permissions={{
+            departments: { create: false, delete: false, read: false, update: false },
+            memberships: { create: false, read: false, update: false },
+            organizations: { create: false, delete: false, update: false },
+            positions: { read: false },
+            roleBindings: { read: false },
+            superAdmin: { createUser: false, read: false, update: false },
+          }}
+          renderOrganizationRowActions={(organization) => (
+            <button
+              type="button"
+              onClick={() => onGrantSeatSubscription(organization)}
+            >
+              开通席位订阅
+            </button>
+          )}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText("Platform");
+    fireEvent.click(screen.getByRole("button", { name: "开通席位订阅" }));
+
+    expect(onGrantSeatSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1", name: "Platform" }),
+    );
+  });
+
   it("opens the structure page from the explicit structure action when navigation is wired", async () => {
     const controller = createController();
     const onOpenStructure = vi.fn();

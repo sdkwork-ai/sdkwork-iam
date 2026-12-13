@@ -259,12 +259,13 @@ fn directory_trait_declares_send_sync_and_boxed_futures() {
         "the directory port must be Send + Sync so it can be shared behind Arc",
     );
     assert_eq!(
-        7,
+        8,
         trait_block.matches("IamDirectoryFuture<'a,").count(),
-        "all seven directory methods must return a boxed IamDirectoryFuture",
+        "all eight directory methods must return a boxed IamDirectoryFuture",
     );
     for method in [
         "fn load_organization",
+        "fn load_organization_owner_user_id",
         "fn count_active_members",
         "fn list_active_members",
         "fn count_active_members_matching",

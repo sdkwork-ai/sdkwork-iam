@@ -99,6 +99,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
   onOpenApplications,
   onOpenDetail,
   onOpenStructure,
+  renderOrganizationRowActions,
   permissions = {
     departments: { create: true, delete: true, read: true, update: true },
     memberships: { create: true, read: true, update: true },
@@ -633,6 +634,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
                   <Trash2 className="h-3.5 w-3.5 text-[var(--sdk-color-state-danger)]" />
                 </IconButton>
               ) : null}
+              {renderOrganizationRowActions ? renderOrganizationRowActions(item) : null}
             </div>
           )}
           rows={[...organizations]}

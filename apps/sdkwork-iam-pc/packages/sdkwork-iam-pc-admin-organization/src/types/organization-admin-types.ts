@@ -545,6 +545,17 @@ export interface SdkworkIamOrganizationAdminWorkspaceProps {
    * Present: the organization table exposes a "details" row action.
    */
   onOpenDetail?: (organization: SdkworkIamOrganization) => void;
+  /**
+   * Host-injected row actions appended after the built-in organization
+   * actions.
+   *
+   * The organization workspace owns IAM organization CRUD, but a host may own
+   * a capability that is keyed by organization (for example a commercial seat
+   * subscription). This render prop keeps that capability in its owning module
+   * instead of teaching IAM about commerce, and it stays absent for hosts that
+   * do not inject anything. The host is responsible for permission gating.
+   */
+  renderOrganizationRowActions?: (organization: SdkworkIamOrganization) => ReactNode;
 }
 
 export interface SdkworkIamOrganizationDetailWorkspaceProps {
