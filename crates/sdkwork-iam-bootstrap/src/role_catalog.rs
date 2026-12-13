@@ -88,6 +88,11 @@ pub const IAM_STANDARD_ROLE_GRANTS: &[StandardRoleGrant] = &[
             "messaging.*",
             "integrations.*",
             "drive.*",
+            // Enterprise knowledge governance is read-only in the enterprise
+            // console: the backend scopes `spaces.list`/`spaces.members.list`
+            // to the caller's organization lane, while mutations stay behind
+            // the platform permission (never granted to organization roles).
+            "knowledge.spaces.read",
             "storage.*",
             "ops.monitor.read",
             "system.site.read",
@@ -308,6 +313,26 @@ mod tests {
                     .iter()
                     .any(|code| code == "iam.provider_accounts.manage_shared"),
                 "{role} is an admin role and should hold iam.provider_accounts.manage_shared, got: {expanded:?}"
+            );
+        }
+    }
+
+    /// Enterprise administrators govern their own enterprise's knowledge
+    /// spaces read-only: the organization-scoped backend listing
+    /// (`spaces.list` / `spaces.members.list`) runs on the fine-grained read
+    /// permission, while every mutation stays behind the platform permission
+    /// that organization roles must never hold.
+    #[test]
+    fn org_admin_reads_enterprise_knowledge_spaces_without_platform_manage() {
+        let expanded = expanded_role_permission_codes(ORG_ADMIN_ROLE_CODE);
+        assert!(
+            expanded.iter().any(|code| code == "knowledge.spaces.read"),
+            "org_admin should include knowledge.spaces.read, got: {expanded:?}"
+        );
+        for forbidden in ["knowledge.platform.manage", "knowledge.spaces.write"] {
+            assert!(
+                !expanded.iter().any(|code| code == forbidden),
+                "org_admin must not hold {forbidden}, got: {expanded:?}"
             );
         }
     }
