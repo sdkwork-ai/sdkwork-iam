@@ -1490,8 +1490,24 @@ function normalizeScanLoginSettings(value: unknown): SdkworkIamOauthScanLoginSet
   const modes = normalizeScanLoginModes(record.modes);
   const requestedMode = optionalString(record.defaultQrMode) || "auto";
   return {
-    defaultQrMode: requestedMode === "official_account" || requestedMode === "url" ? requestedMode : "auto",
+    defaultQrMode: requestedMode,
     enabled: typeof record.enabled === "boolean" ? record.enabled : true,
+    miniPrograms: Array.isArray(record.miniPrograms)
+      ? record.miniPrograms.map((item) => {
+        const account = toRecord(item);
+        return {
+          accessMode: optionalString(account.accessMode),
+          accountId: optionalString(account.accountId) || "",
+          appId: optionalString(account.appId),
+          displayName: optionalString(account.displayName) || optionalString(account.accountId) || "",
+          enabled: Boolean(account.enabled),
+          integrationId: optionalString(account.integrationId) || "",
+          maintainerUserId: optionalString(account.maintainerUserId),
+          qrLoginEnabled: Boolean(account.qrLoginEnabled),
+          verificationStatus: optionalString(account.verificationStatus),
+        };
+      })
+      : [],
     modes,
     officialAccounts: accounts,
     serverIps: Array.isArray(record.serverIps)
@@ -1525,9 +1541,14 @@ function normalizeScanLoginModes(value: unknown): SdkworkIamOauthScanLoginModeEn
     const entryMode = optionalString(mode.mode) || "url";
     const providerCode = optionalString(mode.providerCode);
     return {
+      accountId: optionalString(mode.accountId),
+      appScheme: optionalString(mode.appScheme),
       displayName: optionalString(mode.displayName),
       enabled: Boolean(mode.enabled),
+      envVersion: optionalString(mode.envVersion),
       mode: entryMode,
+      oauthScope: optionalString(mode.oauthScope),
+      pagePath: optionalString(mode.pagePath),
       providerCode,
       qrMode: optionalString(mode.qrMode)
         || (entryMode === "provider" && providerCode ? `provider:${providerCode}` : entryMode),

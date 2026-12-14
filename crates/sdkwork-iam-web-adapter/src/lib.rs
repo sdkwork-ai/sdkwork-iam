@@ -83,6 +83,9 @@ pub use account_binding_policy::{
     oauth_login_allowed, oauth_phone_association_enabled, oauth_phone_binding_required,
     parse_account_binding_policy, save_account_binding_policy, AccountBindingPolicyDocument,
     AccountBindingPolicyOverrides, ContactBindingActionKind, ContactBindingPolicy,
+    login_binding_channel_satisfied, normalize_login_binding_channel, normalize_login_binding_policy,
+    normalize_login_binding_rule, parse_login_binding_policy, required_login_binding_channels,
+    LoginBindingPolicy, LoginBindingRule,
     OauthAccountAssociationOutcome, OauthAssociationChannel, OauthBindingActionKind,
     OauthBindingPolicy, OauthLoginAccountAssociationPolicy, OauthLoginPhoneAssociationPolicy,
     OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
@@ -277,8 +280,9 @@ pub use oauth_integration_exchange::{
     load_oauth_integration_exchange_context_for_integration,
     load_oauth_integration_exchange_context_for_integration_any_state,
     load_oauth_integration_exchange_context_for_runtime_app,
-    oauth_integration_exchange_credentials_match, probe_wechat_mini_program_configuration,
-    seed_builtin_oauth_provider_catalog, OAuthIntegrationExchangeContext,
+    load_oauth_resource_account_exchange_context, oauth_integration_exchange_credentials_match,
+    probe_wechat_mini_program_configuration, seed_builtin_oauth_provider_catalog,
+    OAuthIntegrationExchangeContext,
 };
 pub use oauth_login_local::{LocalOAuthAuthority, LocalOAuthProviderProfile};
 #[path = "official_account_message.rs"]
@@ -407,6 +411,7 @@ pub use wechat_component_token_pg::{
     COMPONENT_TOKEN_ARTIFACT_SCOPE,
 };
 pub use wechat_mp::{
+    create_wechat_mini_program_code, create_wechat_mini_program_url_link,
     create_wechat_mp_permanent_qr_code, create_wechat_mp_temp_qr_code,
     fetch_wechat_mp_access_token, fetch_wechat_mp_access_token_details,
     fetch_wechat_mp_stable_access_token, generate_wechat_mp_scene, parse_oauth_follow_login_scene,

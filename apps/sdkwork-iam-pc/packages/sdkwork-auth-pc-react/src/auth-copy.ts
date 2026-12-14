@@ -44,6 +44,18 @@ export interface SdkworkAuthMessages {
     processingHint: string;
     processingTitle: string;
   };
+  loginBinding: {
+    codeSent: string;
+    description: string;
+    phaseLogin: string;
+    phaseRegister: string;
+    submit: string;
+    title: string;
+    unsupported: string;
+    wechatAction: string;
+    wechatDescription: string;
+    wechatLabel: string;
+  };
   common: {
     accountLabel: string;
     accountPlaceholder: string;
@@ -301,6 +313,21 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     processingDescription: "Completing third-party login. This usually takes a moment.",
     processingHint: "Keep this window open while we finish signing you in.",
     processingTitle: "Completing third-party login",
+  },
+  loginBinding: {
+    codeSent: "Verification code sent.",
+    description:
+      "This account must finish the required bindings before a session is issued.",
+    phaseLogin: "Required before signing in",
+    phaseRegister: "Required after registration",
+    submit: "Bind and continue",
+    title: "Finish account binding",
+    unsupported:
+      "This binding channel is not available in the current sign-in client.",
+    wechatAction: "Bind with WeChat QR",
+    wechatDescription:
+      "Scan with WeChat to authorize and link your WeChat identity, then continue.",
+    wechatLabel: "WeChat",
   },
   common: {
     accountLabel: "Account",
@@ -565,6 +592,18 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     processingDescription: "\u6b63\u5728\u5b8c\u6210\u7b2c\u4e09\u65b9\u767b\u5f55\uff0c\u8bf7\u7a0d\u5019\u3002",
     processingHint: "\u8bf7\u4fdd\u6301\u5f53\u524d\u7a97\u53e3\u6253\u5f00\uff0c\u5373\u5c06\u8fd4\u56de\u5e94\u7528\u3002",
     processingTitle: "\u6b63\u5728\u5b8c\u6210\u7b2c\u4e09\u65b9\u767b\u5f55",
+  },
+  loginBinding: {
+    codeSent: "\u9a8c\u8bc1\u7801\u5df2\u53d1\u9001\u3002",
+    description: "\u5f53\u524d\u8d26\u53f7\u9700\u8981\u5148\u5b8c\u6210\u4ee5\u4e0b\u5fc5\u9009\u7ed1\u5b9a\uff0c\u624d\u80fd\u7ee7\u7eed\u767b\u5f55\u6216\u8fdb\u5165\u5e94\u7528\u3002",
+    phaseLogin: "\u767b\u5f55\u524d\u5fc5\u9009",
+    phaseRegister: "\u6ce8\u518c\u540e\u5fc5\u9009",
+    submit: "\u7ed1\u5b9a\u5e76\u7ee7\u7eed",
+    title: "\u5b8c\u6210\u8d26\u53f7\u7ed1\u5b9a",
+    unsupported: "\u5f53\u524d\u767b\u5f55\u5ba2\u6237\u7aef\u6682\u4e0d\u652f\u6301\u8be5\u7ed1\u5b9a\u6e20\u9053\u3002",
+    wechatAction: "\u4f7f\u7528\u5fae\u4fe1\u626b\u7801\u7ed1\u5b9a",
+    wechatDescription: "\u4f7f\u7528\u5fae\u4fe1\u626b\u7801\u5e76\u6388\u6743\uff0c\u5b8c\u6210\u5fae\u4fe1\u8eab\u4efd\u7ed1\u5b9a\u540e\u7ee7\u7eed\u3002",
+    wechatLabel: "\u5fae\u4fe1",
   },
   common: {
     accountLabel: "\u8d26\u53f7",

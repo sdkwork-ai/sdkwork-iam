@@ -42,6 +42,15 @@ Page({
     this.setData({ errorText: "", pending: true });
     try {
       await action();
+      const scanLoginContext = getApp().globalData.scanLoginContext;
+      if (scanLoginContext) {
+        await getIamMpRuntime().auth.completeQrLogin({
+          ...(scanLoginContext.pollSecret ? { pollSecret: scanLoginContext.pollSecret } : {}),
+          ...(scanLoginContext.scanToken ? { scanToken: scanLoginContext.scanToken } : {}),
+          sessionKey: scanLoginContext.sessionKey,
+        });
+        getApp().globalData.scanLoginContext = undefined;
+      }
       getIamMpRuntime().navigation.reLaunch(IAM_MP_PAGE_PATHS.tenantOverview);
     } catch (error) {
       this.setData({ errorText: error?.message || t("context.failed") });

@@ -73,6 +73,27 @@ function renderCallback(controller: SdkworkIamH5AuthController, onAuthenticated?
 }
 
 describe("@sdkwork/iam-h5-auth OAuth callback screen (公众号授权回调)", () => {
+  it("completes a QR scan login from the echoed OAuth state without stored scan context", async () => {
+    visitCallbackUrl("wx-code-qr", "scan:qr-key-1:qrs-scan-1");
+    storeOAuthFlowContext({
+      mode: "silent",
+      provider: "wechat",
+      redirectUri: CALLBACK_REDIRECT_URI,
+    });
+    const completeScanLogin = vi.fn().mockResolvedValue(undefined);
+    const controller = createFakeController({
+      completeScanLogin,
+      resolveScanLoginContext: () => undefined,
+    });
+    renderCallback(controller);
+
+    await waitFor(() => expect(completeScanLogin).toHaveBeenCalledWith({
+      pollSecret: undefined,
+      scanToken: "qrs-scan-1",
+      sessionKey: "qr-key-1",
+    }));
+  });
+
   it("exchanges a silent (snsapi_base) code and clears the flow context on success", async () => {
     visitCallbackUrl("wx-code-1");
     storeOAuthFlowContext({

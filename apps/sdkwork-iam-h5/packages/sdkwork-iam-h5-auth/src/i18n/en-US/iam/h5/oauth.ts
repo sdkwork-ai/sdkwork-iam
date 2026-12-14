@@ -19,4 +19,23 @@ export const oauthMessages = {
   contactBindingCodeSent: "Verification code sent",
   contactBindingFailed: "Account association failed. Please try again.",
   contactBindingBack: "Back to sign in",
+  loginBindingTitle: "Finish account binding",
+  loginBindingDescription:
+    "This account must complete the required bindings before signing in or entering the application.",
+  loginBindingPhone: "Phone number",
+  loginBindingEmail: "Email address",
+  loginBindingWechat: "WeChat",
+  loginBindingMissingTarget: "Enter {channel}",
+  loginBindingMissingCode: "Enter the verification code",
+  loginBindingSendCode: "Send code",
+  loginBindingResendCode: "Resend code",
+  loginBindingSubmit: "Bind and continue",
+  loginBindingCodeSent: "Verification code sent",
+  loginBindingFailed: "Binding failed. Please try again.",
+  loginBindingWechatAction: "Bind with WeChat QR",
+  loginBindingWechatHint:
+    "Scan with WeChat to authorize and link your WeChat identity, then continue.",
+  loginBindingOauthAction: "Continue with {provider}",
+  loginBindingUnsupported: "This binding channel is not available in the current sign-in client.",
+  loginBindingBack: "Back to sign in",
 };

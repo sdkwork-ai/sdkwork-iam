@@ -14,6 +14,9 @@ import type {
   SdkworkIamH5BeginOAuthAuthorizationInput,
   SdkworkIamH5CodeLoginInput,
   SdkworkIamH5LoginCredentials,
+  SdkworkIamH5LoginBindingChallenge,
+  SdkworkIamH5LoginBindingCodeInput,
+  SdkworkIamH5LoginBindingCompleteInput,
   SdkworkIamH5LoginResult,
   SdkworkIamH5OAuthContactChallenge,
   SdkworkIamH5OAuthFlowContext,
@@ -95,6 +98,7 @@ export function createSdkworkIamH5AuthController(
     const session = toSession(response);
     setState({
       challenge: undefined,
+      loginBindingChallenge: undefined,
       oauthChallenge: undefined,
       session,
       status: "ready",
@@ -109,6 +113,20 @@ export function createSdkworkIamH5AuthController(
    * before the account is linked or created.
    */
   const resolveOAuthResult = (response: unknown): SdkworkIamH5LoginResult => {
+    const loginBindingChallenge = readLoginBindingChallenge(response);
+    if (loginBindingChallenge) {
+      setState({
+        challenge: undefined,
+        loginBindingChallenge,
+        oauthChallenge: undefined,
+        session: undefined,
+        status: "loginBindingRequired",
+      });
+      return {
+        challenge: loginBindingChallenge,
+        kind: "loginBindingRequired",
+      };
+    }
     const contactChallenge = readOAuthContactChallenge(response);
     if (contactChallenge) {
       setState({
@@ -141,6 +159,20 @@ export function createSdkworkIamH5AuthController(
 
   /** Normalizes a session/context-selection response like {@link login}. */
   const resolveLoginResult = (response: unknown): SdkworkIamH5LoginResult => {
+    const loginBindingChallenge = readLoginBindingChallenge(response);
+    if (loginBindingChallenge) {
+      setState({
+        challenge: undefined,
+        loginBindingChallenge,
+        oauthChallenge: undefined,
+        session: undefined,
+        status: "loginBindingRequired",
+      });
+      return {
+        challenge: loginBindingChallenge,
+        kind: "loginBindingRequired",
+      };
+    }
     const challenge = normalizeIamLoginContextSelectionChallenge(response);
     if (challenge) {
       setState({
@@ -161,6 +193,9 @@ export function createSdkworkIamH5AuthController(
     getState: () => ({
       ...state,
       challenge: state.challenge ? { ...state.challenge } : undefined,
+      loginBindingChallenge: state.loginBindingChallenge
+        ? { ...state.loginBindingChallenge }
+        : undefined,
       oauthChallenge: state.oauthChallenge ? { ...state.oauthChallenge } : undefined,
       session: state.session ? { ...state.session } : undefined,
     }),
@@ -346,6 +381,60 @@ export function createSdkworkIamH5AuthController(
         throw error;
       }
     },
+    requestLoginBindingCode: async ({
+      channel,
+      continuationToken,
+      target,
+    }: SdkworkIamH5LoginBindingCodeInput) => {
+      const trimmedTarget = target.trim();
+      if (!trimmedTarget) {
+        throw new Error(channel === "email" ? "Email is required" : "Phone number is required");
+      }
+      const response = await service.auth.bindingSessions
+        ?.verificationCodeRequests.create({
+          channel,
+          continuationToken,
+          target: trimmedTarget,
+        });
+      const record = asRecord(response);
+      return {
+        ...(optionalString(record.devCode)
+          ? { devCode: optionalString(record.devCode) }
+          : {}),
+      };
+    },
+    completeLoginBinding: async ({
+      channel,
+      continuationToken,
+      target,
+      verificationCode,
+    }: SdkworkIamH5LoginBindingCompleteInput) => {
+      setState({ lastError: undefined, status: "loading" });
+      const trimmedTarget = target.trim();
+      const trimmedCode = verificationCode.trim();
+      if (!trimmedTarget || !trimmedCode) {
+        throw new Error("Contact and verification code are required");
+      }
+      try {
+        const response = await service.auth.bindingSessions?.create({
+          channel,
+          continuationToken,
+          target: trimmedTarget,
+          verificationCode: trimmedCode,
+        });
+        return resolveLoginResult(response);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Login binding failed";
+        setState({ lastError: message, status: "error" });
+        throw error;
+      }
+    },
+    startLoginBindingOAuth: async ({ continuationToken, provider, redirectUri }) =>
+      requestOAuthAuthorizationUrl(service, {
+        bindingContinuationToken: continuationToken,
+        provider,
+        redirectUri,
+      }),
     listOAuthProviders: async () => {
       const response = await service.oauth.providers.list();
       const records = readProviderRecords(response);
@@ -380,8 +469,9 @@ export function createSdkworkIamH5AuthController(
         })
         .filter((provider) => !isBlank(provider.providerCode));
     },
-    createOAuthAuthorizationUrl: async ({ provider, redirectUri, scope, state: oauthState }) => {
+    createOAuthAuthorizationUrl: async ({ accountId, provider, redirectUri, scope, state: oauthState }) => {
       const authUrl = await requestOAuthAuthorizationUrl(service, {
+        accountId,
         provider,
         redirectUri,
         scope,
@@ -411,6 +501,7 @@ export function createSdkworkIamH5AuthController(
       });
       try {
         const authUrl = await requestOAuthAuthorizationUrl(service, {
+          accountId: input.accountId,
           provider,
           redirectUri: input.redirectUri,
           scope,
@@ -424,11 +515,12 @@ export function createSdkworkIamH5AuthController(
         throw error;
       }
     },
-    completeScanLogin: async ({ pollSecret, sessionKey }) => {
+    completeScanLogin: async ({ pollSecret, scanToken, sessionKey }) => {
       setState({ lastError: undefined, status: "loading" });
       try {
         await service.oauth.deviceAuthorizations.sessionCompletions.create(sessionKey, {
-          pollSecret,
+          ...(pollSecret ? { pollSecret } : {}),
+          ...(scanToken ? { scanToken } : {}),
         });
         clearStoredScanLoginContext();
         setState({ status: "ready" });
@@ -525,9 +617,18 @@ export function resolveScanLoginContext(): SdkworkIamH5ScanLoginContext | undefi
   }
   const fragment = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
   const pollSecret = trim(fragment.get("poll_secret") || fragment.get("pollSecret") || "");
+  const scanToken = trim(
+    search.get("scan_token") || search.get("scanToken")
+      || fragment.get("scan_token") || fragment.get("scanToken")
+      || "",
+  );
   const context: SdkworkIamH5ScanLoginContext = {
+    oauthAccountId: trim(search.get("oauth_account_id") || search.get("oauthAccountId") || "") || undefined,
+    oauthProvider: trim(search.get("oauth_provider") || search.get("oauthProvider") || "") || undefined,
+    oauthScope: trim(search.get("oauth_scope") || search.get("oauthScope") || "") || undefined,
     pollSecret: isBlank(pollSecret) ? undefined : pollSecret,
     purpose: trim(search.get("purpose") || "") || undefined,
+    scanToken: isBlank(scanToken) ? undefined : scanToken,
     sessionKey,
   };
   storeScanLoginContext(context);
@@ -538,12 +639,16 @@ export function resolveScanLoginContext(): SdkworkIamH5ScanLoginContext | undefi
 export function buildScanLoginOAuthState(
   sessionKey: string,
   providerCode?: string,
+  scanToken?: string,
 ): string {
   const provider = providerCode?.trim();
   if (provider && provider !== WECHAT_PROVIDER) {
     return `${SCAN_LOGIN_PROVIDER_STATE_PREFIX}${provider}:${sessionKey}`;
   }
-  return `${SCAN_LOGIN_STATE_PREFIX}${sessionKey}`;
+  const token = scanToken?.trim();
+  return token
+    ? `${SCAN_LOGIN_STATE_PREFIX}${sessionKey}:${token}`
+    : `${SCAN_LOGIN_STATE_PREFIX}${sessionKey}`;
 }
 
 /**
@@ -576,9 +681,36 @@ export function readScanLoginSessionKeyFromOAuthState(state: string | undefined)
       .split(":")
       [1]?.trim();
   } else if (state.startsWith(SCAN_LOGIN_STATE_PREFIX)) {
-    sessionKey = state.slice(SCAN_LOGIN_STATE_PREFIX.length).trim();
+    sessionKey = state
+      .slice(SCAN_LOGIN_STATE_PREFIX.length)
+      .split(":")[0]
+      ?.trim();
   }
   return isBlank(sessionKey) ? undefined : sessionKey;
+}
+
+/**
+ * Extracts the short QR scanner token from a WeChat OAuth state.
+ *
+ * The H5 login URL-mode flow stores the scan context in sessionStorage, which
+ * can be unavailable (private browsing). Carrying the short-lived scanner
+ * token in the echoed `state` lets the callback still complete the QR session
+ * without the desktop `pollSecret`. Legacy `scan:<sessionKey>` states have no
+ * token and still fall back to sessionStorage.
+ */
+export function readScanLoginScanTokenFromOAuthState(
+  state: string | undefined,
+): string | undefined {
+  if (!state || !state.startsWith(SCAN_LOGIN_STATE_PREFIX)) {
+    return undefined;
+  }
+  const rest = state.slice(SCAN_LOGIN_STATE_PREFIX.length);
+  const separator = rest.indexOf(":");
+  if (separator < 0) {
+    return undefined;
+  }
+  const scanToken = rest.slice(separator + 1).trim();
+  return isBlank(scanToken) ? undefined : scanToken;
 }
 
 /**
@@ -618,8 +750,12 @@ function readStoredScanLoginContext(): SdkworkIamH5ScanLoginContext | undefined 
       return undefined;
     }
     return {
+      oauthAccountId: optionalString(record.oauthAccountId),
+      oauthProvider: optionalString(record.oauthProvider),
+      oauthScope: optionalString(record.oauthScope),
       pollSecret: optionalString(record.pollSecret),
       purpose: optionalString(record.purpose),
+      scanToken: optionalString(record.scanToken),
       sessionKey,
     };
   } catch {
@@ -720,6 +856,8 @@ export function isWechatAutoAuthorizationBlocked(): boolean {
 async function requestOAuthAuthorizationUrl(
   service: SdkworkIamService,
   input: {
+    accountId?: string;
+    bindingContinuationToken?: string;
     provider: string;
     redirectUri: string;
     scope?: SdkworkIamH5OAuthScope;
@@ -727,6 +865,10 @@ async function requestOAuthAuthorizationUrl(
   },
 ): Promise<string> {
   const response = await service.oauth.authorizationUrls.create({
+    ...(input.accountId ? { accountId: input.accountId } : {}),
+    ...(isBlank(input.bindingContinuationToken)
+      ? {}
+      : { bindingContinuationToken: input.bindingContinuationToken }),
     provider: input.provider,
     redirectUri: input.redirectUri,
     ...(isBlank(input.scope) ? {} : { scope: input.scope }),
@@ -791,6 +933,48 @@ function readBoolean(...values: unknown[]): boolean | undefined {
  * session. Handles both the unwrapped generated-SDK item and a raw envelope so
  * the controller does not depend on one transport hop.
  */
+function readLoginBindingChallenge(
+  value: unknown,
+): SdkworkIamH5LoginBindingChallenge | undefined {
+  const outer = asRecord(value);
+  const data = asRecord(outer.data);
+  const item = asRecord(data.item);
+  const record = Object.keys(item).length > 0 ? item : Object.keys(data).length > 0 ? data : outer;
+  const challengeType = optionalString(record.challengeType) || optionalString(record.challenge_type);
+  if (challengeType !== "LOGIN_BINDING_REQUIRED") {
+    return undefined;
+  }
+  const continuationToken =
+    optionalString(record.continuationToken)
+    || optionalString(record.continuation_token);
+  if (!continuationToken) {
+    return undefined;
+  }
+  const binding = firstRecord(record.binding);
+  const stringList = (entry: unknown): string[] =>
+    Array.isArray(entry)
+      ? entry.map((value) => optionalString(value)).filter((value): value is string => Boolean(value))
+      : [];
+  const expiresAt = typeof record.expiresAt === "number"
+    ? record.expiresAt
+    : typeof record.expires_at === "number"
+      ? record.expires_at
+      : undefined;
+  return {
+    challengeType,
+    continuationToken,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    ...(optionalString(binding.phase) ? { phase: optionalString(binding.phase) } : {}),
+    requiredChannels: stringList(
+      binding.requiredChannels ?? binding.required_channels,
+    ),
+    boundChannels: stringList(binding.boundChannels ?? binding.bound_channels),
+    missingChannels: stringList(
+      binding.missingChannels ?? binding.missing_channels,
+    ),
+  };
+}
+
 function readOAuthContactChallenge(
   value: unknown,
 ): SdkworkIamH5OAuthContactChallenge | undefined {

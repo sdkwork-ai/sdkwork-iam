@@ -127,6 +127,15 @@ Page({
         getIamMpRuntime().navigation.navigateTo(IAM_MP_PAGE_PATHS.contextSelection);
         return;
       }
+      const scanLoginContext = getApp().globalData.scanLoginContext;
+      if (scanLoginContext) {
+        await getIamMpRuntime().auth.completeQrLogin({
+          ...(scanLoginContext.pollSecret ? { pollSecret: scanLoginContext.pollSecret } : {}),
+          ...(scanLoginContext.scanToken ? { scanToken: scanLoginContext.scanToken } : {}),
+          sessionKey: scanLoginContext.sessionKey,
+        });
+        getApp().globalData.scanLoginContext = undefined;
+      }
       this.setData({ done: true });
     } catch (error) {
       this.setData({

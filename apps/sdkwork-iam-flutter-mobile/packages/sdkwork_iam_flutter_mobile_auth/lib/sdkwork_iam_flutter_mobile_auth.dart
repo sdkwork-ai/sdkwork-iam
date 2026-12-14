@@ -11,6 +11,7 @@ export 'src/login_context.dart';
 export 'src/routes/route_manifest.dart';
 export 'src/controllers/auth_controller.dart';
 export 'src/services/auth_service.dart';
+export 'src/qr_scan_login.dart';
 export 'src/state/auth_state.dart';
 export 'src/models/auth_view_model.dart';
 export 'src/models/auth_runtime_config.dart';

@@ -15,6 +15,7 @@ import {
   type SdkworkAuthLoginQrCode,
   type SdkworkAuthScanLoginMode,
   type SdkworkAuthLoginQrCodeCallbackInput,
+  type SdkworkAuthLoginQrCodeCompleteInput,
   type SdkworkAuthLoginQrCodeConfirmInput,
   type SdkworkAuthLoginQrCodeCheckOptions,
   type SdkworkAuthLoginQrCodeCreateInput,
@@ -62,6 +63,9 @@ export interface SdkworkAuthController {
     options?: SdkworkAuthLoginQrCodeCheckOptions,
   ): Promise<SdkworkAuthLoginQrCodeStatusResult>;
   confirmLoginQrCode(input: SdkworkAuthLoginQrCodeConfirmInput): Promise<SdkworkAuthLoginQrCodeStatusResult>;
+  completeLoginQrCodeSession(
+    input: SdkworkAuthLoginQrCodeCompleteInput,
+  ): Promise<SdkworkAuthLoginQrCodeStatusResult>;
   completeOAuthAuthorization(authorizationStateId: string): Promise<SdkworkAuthOAuthAuthorizationCompletion>;
   generateLoginQrCode(input?: SdkworkAuthLoginQrCodeCreateInput): Promise<SdkworkAuthLoginQrCode>;
   getLoginFollowQr(): Promise<SdkworkAuthLoginFollowQr | null>;
@@ -247,6 +251,9 @@ export function createSdkworkAuthController(
         }
         return result;
       });
+    },
+    async completeLoginQrCodeSession(input) {
+      return runAction(() => service.completeLoginQrCodeSession(input));
     },
     async completeOAuthAuthorization(authorizationStateId) {
       return runAction(() => service.completeOAuthAuthorization(authorizationStateId));

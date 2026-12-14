@@ -142,7 +142,38 @@ export class AuthPasswordResetRequestsApi {
   }
 }
 
+export class AuthBindingSessionsVerificationCodeRequestsApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Binding Sessions verification Code Requests create. */
+  async create(body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(appApiPath(`/auth/binding_sessions/verification_code_requests`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', accessTokenOnly: true, sdkworkUnwrapKind: 'item' });
+  }
+}
+
+export class AuthBindingSessionsApi {
+  private client: HttpClient;
+  public readonly verificationCodeRequests: AuthBindingSessionsVerificationCodeRequestsApi;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+    this.verificationCodeRequests = new AuthBindingSessionsVerificationCodeRequestsApi(client);
+  }
+
+
+/** Binding Sessions create. */
+  async create(body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(appApiPath(`/auth/binding_sessions`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', accessTokenOnly: true, sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export class AuthApi {
+  public readonly bindingSessions: AuthBindingSessionsApi;
   public readonly passwordResetRequests: AuthPasswordResetRequestsApi;
   public readonly passwordResets: AuthPasswordResetsApi;
   public readonly registrations: AuthRegistrationsApi;
@@ -150,6 +181,7 @@ export class AuthApi {
   public readonly verificationCodeRequests: AuthVerificationCodeRequestsApi;
 
   constructor(client: HttpClient) {
+    this.bindingSessions = new AuthBindingSessionsApi(client);
     this.passwordResetRequests = new AuthPasswordResetRequestsApi(client);
     this.passwordResets = new AuthPasswordResetsApi(client);
     this.registrations = new AuthRegistrationsApi(client);

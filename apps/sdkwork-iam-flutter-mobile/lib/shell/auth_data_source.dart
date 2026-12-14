@@ -18,7 +18,8 @@ import '../bootstrap/sdk_clients.dart';
 class IamAuthAppSdkDataSource
     implements
         IamFlutterMobileAuthDataSource,
-        IamFlutterMobileAuthExtendedDataSource {
+        IamFlutterMobileAuthExtendedDataSource,
+        IamFlutterMobileAuthQrDataSource {
   /// Creates the adapter. A client may be injected for tests.
   IamAuthAppSdkDataSource({SdkworkAppClient? client, IamRuntime? runtime})
       : _client = client ?? getSdkClients().iamFlutterMobileCore,
@@ -26,6 +27,21 @@ class IamAuthAppSdkDataSource
 
   final SdkworkAppClient _client;
   final IamRuntime _runtime;
+
+  @override
+  Future<void> completeQrLogin({
+    required String sessionKey,
+    String? scanToken,
+    String? pollSecret,
+  }) async {
+    await _client.oauth.deviceAuthorizationsSessionCompletionsCreate(
+      sessionKey,
+      <String, dynamic>{
+        if (pollSecret != null && pollSecret.isNotEmpty) 'pollSecret': pollSecret,
+        if (scanToken != null && scanToken.isNotEmpty) 'scanToken': scanToken,
+      },
+    );
+  }
 
   @override
   IamFlutterMobileAuthSession? get currentSession {

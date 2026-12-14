@@ -16,6 +16,9 @@ export const SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_ENV = "SDKWORK_IAM_BOOTSTRAP_PROF
 /** Environment variable selecting a profile file stem (without `.json`). */
 export const SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV = "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE";
 
+/** Environment variable selecting the OEM domain whose operator directory applies. */
+export const SDKWORK_OEM_DOMAIN_ENV = "SDKWORK_OEM_DOMAIN";
+
 /** Options for {@link resolveBootstrapAuthProfileCandidates}. */
 export interface ResolveBootstrapAuthProfileOptions {
   /** Explicit profile file stem override (without `.json`). */
@@ -28,6 +31,8 @@ export interface ResolveBootstrapAuthProfileOptions {
   deploymentProfile?: string;
   /** Exact profile id (`standalone.development`). */
   profileId?: string;
+  /** Selected OEM domain; when present, only `<bootstrapDir>/<domain>/` is read. */
+  oemDomain?: string;
 }
 
 /** Options for {@link loadBootstrapAuthProfileFromHome}. */
@@ -125,9 +130,20 @@ export function resolveBootstrapAuthProfilePaths(
   const env = options.env ?? process.env;
   const stems = resolveBootstrapAuthProfileCandidates(options);
   const bootstrapDir = options.bootstrapProfileDir ?? resolveBootstrapAuthProfileDir(env, options.platform);
-  const legacyUsersDir = options.legacyUsersDir ?? resolveLegacyBootstrapUsersDir(env, options.platform);
   const platform = options.platform ?? process.platform;
   const paths: string[] = [];
+  const oemDomain = normalizeOemDomain(
+    options.oemDomain ?? options.env?.[SDKWORK_OEM_DOMAIN_ENV] ?? env[SDKWORK_OEM_DOMAIN_ENV],
+  );
+  if (oemDomain !== undefined) {
+    // An OEM-selected process must never fall back to a shared flat operator
+    // profile or the legacy users directory. Isolation by domain is the point.
+    for (const stem of stems) {
+      paths.push(joinSdkworkPath(platform, bootstrapDir, oemDomain, `${stem}.json`));
+    }
+    return dedupeNonEmpty(paths);
+  }
+  const legacyUsersDir = options.legacyUsersDir ?? resolveLegacyBootstrapUsersDir(env, options.platform);
   for (const stem of stems) {
     paths.push(joinSdkworkPath(platform, bootstrapDir, `${stem}.json`));
   }
@@ -207,6 +223,24 @@ export function resolveLegacyBootstrapUsersDir(
   const configured = env.SDKWORK_USERS_DIR?.trim();
   if (configured) return configured;
   return joinSdkworkPath(platform, resolveSdkworkHomeDir(env, platform), ".sdkwork", SDKWORK_IAM_BOOTSTRAP_LEGACY_USERS_DIR_NAME);
+}
+
+function normalizeOemDomain(value: string | undefined): string | undefined {
+  const raw = value?.trim();
+  if (!raw) return undefined;
+  const normalized = raw.toLowerCase();
+  if (
+    normalized.length > 253
+    || normalized.startsWith(".")
+    || normalized.endsWith(".")
+    || normalized.includes("..")
+    || !/^[a-z0-9.-]+$/u.test(normalized)
+  ) {
+    throw new Error(
+      `SDKWORK_OEM_DOMAIN ${JSON.stringify(raw)} is not a valid OEM domain for the operator profile directory`,
+    );
+  }
+  return normalized;
 }
 
 /** @deprecated Use {@link resolveLegacyBootstrapUsersDir}. */

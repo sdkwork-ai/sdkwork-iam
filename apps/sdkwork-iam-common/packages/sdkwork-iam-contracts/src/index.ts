@@ -477,6 +477,16 @@ export const SDKWORK_IAM_API_ROUTES = {
         forbidCredentialHeaders: true,
       }),
     },
+    bindingSessions: {
+      create: operation("POST", `${app}/auth/binding_sessions`, "auth", "bindingSessions.create", "public", {
+        forbidCredentialHeaders: true,
+      }),
+      verificationCodeRequests: {
+        create: operation("POST", `${app}/auth/binding_sessions/verification_code_requests`, "auth", "bindingSessions.verificationCodeRequests.create", "public", {
+          forbidCredentialHeaders: true,
+        }),
+      },
+    },
     registrations: {
       create: operation("POST", `${app}/auth/registrations`, "auth", "registrations.create", "public", {
         forbidCredentialHeaders: true,
@@ -1055,6 +1065,8 @@ export const SDKWORK_IAM_CAPABILITIES = [
       "iam.runtime.retrieve",
       "iam.verificationPolicy.retrieve",
       "iam.accountBindingPolicy.retrieve",
+      "bindingSessions.create",
+      "bindingSessions.verificationCodeRequests.create",
       "passwordResetRequests.create",
       "passwordResets.create",
       "registrations.create",

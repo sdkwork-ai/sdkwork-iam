@@ -23,6 +23,7 @@ export {
   SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV,
   SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_ENV,
   SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_NAME,
+  SDKWORK_OEM_DOMAIN_ENV,
 } from "./bootstrap-auth-profile.ts";
 export { resolveSdkworkHomeDir, joinWindowsUserHome } from "./home-dir.ts";
 export type {

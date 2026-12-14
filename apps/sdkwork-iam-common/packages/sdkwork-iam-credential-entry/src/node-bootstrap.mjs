@@ -139,11 +139,15 @@ export function resolveRepoBootstrapAccessTokenPaths(
   }
   const lifecycle = normalizeBootstrapEnvironment(environment);
   const profile = deploymentProfile === 'cloud' ? 'cloud' : 'standalone';
+  const oemDomain = normalizeText(options.oemDomain)
+    ?? normalizeText(options.env?.SDKWORK_OEM_DOMAIN)
+    ?? normalizeText(process.env.SDKWORK_OEM_DOMAIN);
   return {
     bundlePath: credentialBundlePath({
       applicationCode: applicationCodeOf(normalizedRepoRoot, options.manifest),
       profileId: `${profile}.${lifecycle}`,
       ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+      ...(oemDomain ? { oemDomain } : {}),
     }),
     legacyPath: path.join(path.resolve(normalizedRepoRoot), LEGACY_UNSCOPED_ENV_FILE),
   };

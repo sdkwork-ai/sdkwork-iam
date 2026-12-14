@@ -30,6 +30,9 @@ export function createSdkworkIamAccountBindingController(
         ...state,
         policy: {
           contactBinding: { ...state.policy.contactBinding },
+          loginBinding: {
+            rules: state.policy.loginBinding.rules.map((rule) => ({ ...rule })),
+          },
           oauthLogin: {
             ...state.policy.oauthLogin,
             allowedProviders: [...state.policy.oauthLogin.allowedProviders],
@@ -77,6 +80,7 @@ export function createSdkworkIamAccountBindingController(
 function normalizePolicy(value: unknown): SdkworkIamAccountBindingPolicy {
   const record = toRecord(value);
   const contactBinding = toRecord(record.contactBinding ?? record.contact_binding);
+  const loginBinding = toRecord(record.loginBinding ?? record.login_binding);
   const oauthLogin = toRecord(record.oauthLogin ?? record.oauth_login);
   const oauthBinding = toRecord(record.oauthBinding ?? record.oauth_binding);
   const loginAllowedProviders = oauthLogin.allowedProviders ?? oauthLogin.allowed_providers;
@@ -92,6 +96,13 @@ function normalizePolicy(value: unknown): SdkworkIamAccountBindingPolicy {
       emailUnbindEnabled: readBoolean(contactBinding.emailUnbindEnabled ?? contactBinding.email_unbind_enabled, DEFAULT_ACCOUNT_BINDING_POLICY.contactBinding.emailUnbindEnabled),
       phoneUnbindEnabled: readBoolean(contactBinding.phoneUnbindEnabled ?? contactBinding.phone_unbind_enabled, DEFAULT_ACCOUNT_BINDING_POLICY.contactBinding.phoneUnbindEnabled),
       requireVerification: readBoolean(contactBinding.requireVerification ?? contactBinding.require_verification, DEFAULT_ACCOUNT_BINDING_POLICY.contactBinding.requireVerification),
+    },
+    loginBinding: {
+      rules: Array.isArray(loginBinding.rules)
+        ? loginBinding.rules
+          .map((entry) => normalizeLoginBindingRule(entry))
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+        : [],
     },
     oauthLogin: {
       allowedProviders: Array.isArray(loginAllowedProviders)
@@ -134,6 +145,12 @@ function normalizePolicy(value: unknown): SdkworkIamAccountBindingPolicy {
 function toRemotePolicy(policy: SdkworkIamAccountBindingPolicy): Record<string, unknown> {
   return {
     contactBinding: { ...policy.contactBinding },
+    loginBinding: {
+      rules: policy.loginBinding.rules.map((rule) => ({
+        phase: rule.phase,
+        channel: rule.channel,
+      })),
+    },
     oauthLogin: {
       ...policy.oauthLogin,
       allowedProviders: [...policy.oauthLogin.allowedProviders],
@@ -152,6 +169,18 @@ function toRemotePolicy(policy: SdkworkIamAccountBindingPolicy): Record<string, 
       allowedProviders: [...policy.oauthBinding.allowedProviders],
     },
   };
+}
+
+function normalizeLoginBindingRule(
+  value: unknown,
+): SdkworkIamAccountBindingPolicy["loginBinding"]["rules"][number] | undefined {
+  const record = toRecord(value);
+  const phase = String(record.phase ?? "").trim().toLowerCase();
+  const channel = String(record.channel ?? "").trim().toLowerCase();
+  if (!phase || !channel) {
+    return undefined;
+  }
+  return { phase, channel };
 }
 
 function toRecord(value: unknown): Record<string, unknown> {

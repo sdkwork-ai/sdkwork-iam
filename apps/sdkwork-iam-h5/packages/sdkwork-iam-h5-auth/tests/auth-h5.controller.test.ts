@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assertSdkworkIamH5AuthI18nCatalogParity,
   blockWechatAutoAuthorization,
+  clearScanLoginUrlContext,
   clearOAuthFlowContext,
   clearWechatAutoAuthorizationBlock,
   createSdkworkIamH5AuthController,
@@ -212,7 +213,9 @@ describe("@sdkwork/iam-h5-auth", () => {
     const {
       readScanLoginPollSecretFromOAuthState,
       readScanLoginProviderFromOAuthState,
+      readScanLoginScanTokenFromOAuthState,
       readScanLoginSessionKeyFromOAuthState,
+      buildScanLoginOAuthState,
     } = await import("../src/index");
 
     // New provider-mode format: p:<provider>:<sessionKey>:<pollSecret>
@@ -232,11 +235,27 @@ describe("@sdkwork/iam-h5-auth", () => {
     expect(readScanLoginProviderFromOAuthState(wechatState)).toBe("wechat");
     expect(readScanLoginSessionKeyFromOAuthState(wechatState)).toBe("qr-session-3");
     expect(readScanLoginPollSecretFromOAuthState(wechatState)).toBeUndefined();
+    expect(readScanLoginScanTokenFromOAuthState(wechatState)).toBeUndefined();
+
+    // H5 OAuth state now carries the short scanner token so the callback can
+    // complete a QR session without sessionStorage (private browsing).
+    const scannableWechatState = buildScanLoginOAuthState(
+      "qr-session-4",
+      undefined,
+      "qrs-scan-token-4",
+    );
+    expect(scannableWechatState).toBe("scan:qr-session-4:qrs-scan-token-4");
+    expect(readScanLoginProviderFromOAuthState(scannableWechatState)).toBe("wechat");
+    expect(readScanLoginSessionKeyFromOAuthState(scannableWechatState)).toBe("qr-session-4");
+    expect(readScanLoginScanTokenFromOAuthState(scannableWechatState)).toBe("qrs-scan-token-4");
+    expect(readScanLoginPollSecretFromOAuthState(scannableWechatState)).toBeUndefined();
+    expect(buildScanLoginOAuthState("qr-session-5")).toBe("scan:qr-session-5");
 
     // Server-generated opaque states carry no scan-login context.
     expect(readScanLoginSessionKeyFromOAuthState("oauthstate_abc")).toBeUndefined();
     expect(readScanLoginProviderFromOAuthState(undefined)).toBeUndefined();
     expect(readScanLoginPollSecretFromOAuthState(undefined)).toBeUndefined();
+    expect(readScanLoginScanTokenFromOAuthState(undefined)).toBeUndefined();
   });
 
   it("logs in with a phone or email verification code through sessions.create", async () => {
@@ -604,5 +623,103 @@ describe("@sdkwork/iam-h5-auth", () => {
     // guard no longer applies.
     expect(isWechatAutoAuthorizationBlocked()).toBe(false);
     clearOAuthFlowContext();
+  });
+
+  it("reads scan_token and the selected official-account OAuth context from a scan URL", async () => {
+    clearScanLoginUrlContext();
+    window.history.replaceState(
+      {},
+      "",
+      "/auth/login?session_key=qr-1&purpose=register&scan_source=qr&scan_token=qrs-1&oauth_account_id=acct-1&oauth_scope=base#poll_secret=poll-1",
+    );
+    const complete = vi.fn().mockResolvedValue({});
+    const service = {
+      oauth: {
+        deviceAuthorizations: {
+          sessionCompletions: { create: complete },
+        },
+      },
+    };
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+
+    expect(controller.resolveScanLoginContext()).toMatchObject({
+      oauthAccountId: "acct-1",
+      oauthScope: "base",
+      pollSecret: "poll-1",
+      purpose: "register",
+      scanToken: "qrs-1",
+      sessionKey: "qr-1",
+    });
+
+    await controller.completeScanLogin({
+      pollSecret: "poll-1",
+      scanToken: "qrs-1",
+      sessionKey: "qr-1",
+    });
+    expect(complete).toHaveBeenCalledWith("qr-1", {
+      pollSecret: "poll-1",
+      scanToken: "qrs-1",
+    });
+
+    clearScanLoginUrlContext();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("surfaces LOGIN_BINDING_REQUIRED and completes a phone binding", async () => {
+    const service = {
+      auth: {
+        sessions: {
+          create: vi.fn().mockResolvedValue({
+            challengeType: "LOGIN_BINDING_REQUIRED",
+            continuationToken: "bind-1",
+            binding: {
+              boundChannels: [],
+              missingChannels: ["phone"],
+              phase: "login",
+              requiredChannels: ["phone"],
+            },
+          }),
+        },
+        bindingSessions: {
+          create: vi.fn().mockResolvedValue({
+            accessToken: "token",
+            authToken: "auth-token",
+            sessionId: "sess-bind",
+            userId: "1",
+          }),
+          verificationCodeRequests: {
+            create: vi.fn().mockResolvedValue({ accepted: true, devCode: "123456" }),
+          },
+        },
+      },
+    };
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+
+    const login = await controller.login({ username: "alice", password: "secret" });
+    expect(login.kind).toBe("loginBindingRequired");
+    expect(controller.getState().status).toBe("loginBindingRequired");
+    expect(controller.getState().loginBindingChallenge?.missingChannels).toEqual(["phone"]);
+
+    const code = await controller.requestLoginBindingCode({
+      channel: "phone",
+      continuationToken: "bind-1",
+      target: "13800138000",
+    });
+    expect(code.devCode).toBe("123456");
+    expect(service.auth.bindingSessions.verificationCodeRequests.create).toHaveBeenCalledWith({
+      channel: "phone",
+      continuationToken: "bind-1",
+      target: "13800138000",
+    });
+
+    const completed = await controller.completeLoginBinding({
+      channel: "phone",
+      continuationToken: "bind-1",
+      target: "13800138000",
+      verificationCode: "123456",
+    });
+    expect(completed.kind).toBe("session");
+    expect(controller.getState().session?.accessToken).toBe("token");
+    expect(controller.getState().loginBindingChallenge).toBeUndefined();
   });
 });

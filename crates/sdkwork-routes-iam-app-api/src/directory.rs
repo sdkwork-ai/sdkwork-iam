@@ -9,9 +9,7 @@ use sdkwork_iam_bootstrap::{
     DEFAULT_IAM_ORGANIZATION_PATH, DEFAULT_IAM_TENANT_CODE, DEFAULT_IAM_TENANT_ID,
     DEFAULT_IAM_TENANT_NAME,
 };
-use sdkwork_iam_context_service::{
-    APP_USER_ROLE_CODE, ORG_ADMIN_ROLE_CODE,
-};
+use sdkwork_iam_context_service::{APP_USER_ROLE_CODE, ORG_ADMIN_ROLE_CODE};
 
 #[derive(Clone)]
 pub(crate) struct DirectorySeedContext {
@@ -1070,6 +1068,7 @@ fn qr_session_base_json(s: &LocalQrSession) -> Value {
         "purpose": s.purpose,
         "qrCode": s.qr_image_url,
         "qrContent": {"content": s.qr_content, "mode": s.qr_content_mode},
+        "scanToken": s.scan_token,
         "sessionKey": s.session_key,
         "status": s.status,
         "type": s.purpose,
@@ -1143,22 +1142,18 @@ pub(crate) fn build_oauth_device_authorization_entry_url(
     headers: &HeaderMap,
     session_key: &str,
     purpose: &str,
-    poll_secret: &str,
+    _poll_secret: &str,
+    scan_token: &str,
 ) -> String {
     let origin = resolve_oauth_device_authorization_entry_origin(headers);
     let base = format!(
-        "{origin}/auth/qr/{}?session_key={}&purpose={}&scan_source=browser",
+        "{origin}/auth/qr/{}?session_key={}&purpose={}&scan_source=browser&scan_token={}",
         percent_encode_path_segment(session_key),
         percent_encode_query_component(session_key),
         percent_encode_query_component(purpose),
+        percent_encode_query_component(scan_token),
     );
-    if poll_secret.trim().is_empty() {
-        return base;
-    }
-    format!(
-        "{base}#poll_secret={}",
-        percent_encode_query_component(poll_secret),
-    )
+    base
 }
 
 /// Builds the H5 mobile login entry URL used as the QR content for the
@@ -1172,8 +1167,9 @@ pub(crate) fn build_oauth_device_authorization_h5_entry_url(
     headers: &HeaderMap,
     session_key: &str,
     purpose: &str,
-    poll_secret: &str,
+    _poll_secret: &str,
     origin: &str,
+    scan_token: &str,
 ) -> String {
     let origin = if origin.trim().is_empty() {
         resolve_oauth_h5_login_entry_origin(headers)
@@ -1181,17 +1177,12 @@ pub(crate) fn build_oauth_device_authorization_h5_entry_url(
         trim_trailing_slash(origin)
     };
     let base = format!(
-        "{origin}/auth/login?session_key={}&purpose={}&scan_source=qr",
+        "{origin}/auth/login?session_key={}&purpose={}&scan_source=qr&scan_token={}",
         percent_encode_query_component(session_key),
         percent_encode_query_component(purpose),
+        percent_encode_query_component(scan_token),
     );
-    if poll_secret.trim().is_empty() {
-        return base;
-    }
-    format!(
-        "{base}#poll_secret={}",
-        percent_encode_query_component(poll_secret),
-    )
+    base
 }
 
 /// Resolves the H5 mobile login page origin for URL scan login.
@@ -1266,13 +1257,13 @@ fn is_safe_host(v: &str) -> bool {
 fn trim_trailing_slash(v: &str) -> String {
     v.trim().trim_end_matches('/').to_string()
 }
-fn percent_encode_query_component(v: &str) -> String {
+pub(crate) fn percent_encode_query_component(v: &str) -> String {
     percent_encode(v, false)
 }
 fn percent_encode_path_segment(v: &str) -> String {
     percent_encode(v, true)
 }
-fn percent_encode(v: &str, keep_colon: bool) -> String {
+pub(crate) fn percent_encode(v: &str, keep_colon: bool) -> String {
     let mut e = String::new();
     for b in v.bytes() {
         let unreserved = b.is_ascii_alphanumeric()
@@ -1289,8 +1280,71 @@ fn percent_encode(v: &str, keep_colon: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::image_delivery_url;
+    use super::{
+        build_oauth_device_authorization_app_entry_url,
+        build_oauth_device_authorization_h5_entry_url,
+        build_oauth_device_authorization_h5_oauth_entry_url, image_delivery_url,
+    };
+    use axum::http::HeaderMap;
     use serde_json::json;
+
+    #[test]
+    fn app_entry_url_carries_scan_token_but_not_poll_secret() {
+        let content = build_oauth_device_authorization_app_entry_url(
+            "sdkwork-auth://",
+            "sdkwork-qr-abc123",
+            "login",
+            "qrs-scan-token",
+        );
+        assert_eq!(
+            content,
+            "sdkwork-auth://auth/qr?session_key=sdkwork-qr-abc123&purpose=login&scan_source=app&scan_token=qrs-scan-token"
+        );
+        assert!(!content.contains("poll_secret"));
+        assert!(!content.contains("pollSecret"));
+    }
+
+    #[test]
+    fn browser_entry_urls_carry_scan_token_but_not_the_desktop_poll_secret() {
+        let headers = HeaderMap::new();
+        for content in [
+            build_oauth_device_authorization_h5_entry_url(
+                &headers,
+                "sdkwork-qr-h5",
+                "login",
+                "desktop-poll-secret",
+                "https://auth.example.com",
+                "qrs-scan-token",
+            ),
+            build_oauth_device_authorization_h5_oauth_entry_url(
+                &headers,
+                "sdkwork-qr-oauth",
+                "login",
+                "desktop-poll-secret",
+                "https://auth.example.com",
+                "qrs-scan-token",
+                Some("acct-1"),
+                Some("base"),
+            ),
+        ] {
+            assert!(content.contains("scan_token=qrs-scan-token"), "{content}");
+            assert!(!content.contains("desktop-poll-secret"), "{content}");
+            assert!(!content.contains("poll_secret"), "{content}");
+        }
+        let oauth = build_oauth_device_authorization_h5_oauth_entry_url(
+            &headers,
+            "sdkwork-qr-oauth",
+            "login",
+            "desktop-poll-secret",
+            "https://auth.example.com",
+            "qrs-scan-token",
+            Some("acct-1"),
+            Some("base"),
+        );
+        assert!(oauth.contains("oauth_account_id=acct-1"));
+        assert!(oauth.contains("oauth_scope=base"));
+        assert!(oauth.contains("mode=official_account_oauth"));
+    }
 
     #[test]
     fn image_delivery_url_never_exposes_a_drive_reference() {
@@ -1311,4 +1365,71 @@ mod tests {
             Some("https://cdn.example.com/logo.png".to_owned())
         );
     }
+}
+
+/// Builds the custom-scheme QR content for a self-developed app.
+///
+/// The app's own scanner reads this payload and, once authenticated, calls
+/// `session_completions` with the short scan token. The desktop poll secret is
+/// deliberately absent.
+pub(crate) fn build_oauth_device_authorization_app_entry_url(
+    scheme: &str,
+    session_key: &str,
+    purpose: &str,
+    scan_token: &str,
+) -> String {
+    let scheme = scheme.trim().trim_end_matches("://").trim_end_matches(':');
+    let scheme = if scheme.is_empty()
+        || !scheme.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+        }) {
+        "sdkwork-auth"
+    } else {
+        scheme
+    };
+    format!(
+        "{scheme}://auth/qr?session_key={}&purpose={}&scan_source=app&scan_token={}",
+        percent_encode_query_component(session_key),
+        percent_encode_query_component(purpose),
+        percent_encode_query_component(scan_token),
+    )
+}
+
+/// Builds the H5 entry URL for official-account web authorization.
+///
+/// The H5 login screen sees `mode=official_account_oauth` and starts the WeChat
+/// OAuth round trip (using the account id and scope when present) before
+/// completing the QR session.
+pub(crate) fn build_oauth_device_authorization_h5_oauth_entry_url(
+    headers: &HeaderMap,
+    session_key: &str,
+    purpose: &str,
+    _poll_secret: &str,
+    origin: &str,
+    scan_token: &str,
+    account_id: Option<&str>,
+    oauth_scope: Option<&str>,
+) -> String {
+    let origin = if origin.trim().is_empty() {
+        resolve_oauth_h5_login_entry_origin(headers)
+    } else {
+        trim_trailing_slash(origin)
+    };
+    let mut base = format!(
+        "{origin}/auth/login?session_key={}&purpose={}&scan_source=qr&scan_token={}&mode=official_account_oauth",
+        percent_encode_query_component(session_key),
+        percent_encode_query_component(purpose),
+        percent_encode_query_component(scan_token),
+    );
+    if let Some(account_id) = account_id.map(str::trim).filter(|value| !value.is_empty()) {
+        base.push_str("&oauth_account_id=");
+        base.push_str(&percent_encode_query_component(account_id));
+    }
+    let scope = oauth_scope
+        .map(str::trim)
+        .filter(|value| matches!(*value, "base" | "userinfo"))
+        .unwrap_or("userinfo");
+    base.push_str("&oauth_scope=");
+    base.push_str(scope);
+    base
 }

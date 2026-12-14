@@ -16,6 +16,9 @@ const samplePolicy: SdkworkIamAccountBindingPolicy = {
     phoneUnbindEnabled: false,
     requireVerification: true,
   },
+  loginBinding: {
+    rules: [{ phase: "login", channel: "phone" }],
+  },
   oauthLogin: {
     allowedProviders: ["wechat", "google"],
     autoRegistrationEnabled: true,
@@ -59,6 +62,9 @@ describe("@sdkwork/iam-pc-admin-account-binding", () => {
     expect(loaded.oauthBinding.allowedProviders).toEqual(["github"]);
     expect(loaded.oauthLogin.accountAssociation.channel).toBe("email");
     expect(loaded.oauthLogin.accountAssociation.requireContactBinding).toBe(true);
+    expect(loaded.loginBinding.rules).toEqual([
+      { phase: "login", channel: "phone" },
+    ]);
 
     const saved = await controller.save({
       ...loaded,
@@ -69,6 +75,9 @@ describe("@sdkwork/iam-pc-admin-account-binding", () => {
     });
 
     expect(saved.contactBinding.phoneEnabled).toBe(true);
+    expect(saved.loginBinding.rules).toEqual([
+      { phase: "login", channel: "phone" },
+    ]);
     expect(controller.getState().status).toBe("ready");
   });
 });

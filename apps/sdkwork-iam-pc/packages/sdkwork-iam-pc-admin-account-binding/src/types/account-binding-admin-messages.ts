@@ -4,6 +4,20 @@ export interface SdkworkIamAccountBindingAdminMessages {
     saveError: string;
     savePolicy: string;
   };
+  loginBinding: {
+    customOauthHint: string;
+    customOauthLabel: string;
+    customOauthPlaceholder: string;
+    description: string;
+    email: string;
+    loginHint: string;
+    loginTitle: string;
+    phone: string;
+    registerHint: string;
+    registerTitle: string;
+    title: string;
+    wechat: string;
+  };
   contactBinding: {
     allowEmailBinding: string;
     allowEmailChange: string;

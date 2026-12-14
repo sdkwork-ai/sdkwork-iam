@@ -535,6 +535,12 @@
       "owner": "sdkwork-iam",
       "compliance_level": "L2",
       "lifecycle_status": "active"
+    },
+    {
+      "table_name": "iam_login_binding_requirement",
+      "owner": "sdkwork-iam",
+      "compliance_level": "L2",
+      "lifecycle_status": "active"
     }
   ]
 }

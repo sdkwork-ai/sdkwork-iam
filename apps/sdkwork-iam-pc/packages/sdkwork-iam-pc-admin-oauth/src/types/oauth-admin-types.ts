@@ -350,12 +350,34 @@ export type SdkworkIamOauthAdminView =
   | "resources"
   | "activity";
 
-export type SdkworkIamOauthScanLoginQrMode = "official_account" | "url";
+export type SdkworkIamOauthScanLoginQrMode =
+  | "official_account"
+  | "official_account_oauth"
+  | "url"
+  | "app"
+  | "deeplink"
+  | "mini_program_code"
+  | "mini_program_url"
+  | string;
 
 export interface SdkworkIamOauthScanLoginModeEntry {
+  accountId?: string;
+  appScheme?: string;
   displayName?: string;
   enabled: boolean;
-  mode: "official_account" | "provider" | "url" | string;
+  envVersion?: string;
+  mode:
+    | "official_account"
+    | "official_account_oauth"
+    | "provider"
+    | "url"
+    | "app"
+    | "deeplink"
+    | "mini_program_code"
+    | "mini_program_url"
+    | string;
+  oauthScope?: string;
+  pagePath?: string;
   providerCode?: string;
   qrMode: string;
   sortOrder: number;
@@ -389,6 +411,7 @@ export interface SdkworkIamOauthScanLoginSettings {
    */
   enabled: boolean;
   modes: SdkworkIamOauthScanLoginModeEntry[];
+  miniPrograms: SdkworkIamOauthScanLoginMiniProgram[];
   officialAccounts: SdkworkIamOauthScanLoginOfficialAccount[];
   /**
    * Deployment server egress IPs the operator maintains for the WeChat
@@ -399,6 +422,18 @@ export interface SdkworkIamOauthScanLoginSettings {
     enabled: boolean;
     h5LoginOrigin: string;
   };
+}
+
+export interface SdkworkIamOauthScanLoginMiniProgram {
+  accessMode?: string;
+  accountId: string;
+  appId?: string;
+  displayName: string;
+  enabled: boolean;
+  integrationId: string;
+  maintainerUserId?: string;
+  qrLoginEnabled: boolean;
+  verificationStatus?: string;
 }
 
 export interface SdkworkIamOauthScanLoginSettingsDraft {

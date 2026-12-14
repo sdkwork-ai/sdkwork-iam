@@ -304,9 +304,15 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
         "sessionKey": session.session_key,
         "status": session.status,
     });
+    if !session.scan_token.is_empty() {
+        payload["scanTokenEncrypted"] = json!(crate::ephemeral::encrypt_qr_artifact_secret(
+            &session.scan_token
+        )?);
+    }
     if !session.poll_secret.is_empty() {
-        payload["pollSecretEncrypted"] =
-            json!(crate::ephemeral::encrypt_qr_artifact_secret(&session.poll_secret)?);
+        payload["pollSecretEncrypted"] = json!(crate::ephemeral::encrypt_qr_artifact_secret(
+            &session.poll_secret
+        )?);
     }
     if let Some(completed) = session.completed_session.as_ref() {
         let serialized = serde_json::to_string(&session_to_json(completed))
@@ -335,6 +341,10 @@ fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQr
         poll_secret: optional_string(payload.get("pollSecretEncrypted"))
             .and_then(|encrypted| crate::ephemeral::decrypt_qr_artifact_secret(&encrypted))
             .or_else(|| optional_string(payload.get("pollSecret")))?,
+        scan_token: optional_string(payload.get("scanTokenEncrypted"))
+            .and_then(|encrypted| crate::ephemeral::decrypt_qr_artifact_secret(&encrypted))
+            .or_else(|| optional_string(payload.get("scanToken")))
+            .unwrap_or_default(),
         purpose: optional_string(payload.get("purpose"))?,
         qr_content: optional_string(payload.get("qrContent"))?,
         qr_content_mode: optional_string(payload.get("qrContentMode"))?,

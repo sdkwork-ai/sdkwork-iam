@@ -11,6 +11,7 @@ import {
   loadBootstrapAuthProfileFromHome,
   looksLikeLocalFixtureJwt,
   parseAccessTokenFromEnvFile,
+  readRegisteredBootstrapAccessToken,
   resolveBootstrapAuth,
   resolveBootstrapAuthProfileCandidates,
   resolveBootstrapAuthProfileDir,
@@ -81,6 +82,26 @@ describe("bootstrap auth profiles", () => {
     expect(paths[0]?.replace(/\\/gu, "/")).toBe("/home/.sdkwork/iam-bootstrap/development.json");
     expect(paths.map((path) => path.replace(/\\/gu, "/"))).toContain("/home/.sdkwork/iam-bootstrap/default.json");
     expect(paths.map((path) => path.replace(/\\/gu, "/"))).toContain("/home/.sdkwork/users/development.json");
+  });
+
+  it("isolates an OEM-domain operator profile and never falls back to flat or legacy paths", () => {
+    const paths = resolveBootstrapAuthProfilePaths({
+      env: { SDKWORK_OEM_DOMAIN: "sdkwork.com", SDKWORK_ENVIRONMENT: "production" },
+      bootstrapProfileDir: "/home/.sdkwork/iam-bootstrap",
+      legacyUsersDir: "/home/.sdkwork/users",
+    }).map((value) => value.replace(/\\/gu, "/"));
+    expect(paths[0]).toBe("/home/.sdkwork/iam-bootstrap/sdkwork.com/production.json");
+    expect(paths.every((value) => value.startsWith("/home/.sdkwork/iam-bootstrap/sdkwork.com/"))).toBe(true);
+    expect(paths).not.toContain("/home/.sdkwork/iam-bootstrap/production.json");
+    expect(paths).not.toContain("/home/.sdkwork/users/production.json");
+  });
+
+  it("refuses a path-like OEM domain in the operator profile resolver", () => {
+    expect(() => resolveBootstrapAuthProfilePaths({
+      env: { SDKWORK_OEM_DOMAIN: "../other-domain" },
+      bootstrapProfileDir: "/home/.sdkwork/iam-bootstrap",
+      lifecycleEnvironment: "production",
+    })).toThrow(/not a valid OEM domain/u);
   });
 
   it("prefers the canonical username field from the on-disk profile", async () => {
@@ -216,6 +237,31 @@ describe("bootstrap auth profiles", () => {
     expect(isUsableBootstrapAccessToken(fixture, "http://api-dev.sdkwork.com")).toBe(false);
     expect(isUsableBootstrapAccessToken(fixture, "http://127.0.0.1:8080")).toBe(true);
     expect(isUsableBootstrapAccessToken("signed-jwt", "http://api-dev.sdkwork.com")).toBe(true);
+  });
+
+  it("isolates an OEM issuer credential bundle under the domain directory", async () => {
+    const repoRoot = await mkdtemp(join(tmpdir(), "sdkwork-bootstrap-oem-bundle-"));
+    const home = await mkdtemp(join(tmpdir(), "sdkwork-bootstrap-oem-home-"));
+    try {
+      await writeFile(join(repoRoot, "agent.app.config.json"), JSON.stringify({ app: { key: "sdkwork-demo" } }));
+      const paths = await writeRegisteredBootstrapCredential(
+        repoRoot,
+        { token: "signed-oem-token" },
+        { environment: "production", homeDir: home, oemDomain: "sdkwork.com" },
+      );
+      const isolated = paths[0]?.replace(/\\/gu, "/") ?? "";
+      expect(isolated.endsWith("/.sdkwork/oem/sdkwork.com/demo/credentials/standalone.production.json")).toBe(true);
+      expect(isolated).not.toContain("/.sdkwork/demo/credentials/");
+      expect(await readRegisteredBootstrapAccessToken(repoRoot, "production", {
+        homeDir: home,
+        oemDomain: "sdkwork.com",
+      })).toBe("signed-oem-token");
+      expect(existsSync(join(repoRoot, ".sdkwork.local.env"))).toBe(false);
+      expect(existsSync(join(repoRoot, ".env.standalone.production"))).toBe(false);
+    } finally {
+      await rm(repoRoot, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    }
   });
 
   it("parses an access token from operator-supplied CRLF env text", () => {

@@ -8,6 +8,7 @@ import type {
 import type {
   SdkworkIamH5AuthOAuthCallbackScreenProps,
   SdkworkIamH5AuthSession,
+  SdkworkIamH5LoginBindingChallenge,
   SdkworkIamH5OAuthContactChallenge,
   SdkworkIamH5OAuthFlowMode,
 } from "../types/auth-h5-types";
@@ -19,11 +20,13 @@ import {
   clearWechatAutoAuthorizationBlock,
   readOAuthFlowContext,
   readScanLoginPollSecretFromOAuthState,
+  readScanLoginScanTokenFromOAuthState,
   readScanLoginProviderFromOAuthState,
   readScanLoginSessionKeyFromOAuthState,
 } from "../services/auth-h5-controller";
 import { SdkworkIamH5AuthOAuthContactBindingScreen } from "./AuthOAuthContactBindingScreen";
 import { SdkworkIamH5AuthLoginContextSelectionScreen } from "./AuthLoginContextSelectionScreen";
+import { SdkworkIamH5AuthLoginBindingScreen } from "./AuthLoginBindingScreen";
 
 /**
  * WeChat web-authorization callback screen.
@@ -57,6 +60,9 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
   >();
   const [contextChallenge, setContextChallenge] = useState<
     IamLoginContextSelectionChallenge | undefined
+  >();
+  const [loginBindingChallenge, setLoginBindingChallenge] = useState<
+    SdkworkIamH5LoginBindingChallenge | undefined
   >();
 
   const flowContext = useMemo(() => readOAuthFlowContext(), []);
@@ -107,8 +113,10 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
     if (sessionKey) {
       const pollSecret =
         readScanLoginPollSecretFromOAuthState(oauthParams?.state) || scanContext?.pollSecret;
-      if (pollSecret) {
-        await controller.completeScanLogin({ pollSecret, sessionKey });
+      const scanToken =
+        readScanLoginScanTokenFromOAuthState(oauthParams?.state) || scanContext?.scanToken;
+      if (pollSecret || scanToken) {
+        await controller.completeScanLogin({ pollSecret, scanToken, sessionKey });
         clearScanLoginUrlContext();
         clearOAuthFlowContext();
         clearWechatAutoAuthorizationBlock();
@@ -160,6 +168,11 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
       }
       if (result.kind === "loginContextSelectionRequired") {
         setContextChallenge(result.challenge);
+        setStatus("ready");
+        return;
+      }
+      if (result.kind === "loginBindingRequired") {
+        setLoginBindingChallenge(result.challenge);
         setStatus("ready");
         return;
       }
@@ -226,6 +239,37 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
           if (result.kind === "loginContextSelectionRequired") {
             setContactChallenge(undefined);
             setContextChallenge(result.challenge);
+            return;
+          }
+          if (result.kind === "loginBindingRequired") {
+            setContactChallenge(undefined);
+            setLoginBindingChallenge(result.challenge);
+          }
+        }}
+      />
+    );
+  }
+
+  if (loginBindingChallenge) {
+    return (
+      <SdkworkIamH5AuthLoginBindingScreen
+        challenge={loginBindingChallenge}
+        controller={controller}
+        oauthCallbackPath={resolvedOAuthCallbackPath}
+        onBack={backToLogin}
+        onResolved={(result) => {
+          if (result.kind === "session") {
+            setLoginBindingChallenge(undefined);
+            void finishSession(result.session);
+            return;
+          }
+          if (result.kind === "loginContextSelectionRequired") {
+            setLoginBindingChallenge(undefined);
+            setContextChallenge(result.challenge);
+            return;
+          }
+          if (result.kind === "loginBindingRequired") {
+            setLoginBindingChallenge(result.challenge);
           }
         }}
       />

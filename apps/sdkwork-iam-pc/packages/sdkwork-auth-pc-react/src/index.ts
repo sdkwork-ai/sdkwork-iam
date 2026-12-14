@@ -23,6 +23,7 @@ export * from "./components/auth/AccountPasswordLoginForm.tsx";
 export * from "./components/auth/AuthMethodTabs.tsx";
 export * from "./components/auth/EmailCodeLoginForm.tsx";
 export * from "./components/auth/FieldError.tsx";
+export * from "./components/auth/LoginBindingPanel.tsx";
 export * from "./components/auth/ForgotPasswordFlow.tsx";
 export * from "./components/auth/PhoneCodeLoginForm.tsx";
 export * from "./components/auth/PasswordField.tsx";

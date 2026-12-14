@@ -1,4 +1,5 @@
 pub mod bootstrap_operator;
+pub mod deployment_account;
 pub mod constants;
 pub mod iam_entity_ids;
 pub mod iam_scope_resolver;
@@ -20,6 +21,13 @@ pub use bootstrap_operator::{
     BOOTSTRAP_OPERATOR_ROLE_CODES, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
     SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPERATOR_PASSWORD_ENV,
     SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
+};
+pub use deployment_account::{
+    deployment_account_descriptors, describe_postgres_deployment_account,
+    ensure_postgres_deployment_account, reset_postgres_deployment_account_password,
+    resolve_deployment_account, DeploymentAccountBinding, DeploymentAccountCreateOutcome,
+    DeploymentAccountDescriptor, DeploymentAccountError, DeploymentAccountStatus,
+    DEPLOYMENT_ACCOUNT_PASSWORD_ENV,
 };
 #[cfg(feature = "sqlite")]
 pub use bootstrap_operator::{

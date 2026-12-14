@@ -21,12 +21,35 @@ use crate::utils::LOCAL_EPHEMERAL_SCOPE;
 pub(crate) const SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT: &str = "official_account";
 pub(crate) const SCAN_LOGIN_MODE_URL: &str = "url";
 pub(crate) const SCAN_LOGIN_MODE_PROVIDER: &str = "provider";
+/// Self-developed app: the QR content is opened by the app's own scanner and
+/// carries a custom scheme the app understands.
+pub(crate) const SCAN_LOGIN_MODE_APP: &str = "app";
+/// Any other scanner / universal link entry: the QR content is an HTTPS URL
+/// that can open the app when installed and falls back to the web login.
+pub(crate) const SCAN_LOGIN_MODE_DEEPLINK: &str = "deeplink";
+/// Official-account web authorization (`snsapi_base` / `snsapi_userinfo`)
+/// instead of a follow message.
+pub(crate) const SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT_OAUTH: &str = "official_account_oauth";
+/// WeChat mini program code (`wxacode.getUnlimited`).
+pub(crate) const SCAN_LOGIN_MODE_MINI_PROGRAM_CODE: &str = "mini_program_code";
+/// WeChat mini program URL Link (`wxa/generate_urllink`).
+pub(crate) const SCAN_LOGIN_MODE_MINI_PROGRAM_URL: &str = "mini_program_url";
 
 /// QR-mode value prefix for provider scan login: `provider:<code>`.
 pub(crate) const SCAN_LOGIN_PROVIDER_PREFIX: &str = "provider:";
 
 #[derive(Clone, Debug)]
 pub(crate) struct ScanLoginMode {
+    /// Resource account (official account / mini program) selected by the
+    /// operator for this mode. `None` keeps the historical auto-selection.
+    pub(crate) account_id: Option<String>,
+    /// Mini-program landing page path and environment version.
+    pub(crate) page_path: Option<String>,
+    pub(crate) env_version: Option<String>,
+    /// WeChat official-account web authorization scope (`base`/`userinfo`).
+    pub(crate) oauth_scope: Option<String>,
+    /// Custom URL scheme used by the `app` mode.
+    pub(crate) app_scheme: Option<String>,
     pub(crate) display_name: Option<String>,
     pub(crate) enabled: bool,
     pub(crate) mode: String,
@@ -46,9 +69,14 @@ impl ScanLoginMode {
 
 pub(crate) fn scan_login_mode_to_json(mode: &ScanLoginMode) -> Value {
     json!({
+        "accountId": mode.account_id,
+        "appScheme": mode.app_scheme,
         "displayName": mode.display_name,
         "enabled": mode.enabled,
+        "envVersion": mode.env_version,
         "mode": mode.mode,
+        "oauthScope": mode.oauth_scope,
+        "pagePath": mode.page_path,
         "providerCode": mode.provider_code,
         "qrMode": mode.qr_mode_value(),
         "sortOrder": mode.sort_order,
@@ -66,6 +94,13 @@ pub(crate) fn parse_scan_login_qr_mode(value: &str) -> (String, Option<String>) 
     }
     match value {
         SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT => (SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT.to_string(), None),
+        SCAN_LOGIN_MODE_APP => (SCAN_LOGIN_MODE_APP.to_string(), None),
+        SCAN_LOGIN_MODE_DEEPLINK => (SCAN_LOGIN_MODE_DEEPLINK.to_string(), None),
+        SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT_OAUTH => {
+            (SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT_OAUTH.to_string(), None)
+        }
+        SCAN_LOGIN_MODE_MINI_PROGRAM_CODE => (SCAN_LOGIN_MODE_MINI_PROGRAM_CODE.to_string(), None),
+        SCAN_LOGIN_MODE_MINI_PROGRAM_URL => (SCAN_LOGIN_MODE_MINI_PROGRAM_URL.to_string(), None),
         _ => (SCAN_LOGIN_MODE_URL.to_string(), None),
     }
 }
@@ -236,9 +271,11 @@ pub(crate) async fn load_scan_login_default_mode(
     let value = row
         .map(|row| row.get::<String, _>(0))
         .unwrap_or_else(|| "auto".to_string());
-    match value.trim() {
-        "official_account" | "url" => Ok(Some(value.trim().to_string())),
-        _ => Ok(None),
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed == "auto" {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
     }
 }
 
@@ -279,18 +316,69 @@ pub(crate) fn normalize_scan_login_modes_json(value: &Value) -> Vec<ScanLoginMod
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
+            let account_id = entry
+                .get("accountId")
+                .or_else(|| entry.get("account_id"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let page_path = entry
+                .get("pagePath")
+                .or_else(|| entry.get("page_path"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let env_version = entry
+                .get("envVersion")
+                .or_else(|| entry.get("env_version"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let oauth_scope = entry
+                .get("oauthScope")
+                .or_else(|| entry.get("oauth_scope"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            let app_scheme = entry
+                .get("appScheme")
+                .or_else(|| entry.get("app_scheme"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
             match mode.as_str() {
-                SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT | SCAN_LOGIN_MODE_URL => Some(ScanLoginMode {
+                SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT
+                | SCAN_LOGIN_MODE_URL
+                | SCAN_LOGIN_MODE_APP
+                | SCAN_LOGIN_MODE_DEEPLINK
+                | SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT_OAUTH
+                | SCAN_LOGIN_MODE_MINI_PROGRAM_CODE
+                | SCAN_LOGIN_MODE_MINI_PROGRAM_URL => Some(ScanLoginMode {
+                    account_id,
+                    app_scheme,
                     display_name,
                     enabled,
+                    env_version,
                     mode,
+                    oauth_scope,
+                    page_path,
                     provider_code: None,
                     sort_order,
                 }),
                 SCAN_LOGIN_MODE_PROVIDER if provider_code.is_some() => Some(ScanLoginMode {
+                    account_id,
+                    app_scheme,
                     display_name,
                     enabled,
+                    env_version,
                     mode,
+                    oauth_scope,
+                    page_path,
                     provider_code,
                     sort_order,
                 }),
@@ -310,17 +398,27 @@ pub(crate) async fn default_scan_login_modes(
     let mut modes = Vec::new();
     if official_account_available {
         modes.push(ScanLoginMode {
+            account_id: None,
+            app_scheme: None,
             display_name: None,
             enabled: true,
+            env_version: None,
             mode: SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT.to_string(),
+            oauth_scope: None,
+            page_path: None,
             provider_code: None,
             sort_order: 10,
         });
     }
     modes.push(ScanLoginMode {
+        account_id: None,
+        app_scheme: None,
         display_name: None,
         enabled: true,
+        env_version: None,
         mode: SCAN_LOGIN_MODE_URL.to_string(),
+        oauth_scope: None,
+        page_path: None,
         provider_code: None,
         sort_order: 20,
     });
@@ -343,6 +441,7 @@ pub(crate) async fn scan_login_official_account_available(
                SELECT 1 FROM iam_oauth_resource_account ra \
                WHERE ra.provider_code = 'wechat' \
                  AND ra.resource_account_kind = 'official_account' \
+                 AND ra.provider_account_type = 'service' \
                  AND ra.enabled = 1 AND ra.status = 'active' \
                  AND ra.qr_default_enabled = 1 \
                  AND (ra.access_mode <> 'self_managed_account' \
@@ -357,6 +456,7 @@ pub(crate) async fn scan_login_official_account_available(
                SELECT 1 FROM iam_oauth_resource_account ra \
                WHERE ra.tenant_id = $1 AND ra.provider_code = 'wechat' \
                  AND ra.resource_account_kind = 'official_account' \
+                 AND ra.provider_account_type = 'service' \
                  AND ra.enabled = 1 AND ra.status = 'active' \
                  AND ra.qr_default_enabled = 1 \
                  AND (ra.access_mode <> 'self_managed_account' \
@@ -445,14 +545,62 @@ mod tests {
     #[test]
     fn qr_mode_values_roundtrip() {
         let mode = ScanLoginMode {
+            account_id: None,
+            app_scheme: None,
             display_name: None,
             enabled: true,
+            env_version: None,
             mode: SCAN_LOGIN_MODE_PROVIDER.to_string(),
+            oauth_scope: None,
+            page_path: None,
             provider_code: Some("dingtalk".to_string()),
             sort_order: 30,
         };
         let parsed = parse_scan_login_qr_mode(&mode.qr_mode_value());
         assert_eq!(parsed.0, SCAN_LOGIN_MODE_PROVIDER);
         assert_eq!(parsed.1.as_deref(), Some("dingtalk"));
+    }
+
+    #[test]
+    fn normalizes_scenario_modes_and_keeps_selected_account_settings() {
+        let raw = json!([
+            {
+                "mode": "app",
+                "enabled": true,
+                "appScheme": "cloudrouter-auth",
+                "sortOrder": 10
+            },
+            {
+                "mode": "official_account_oauth",
+                "enabled": true,
+                "accountId": "acct-official-1",
+                "oauthScope": "base",
+                "sortOrder": 20
+            },
+            {
+                "mode": "mini_program_code",
+                "enabled": true,
+                "accountId": "acct-mini-1",
+                "pagePath": "pages/login/index",
+                "envVersion": "trial",
+                "sortOrder": 30
+            },
+            {
+                "mode": "mini_program_url",
+                "enabled": true,
+                "accountId": "acct-mini-1"
+            }
+        ]);
+        let modes = normalize_scan_login_modes_json(&raw);
+        assert_eq!(modes.len(), 4);
+        assert_eq!(modes[0].mode, SCAN_LOGIN_MODE_APP);
+        assert_eq!(modes[0].app_scheme.as_deref(), Some("cloudrouter-auth"));
+        assert_eq!(modes[1].mode, SCAN_LOGIN_MODE_OFFICIAL_ACCOUNT_OAUTH);
+        assert_eq!(modes[1].account_id.as_deref(), Some("acct-official-1"));
+        assert_eq!(modes[1].oauth_scope.as_deref(), Some("base"));
+        assert_eq!(modes[2].mode, SCAN_LOGIN_MODE_MINI_PROGRAM_CODE);
+        assert_eq!(modes[2].page_path.as_deref(), Some("pages/login/index"));
+        assert_eq!(modes[2].env_version.as_deref(), Some("trial"));
+        assert_eq!(modes[3].qr_mode_value(), SCAN_LOGIN_MODE_MINI_PROGRAM_URL);
     }
 }

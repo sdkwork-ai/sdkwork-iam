@@ -75,6 +75,16 @@ pub async fn postgres_pool_for_integration_tests() -> sqlx::PgPool {
 /// Shared initialized `DatabasePool` for HTTP integration tests.
 #[allow(dead_code)]
 pub async fn integration_database_pool_for_router() -> DatabasePool {
+    static TEST_TRACING: std::sync::Once = std::sync::Once::new();
+    TEST_TRACING.call_once(|| {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| "info".into()),
+            )
+            .with_test_writer()
+            .try_init();
+    });
     let pool = INTEGRATION_ROUTER_DATABASE_POOL
         .get_or_init(|| async {
             let pg = postgres_pool_for_integration_tests().await;

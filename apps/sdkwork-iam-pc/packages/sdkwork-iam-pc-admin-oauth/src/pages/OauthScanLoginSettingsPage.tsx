@@ -38,7 +38,37 @@ import {
 } from "../components/oauth-scan-login-sections";
 import { OauthAdminField, OauthAdminSelectField, OauthResourceDrawer } from "../components/oauth-admin-ui";
 
-type ScanLoginModeKind = "official_account" | "url" | "provider";
+type ScanLoginModeKind =
+  | "official_account"
+  | "official_account_oauth"
+  | "url"
+  | "app"
+  | "deeplink"
+  | "mini_program_code"
+  | "mini_program_url"
+  | "provider";
+
+function scanLoginKindFromQrMode(qrMode?: string, mode?: string): ScanLoginModeKind {
+  const value = qrMode?.trim() ?? "";
+  if (value.startsWith("provider:") || mode === "provider") {
+    return "provider";
+  }
+  if (
+    value === "official_account"
+    || value === "official_account_oauth"
+    || value === "url"
+    || value === "app"
+    || value === "deeplink"
+    || value === "mini_program_code"
+    || value === "mini_program_url"
+  ) {
+    return value;
+  }
+  if (mode && mode !== "provider") {
+    return mode as ScanLoginModeKind;
+  }
+  return "official_account";
+}
 
 /**
  * Scan login configuration surface.
@@ -88,6 +118,7 @@ export function SdkworkIamOauthScanLoginSettingsPage({
   const [preview, setPreview] = useState<SdkworkIamOauthScanLoginPreview | undefined>();
   const [previewHint, setPreviewHint] = useState<string>("");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [accountPickerKind, setAccountPickerKind] = useState<"official" | "mini" | null>(null);
 
   const load = useCallback(() => {
     setBusy(true);
@@ -120,17 +151,16 @@ export function SdkworkIamOauthScanLoginSettingsPage({
     }
     const preferred = settings.defaultQrMode;
     if (preferred !== "auto" && settings.modes.some((mode) => mode.enabled && mode.qrMode === preferred)) {
-      setActiveMode(preferred === "official_account" || preferred === "url" ? preferred : "provider");
+      const matched = settings.modes.find((mode) => mode.enabled && mode.qrMode === preferred);
+      setActiveMode(scanLoginKindFromQrMode(preferred, matched?.mode));
       return;
     }
     const firstEnabled = settings.modes.find((mode) => mode.enabled);
-    if (firstEnabled?.qrMode === "url") {
-      setActiveMode("url");
-    } else if (firstEnabled?.mode === "provider") {
+    if (firstEnabled?.mode === "provider") {
       setActiveMode("provider");
       setProviderCode(firstEnabled.providerCode ?? "");
     } else {
-      setActiveMode("official_account");
+      setActiveMode(scanLoginKindFromQrMode(firstEnabled?.qrMode, firstEnabled?.mode));
     }
   }, [settings]);
 
@@ -144,12 +174,23 @@ export function SdkworkIamOauthScanLoginSettingsPage({
     })
     .filter((option) => Boolean(option.code))
     .sort((left, right) => left.code.localeCompare(right.code)), [providerCatalog]);
+  const activeEntry = settings?.modes.find((mode) => (
+    activeMode === "provider"
+      ? mode.mode === "provider" && mode.providerCode === providerCode
+      : mode.mode === activeMode
+  ));
 
   const modeIcon = (mode: ScanLoginModeKind) => {
     if (mode === "official_account") {
       return <MessageCircle aria-hidden="true" className="h-5 w-5" />;
     }
     if (mode === "url") {
+      return <Globe aria-hidden="true" className="h-5 w-5" />;
+    }
+    if (mode === "mini_program_code" || mode === "mini_program_url") {
+      return <QrCode aria-hidden="true" className="h-5 w-5" />;
+    }
+    if (mode === "deeplink") {
       return <Globe aria-hidden="true" className="h-5 w-5" />;
     }
     return <ShieldCheck aria-hidden="true" className="h-5 w-5" />;
@@ -162,6 +203,21 @@ export function SdkworkIamOauthScanLoginSettingsPage({
     if (mode === "url") {
       return copy.modes.addKindUrl;
     }
+    if (mode === "app") {
+      return copy.modes.addKindApp;
+    }
+    if (mode === "deeplink") {
+      return copy.modes.addKindDeeplink;
+    }
+    if (mode === "official_account_oauth") {
+      return copy.modes.addKindOfficialAccountOauth;
+    }
+    if (mode === "mini_program_code") {
+      return copy.modes.addKindMiniProgramCode;
+    }
+    if (mode === "mini_program_url") {
+      return copy.modes.addKindMiniProgramUrl;
+    }
     return copy.modes.addKindProvider;
   };
 
@@ -172,18 +228,81 @@ export function SdkworkIamOauthScanLoginSettingsPage({
     if (mode === "url") {
       return copy.modeCardDescriptions.url;
     }
+    if (mode === "app") {
+      return copy.modeCardDescriptions.app;
+    }
+    if (mode === "deeplink") {
+      return copy.modeCardDescriptions.deeplink;
+    }
+    if (mode === "official_account_oauth") {
+      return copy.modeCardDescriptions.officialAccountOauth;
+    }
+    if (mode === "mini_program_code") {
+      return copy.modeCardDescriptions.miniProgramCode;
+    }
+    if (mode === "mini_program_url") {
+      return copy.modeCardDescriptions.miniProgramUrl;
+    }
     return copy.modeCardDescriptions.provider;
   };
 
   // Selecting a mode saves it as the only enabled scan-login mode; the
   // provider mode is saved once a provider is picked.
-  const saveMode = (kind: ScanLoginModeKind, provider?: string) => {
+  const saveMode = (
+    kind: ScanLoginModeKind,
+    provider?: string,
+    overrides: Record<string, unknown> = {},
+  ) => {
     const qrMode = kind === "provider" ? `provider:${provider ?? ""}` : kind;
+    const existing = settings?.modes.find((mode) => (
+      kind === "provider"
+        ? mode.mode === "provider" && mode.providerCode === (provider ?? "")
+        : mode.mode === kind
+    ));
     const entry = kind === "provider"
-      ? { enabled: true, mode: "provider", providerCode: provider ?? "", qrMode, sortOrder: 10 }
-      : { enabled: true, mode: kind, qrMode, sortOrder: 10 };
+      ? {
+        ...existing,
+        enabled: true,
+        mode: "provider",
+        providerCode: provider ?? "",
+        qrMode,
+        sortOrder: existing?.sortOrder ?? 10,
+        ...overrides,
+      }
+      : {
+        ...existing,
+        enabled: true,
+        mode: kind,
+        qrMode,
+        sortOrder: existing?.sortOrder ?? 10,
+        ...overrides,
+      };
     setBusy(true);
-    void controller.updateScanLoginSettings({ modes: [entry] })
+    const remaining = (settings?.modes ?? []).filter((mode) => (
+      kind === "provider"
+        ? !(mode.mode === "provider" && mode.providerCode === (provider ?? ""))
+        : mode.mode !== kind
+    ));
+    void controller.updateScanLoginSettings({ modes: [...remaining, entry] })
+      .then((updated) => {
+        setSettings(updated);
+        setError(undefined);
+        setNotice(copy.common.saveSuccess);
+      })
+      .catch((saveError) => {
+        setError(saveError instanceof Error ? saveError.message : copy.common.error);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const removeMode = (kind: ScanLoginModeKind, provider?: string) => {
+    const remaining = (settings?.modes ?? []).filter((mode) => (
+      kind === "provider"
+        ? !(mode.mode === "provider" && mode.providerCode === (provider ?? ""))
+        : mode.mode !== kind
+    ));
+    setBusy(true);
+    void controller.updateScanLoginSettings({ modes: remaining })
       .then((updated) => {
         setSettings(updated);
         setError(undefined);
@@ -209,6 +328,21 @@ export function SdkworkIamOauthScanLoginSettingsPage({
     setError(undefined);
     setNotice(undefined);
     void controller.updateScanLoginSettings({ enabled })
+      .then((updated) => {
+        setSettings(updated);
+        setNotice(copy.common.saveSuccess);
+      })
+      .catch((saveError) => {
+        setError(saveError instanceof Error ? saveError.message : copy.common.error);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const saveDefaultMode = (defaultQrMode: string) => {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    void controller.updateScanLoginSettings({ defaultQrMode })
       .then((updated) => {
         setSettings(updated);
         setNotice(copy.common.saveSuccess);
@@ -248,6 +382,26 @@ export function SdkworkIamOauthScanLoginSettingsPage({
       .finally(() => setBusy(false));
   };
 
+  const generateActiveModePreview = () => {
+    setBusy(true);
+    void controller.generateScanLoginPreview(activeMode, activeEntry?.accountId)
+      .then((nextPreview) => handlePreview(nextPreview, copy.modeCardDescriptions[
+        activeMode === "deeplink"
+          ? "deeplink"
+          : activeMode === "app"
+            ? "app"
+            : activeMode === "official_account_oauth"
+              ? "officialAccountOauth"
+              : activeMode === "mini_program_code"
+                ? "miniProgramCode"
+                : "miniProgramUrl"
+      ]))
+      .catch((generateError: unknown) => {
+        setError(generateError instanceof Error ? generateError.message : copy.common.error);
+      })
+      .finally(() => setBusy(false));
+  };
+
   const canSubmitAdd = Boolean(
     addDraft.displayName.trim() && addDraft.appId.trim() && addDraft.appSecret.trim(),
   );
@@ -279,7 +433,16 @@ export function SdkworkIamOauthScanLoginSettingsPage({
       .finally(() => setBusy(false));
   };
 
-  const modeRadios: ScanLoginModeKind[] = ["official_account", "url", "provider"];
+  const modeRadios: ScanLoginModeKind[] = [
+    "url",
+    "app",
+    "deeplink",
+    "official_account",
+    "official_account_oauth",
+    "mini_program_code",
+    "mini_program_url",
+    "provider",
+  ];
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto">
@@ -329,6 +492,21 @@ export function SdkworkIamOauthScanLoginSettingsPage({
           {!settings.enabled ? (
             <StatusNotice tone="default">{copy.masterSwitch.disabledNotice}</StatusNotice>
           ) : null}
+          <OauthAdminSelectField
+            disabled={busy || !canUpdate}
+            label={copy.currentModeLabel}
+            onChange={saveDefaultMode}
+            options={[
+              { label: "auto", value: "auto" },
+              ...settings.modes
+                .filter((mode) => mode.enabled)
+                .map((mode) => ({
+                  label: mode.displayName || mode.qrMode,
+                  value: mode.qrMode,
+                })),
+            ]}
+            value={settings.defaultQrMode}
+          />
           <fieldset
             className="min-w-0 space-y-6 disabled:opacity-60"
             disabled={busy || !canUpdate || !settings.enabled}
@@ -383,6 +561,17 @@ export function SdkworkIamOauthScanLoginSettingsPage({
                   );
                 })}
               </div>
+              {activeEntry ? (
+                <Button
+                  disabled={busy || !canUpdate || !settings.enabled}
+                  onClick={() => removeMode(activeMode, activeMode === "provider" ? providerCode : undefined)}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {copy.modes.disable}
+                </Button>
+              ) : null}
             </div>
 
             {activeMode === "official_account" ? (
@@ -455,6 +644,127 @@ export function SdkworkIamOauthScanLoginSettingsPage({
                 <p className="text-xs text-[var(--sdk-color-text-muted)]">{copy.providerModeHint}</p>
               </div>
             ) : null}
+            {activeMode === "app" ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-[var(--sdk-color-border-default)] p-4">
+                <OauthAdminField
+                  disabled={busy || !canUpdate}
+                  label={copy.modeConfiguration.appSchemeLabel}
+                  onChange={(value) => saveMode("app", undefined, {
+                    appScheme: value.trim() || undefined,
+                  })}
+                  placeholder={copy.modeConfiguration.appSchemePlaceholder}
+                  value={activeEntry?.appScheme ?? ""}
+                />
+                <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                  {copy.modeCardDescriptions.app}
+                </p>
+              </div>
+            ) : null}
+            {activeMode === "deeplink" ? (
+              <div className="rounded-lg border border-[var(--sdk-color-border-default)] p-4">
+                <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                  {copy.modeCardDescriptions.deeplink}
+                </p>
+              </div>
+            ) : null}
+            {activeMode === "official_account_oauth" ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-[var(--sdk-color-border-default)] p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    disabled={busy || !canUpdate}
+                    onClick={() => setAccountPickerKind("official")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {copy.modeConfiguration.chooseAccount}
+                  </Button>
+                  <span className="text-sm text-[var(--sdk-color-text-secondary)]">
+                    {settings.officialAccounts.find((account) => account.accountId === activeEntry?.accountId)?.displayName
+                      || activeEntry?.accountId
+                      || copy.modeConfiguration.accountPlaceholder}
+                  </span>
+                </div>
+                <OauthAdminSelectField
+                  disabled={busy || !canUpdate}
+                  label={copy.modeConfiguration.oauthScopeLabel}
+                  onChange={(value) => saveMode("official_account_oauth", undefined, {
+                    oauthScope: value,
+                  })}
+                  options={[
+                    { label: copy.modeConfiguration.oauthScopeBase, value: "base" },
+                    { label: copy.modeConfiguration.oauthScopeUserinfo, value: "userinfo" },
+                  ]}
+                  value={activeEntry?.oauthScope || "userinfo"}
+                />
+                <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                  {copy.modeConfiguration.officialAccountOauthHint}
+                </p>
+              </div>
+            ) : null}
+            {(activeMode === "mini_program_code" || activeMode === "mini_program_url") ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-[var(--sdk-color-border-default)] p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    disabled={busy || !canUpdate}
+                    onClick={() => setAccountPickerKind("mini")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {copy.modeConfiguration.chooseAccount}
+                  </Button>
+                  <span className="text-sm text-[var(--sdk-color-text-secondary)]">
+                    {settings.miniPrograms.find((account) => account.accountId === activeEntry?.accountId)?.displayName
+                      || activeEntry?.accountId
+                      || copy.modeConfiguration.accountPlaceholder}
+                  </span>
+                </div>
+                <OauthAdminField
+                  disabled={busy || !canUpdate}
+                  label={copy.modeConfiguration.pagePathLabel}
+                  onChange={(value) => saveMode(activeMode, undefined, {
+                    pagePath: value.trim() || undefined,
+                  })}
+                  placeholder={copy.modeConfiguration.pagePathPlaceholder}
+                  value={activeEntry?.pagePath ?? "pages/login/index"}
+                />
+                <OauthAdminSelectField
+                  disabled={busy || !canUpdate}
+                  label={copy.modeConfiguration.envVersionLabel}
+                  onChange={(value) => saveMode(activeMode, undefined, {
+                    envVersion: value,
+                  })}
+                  options={[
+                    { label: "release", value: "release" },
+                    { label: "trial", value: "trial" },
+                    { label: "develop", value: "develop" },
+                  ]}
+                  value={activeEntry?.envVersion || "release"}
+                />
+                <p className="text-xs text-[var(--sdk-color-text-muted)]">
+                  {copy.modeConfiguration.miniProgramHint}
+                </p>
+              </div>
+            ) : null}
+            {(activeMode === "app"
+              || activeMode === "deeplink"
+              || activeMode === "official_account_oauth"
+              || activeMode === "mini_program_code"
+              || activeMode === "mini_program_url") ? (
+              <div>
+                <Button
+                  disabled={busy || !canCreate}
+                  loading={busy}
+                  onClick={generateActiveModePreview}
+                  size="sm"
+                  type="button"
+                >
+                  <QrCode aria-hidden="true" className="h-4 w-4" />
+                  {copy.accounts.generateLabel}
+                </Button>
+              </div>
+            ) : null}
           </fieldset>
         </>
       ) : null}
@@ -499,6 +809,50 @@ export function SdkworkIamOauthScanLoginSettingsPage({
           value={addDraft.originalId}
         />
       </OauthResourceDrawer>
+
+      <Modal open={accountPickerKind !== null} onOpenChange={(open) => {
+        if (!open) {
+          setAccountPickerKind(null);
+        }
+      }}>
+        <ModalContent size="md">
+          <ModalHeader>
+            <ModalTitle>{copy.modeConfiguration.accountModalTitle}</ModalTitle>
+            <ModalDescription>{copy.modeConfiguration.accountModalDescription}</ModalDescription>
+          </ModalHeader>
+          <ModalBody className="space-y-2">
+            {(accountPickerKind === "official" ? settings?.officialAccounts ?? [] : settings?.miniPrograms ?? [])
+              .map((account) => (
+                <button
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--sdk-color-border-default)] px-3 py-2 text-left text-sm hover:border-[var(--sdk-color-border-strong)]"
+                  key={account.accountId}
+                  onClick={() => {
+                    saveMode(activeMode, undefined, { accountId: account.accountId });
+                    setAccountPickerKind(null);
+                  }}
+                  type="button"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-[var(--sdk-color-text-primary)]">
+                      {account.displayName}
+                    </span>
+                    {account.appId ? (
+                      <code className="block truncate text-xs text-[var(--sdk-color-text-muted)]">
+                        {account.appId}
+                      </code>
+                    ) : null}
+                  </span>
+                  {!account.enabled ? (
+                    <StatusBadge label={copy.accounts.stopLogin} showIcon status="disabled" />
+                  ) : null}
+                </button>
+              ))}
+            {(accountPickerKind === "official" ? settings?.officialAccounts ?? [] : settings?.miniPrograms ?? []).length === 0 ? (
+              <StatusNotice tone="default">{copy.accounts.emptyLabel}</StatusNotice>
+            ) : null}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
 
       <Drawer
         open={Boolean(preview)}

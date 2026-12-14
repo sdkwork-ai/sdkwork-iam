@@ -52,14 +52,31 @@ export function credentialStoreRoot(homeDirectory = homedir()) {
   return path.resolve(homeDirectory, CREDENTIAL_STORE_DIRECTORY);
 }
 
+function normalizeCredentialOemDomain(value) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (!raw) return '';
+  if (
+    raw.length > 253
+    || raw.startsWith('.')
+    || raw.endsWith('.')
+    || raw.includes('..')
+    || !/^[a-z0-9.-]+$/u.test(raw)
+  ) {
+    throw new Error(`OEM credential bundle domain ${JSON.stringify(value)} is not a valid domain directory`);
+  }
+  return raw;
+}
+
 /**
  * The credential bundle path of one profile id.
  * @param options - home directory, application code, and exact profile id.
  * @returns the absolute bundle path.
  */
-export function credentialBundlePath({ applicationCode, profileId, homeDir }) {
+export function credentialBundlePath({ applicationCode, profileId, homeDir, oemDomain }) {
+  const domain = normalizeCredentialOemDomain(oemDomain);
   return path.resolve(
     credentialStoreRoot(homeDir ?? homedir()),
+    ...(domain ? ['oem', domain] : []),
     normalizeApplicationCode(applicationCode),
     CREDENTIAL_BUNDLE_DIRECTORY,
     `${profileId}.json`,

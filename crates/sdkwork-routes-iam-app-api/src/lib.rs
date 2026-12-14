@@ -9,6 +9,7 @@ mod ephemeral_pool;
 mod handlers;
 mod invite;
 mod invite_scope;
+mod login_binding;
 mod login_follow_qr;
 mod manifest;
 mod oauth_login;

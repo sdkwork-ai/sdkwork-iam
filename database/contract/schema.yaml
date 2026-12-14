@@ -276,3 +276,6 @@ tables:
   - name: iam_permission_translation
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_login_binding_requirement
+    lifecycle_status: active
+    owner: sdkwork-iam

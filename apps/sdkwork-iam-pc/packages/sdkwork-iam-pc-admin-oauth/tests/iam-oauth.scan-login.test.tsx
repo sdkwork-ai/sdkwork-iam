@@ -190,7 +190,7 @@ describe("SDKWork IAM OAuth scan login sections", () => {
     // Three mode radios are rendered (official account / H5 / provider); the
     // official-account mode is active from the backend modes.
     const modeRadios = await screen.findAllByRole("radio") as HTMLInputElement[];
-    expect(modeRadios.length).toBe(3);
+    expect(modeRadios.length).toBe(8);
     expect(modeRadios.filter((radio) => radio.checked)).toHaveLength(1);
     expect(screen.getByText("当前生效")).toBeTruthy();
 
@@ -202,7 +202,10 @@ describe("SDKWork IAM OAuth scan login sections", () => {
     fireEvent.click(urlRadio!);
     await vi.waitFor(() => {
       expect(updateScanLoginSettings).toHaveBeenCalledWith({
-        modes: [{ enabled: true, mode: "url", qrMode: "url", sortOrder: 10 }],
+        modes: [
+          { enabled: true, mode: "official_account", qrMode: "official_account", sortOrder: 10 },
+          { enabled: true, mode: "url", qrMode: "url", sortOrder: 10 },
+        ],
       });
     });
     expect(screen.getByLabelText("协议")).toBeTruthy();
@@ -210,7 +213,9 @@ describe("SDKWork IAM OAuth scan login sections", () => {
 
     // Back to the official-account mode: the empty state opens an add drawer
     // right on this page; saving creates the service account and refreshes.
-    fireEvent.click(screen.getAllByRole("radio")[0]);
+    const officialRadio = screen.getAllByRole("radio").find((radio) =>
+      radio.closest("label")?.textContent?.includes("公众号扫码"));
+    fireEvent.click(officialRadio!);
     const addButton = await screen.findByText("添加服务号");
     fireEvent.click(addButton);
     fireEvent.change(screen.getByPlaceholderText("我的公众号"), { target: { value: "My service" } });

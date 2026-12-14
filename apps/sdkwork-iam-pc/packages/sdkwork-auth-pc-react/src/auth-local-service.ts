@@ -19,6 +19,7 @@ import type {
   SdkworkAuthLoginQrCode,
   SdkworkAuthLoginQrCodeCallbackInput,
   SdkworkAuthLoginQrCodeCheckOptions,
+  SdkworkAuthLoginQrCodeCompleteInput,
   SdkworkAuthLoginQrCodeConfirmInput,
   SdkworkAuthLoginQrCodeCreateInput,
   SdkworkAuthLoginQrCodeStatusResult,
@@ -124,6 +125,9 @@ export interface CreateSdkworkLocalAuthServiceOptions<TAuthenticatedUser> {
   ) => Promise<SdkworkAuthLoginQrCodeStatusResult>;
   confirmLoginQrCode?: (
     input: SdkworkAuthLoginQrCodeConfirmInput,
+  ) => Promise<SdkworkAuthLoginQrCodeStatusResult>;
+  completeLoginQrCodeSession?: (
+    input: SdkworkAuthLoginQrCodeCompleteInput,
   ) => Promise<SdkworkAuthLoginQrCodeStatusResult>;
   completeOAuthAuthorization?: (
     authorizationStateId: string,
@@ -253,6 +257,13 @@ export function createSdkworkLocalAuthService<TAuthenticatedUser>(
       }
 
       return options.confirmLoginQrCode(input);
+    },
+    async completeLoginQrCodeSession(input) {
+      if (!options.completeLoginQrCodeSession) {
+        throw resolveMethodUnavailableError("completeLoginQrCodeSession");
+      }
+
+      return options.completeLoginQrCodeSession(input);
     },
     async completeOAuthAuthorization(authorizationStateId) {
       if (!options.completeOAuthAuthorization) {

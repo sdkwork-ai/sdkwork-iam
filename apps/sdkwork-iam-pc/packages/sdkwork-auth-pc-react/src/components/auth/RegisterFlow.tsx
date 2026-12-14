@@ -31,6 +31,7 @@ import {
 } from "../../auth-config.ts";
 import type { SdkworkAuthRegisterInput } from "../../auth-service.ts";
 import {
+  SdkworkAuthLoginBindingRequiredError,
   SdkworkAuthOrganizationSelectionRequiredError,
 } from "../../auth-service.ts";
 import { useSdkworkAuthIntl } from "../../auth-intl.tsx";
@@ -291,6 +292,9 @@ export function SdkworkRegisterFlow({
       sdkToast.success(copy.toasts.registerSuccess);
     } catch (error) {
       if (error instanceof SdkworkAuthOrganizationSelectionRequiredError) {
+        throw error;
+      }
+      if (error instanceof SdkworkAuthLoginBindingRequiredError) {
         throw error;
       }
       sdkToast.error(

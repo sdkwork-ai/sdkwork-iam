@@ -33,6 +33,7 @@
     "iam_invite_policy": "tenant",
     "iam_invite_reward_grant": "tenant",
     "iam_invite_reward_rule": "tenant",
+    "iam_login_binding_requirement": "tenant",
     "iam_mfa_factor": "tenant",
     "iam_module_registry_entry": "platform",
     "iam_module_registry_snapshot": "platform",

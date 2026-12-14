@@ -75,6 +75,18 @@ const IAM_APP_API_ROUTES: &[HttpRoute] = &[
     ),
     HttpRoute::credential_entry_bootstrap(
         HttpMethod::Post,
+        "/app/v3/api/auth/binding_sessions/verification_code_requests",
+        "auth",
+        "bindingSessions.verificationCodeRequests.create",
+    ),
+    HttpRoute::credential_entry_bootstrap(
+        HttpMethod::Post,
+        "/app/v3/api/auth/binding_sessions",
+        "auth",
+        "bindingSessions.create",
+    ),
+    HttpRoute::credential_entry_bootstrap(
+        HttpMethod::Post,
         "/app/v3/api/auth/password_resets",
         "auth",
         "passwordResets.create",

@@ -71,12 +71,14 @@ export interface SdkworkIamH5AuthSession {
 export interface SdkworkIamH5AuthState {
   challenge?: IamLoginContextSelectionChallenge;
   lastError?: string;
+  loginBindingChallenge?: SdkworkIamH5LoginBindingChallenge;
   oauthChallenge?: SdkworkIamH5OAuthContactChallenge;
   session?: SdkworkIamH5AuthSession;
   status:
     | "idle"
     | "loading"
     | "loginContextSelectionRequired"
+    | "loginBindingRequired"
     | "oauthContactBindingRequired"
     | "ready"
     | "error";
@@ -119,6 +121,8 @@ export interface SdkworkIamH5OAuthFlowContext {
 }
 
 export interface SdkworkIamH5BeginOAuthAuthorizationInput {
+  /** Explicit official-account / mini-program resource account selected by QR config. */
+  accountId?: string;
   /** `silent` maps to `snsapi_base`, `explicit` maps to `snsapi_userinfo`. */
   mode: SdkworkIamH5OAuthFlowMode;
   /** Provider code; defaults to `wechat`. */
@@ -135,13 +139,21 @@ export interface SdkworkIamH5MiniProgramLoginInput {
 
 /**
  * Scan-login context carried by a URL scan-login QR code
- * (`{h5Origin}/auth/login?session_key=...&purpose=login&scan_source=qr#poll_secret=...`).
+ * (`{h5Origin}/auth/login?session_key=...&purpose=login&scan_source=qr&scan_token=...`).
+ * The desktop `pollSecret` never enters the QR content; older links that
+ * still carry it in the fragment remain accepted.
  * The H5 page completes the QR session with `completeScanLogin` after a
  * successful password or WeChat authorization login.
  */
 export interface SdkworkIamH5ScanLoginContext {
+  /** Selected official-account resource for a web-authorization scan mode. */
+  oauthAccountId?: string;
+  /** OAuth provider to start for the scan-login mode (for example `wechat`). */
+  oauthProvider?: string;
+  oauthScope?: string;
   pollSecret?: string;
   purpose?: string;
+  scanToken?: string;
   sessionKey: string;
 }
 
@@ -187,9 +199,31 @@ export interface SdkworkIamH5OAuthContactBindingInput {
   target: string;
 }
 
+export interface SdkworkIamH5LoginBindingChallenge {
+  challengeType: "LOGIN_BINDING_REQUIRED";
+  continuationToken: string;
+  expiresAt?: number;
+  phase?: string;
+  requiredChannels: string[];
+  boundChannels: string[];
+  missingChannels: string[];
+}
+
+export interface SdkworkIamH5LoginBindingCodeInput {
+  channel: "email" | "phone";
+  continuationToken: string;
+  target: string;
+}
+
+export interface SdkworkIamH5LoginBindingCompleteInput
+  extends SdkworkIamH5LoginBindingCodeInput {
+  verificationCode: string;
+}
+
 export type SdkworkIamH5LoginResult =
   | { challenge: IamLoginContextSelectionChallenge; kind: "loginContextSelectionRequired" }
   | { challenge: SdkworkIamH5OAuthContactChallenge; kind: "oauthContactBindingRequired" }
+  | { challenge: SdkworkIamH5LoginBindingChallenge; kind: "loginBindingRequired" }
   | { kind: "session"; session: SdkworkIamH5AuthSession };
 
 /** Phone- or email-code login credentials (验证码登录). */
@@ -249,10 +283,12 @@ export interface CreateSdkworkIamH5AuthControllerInput {
 export interface SdkworkIamH5AuthController {
   beginOAuthAuthorization(input: SdkworkIamH5BeginOAuthAuthorizationInput): Promise<void>;
   completeScanLogin(input: {
-    pollSecret: string;
+    pollSecret?: string;
+    scanToken?: string;
     sessionKey: string;
   }): Promise<void>;
   createOAuthAuthorizationUrl(input: {
+    accountId?: string;
     provider: string;
     redirectUri: string;
     scope?: SdkworkIamH5OAuthScope;
@@ -267,6 +303,17 @@ export interface SdkworkIamH5AuthController {
   completeOAuthContactBinding(
     input: SdkworkIamH5OAuthContactBindingInput,
   ): Promise<SdkworkIamH5LoginResult>;
+  completeLoginBinding(
+    input: SdkworkIamH5LoginBindingCompleteInput,
+  ): Promise<SdkworkIamH5LoginResult>;
+  requestLoginBindingCode(
+    input: SdkworkIamH5LoginBindingCodeInput,
+  ): Promise<{ devCode?: string }>;
+  startLoginBindingOAuth(input: {
+    continuationToken: string;
+    provider: string;
+    redirectUri: string;
+  }): Promise<string>;
   requestOAuthContactBindingCode(input: {
     channel: "email" | "phone";
     continuationToken: string;

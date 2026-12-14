@@ -108,12 +108,21 @@ on:
         description: Package format filter.
         required: true
         default: all
+      oem_domain:
+        description: Explicit OEM domain for this OEM-hosting repository.
+        required: false
+        type: string
+        default: ''
       deploy:
         description: Run configured deployment environments after packaging.
         required: true
         default: false
         type: boolean
 
+      sdkwork_agents_ref:
+        description: 'SDKWORK_AGENTS_REF dependency ref; blank falls back to the repository variable.'
+        required: false
+        default: ''
       sdkwork_app_topology_ref:
         description: 'SDKWORK_APP_TOPOLOGY_REF dependency ref; blank falls back to the repository variable.'
         required: false
@@ -184,6 +193,7 @@ jobs:
       profile: ${{ github.event.inputs.profile || 'all' }}
       variant: ${{ github.event.inputs.variant || 'all' }}
       format: ${{ github.event.inputs.format || 'all' }}
+      oem_domain: ${{ github.event.inputs.oem_domain || vars.SDKWORK_OEM_DOMAIN }}
       publish_release: true
       upload_artifact: true
       deploy: ${{ github.event.inputs.deploy == 'true' || github.event_name == 'release' }}
@@ -191,6 +201,7 @@ jobs:
       framework_ref: v1
       dependency_refs_json: >-
         {
+                    "SDKWORK_AGENTS_REF": "${{ github.event.inputs.sdkwork_agents_ref || vars.SDKWORK_AGENTS_REF }}",
                     "SDKWORK_APP_TOPOLOGY_REF": "${{ github.event.inputs.sdkwork_app_topology_ref || vars.SDKWORK_APP_TOPOLOGY_REF }}",
                     "SDKWORK_APPBASE_REF": "${{ github.event.inputs.sdkwork_appbase_ref || vars.SDKWORK_APPBASE_REF }}",
                     "SDKWORK_CORE_REF": "${{ github.event.inputs.sdkwork_core_ref || vars.SDKWORK_CORE_REF }}",

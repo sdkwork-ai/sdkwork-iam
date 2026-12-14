@@ -196,7 +196,8 @@ export async function runRendererDevWithBootstrapCli(argv = process.argv.slice(2
   if (!overlayToken && backendBaseUrl && !isLoopbackBackendUrl(backendBaseUrl)) {
     throw new Error(
       'SDKWORK_ACCESS_TOKEN is required for a non-loopback backend. '
-      + 'Write ~/.sdkwork/iam-bootstrap/development.json and run pnpm run admin:bootstrap:app, '
+      + 'Write the operator profile under ~/.sdkwork/iam-bootstrap/<oem-domain>/development.json '
+      + '(single-identity: ~/.sdkwork/iam-bootstrap/development.json) and run pnpm run admin:bootstrap:app, '
       + 'or set SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME/PASSWORD.',
     );
   }

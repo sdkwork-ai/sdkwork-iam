@@ -6,6 +6,21 @@ export const sdkworkIamAccountBindingAdminMessages: SdkworkIamAccountBindingAdmi
     saveError: "The account binding policy could not be saved.",
     savePolicy: "Save policy",
   },
+  loginBinding: {
+    customOauthHint: "Enter provider codes (for example google, github). Each becomes an independent OAuth binding channel and can be extended later; make sure OAuth login is enabled for that provider.",
+    customOauthLabel: "Other OAuth binding channels",
+    customOauthPlaceholder: "google, github (comma separated)",
+    description:
+      "Configure the identities that must be bound after login or registration. Until every requirement is met, no session is issued and the person completes the binding first.",
+    email: "Require a verified email",
+    loginHint: "Checked after every login; an existing binding is reused automatically.",
+    loginTitle: "Required after login",
+    phone: "Require a verified phone number",
+    registerHint: "Checked after registration; a new account must complete these bindings before entering the application.",
+    registerTitle: "Required after registration",
+    title: "Login and registration required bindings",
+    wechat: "Require binding by scanning WeChat QR",
+  },
   contactBinding: {
     allowEmailBinding: "Allow email binding",
     allowEmailChange: "Allow email change",

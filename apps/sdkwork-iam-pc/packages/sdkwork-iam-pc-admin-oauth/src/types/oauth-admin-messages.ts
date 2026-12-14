@@ -320,8 +320,13 @@ export interface SdkworkIamOauthAdminMessages {
     };
     modes: {
       add: string;
+      addKindApp: string;
+      addKindDeeplink: string;
       addKindLabel: string;
       addKindOfficialAccount: string;
+      addKindOfficialAccountOauth: string;
+      addKindMiniProgramCode: string;
+      addKindMiniProgramUrl: string;
       addKindPlaceholder: string;
       addKindProvider: string;
       addKindUrl: string;
@@ -363,9 +368,31 @@ export interface SdkworkIamOauthAdminMessages {
       title: string;
     };
     modeCardDescriptions: {
+      app: string;
+      deeplink: string;
+      miniProgramCode: string;
+      miniProgramUrl: string;
       officialAccount: string;
+      officialAccountOauth: string;
       provider: string;
       url: string;
+    };
+    modeConfiguration: {
+      accountLabel: string;
+      accountModalDescription: string;
+      accountModalTitle: string;
+      accountPlaceholder: string;
+      appSchemeLabel: string;
+      appSchemePlaceholder: string;
+      chooseAccount: string;
+      envVersionLabel: string;
+      miniProgramHint: string;
+      oauthScopeBase: string;
+      oauthScopeLabel: string;
+      oauthScopeUserinfo: string;
+      officialAccountOauthHint: string;
+      pagePathLabel: string;
+      pagePathPlaceholder: string;
     };
     preview: {
       copy: string;

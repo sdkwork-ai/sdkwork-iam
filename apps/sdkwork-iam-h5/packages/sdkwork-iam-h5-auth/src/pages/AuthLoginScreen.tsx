@@ -26,6 +26,7 @@ import { SdkworkIamH5AuthPrimaryButton } from "../components/AuthPrimaryButton";
 import { SdkworkIamH5AuthTermsModal } from "../components/TermsModal";
 import { SdkworkIamH5AuthThirdPartyLogin } from "../components/ThirdPartyLogin";
 import { SdkworkIamH5AuthLoginContextSelectionScreen } from "./AuthLoginContextSelectionScreen";
+import { SdkworkIamH5AuthLoginBindingScreen } from "./AuthLoginBindingScreen";
 
 const WECHAT_PROVIDER = "wechat";
 const CODE_COUNTDOWN_SECONDS = 60;
@@ -88,8 +89,11 @@ export function SdkworkIamH5AuthLoginScreen({
     : codeLoginEnabled
       ? "login-code"
       : "login-pwd";
+  const scanContext = useMemo(() => controller.resolveScanLoginContext(), [controller]);
   const resolvedInitialMode: SdkworkIamH5AuthMode = (() => {
-    const requested = initialMode ?? defaultLoginMode;
+    const requested = scanContext?.purpose === "register"
+      ? "register"
+      : initialMode ?? defaultLoginMode;
     if (isModeEnabled(requested)) {
       return requested;
     }
@@ -116,14 +120,18 @@ export function SdkworkIamH5AuthLoginScreen({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [challenge, setChallenge] = useState<NonNullable<ReturnType<SdkworkIamH5AuthController["getState"]>["challenge"]> | undefined>();
+  const [loginBindingChallenge, setLoginBindingChallenge] = useState<
+    NonNullable<ReturnType<SdkworkIamH5AuthController["getState"]>["loginBindingChallenge"]> | undefined
+  >();
   const [completed, setCompleted] = useState(false);
 
-  const scanContext = useMemo(() => controller.resolveScanLoginContext(), [controller]);
   const [wechatRedirecting, setWechatRedirecting] = useState(false);
   // The application binding owns the official-account scope. `base` logs a
   // follower in silently; `userinfo` shows WeChat's consent page. The default
   // stays the historical silent flow when no binding exists.
-  const [wechatLoginScope, setWechatLoginScope] = useState<"base" | "userinfo">("base");
+  // A manual WeChat entry click starts the explicit consent flow unless the
+  // provider discovery explicitly reports a silent (`base`) binding.
+  const [wechatLoginScope, setWechatLoginScope] = useState<"base" | "userinfo">("userinfo");
 
   const registerChannel = resolveH5RegisterChannel(account, registerMethods);
   const accountScopePolicy = runtimeConfig?.accountScopePolicy;
@@ -181,9 +189,12 @@ export function SdkworkIamH5AuthLoginScreen({
     setWechatRedirecting(true);
     setError(undefined);
     const redirectUri = `${window.location.origin}${resolvedOAuthCallbackPath}`;
-    const state = scanContext ? buildScanLoginOAuthState(scanContext.sessionKey) : undefined;
+    const state = scanContext
+      ? buildScanLoginOAuthState(scanContext.sessionKey, undefined, scanContext.scanToken)
+      : undefined;
     try {
       await controller.beginOAuthAuthorization({
+        ...(scanContext?.oauthAccountId ? { accountId: scanContext.oauthAccountId } : {}),
         mode,
         provider: WECHAT_PROVIDER,
         redirectUri,
@@ -224,8 +235,10 @@ export function SdkworkIamH5AuthLoginScreen({
         }
         const wechat = providers.find((provider) => provider.providerCode === WECHAT_PROVIDER);
         if (wechat) {
-          setWechatLoginScope(wechat.loginScope === "userinfo" ? "userinfo" : "base");
-          if (wechat.loginScope === "userinfo") {
+          const preferredScope = scanContext?.oauthScope
+            || (wechat.loginScope === "userinfo" ? "userinfo" : "base");
+          setWechatLoginScope(preferredScope === "userinfo" ? "userinfo" : "base");
+          if (preferredScope === "userinfo") {
             void redirectToWechatAuthorization("explicit");
           } else {
             void redirectToWechatAuthorization("silent");
@@ -265,15 +278,19 @@ export function SdkworkIamH5AuthLoginScreen({
     }
   }, [account, controller, messages, mode, showError]);
 
-  const finishScanLogin = useCallback(async (sessionKey: string, pollSecret?: string) => {
-    if (!pollSecret) {
-      showError("Scan login poll secret is missing; please re-scan from the desktop login page");
+  const finishScanLogin = useCallback(async (
+    sessionKey: string,
+    pollSecret?: string,
+    scanToken?: string,
+  ) => {
+    if (!pollSecret && !scanToken) {
+      showError("Scan login credential is missing; please re-scan from the desktop login page");
       return;
     }
     setLoading(true);
     setError(undefined);
     try {
-      await controller.completeScanLogin({ pollSecret, sessionKey });
+      await controller.completeScanLogin({ pollSecret, scanToken, sessionKey });
       clearScanLoginUrlContext();
       setCompleted(true);
       onScanLoginCompleted?.();
@@ -286,7 +303,11 @@ export function SdkworkIamH5AuthLoginScreen({
 
   const handleAuthenticated = useCallback(async (session: SdkworkIamH5AuthSession) => {
     if (scanContext) {
-      await finishScanLogin(scanContext.sessionKey, scanContext.pollSecret);
+      await finishScanLogin(
+        scanContext.sessionKey,
+        scanContext.pollSecret,
+        scanContext.scanToken,
+      );
       return;
     }
     onAuthenticated?.(session);
@@ -315,6 +336,10 @@ export function SdkworkIamH5AuthLoginScreen({
           requireContextSelection(result.challenge);
           return;
         }
+        if (result.kind === "loginBindingRequired") {
+          setLoginBindingChallenge(result.challenge);
+          return;
+        }
         if (result.kind !== "session") {
           showError(messages.toasts.operationFailed);
           return;
@@ -332,6 +357,10 @@ export function SdkworkIamH5AuthLoginScreen({
         const result = await controller.loginWithCode({ code, target: account });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
+          return;
+        }
+        if (result.kind === "loginBindingRequired") {
+          setLoginBindingChallenge(result.challenge);
           return;
         }
         if (result.kind !== "session") {
@@ -376,6 +405,10 @@ export function SdkworkIamH5AuthLoginScreen({
         });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
+          return;
+        }
+        if (result.kind === "loginBindingRequired") {
+          setLoginBindingChallenge(result.challenge);
           return;
         }
         if (result.kind !== "session") {
@@ -469,6 +502,37 @@ export function SdkworkIamH5AuthLoginScreen({
             && (!registerVerificationRequired || code.length > 0)
           : code.length > 0 && password.length > 0) &&
     agreed;
+
+  if (loginBindingChallenge) {
+    return (
+      <SdkworkIamH5AuthLoginBindingScreen
+        challenge={loginBindingChallenge}
+        controller={controller}
+        oauthCallbackPath={resolvedOAuthCallbackPath}
+        onBack={() => {
+          setLoginBindingChallenge(undefined);
+          setError(undefined);
+        }}
+        onResolved={(result) => {
+          if (result.kind === "session") {
+            setLoginBindingChallenge(undefined);
+            void handleAuthenticated(result.session);
+            return;
+          }
+          if (result.kind === "loginContextSelectionRequired") {
+            setLoginBindingChallenge(undefined);
+            requireContextSelection(result.challenge);
+            return;
+          }
+          if (result.kind === "loginBindingRequired") {
+            setLoginBindingChallenge(result.challenge);
+            return;
+          }
+          showError(messages.toasts.operationFailed);
+        }}
+      />
+    );
+  }
 
   if (challenge) {
     return (

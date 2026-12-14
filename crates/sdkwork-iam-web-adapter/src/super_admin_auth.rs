@@ -30,6 +30,7 @@ pub const SDKWORK_SUPER_ADMIN_PROFILE_ENV: &str = "SDKWORK_SUPER_ADMIN_PROFILE";
 pub const SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_ENV: &str = "SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR";
 pub const SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV: &str =
     "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE";
+pub const SDKWORK_OEM_DOMAIN_ENV: &str = "SDKWORK_OEM_DOMAIN";
 pub const SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV: &str = "SDKWORK_IAM_SUPER_ADMIN_PASSWORD";
 pub const SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV: &str = "SDKWORK_IAM_BOOTSTRAP_PASSWORD";
 const IAM_BOOTSTRAP_PROFILE_DIR_NAME: &str = "iam-bootstrap";
@@ -203,6 +204,16 @@ fn load_super_admin_credentials_from_home() -> Result<Option<StoredSuperAdminPro
 fn bootstrap_auth_profile_paths() -> Result<Vec<PathBuf>, String> {
     let stems = bootstrap_auth_profile_stems();
     let bootstrap_dir = sdkwork_iam_bootstrap_dir()?;
+    if let Some(domain) = oem_operator_domain()? {
+        // An OEM-selected server must read only that customer's operator
+        // directory. Falling back to a flat or legacy shared profile would
+        // let one OEM's credential bootstrap another OEM.
+        let domain_dir = bootstrap_dir.join(domain);
+        return Ok(stems
+            .iter()
+            .map(|stem| domain_dir.join(format!("{stem}.json")))
+            .collect());
+    }
     let legacy_users_dir = sdkwork_users_dir()?;
     let mut paths = Vec::new();
     for stem in &stems {
@@ -212,6 +223,27 @@ fn bootstrap_auth_profile_paths() -> Result<Vec<PathBuf>, String> {
         paths.push(legacy_users_dir.join(format!("{stem}.json")));
     }
     Ok(paths)
+}
+
+fn oem_operator_domain() -> Result<Option<String>, String> {
+    let Some(raw) = read_env_value(&[SDKWORK_OEM_DOMAIN_ENV]) else {
+        return Ok(None);
+    };
+    let normalized = raw.trim().to_ascii_lowercase();
+    if normalized.is_empty()
+        || normalized.len() > 253
+        || normalized.starts_with('.')
+        || normalized.ends_with('.')
+        || normalized.contains("..")
+        || !normalized
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '.' || ch == '-')
+    {
+        return Err(format!(
+            "{SDKWORK_OEM_DOMAIN_ENV} {raw:?} is not a valid OEM domain for the operator profile directory"
+        ));
+    }
+    Ok(Some(normalized))
 }
 
 fn bootstrap_auth_profile_stems() -> Vec<String> {

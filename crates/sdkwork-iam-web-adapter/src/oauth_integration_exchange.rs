@@ -562,6 +562,57 @@ pub async fn load_oauth_integration_exchange_context_for_integration(
     .await
 }
 
+/// Loads provider credentials for one explicitly selected resource account.
+///
+/// Scan-login modes let an operator pin a specific official account or mini
+/// program. Authorization and code exchange must then use that account's exact
+/// OAuth client, not whichever integration happens to be bound to the runtime
+/// application.
+pub async fn load_oauth_resource_account_exchange_context(
+    pg: &PgPool,
+    tenant_id: &str,
+    resource_account_id: &str,
+) -> Result<Option<OAuthIntegrationExchangeContext>, String> {
+    let row = sqlx::query(
+        "SELECT ra.integration_id, ra.oauth_client_id, ra.provider_code, ra.provider_account_id \
+         FROM iam_oauth_resource_account ra \
+         WHERE ra.tenant_id = $1 AND ra.id = $2 \
+           AND ra.enabled = 1 AND ra.status = 'active' \
+         LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(resource_account_id)
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load oauth resource account exchange context failed: {error}"))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let integration_id: String = row.get(0);
+    let oauth_client_id: Option<String> = row.get(1);
+    let provider_code: String = row.get(2);
+    let provider_account_id: Option<String> = row.get(3);
+    if let (Some(oauth_client_id), Some(provider_account_id)) = (
+        oauth_client_id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        provider_account_id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+    ) {
+        return load_oauth_integration_exchange_context_for_client_any_state(
+            pg,
+            tenant_id,
+            &integration_id,
+            &oauth_client_id,
+            &provider_code,
+            &provider_account_id,
+        )
+        .await;
+    }
+    load_oauth_integration_exchange_context_for_integration(pg, tenant_id, &integration_id).await
+}
+
 async fn load_oauth_integration_exchange_context_for_integration_with_state(
     pg: &PgPool,
     tenant_id: &str,

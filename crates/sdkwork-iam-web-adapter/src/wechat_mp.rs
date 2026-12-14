@@ -16,7 +16,10 @@
 //! `sdkwork-routes-iam-app-api` (`LOCAL_EPHEMERAL_SCOPE` / `qr_session` /
 //! `qrSessionToPayload`); keep the constants in sync when either side changes.
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
+};
 use chrono::{DateTime, Utc};
 use rand_core::{OsRng, RngCore};
 use reqwest::header::ACCEPT;
@@ -54,6 +57,24 @@ pub struct WechatMpTempQrCode {
     pub image_url: String,
     pub expire_seconds: u64,
     pub scene: String,
+}
+
+/// A WeChat Mini Program code returned by `wxa/getwxacodeunlimit`.
+#[derive(Clone, Debug)]
+pub struct WechatMiniProgramCode {
+    /// The `scene` value embedded in the code (WeChat limits it to 32 chars).
+    pub scene: String,
+    /// The landing page path opened after scanning.
+    pub page: String,
+    /// The image returned by WeChat encoded as a data URL, ready for the
+    /// desktop QR panel without a second storage round trip.
+    pub image_data_url: String,
+}
+
+/// A WeChat Mini Program URL Link returned by `wxa/generate_urllink`.
+#[derive(Clone, Debug)]
+pub struct WechatMiniProgramUrlLink {
+    pub url_link: String,
 }
 
 /// A stable WeChat Mini Program access token and its provider-declared lifetime.
@@ -1173,6 +1194,174 @@ async fn create_wechat_mp_qr_code(
     Ok(WechatMpTempQrCode {
         scene: scene.to_string(),
         ..qr
+    })
+}
+
+/// Creates a WeChat Mini Program code (`wxa/getwxacodeunlimit`) for scan login.
+///
+/// `scene` is the short QR scan token; `page` may carry query parameters with
+/// the full session key so the mini program can complete the QR session after
+/// its own login. WeChat limits `scene` to 32 characters.
+pub async fn create_wechat_mini_program_code(
+    pg: &PgPool,
+    app_id: &str,
+    app_secret: &str,
+    scene: &str,
+    page: &str,
+    env_version: Option<&str>,
+) -> Result<WechatMiniProgramCode, String> {
+    let scene = scene.trim();
+    if scene.is_empty() || scene.len() > 32 {
+        return Err("WeChat mini program scene must be 1-32 characters".to_string());
+    }
+    let page = page.trim();
+    if page.is_empty() {
+        return Err("WeChat mini program page path is required".to_string());
+    }
+    let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
+    let mut body = json!({
+        "scene": scene,
+        "page": page,
+        "check_path": false,
+    });
+    if let Some(env_version) = env_version.map(str::trim).filter(|value| !value.is_empty()) {
+        body["env_version"] = json!(env_version);
+    }
+    let response = http_client()?
+        .post(format!(
+            "{}/wxa/getwxacodeunlimit?access_token={}",
+            wechat_mp_api_base(),
+            access_token
+        ))
+        .header(ACCEPT, "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| format!("WeChat mini program code request failed: {error}"))?;
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| format!("read WeChat mini program code response failed: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "WeChat mini program code request failed with status {}",
+            status.as_u16()
+        ));
+    }
+    if content_type.to_ascii_lowercase().contains("json") {
+        let payload: Value = serde_json::from_slice(&bytes).map_err(|error| {
+            format!("WeChat mini program code error response is invalid: {error}")
+        })?;
+        let error_code = payload.get("errcode").and_then(Value::as_i64).unwrap_or(0);
+        return Err(format!(
+            "WeChat mini program code failed: {} {}",
+            error_code,
+            payload
+                .get("errmsg")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error")
+        ));
+    }
+    if bytes.is_empty() {
+        return Err("WeChat mini program code response is empty".to_string());
+    }
+    let mime = if content_type.trim().is_empty() {
+        "image/jpeg".to_string()
+    } else {
+        content_type
+            .split(';')
+            .next()
+            .unwrap_or("image/jpeg")
+            .trim()
+            .to_string()
+    };
+    Ok(WechatMiniProgramCode {
+        scene: scene.to_string(),
+        page: page.to_string(),
+        image_data_url: format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
+    })
+}
+
+/// Creates a WeChat Mini Program URL Link (`wxa/generate_urllink`).
+///
+/// The link opens the mini program directly from any scanner. The full QR
+/// session context travels in `query`; the link is short-lived by WeChat's
+/// minimum one-day expiry while the underlying QR session keeps its own
+/// five-minute TTL.
+pub async fn create_wechat_mini_program_url_link(
+    pg: &PgPool,
+    app_id: &str,
+    app_secret: &str,
+    path: &str,
+    query: &str,
+    env_version: Option<&str>,
+) -> Result<WechatMiniProgramUrlLink, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("WeChat mini program page path is required".to_string());
+    }
+    let query = query.trim().trim_start_matches('?');
+    let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
+    let mut body = json!({
+        "path": path,
+        "query": query,
+        "expire_type": 1,
+        "expire_interval": 1,
+    });
+    if let Some(env_version) = env_version.map(str::trim).filter(|value| !value.is_empty()) {
+        body["env_version"] = json!(env_version);
+    }
+    let response = http_client()?
+        .post(format!(
+            "{}/wxa/generate_urllink?access_token={}",
+            wechat_mp_api_base(),
+            access_token
+        ))
+        .header(ACCEPT, "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| format!("WeChat mini program URL link request failed: {error}"))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| format!("read WeChat mini program URL link response failed: {error}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "WeChat mini program URL link request failed with status {}",
+            status.as_u16()
+        ));
+    }
+    let payload: Value = serde_json::from_str(&body)
+        .map_err(|error| format!("WeChat mini program URL link response is invalid: {error}"))?;
+    if let Some(error_code) = payload.get("errcode").and_then(Value::as_i64) {
+        if error_code != 0 {
+            return Err(format!(
+                "WeChat mini program URL link failed: {} {}",
+                error_code,
+                payload
+                    .get("errmsg")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown error")
+            ));
+        }
+    }
+    let url_link = payload
+        .get("url_link")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "WeChat mini program URL link response is missing url_link".to_string())?;
+    Ok(WechatMiniProgramUrlLink {
+        url_link: url_link.to_string(),
     })
 }
 

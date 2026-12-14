@@ -87,6 +87,66 @@ export function SdkworkIamAccountBindingSettings({
     }));
   };
 
+  const setLoginBindingRequired = (phase: string, channel: string, required: boolean) => {
+    setDraft((current) => {
+      const remaining = current.loginBinding.rules.filter(
+        (rule) => !(rule.phase === phase && rule.channel === channel),
+      );
+      return {
+        ...current,
+        loginBinding: {
+          rules: required ? [...remaining, { phase, channel }] : remaining,
+        },
+      };
+    });
+  };
+
+  const isLoginBindingRequired = (phase: string, channel: string) =>
+    draft.loginBinding.rules.some(
+      (rule) => rule.phase === phase && rule.channel === channel,
+    );
+
+  const customOauthChannels = (phase: string) =>
+    draft.loginBinding.rules
+      .filter((rule) => rule.phase === phase && rule.channel.startsWith("oauth:"))
+      .map((rule) => rule.channel.slice("oauth:".length))
+      .join(", ");
+
+  const setCustomOauthChannels = (phase: string, rawValue: string) => {
+    const channels = Array.from(new Set(
+      rawValue
+        .split(/[\s,;]+/u)
+        .map((value) => value.trim().toLowerCase().replace(/^oauth:/u, ""))
+        .filter(Boolean),
+    ));
+    setDraft((current) => {
+      const remaining = current.loginBinding.rules.filter(
+        (rule) => !(rule.phase === phase && rule.channel.startsWith("oauth:")),
+      );
+      return {
+        ...current,
+        loginBinding: {
+          rules: [
+            ...remaining,
+            ...channels.map((channel) => ({ phase, channel: `oauth:${channel}` })),
+          ],
+        },
+      };
+    });
+  };
+
+  const wechatBindingAvailable = draft.oauthLogin.enabled
+    && draft.oauthLogin.wechatOfficialAccountEnabled
+    && (
+      draft.oauthLogin.allowedProviders.length === 0
+      || draft.oauthLogin.allowedProviders.some((provider) =>
+        ["wechat", "wechat_mini_program", "wechat_open"].includes(
+          provider.trim().toLowerCase(),
+        ))
+    );
+  const phoneBindingAvailable = draft.contactBinding.enabled && draft.contactBinding.phoneEnabled;
+  const emailBindingAvailable = draft.contactBinding.enabled && draft.contactBinding.emailEnabled;
+
   return (
     <div className="space-y-6">
       <SettingsSection
@@ -143,6 +203,71 @@ export function SdkworkIamAccountBindingSettings({
             onCheckedChange={(requireVerification) => updateContact({ requireVerification })}
           />
         </div>
+      </SettingsSection>
+
+      <SettingsSection
+        description={messages.loginBinding.description}
+        title={messages.loginBinding.title}
+      >
+        {(["login", "register"] as const).map((phase) => (
+          <div className="space-y-4" key={phase}>
+            <div className="space-y-1">
+              <Label>
+                {phase === "login"
+                  ? messages.loginBinding.loginTitle
+                  : messages.loginBinding.registerTitle}
+              </Label>
+              <p className="text-sm text-[var(--sdk-color-text-secondary)]">
+                {phase === "login"
+                  ? messages.loginBinding.loginHint
+                  : messages.loginBinding.registerHint}
+              </p>
+            </div>
+            <PolicyToggle
+              checked={isLoginBindingRequired(phase, "phone")}
+              disabled={
+                !isLoginBindingRequired(phase, "phone") && !phoneBindingAvailable
+              }
+              label={messages.loginBinding.phone}
+              onCheckedChange={(checked) =>
+                setLoginBindingRequired(phase, "phone", checked)}
+            />
+            <PolicyToggle
+              checked={isLoginBindingRequired(phase, "email")}
+              disabled={
+                !isLoginBindingRequired(phase, "email") && !emailBindingAvailable
+              }
+              label={messages.loginBinding.email}
+              onCheckedChange={(checked) =>
+                setLoginBindingRequired(phase, "email", checked)}
+            />
+            <PolicyToggle
+              checked={isLoginBindingRequired(phase, "wechat")}
+              disabled={
+                !isLoginBindingRequired(phase, "wechat") && !wechatBindingAvailable
+              }
+              label={messages.loginBinding.wechat}
+              onCheckedChange={(checked) =>
+                setLoginBindingRequired(phase, "wechat", checked)}
+            />
+            <div className="space-y-2">
+              <Label htmlFor={`login-binding-custom-${phase}`}>
+                {messages.loginBinding.customOauthLabel}
+              </Label>
+              <Input
+                disabled={!draft.oauthLogin.enabled}
+                id={`login-binding-custom-${phase}`}
+                onChange={(event) =>
+                  setCustomOauthChannels(phase, event.target.value)}
+                placeholder={messages.loginBinding.customOauthPlaceholder}
+                value={customOauthChannels(phase)}
+              />
+              <p className="text-xs text-[var(--sdk-color-text-secondary)]">
+                {messages.loginBinding.customOauthHint}
+              </p>
+            </div>
+          </div>
+        ))}
       </SettingsSection>
 
       <SettingsSection

@@ -79,9 +79,12 @@ import {
   type SdkworkAuthController,
 } from "../auth-controller.ts";
 import {
+  SdkworkAuthLoginBindingRequiredError,
   SdkworkAuthOrganizationSelectionRequiredError,
+  type SdkworkAuthLoginBindingChallenge,
   type SdkworkAuthOrganizationSelectionChallenge,
 } from "../auth-service.ts";
+import { SdkworkAuthLoginBindingPanel } from "../components/auth/LoginBindingPanel.tsx";
 import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import {
   SdkworkAuthPageRouterContextBoundary,
@@ -153,6 +156,8 @@ function SdkworkAuthOAuthCallbackPageContent({
   const [isProcessing, setIsProcessing] = useState(true);
   const [organizationSelectionChallenge, setOrganizationSelectionChallenge] =
     useState<SdkworkAuthOrganizationSelectionChallenge | null>(null);
+  const [loginBindingChallenge, setLoginBindingChallenge] =
+    useState<SdkworkAuthLoginBindingChallenge | null>(null);
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
@@ -161,6 +166,30 @@ function SdkworkAuthOAuthCallbackPageContent({
   // double clicks).
   const selectionInFlightRef = useRef(false);
   const loginRoute = buildLoginRoute(basePath, redirectTarget, homePath);
+  const finishCallbackSession = async () => {
+    if (pendingDesktopAuthorizationStateId) {
+      const completion = await controller.completeOAuthAuthorization(
+        pendingDesktopAuthorizationStateId,
+      );
+      if (isSdkworkDesktopDeepLinkRedirect(completion.redirectUrl)) {
+        const transferred = storeSdkworkDesktopLaunchRedirect(completion.redirectUrl);
+        startTransition(() => {
+          navigate(
+            transferred
+              ? buildSdkworkAuthDesktopLaunchPath()
+              : buildSdkworkAuthDesktopLaunchLocation(completion.redirectUrl),
+            { replace: true },
+          );
+        });
+        return;
+      }
+      window.location.assign(completion.redirectUrl);
+      return;
+    }
+    startTransition(() => {
+      navigate(redirectTarget, { replace: true });
+    });
+  };
   // Pending desktop/first-party authorization threaded through the provider
   // round-trip (see buildSdkworkAuthOAuthCallbackUri): the component must
   // stay mounted after the provider session commits until this
@@ -341,6 +370,12 @@ function SdkworkAuthOAuthCallbackPageContent({
           setIsProcessing(false);
           return;
         }
+        if (error instanceof SdkworkAuthLoginBindingRequiredError) {
+          setLoginBindingChallenge(error.challenge);
+          setOrganizationSelectionChallenge(null);
+          setIsProcessing(false);
+          return;
+        }
 
         const message = readSdkworkIdentityErrorMessage(
           error,
@@ -420,7 +455,33 @@ function SdkworkAuthOAuthCallbackPageContent({
         </div>
 
         <div className="space-y-6 px-8 py-8">
-          {organizationSelectionChallenge ? (
+          {loginBindingChallenge ? (
+            <SdkworkAuthLoginBindingPanel
+              challenge={loginBindingChallenge}
+              oauthRedirectUri={(providerCode) => buildSdkworkAuthOAuthCallbackUri(
+                providerCode,
+                redirectTarget,
+                { basePath, fallbackRoute: homePath },
+              )}
+              onAuthenticated={async () => {
+                setLoginBindingChallenge(null);
+                await finishCallbackSession();
+              }}
+              onBindingRequired={(challenge) => {
+                setOrganizationSelectionChallenge(null);
+                setLoginBindingChallenge(challenge);
+              }}
+              onCancel={() => navigate(loginRoute, { replace: true })}
+              onOrganizationSelection={(challenge) => {
+                setLoginBindingChallenge(null);
+                setOrganizationSelectionChallenge(challenge);
+                setOrganizationSelectionErrorMessage("");
+                setSelectedOrganizationId("");
+                setSelectingPersonalLogin(false);
+              }}
+              service={controller.service}
+            />
+          ) : organizationSelectionChallenge ? (
             <SdkworkOrganizationSelectionPanel
               challenge={organizationSelectionChallenge}
               copy={organizationSelectionCopy}

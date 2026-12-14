@@ -15,20 +15,27 @@ import {
 import {
   createSdkworkAuthUserFromIdentity,
   SdkworkAuthOrganizationSelectionRequiredError,
+  SdkworkAuthLoginBindingRequiredError,
+  readSdkworkAuthLoginBindingChallenge,
   type SdkworkAuthEmailLoginInput,
   type SdkworkAuthLoginInput,
   type SdkworkAuthLoginQrCode,
   type SdkworkAuthLoginQrCodeCallbackInput,
   type SdkworkAuthLoginQrCodeCheckOptions,
+  type SdkworkAuthLoginQrCodeCompleteInput,
   type SdkworkAuthLoginQrCodeConfirmInput,
   type SdkworkAuthLoginQrCodeCreateInput,
   type SdkworkAuthLoginQrCodeStatusResult,
   type SdkworkAuthLoginFollowQr,
   type SdkworkAuthScanLoginMode,
   type SdkworkAuthOAuthAuthorizationInput,
+  type SdkworkAuthSocialProvider,
   type SdkworkAuthOAuthAuthorizationCompletion,
   type SdkworkAuthOAuthLoginInput,
   type SdkworkAuthLoginContextSelectionInput,
+  type SdkworkAuthLoginBindingCodeRequest,
+  type SdkworkAuthLoginBindingCodeResult,
+  type SdkworkAuthLoginBindingCompleteInput,
   type SdkworkAuthOrganizationChoice,
   type SdkworkAuthOrganizationSelectionChallenge,
   type SdkworkAuthOrganizationSelectionInput,
@@ -109,6 +116,12 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
   };
   service: {
     auth: {
+      bindingSessions?: {
+        create?(body: Record<string, unknown>): Promise<unknown>;
+        verificationCodeRequests?: {
+          create?(body: Record<string, unknown>): Promise<unknown>;
+        };
+      };
       passwordResetRequests: {
         create(body: Record<string, unknown>): Promise<unknown>;
       };
@@ -167,6 +180,12 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
           create?(
             deviceAuthorizationId: string,
             payload?: Record<string, unknown>,
+          ): Promise<SdkworkIamRuntimeQrAuthSessionLike | unknown>;
+        };
+        sessionCompletions?: {
+          create?(
+            deviceAuthorizationId: string,
+            payload: Record<string, unknown>,
           ): Promise<SdkworkIamRuntimeQrAuthSessionLike | unknown>;
         };
         sessionExchanges?: {
@@ -880,6 +899,67 @@ export function createSdkworkIamRuntimeAuthService(
     return organizations;
   }
 
+  async function requestLoginBindingCode(
+    input: SdkworkAuthLoginBindingCodeRequest,
+  ): Promise<SdkworkAuthLoginBindingCodeResult> {
+    const runtime = await readRuntime();
+    const create =
+      runtime.service.auth.bindingSessions?.verificationCodeRequests?.create;
+    if (!create) {
+      throw new Error(methodUnavailableMessage);
+    }
+    const result = await create({
+      continuationToken: input.continuationToken,
+      channel: input.channel,
+      target: input.target.trim(),
+    });
+    return toRecord(result) as SdkworkAuthLoginBindingCodeResult;
+  }
+
+  async function completeLoginBinding(
+    input: SdkworkAuthLoginBindingCompleteInput,
+  ): Promise<SdkworkAuthSession> {
+    const runtime = await readRuntime();
+    const create = runtime.service.auth.bindingSessions?.create;
+    if (!create) {
+      throw new Error(methodUnavailableMessage);
+    }
+    const result = await create({
+      continuationToken: input.continuationToken,
+      channel: input.channel,
+      target: input.target.trim(),
+      verificationCode: input.verificationCode.trim(),
+    });
+    return toAuthSession(result as SdkworkIamRuntimeAuthSessionLike);
+  }
+
+  async function startLoginBindingOAuth(input: {
+    continuationToken: string;
+    provider: SdkworkAuthSocialProvider;
+    redirectUri: string;
+  }): Promise<string> {
+    const runtime = await readRuntime();
+    const createAuthorizationUrl =
+      runtime.service.oauth?.authorizationUrls?.create;
+    if (!createAuthorizationUrl) {
+      throw new Error(methodUnavailableMessage);
+    }
+    const result = await createAuthorizationUrl({
+      provider: mapSocialProvider(input.provider),
+      redirectUri: input.redirectUri.trim(),
+      bindingContinuationToken: input.continuationToken,
+    });
+    const record = toRecord(result);
+    const authUrl =
+      normalizeOptionalScalar(record.authUrl)
+      || normalizeOptionalScalar(record.url)
+      || (typeof result === "string" ? result.trim() : "");
+    if (!authUrl) {
+      throw new Error("The sign-in service did not return a third-party login link.");
+    }
+    return authUrl;
+  }
+
   async function getOAuthAuthorizationUrl(
     input: SdkworkAuthOAuthAuthorizationInput,
   ): Promise<string> {
@@ -1066,7 +1146,6 @@ export function createSdkworkIamRuntimeAuthService(
     if (
       !sessionSource
       && result.status === "confirmed"
-      && retrievedRecord.sessionReady === true
       && normalizeOptionalScalar(options.pollSecret)
     ) {
       const createSessionExchange =
@@ -1109,6 +1188,7 @@ export function createSdkworkIamRuntimeAuthService(
       ...(input.externalUserId ? { externalUserId: input.externalUserId.trim() } : {}),
       ...(input.ipHash ? { ipHash: input.ipHash.trim() } : {}),
       ...(input.pollSecret ? { pollSecret: input.pollSecret.trim() } : {}),
+      ...(input.scanToken ? { scanToken: input.scanToken.trim() } : {}),
       scanSource: resolveQrScanSource(input.scanSource),
       ...(input.userAgent ? { userAgent: input.userAgent.trim() } : {}),
     }), "scanned");
@@ -1132,6 +1212,8 @@ export function createSdkworkIamRuntimeAuthService(
       ...(input.email ? { email: input.email.trim() } : {}),
       password,
       ...(input.phone ? { phone: input.phone.trim() } : {}),
+      ...(input.pollSecret ? { pollSecret: input.pollSecret.trim() } : {}),
+      ...(input.scanToken ? { scanToken: input.scanToken.trim() } : {}),
       username,
       ...(input.verificationCode ? { verificationCode: input.verificationCode.trim() } : {}),
     }), "confirmed");
@@ -1146,6 +1228,20 @@ export function createSdkworkIamRuntimeAuthService(
     }
 
     return result;
+  }
+
+  async function completeLoginQrCodeSession(
+    input: SdkworkAuthLoginQrCodeCompleteInput,
+  ): Promise<SdkworkAuthLoginQrCodeStatusResult> {
+    const runtime = await readRuntime();
+    const complete = runtime.service.oauth?.deviceAuthorizations?.sessionCompletions?.create;
+    if (!complete) {
+      throw new Error(methodUnavailableMessage);
+    }
+    return toPlatformLoginQrCodeStatus(await complete(input.sessionKey.trim(), {
+      ...(input.pollSecret ? { pollSecret: input.pollSecret.trim() } : {}),
+      ...(input.scanToken ? { scanToken: input.scanToken.trim() } : {}),
+    }), "confirmed");
   }
 
   async function createOAuthAuthorizationState(
@@ -1202,6 +1298,7 @@ export function createSdkworkIamRuntimeAuthService(
     callbackLoginQrCode,
     checkLoginQrCodeStatus,
     confirmLoginQrCode,
+    completeLoginQrCodeSession,
     completeOAuthAuthorization,
     createOAuthAuthorizationState,
     generateLoginQrCode,
@@ -1220,6 +1317,9 @@ export function createSdkworkIamRuntimeAuthService(
     selectOrganization,
     selectPersonalLogin,
     sendVerifyCode,
+    requestLoginBindingCode,
+    completeLoginBinding,
+    startLoginBindingOAuth,
     signIn,
     signInWithEmailCode,
     signInWithOAuth,
@@ -1333,6 +1433,7 @@ function assertMatchingPasswordConfirmation(
 
 function toAuthSession(session: SdkworkIamRuntimeAuthSessionLike): SdkworkAuthSession {
   throwIfTenantSelectionChallenge(session);
+  throwIfLoginBindingChallenge(session);
   throwIfOrganizationSelectionChallenge(session);
   const accessToken = normalizeOptionalScalar(session.accessToken);
   const authToken = normalizeOptionalScalar(session.authToken);
@@ -1455,6 +1556,13 @@ function throwIfOrganizationSelectionChallenge(value: unknown): void {
   }
 }
 
+function throwIfLoginBindingChallenge(value: unknown): void {
+  const challenge = readSdkworkAuthLoginBindingChallenge(value);
+  if (challenge) {
+    throw new SdkworkAuthLoginBindingRequiredError(challenge);
+  }
+}
+
 function throwIfTenantSelectionChallenge(value: unknown): void {
   const record = toRecord(value);
   if (normalizeOptionalScalar(record.challengeType) === "TENANT_SELECTION") {
@@ -1493,7 +1601,8 @@ function toRecord(value: unknown): Record<string, unknown> {
 
 function isExpiredQrLoginCodeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error || "");
-  return /invalid or expired qr login code/i.test(message);
+  return /invalid or expired (?:qr login code|oauth device authorization)/i.test(message)
+    || /iam_oauth_device_authorization_not_found/i.test(message);
 }
 
 function unwrapRuntimeResponse(value: unknown): unknown {
@@ -1583,6 +1692,7 @@ function toPlatformLoginQrCode(value: unknown): SdkworkAuthLoginQrCode {
     qrCode: readSdkworkMediaResource(record.qrCode)
       || readSdkworkQrImageUrlResource(record.qrCode),
     qrContent: resolvePlatformQrContent(record),
+    scanToken: normalizeOptionalScalar(record.scanToken),
     sessionKey,
     title: normalizeOptionalScalar(record.title),
     type: resolvePlatformQrContentMode(record),

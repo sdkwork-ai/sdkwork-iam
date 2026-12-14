@@ -126,6 +126,7 @@ pub async fn ensure_postgres_bootstrap_admin_user(
              VALUES ($1, $2, $3, 'password', $4, 0, 'active', $5, $5) \
              ON CONFLICT (tenant_id, user_id, credential_type) DO UPDATE SET \
                credential_hash = EXCLUDED.credential_hash, \
+               failed_attempts = 0, locked_until = NULL, \
                status = 'active', \
                updated_at = EXCLUDED.updated_at",
         )
@@ -227,6 +228,7 @@ pub async fn ensure_sqlite_bootstrap_admin_user(
              VALUES (?, ?, ?, 'password', ?, 0, 'active', ?, ?) \
              ON CONFLICT(tenant_id, user_id, credential_type) DO UPDATE SET \
                credential_hash = excluded.credential_hash, \
+               failed_attempts = 0, locked_until = NULL, \
                status = 'active', \
                updated_at = excluded.updated_at",
         )
@@ -330,6 +332,7 @@ pub async fn ensure_postgres_bootstrap_manager_user(
          VALUES ($1, $2, $3, 'password', $4, 0, 'active', $5, $5) \
          ON CONFLICT (tenant_id, user_id, credential_type) DO UPDATE SET \
            credential_hash = EXCLUDED.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
            status = 'active', \
            updated_at = EXCLUDED.updated_at",
     )
@@ -436,6 +439,7 @@ pub async fn ensure_sqlite_bootstrap_manager_user(
          VALUES (?, ?, ?, 'password', ?, 0, 'active', ?, ?) \
          ON CONFLICT(tenant_id, user_id, credential_type) DO UPDATE SET \
            credential_hash = excluded.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
            status = 'active', \
            updated_at = excluded.updated_at",
     )
@@ -552,6 +556,7 @@ pub async fn ensure_postgres_bootstrap_operator_user(
          VALUES ($1, $2, $3, 'password', $4, 0, 'active', $5, $5) \
          ON CONFLICT (tenant_id, user_id, credential_type) DO UPDATE SET \
            credential_hash = EXCLUDED.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
            status = 'active', \
            updated_at = EXCLUDED.updated_at",
     )
@@ -651,6 +656,7 @@ pub async fn ensure_sqlite_bootstrap_operator_user(
          VALUES (?, ?, ?, 'password', ?, 0, 'active', ?, ?) \
          ON CONFLICT(tenant_id, user_id, credential_type) DO UPDATE SET \
            credential_hash = excluded.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
            status = 'active', \
            updated_at = excluded.updated_at",
     )
@@ -775,7 +781,7 @@ async fn sqlite_tenant_has_bootstrap_manager(
     Ok(count > 0)
 }
 
-async fn retire_postgres_legacy_manager_tenant_org_admin_binding(
+pub(crate) async fn retire_postgres_legacy_manager_tenant_org_admin_binding(
     pool: &PgPool,
     tenant_id: &str,
     user_id: &str,
@@ -847,7 +853,7 @@ async fn retire_sqlite_legacy_manager_tenant_org_admin_binding(
     Ok(())
 }
 
-async fn ensure_postgres_bootstrap_manager_role_bindings(
+pub(crate) async fn ensure_postgres_bootstrap_manager_role_bindings(
     pool: &PgPool,
     tenant_id: &str,
     organization_id: &str,
@@ -908,7 +914,7 @@ async fn ensure_sqlite_bootstrap_manager_role_bindings(
 /// `app_user` is the app-surface baseline every authenticated subject carries. Neither is
 /// organization-scoped, so the operator keeps backend access independent of any single
 /// organization subtree.
-async fn ensure_postgres_bootstrap_operator_role_bindings(
+pub(crate) async fn ensure_postgres_bootstrap_operator_role_bindings(
     pool: &PgPool,
     tenant_id: &str,
     user_id: &str,
@@ -1028,7 +1034,7 @@ async fn sqlite_bootstrap_admin_is_fully_provisioned(
     Ok(count > 0)
 }
 
-async fn ensure_postgres_bootstrap_role_bindings(
+pub(crate) async fn ensure_postgres_bootstrap_role_bindings(
     pool: &PgPool,
     tenant_id: &str,
     organization_id: &str,
@@ -1232,22 +1238,22 @@ async fn ensure_sqlite_tenant_user_role_binding(
     Ok(())
 }
 
-fn hash_password(password: &str) -> String {
+pub(crate) fn hash_password(password: &str) -> String {
     Argon2::default()
         .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
         .expect("hash bootstrap admin password")
         .to_string()
 }
 
-fn bootstrap_owner_membership_id(user_id: &str) -> String {
+pub(crate) fn bootstrap_owner_membership_id(user_id: &str) -> String {
     format!("iamom_owner_{user_id}")
 }
 
-fn bootstrap_credential_id(user_id: &str) -> String {
+pub(crate) fn bootstrap_credential_id(user_id: &str) -> String {
     format!("iamc_bootstrap_{user_id}")
 }
 
-fn bootstrap_tenant_member_id(user_id: &str) -> String {
+pub(crate) fn bootstrap_tenant_member_id(user_id: &str) -> String {
     format!("iamtm_owner_{user_id}")
 }
 
@@ -1260,11 +1266,11 @@ fn bootstrap_role_binding_id(
     format!("iamb_{principal_id}_{scope_kind}_{scope_id}_{role_code}")
 }
 
-fn bootstrap_member_membership_id(user_id: &str) -> String {
+pub(crate) fn bootstrap_member_membership_id(user_id: &str) -> String {
     format!("iamom_member_{user_id}")
 }
 
-fn bootstrap_member_tenant_member_id(user_id: &str) -> String {
+pub(crate) fn bootstrap_member_tenant_member_id(user_id: &str) -> String {
     format!("iamtm_member_{user_id}")
 }
 

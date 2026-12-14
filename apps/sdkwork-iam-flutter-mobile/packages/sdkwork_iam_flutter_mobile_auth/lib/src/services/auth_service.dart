@@ -17,6 +17,7 @@
  */
 
 import '../auth_session_controller.dart';
+import '../qr_scan_login.dart';
 
 // The session type belongs to `auth_session_controller.dart`, but every consumer of
 // this service names it in the same breath as the port, so re-export it here rather
@@ -74,6 +75,19 @@ abstract class IamFlutterMobileAuthExtendedDataSource {
   Future<void> requestVerificationCode({
     required String account,
     required IamFlutterMobileVerificationScene scene,
+  });
+}
+
+/// Optional capability for a self-developed app that scans a QR login code.
+///
+/// The app may call this after its own login; the current authenticated
+/// session authorizes the waiting desktop. The host scanner supplies the short
+/// scan token from the QR content.
+abstract class IamFlutterMobileAuthQrDataSource {
+  Future<void> completeQrLogin({
+    required String sessionKey,
+    String? scanToken,
+    String? pollSecret,
   });
 }
 
@@ -390,6 +404,45 @@ class IamFlutterMobileAuthService {
       );
     }
     return source;
+  }
+
+  /// Completes a scan-login QR session with the current app session.
+  Future<void> completeQrLogin({
+    required String sessionKey,
+    String? scanToken,
+    String? pollSecret,
+  }) async {
+    final IamFlutterMobileAuthDataSource source = _requireDataSource();
+    if (source is! IamFlutterMobileAuthQrDataSource) {
+      throw StateError(
+        'This app does not support scan-login QR completion.',
+      );
+    }
+    final String key = sessionKey.trim();
+    if (key.isEmpty) {
+      throw ArgumentError.value(sessionKey, 'sessionKey', 'must not be empty');
+    }
+    await (source as IamFlutterMobileAuthQrDataSource).completeQrLogin(
+      sessionKey: key,
+      scanToken: scanToken?.trim(),
+      pollSecret: pollSecret?.trim(),
+    );
+  }
+
+  /// Parses scanned QR [content] and completes the waiting desktop session.
+  Future<void> completeQrLoginFromContent(String content) {
+    final IamFlutterMobileQrScanPayload? payload =
+        IamFlutterMobileQrScanPayload.tryParse(content);
+    if (payload == null) {
+      throw const FormatException(
+        'The scanned content is not a supported scan-login QR code.',
+      );
+    }
+    return completeQrLogin(
+      sessionKey: payload.sessionKey,
+      scanToken: payload.scanToken,
+      pollSecret: payload.pollSecret,
+    );
   }
 
   IamFlutterMobileAuthExtendedDataSource _requireExtendedDataSource() {

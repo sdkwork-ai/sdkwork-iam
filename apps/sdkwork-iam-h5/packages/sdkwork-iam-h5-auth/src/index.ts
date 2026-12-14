@@ -15,6 +15,7 @@ export {
   readOAuthFlowContext,
   readScanLoginPollSecretFromOAuthState,
   readScanLoginProviderFromOAuthState,
+  readScanLoginScanTokenFromOAuthState,
   readScanLoginSessionKeyFromOAuthState,
   resolveScanLoginContext,
   resolveSdkworkIamH5VerifyType,
@@ -40,6 +41,7 @@ export { SdkworkIamH5AuthPrimaryButton } from "./components/AuthPrimaryButton";
 export { SdkworkIamH5AuthTermsModal } from "./components/TermsModal";
 export { SdkworkIamH5AuthThirdPartyLogin } from "./components/ThirdPartyLogin";
 export { SdkworkIamH5AuthLoginContextSelectionScreen } from "./pages/AuthLoginContextSelectionScreen";
+export { SdkworkIamH5AuthLoginBindingScreen } from "./pages/AuthLoginBindingScreen";
 export { SdkworkIamH5AuthLoginScreen } from "./pages/AuthLoginScreen";
 export type { SdkworkIamH5AuthLoginScreenProps } from "./pages/AuthLoginScreen";
 export { SdkworkIamH5AuthLoginSurface } from "./pages/AuthLoginSurface";

@@ -516,6 +516,10 @@ async fn create_bootstrap_login_session(app: &axum::Router) -> serde_json::Value
         "/app/v3/api/auth/sessions",
         Body::from(
             json!({
+                // This helper promises an organization-scoped login session.
+                // An implicit password login now lands in the personal context,
+                // so the fixture must ask for the enterprise surface explicitly.
+                "accountType": "enterprise",
                 "grantType": "password",
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
@@ -1060,6 +1064,363 @@ async fn local_app_router_serves_password_login_with_app_context() {
     assert!(!refreshed_refresh_token.contains(refreshed_session_id));
     assert!(refresh_body["data"].get("userInfo").is_none());
     assert!(refresh_body["data"].get("shardingContext").is_none());
+}
+
+#[tokio::test]
+async fn local_app_router_enforces_and_completes_login_binding_requirement() {
+    let app = build_router_with_env(
+        Some((
+            CONFIGURED_TENANT_ID,
+            CONFIGURED_BOOTSTRAP_USERNAME,
+            CONFIGURED_BOOTSTRAP_PASSWORD,
+        )),
+        Some(CONFIGURED_RESET_CODE),
+    )
+    .await;
+    let pg = postgres_pool_for_tests().await;
+    let mut policy = sdkwork_iam_web_adapter::default_account_binding_policy();
+    policy
+        .login_binding
+        .rules
+        .push(sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "login".to_owned(),
+            channel: "phone".to_owned(),
+        });
+    sdkwork_iam_web_adapter::save_account_binding_policy(
+        &pg,
+        CONFIGURED_TENANT_ID,
+        &policy,
+    )
+    .await
+    .expect("save login binding policy");
+
+    let login_body = json!({
+        "grantType": "password",
+        "username": CONFIGURED_BOOTSTRAP_USERNAME,
+        "password": CONFIGURED_BOOTSTRAP_PASSWORD,
+    });
+    let response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(login_body.to_string()),
+    )
+    .await;
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(status, StatusCode::OK, "login response: {body}");
+    assert_eq!(
+        body["code"].as_i64(),
+        Some(0),
+        "login should succeed or issue a binding challenge: {body}"
+    );
+    let challenge = &body["data"];
+    assert_eq!(
+        challenge["challengeType"],
+        "LOGIN_BINDING_REQUIRED",
+        "{body}"
+    );
+    assert!(challenge["accessToken"].is_null());
+    assert!(challenge["refreshToken"].is_null());
+    assert_eq!(challenge["binding"]["missingChannels"], json!(["phone"]));
+    assert_eq!(challenge["binding"]["boundChannels"], json!([]));
+    let continuation_token = challenge["continuationToken"]
+        .as_str()
+        .expect("binding challenge carries a continuation token");
+
+    let phone = "13900001234";
+    let code_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/binding_sessions/verification_code_requests",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "channel": "phone",
+                "phone": phone,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(code_response.status(), StatusCode::OK);
+    let code_body = read_json(code_response).await;
+    assert_eq!(code_body["code"].as_i64(), Some(0), "{code_body}");
+    assert_eq!(code_body["data"]["scene"], "BIND_PHONE");
+    assert_eq!(
+        code_body["data"]["devCode"],
+        CONFIGURED_RESET_CODE,
+        "the local fixed verification code must be staged for the binding request"
+    );
+
+    let complete_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/binding_sessions",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "channel": "phone",
+                "phone": phone,
+                "verificationCode": CONFIGURED_RESET_CODE,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(complete_response.status(), StatusCode::OK);
+    let complete_body = read_json(complete_response).await;
+    assert_eq!(complete_body["code"].as_i64(), Some(0), "{complete_body}");
+    assert!(
+        complete_body["data"]["accessToken"].is_string(),
+        "completing the last required binding must issue a session: {complete_body}"
+    );
+
+    // The same single-use continuation cannot mint a second session.
+    let replay_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/binding_sessions",
+        Body::from(
+            json!({
+                "continuationToken": continuation_token,
+                "channel": "phone",
+                "phone": phone,
+                "verificationCode": CONFIGURED_RESET_CODE,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let replay_status = replay_response.status();
+    let replay_body = read_json(replay_response).await;
+    assert!(
+        replay_status.is_client_error(),
+        "the consumed continuation must be rejected: {replay_body}"
+    );
+    assert!(
+        replay_body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("invalid or expired login binding continuation"),
+        "replay response: {replay_body}"
+    );
+
+    // The follow-up login is direct because the bound phone is now verified.
+    let second_response = request_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/sessions",
+        Body::from(login_body.to_string()),
+    )
+    .await;
+    assert_eq!(second_response.status(), StatusCode::OK);
+    let second_body = read_json(second_response).await;
+    assert_eq!(second_body["code"].as_i64(), Some(0), "{second_body}");
+    assert!(
+        second_body["data"]["accessToken"].is_string(),
+        "a satisfied login binding must not challenge again: {second_body}"
+    );
+
+    sdkwork_iam_web_adapter::save_account_binding_policy(
+        &pg,
+        CONFIGURED_TENANT_ID,
+        &sdkwork_iam_web_adapter::default_account_binding_policy(),
+    )
+    .await
+    .expect("restore default binding policy");
+}
+
+#[tokio::test]
+async fn local_app_router_requires_email_binding_after_registration() {
+    let app = {
+        {
+            let _guard = lock_local_iam_env();
+            prepare_open_registration_database().await;
+            unified_database_env::apply_workspace_postgres_env();
+        }
+        build_router_with_env_without_fixture_cleanup(None, Some(CONFIGURED_RESET_CODE)).await
+    };
+    let pg = postgres_pool_for_tests().await;
+    let default_tenant_id = "100001";
+    let mut policy = sdkwork_iam_web_adapter::default_account_binding_policy();
+    policy
+        .login_binding
+        .rules
+        .push(sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "register".to_owned(),
+            channel: "email".to_owned(),
+        });
+    sdkwork_iam_web_adapter::save_account_binding_policy(
+        &pg,
+        default_tenant_id,
+        &policy,
+    )
+    .await
+    .expect("save registration binding policy");
+
+    let username = unique_registration_username("register-email-binding");
+    let registration_body = json!({
+        "confirmPassword": "NewPass#2026",
+        "password": "NewPass#2026",
+        "username": username,
+    });
+    let response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/registrations",
+        Body::from(registration_body.to_string()),
+    )
+    .await;
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(status, StatusCode::OK, "registration response: {body}");
+    assert_eq!(body["code"].as_i64(), Some(0), "{body}");
+    let challenge = &body["data"];
+    assert_eq!(
+        challenge["challengeType"], "LOGIN_BINDING_REQUIRED",
+        "{body}"
+    );
+    assert_eq!(challenge["binding"]["phase"], "register");
+    assert_eq!(challenge["binding"]["missingChannels"], json!(["email"]));
+    assert!(challenge["accessToken"].is_null());
+    let continuation_token = challenge["continuationToken"]
+        .as_str()
+        .expect("registration binding challenge carries a continuation token");
+
+    let email = format!("{username}@bind.example");
+    let code_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/binding_sessions/verification_code_requests",
+        Body::from(
+            json!({
+                "channel": "email",
+                "continuationToken": continuation_token,
+                "email": email,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let code_status = code_response.status();
+    let code_body = read_json(code_response).await;
+    assert_eq!(code_status, StatusCode::OK, "code response: {code_body}");
+    assert_eq!(code_body["code"].as_i64(), Some(0), "{code_body}");
+    assert_eq!(code_body["data"]["scene"], "BIND_EMAIL");
+    assert_eq!(code_body["data"]["devCode"], CONFIGURED_RESET_CODE);
+
+    let complete_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/auth/binding_sessions",
+        Body::from(
+            json!({
+                "channel": "email",
+                "continuationToken": continuation_token,
+                "email": email,
+                "verificationCode": CONFIGURED_RESET_CODE,
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let complete_status = complete_response.status();
+    let complete_body = read_json(complete_response).await;
+    assert_eq!(
+        complete_status,
+        StatusCode::OK,
+        "complete response: {complete_body}"
+    );
+    assert_eq!(complete_body["code"].as_i64(), Some(0), "{complete_body}");
+    assert!(
+        complete_body["data"]["accessToken"].is_string(),
+        "email binding completion must issue the registration session: {complete_body}"
+    );
+
+    sdkwork_iam_web_adapter::save_account_binding_policy(
+        &pg,
+        default_tenant_id,
+        &sdkwork_iam_web_adapter::default_account_binding_policy(),
+    )
+    .await
+    .expect("restore default registration binding policy");
+}
+
+#[tokio::test]
+async fn account_binding_policy_round_trips_login_binding_rules_through_database() {
+    let pg = postgres_pool_for_tests().await;
+    let tenant_id = "tenant_login_binding_policy_test";
+    let mut policy = sdkwork_iam_web_adapter::default_account_binding_policy();
+    policy.login_binding.rules = vec![
+        sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "login".to_owned(),
+            channel: "phone".to_owned(),
+        },
+        sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "login".to_owned(),
+            channel: "wechat".to_owned(),
+        },
+        sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "register".to_owned(),
+            channel: "email".to_owned(),
+        },
+        sdkwork_iam_web_adapter::LoginBindingRule {
+            phase: "register".to_owned(),
+            channel: "oauth:Google".to_owned(),
+        },
+    ];
+    sdkwork_iam_web_adapter::save_account_binding_policy(&pg, tenant_id, &policy)
+        .await
+        .expect("save login binding policy");
+    let loaded = sdkwork_iam_web_adapter::load_account_binding_policy(&pg, tenant_id)
+        .await
+        .expect("load login binding policy");
+    assert_eq!(
+        sdkwork_iam_web_adapter::required_login_binding_channels(&loaded, "login"),
+        vec!["phone".to_owned(), "wechat".to_owned()]
+    );
+    assert_eq!(
+        sdkwork_iam_web_adapter::required_login_binding_channels(&loaded, "register"),
+        vec!["email".to_owned(), "oauth:google".to_owned()]
+    );
+    let stored_rules: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_login_binding_requirement WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count normalized login binding rules");
+    assert_eq!(stored_rules, 4);
+
+    // A later save replaces the rule set atomically instead of merging stale rows.
+    policy.login_binding.rules = vec![sdkwork_iam_web_adapter::LoginBindingRule {
+        phase: "login".to_owned(),
+        channel: "email".to_owned(),
+    }];
+    sdkwork_iam_web_adapter::save_account_binding_policy(&pg, tenant_id, &policy)
+        .await
+        .expect("replace login binding policy");
+    let loaded = sdkwork_iam_web_adapter::load_account_binding_policy(&pg, tenant_id)
+        .await
+        .expect("reload login binding policy");
+    assert_eq!(
+        sdkwork_iam_web_adapter::required_login_binding_channels(&loaded, "login"),
+        vec!["email".to_owned()]
+    );
+    assert!(
+        sdkwork_iam_web_adapter::required_login_binding_channels(&loaded, "register").is_empty()
+    );
+
+    let _ = sqlx::query("DELETE FROM iam_login_binding_requirement WHERE tenant_id = $1")
+        .bind(tenant_id)
+        .execute(&pg)
+        .await;
+    let _ = sqlx::query("DELETE FROM iam_policy WHERE tenant_id = $1 AND code = $2")
+        .bind(tenant_id)
+        .bind("iam.account_binding")
+        .execute(&pg)
+        .await;
 }
 
 #[tokio::test]
@@ -4753,7 +5114,13 @@ async fn local_app_router_oauth_device_password_completion_requires_valid_creden
         ),
     )
     .await;
-    assert_eq!(register_response.status(), StatusCode::OK);
+    let register_status = register_response.status();
+    let register_body = read_json(register_response).await;
+    assert_eq!(
+        register_status,
+        StatusCode::OK,
+        "open registration setup failed: {register_body}"
+    );
 
     let device_response = request_public_json(
         &app,
@@ -4769,6 +5136,20 @@ async fn local_app_router_oauth_device_password_completion_requires_valid_creden
     let poll_secret = device_body["data"]["pollSecret"]
         .as_str()
         .expect("OAuth device authorization should include a poll secret");
+    let scan_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/scans"),
+        Body::from(json!({ "pollSecret": poll_secret }).to_string()),
+    )
+    .await;
+    let scan_status = scan_response.status();
+    let scan_body = read_json(scan_response).await;
+    assert_eq!(
+        scan_status,
+        StatusCode::OK,
+        "scan login request failed: {scan_body}"
+    );
 
     let wrong_password_response = request_open_registration_json(
         &app,
@@ -4776,6 +5157,7 @@ async fn local_app_router_oauth_device_password_completion_requires_valid_creden
         &format!("/app/v3/api/oauth/device_authorizations/{session_key}/password_completions"),
         Body::from(
             json!({
+                "pollSecret": poll_secret,
                 "username": oauth_username,
                 "password": "wrong-password"
             })
@@ -4813,6 +5195,7 @@ async fn local_app_router_oauth_device_password_completion_requires_valid_creden
         &format!("/app/v3/api/oauth/device_authorizations/{session_key}/password_completions"),
         Body::from(
             json!({
+                "pollSecret": poll_secret,
                 "username": oauth_username,
                 "password": oauth_password
             })
@@ -4904,6 +5287,14 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
     let poll_secret = device_body["data"]["pollSecret"]
         .as_str()
         .expect("OAuth device authorization should include a poll secret");
+    let scan_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/scans"),
+        Body::from(json!({ "pollSecret": poll_secret }).to_string()),
+    )
+    .await;
+    assert_eq!(scan_response.status(), StatusCode::OK);
 
     let password_response = request_json(
         &app,
@@ -4912,6 +5303,7 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
         Body::from(
             json!({
                 "accountType": "enterprise",
+                "pollSecret": poll_secret,
                 "username": CONFIGURED_BOOTSTRAP_USERNAME,
                 "password": CONFIGURED_BOOTSTRAP_PASSWORD
             })
@@ -5008,7 +5400,13 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
         Body::from(json!({ "pollSecret": poll_secret }).to_string()),
     )
     .await;
-    assert_eq!(replay_exchange_response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(replay_exchange_response.status(), StatusCode::OK);
+    let replay_exchange_body = read_json(replay_exchange_response).await;
+    assert_eq!(
+        replay_exchange_body["data"]["context"]["organizationId"],
+        "org_secondary"
+    );
+    assert!(replay_exchange_body["data"]["authToken"].as_str().is_some());
 }
 
 #[tokio::test]
@@ -5070,6 +5468,236 @@ async fn local_app_router_oauth_device_scan_requires_poll_secret() {
     assert_eq!(scan_response.status(), StatusCode::OK);
     let scan_body = read_json(scan_response).await;
     assert_eq!(scan_body["data"]["status"], "scanned");
+}
+
+#[tokio::test]
+async fn local_app_router_oauth_device_registration_completes_qr_session() {
+    let app = build_router_for_open_registration().await;
+    let username = format!(
+        "{}@sdkwork-iam.local",
+        unique_registration_username("qr-register")
+    );
+    let password = "QrRegisterPass#2026";
+
+    let device_response = request_public_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/oauth/device_authorizations",
+        Body::from(json!({ "purpose": "register" }).to_string()),
+    )
+    .await;
+    let device_body = read_json(device_response).await;
+    assert_eq!(
+        device_body["code"].as_i64(),
+        Some(0),
+        "device create failed: {device_body}"
+    );
+    let session_key = device_body["data"]["sessionKey"]
+        .as_str()
+        .expect("QR session key");
+    let poll_secret = device_body["data"]["pollSecret"]
+        .as_str()
+        .expect("QR poll secret");
+    let scan_token = device_body["data"]["scanToken"]
+        .as_str()
+        .expect("QR scan token");
+
+    let scan_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/scans"),
+        Body::from(json!({ "scanToken": scan_token }).to_string()),
+    )
+    .await;
+    let scan_status = scan_response.status();
+    let scan_body = read_json(scan_response).await;
+    assert_eq!(scan_status, StatusCode::OK, "scan failed: {scan_body}");
+    assert_eq!(scan_body["data"]["status"], "scanned");
+
+    let completion_response = request_open_registration_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/password_completions"),
+        Body::from(
+            json!({
+                "confirmPassword": password,
+                "email": username,
+                "password": password,
+                "pollSecret": poll_secret,
+                "username": username
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let completion_status = completion_response.status();
+    let completion_body = read_json(completion_response).await;
+    assert_eq!(
+        completion_status,
+        StatusCode::OK,
+        "QR registration completion failed: {completion_body}"
+    );
+    assert_eq!(completion_body["data"]["status"], "completed");
+    assert!(completion_body["data"]["session"]["authToken"]
+        .as_str()
+        .is_some());
+    assert_eq!(completion_body["data"]["session"]["user"]["username"], username);
+
+    let exchange_response = request_public_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/session_exchanges"),
+        Body::from(json!({ "pollSecret": poll_secret }).to_string()),
+    )
+    .await;
+    let exchange_status = exchange_response.status();
+    let exchange_body = read_json(exchange_response).await;
+    assert_eq!(exchange_status, StatusCode::OK, "exchange failed: {exchange_body}");
+    assert_eq!(exchange_body["data"]["user"]["username"], username);
+    assert!(exchange_body["data"]["authToken"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn local_app_router_oauth_device_scan_token_is_sufficient_and_scoped() {
+    let app = build_router_with_bootstrap().await;
+    let device_response = request_public_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/oauth/device_authorizations",
+        Body::from(json!({ "purpose": "login" }).to_string()),
+    )
+    .await;
+    let device_body = read_json(device_response).await;
+    let session_key = device_body["data"]["sessionKey"]
+        .as_str()
+        .expect("QR session key");
+    let poll_secret = device_body["data"]["pollSecret"]
+        .as_str()
+        .expect("QR poll secret");
+    let scan_token = device_body["data"]["scanToken"]
+        .as_str()
+        .expect("QR scan token");
+    assert_ne!(poll_secret, scan_token);
+
+    let invalid_scan_response = request_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/scans"),
+        Body::from(json!({ "scanToken": "invalid-scan-token" }).to_string()),
+    )
+    .await;
+    assert_eq!(invalid_scan_response.status(), StatusCode::UNAUTHORIZED);
+    let invalid_scan_body = read_json(invalid_scan_response).await;
+    assert_problem_detail_code(
+        &invalid_scan_body,
+        StatusCode::UNAUTHORIZED,
+        "iam_poll_secret_invalid",
+    );
+
+    let scan_response = request_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/scans"),
+        Body::from(json!({ "scanToken": scan_token }).to_string()),
+    )
+    .await;
+    assert_eq!(scan_response.status(), StatusCode::OK);
+    let scan_body = read_json(scan_response).await;
+    assert_eq!(scan_body["data"]["status"], "scanned");
+
+    let completion_response = request_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/password_completions"),
+        Body::from(
+            json!({
+                "password": CONFIGURED_BOOTSTRAP_PASSWORD,
+                "scanToken": scan_token,
+                "username": CONFIGURED_BOOTSTRAP_USERNAME
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let completion_status = completion_response.status();
+    let completion_body = read_json(completion_response).await;
+    assert_eq!(
+        completion_status,
+        StatusCode::OK,
+        "scan-token completion failed: {completion_body}"
+    );
+    assert_eq!(
+        completion_body["data"]["status"],
+        "completed",
+        "completion payload: {completion_body}"
+    );
+
+    // The short scan token never exchanges a completed session: only the
+    // desktop-held poll secret can do that.
+    let exchange_with_scan_token = request_public_json(
+        &app,
+        Method::POST,
+        &format!("/app/v3/api/oauth/device_authorizations/{session_key}/session_exchanges"),
+        Body::from(json!({ "scanToken": scan_token }).to_string()),
+    )
+    .await;
+    assert_eq!(
+        exchange_with_scan_token.status(),
+        StatusCode::BAD_REQUEST,
+        "scan token must not be accepted for session exchange"
+    );
+}
+
+#[tokio::test]
+async fn local_app_router_oauth_device_rejects_disabled_scan_mode() {
+    let app = build_router_with_bootstrap().await;
+    let response = request_public_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/oauth/device_authorizations",
+        Body::from(
+            json!({ "purpose": "login", "qrMode": "official_account_oauth" }).to_string(),
+        ),
+    )
+    .await;
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "disabled mode response: {body}"
+    );
+    assert_problem_detail_code(
+        &body,
+        StatusCode::CONFLICT,
+        "iam_oauth_scan_login_mode_unavailable",
+    );
+}
+
+#[tokio::test]
+async fn local_app_router_oauth_device_rejects_follow_only_mode_for_registration() {
+    let app = build_router_with_bootstrap().await;
+    let response = request_public_json(
+        &app,
+        Method::POST,
+        "/app/v3/api/oauth/device_authorizations",
+        Body::from(
+            json!({ "purpose": "register", "qrMode": "official_account" }).to_string(),
+        ),
+    )
+    .await;
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "follow-only mode registration response: {body}"
+    );
+    assert_problem_detail_code(
+        &body,
+        StatusCode::CONFLICT,
+        "iam_oauth_scan_login_mode_unavailable",
+    );
 }
 
 #[tokio::test]

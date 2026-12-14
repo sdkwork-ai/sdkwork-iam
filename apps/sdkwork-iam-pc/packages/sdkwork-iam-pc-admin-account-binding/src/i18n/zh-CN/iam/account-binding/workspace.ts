@@ -6,6 +6,21 @@ export const sdkworkIamAccountBindingAdminMessages: SdkworkIamAccountBindingAdmi
     saveError: "账号绑定策略保存失败。",
     savePolicy: "保存策略",
   },
+  loginBinding: {
+    customOauthHint: "填写提供方编码（如 google、github），保存为独立 OAuth 绑定渠道，后续可随时增加；请确保该提供方已开启 OAuth 登录。",
+    customOauthLabel: "其他 OAuth 绑定渠道",
+    customOauthPlaceholder: "google、github（逗号分隔）",
+    description:
+      "配置登录或注册完成后必须补齐的身份绑定。未满足时不会签发会话，用户需先完成绑定再继续登录或注册。",
+    email: "强制绑定邮箱（验证码验证）",
+    loginHint: "以下渠道在每次登录完成后校验，已有绑定会自动跳过。",
+    loginTitle: "登录时强制绑定",
+    phone: "强制绑定手机号（验证码验证）",
+    registerHint: "以下渠道在注册完成后校验，新账号需先补齐绑定才能进入应用。",
+    registerTitle: "注册时强制绑定",
+    title: "登录与注册强制绑定",
+    wechat: "强制扫码绑定微信",
+  },
   contactBinding: {
     allowEmailBinding: "允许绑定邮箱",
     allowEmailChange: "允许修改邮箱",

@@ -1089,13 +1089,25 @@ describe("sdkwork-auth-pc-react page", () => {
     const confirmLoginQrCode = vi.fn().mockResolvedValue({
       status: "confirmed",
     });
-    const register = vi.fn();
+    const completeLoginQrCodeSession = vi.fn().mockResolvedValue({
+      status: "confirmed",
+    });
+    const register = vi.fn().mockResolvedValue({
+      accessToken: "qr-register-access-token",
+      authToken: "qr-register-auth-token",
+      user: {
+        email: "qr-register@example.com",
+        id: "qr-register-user-id",
+        username: "qr-register-user",
+      },
+    });
     const generateLoginQrCode = vi.fn();
     const controller = createSdkworkAuthController({
       service: {
         callbackLoginQrCode,
         checkLoginQrCodeStatus: vi.fn(),
         confirmLoginQrCode,
+        completeLoginQrCodeSession,
         generateLoginQrCode,
         getCurrentSession: vi.fn().mockResolvedValue(null),
         getCurrentUser: vi.fn().mockResolvedValue(null),

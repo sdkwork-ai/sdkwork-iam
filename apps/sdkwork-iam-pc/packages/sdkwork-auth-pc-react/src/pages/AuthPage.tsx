@@ -123,8 +123,11 @@ import { SdkworkAuthPageShell } from "../components/auth-page-shell.tsx";
 import { SdkworkOAuthProviderGrid } from "../components/oauth-provider-grid.tsx";
 import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import { SdkworkQrLoginPanel } from "../components/qr-login-panel.tsx";
+import { SdkworkAuthLoginBindingPanel } from "../components/auth/LoginBindingPanel.tsx";
 import {
+  SdkworkAuthLoginBindingRequiredError,
   SdkworkAuthOrganizationSelectionRequiredError,
+  type SdkworkAuthLoginBindingChallenge,
   type SdkworkAuthLoginQrCode,
   type SdkworkAuthLoginQrCodeConfirmInput,
   type SdkworkAuthLoginQrCodeStatusResult,
@@ -976,6 +979,8 @@ function SdkworkAuthPageContent({
   const qrPollSecretRef = useRef("");
   const [organizationSelectionChallenge, setOrganizationSelectionChallenge] =
     useState<SdkworkAuthOrganizationSelectionChallenge | null>(null);
+  const [loginBindingChallenge, setLoginBindingChallenge] =
+    useState<SdkworkAuthLoginBindingChallenge | null>(null);
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
@@ -990,7 +995,8 @@ function SdkworkAuthPageContent({
 
   const isQrEntryBlockingError = (error: unknown) => {
     const message = readSdkworkIdentityErrorMessage(error, "");
-    return /invalid or expired qr login code/i.test(message)
+    return /invalid or expired (?:qr login code|oauth device authorization)/i.test(message)
+      || /iam_oauth_device_authorization_not_found/i.test(message)
       || message === copy.qr.entryUnavailable;
   };
 
@@ -998,7 +1004,8 @@ function SdkworkAuthPageContent({
     const message = readSdkworkIdentityErrorMessage(error, copy.qr.entryUnavailable, {
       organizationLoginRequired: copy.service.organizationLoginRequired,
     });
-    return /invalid or expired qr login code/i.test(message)
+    return /invalid or expired (?:qr login code|oauth device authorization)/i.test(message)
+      || /iam_oauth_device_authorization_not_found/i.test(message)
       ? copy.qr.entryUnavailable
       : message;
   };
@@ -1076,10 +1083,12 @@ function SdkworkAuthPageContent({
       return controller.confirmLoginQrCode({
         ...payload,
         ...(includeLoginAccountType ? { accountType: loginAccountType } : {}),
+        ...(qrEntryCallbackMetadata.pollSecret ? { pollSecret: qrEntryCallbackMetadata.pollSecret } : {}),
+        ...(qrEntryCallbackMetadata.scanToken ? { scanToken: qrEntryCallbackMetadata.scanToken } : {}),
         sessionKey: confirmSessionKey,
       });
     })();
-  }, [controller, includeLoginAccountType, loginAccountType, qrEntryKey, sendQrEntryCallback]);
+  }, [controller, includeLoginAccountType, loginAccountType, qrEntryCallbackMetadata, qrEntryKey, sendQrEntryCallback]);
 
   /**
    * The pending state the completion call posts to.
@@ -1181,10 +1190,29 @@ function SdkworkAuthPageContent({
   const showOrganizationSelection = (
     challenge: SdkworkAuthOrganizationSelectionChallenge,
   ) => {
+    setLoginBindingChallenge(null);
     setOrganizationSelectionChallenge(challenge);
     setOrganizationSelectionErrorMessage("");
     setSelectedOrganizationId("");
     setSelectingPersonalLogin(false);
+  };
+
+  const showLoginBinding = (challenge: SdkworkAuthLoginBindingChallenge) => {
+    setOrganizationSelectionChallenge(null);
+    setOrganizationSelectionErrorMessage("");
+    setLoginBindingChallenge(challenge);
+  };
+
+  const cancelLoginBinding = () => {
+    setLoginBindingChallenge(null);
+  };
+
+  const handleLoginBindingChallenge = (error: unknown): boolean => {
+    if (error instanceof SdkworkAuthLoginBindingRequiredError) {
+      showLoginBinding(error.challenge);
+      return true;
+    }
+    return false;
   };
 
   /**
@@ -1228,6 +1256,9 @@ function SdkworkAuthPageContent({
       if (handleOrganizationSelectionChallenge(error)) {
         return false;
       }
+      if (handleLoginBindingChallenge(error)) {
+        return false;
+      }
       throw error;
     }
   };
@@ -1235,6 +1266,10 @@ function SdkworkAuthPageContent({
   const handleQrCompletionResult = (
     result: SdkworkAuthLoginQrCodeStatusResult | undefined,
   ): boolean => {
+    if (result?.loginBindingChallenge) {
+      showLoginBinding(result.loginBindingChallenge);
+      return true;
+    }
     if (result?.organizationSelection) {
       showOrganizationSelection(result.organizationSelection);
       return true;
@@ -1665,6 +1700,12 @@ function SdkworkAuthPageContent({
 
         currentPollState = statusResult.status;
         setQrState(statusResult.status);
+
+        if (statusResult.loginBindingChallenge) {
+          clearPollTimer();
+          showLoginBinding(statusResult.loginBindingChallenge);
+          return;
+        }
 
         if (statusResult.status === "confirmed") {
           invalidateSdkworkAuthQrSessionCache(
@@ -2249,7 +2290,23 @@ function SdkworkAuthPageContent({
 
         {mode === "login" ? (
           <div className="space-y-6">
-            {organizationSelectionChallenge ? (
+            {loginBindingChallenge ? (
+              <SdkworkAuthLoginBindingPanel
+                challenge={loginBindingChallenge}
+                oauthRedirectUri={(provider) => buildSdkworkAuthOAuthCallbackUri(provider, redirectTarget, {
+                  basePath,
+                  fallbackRoute: homePath,
+                })}
+                onAuthenticated={async () => {
+                  setLoginBindingChallenge(null);
+                  await completeAuthFlow();
+                }}
+                onBindingRequired={showLoginBinding}
+                onCancel={cancelLoginBinding}
+                onOrganizationSelection={showOrganizationSelection}
+                service={controller.service}
+              />
+            ) : organizationSelectionChallenge ? (
               <SdkworkOrganizationSelectionPanel
                 challenge={organizationSelectionChallenge}
                 copy={organizationSelectionCopy}
@@ -2530,7 +2587,23 @@ function SdkworkAuthPageContent({
 
         {mode === "register" ? (
           <>
-            {organizationSelectionChallenge ? (
+            {loginBindingChallenge ? (
+              <SdkworkAuthLoginBindingPanel
+                challenge={loginBindingChallenge}
+                oauthRedirectUri={(provider) => buildSdkworkAuthOAuthCallbackUri(provider, redirectTarget, {
+                  basePath,
+                  fallbackRoute: homePath,
+                })}
+                onAuthenticated={async () => {
+                  setLoginBindingChallenge(null);
+                  await completeAuthFlow();
+                }}
+                onBindingRequired={showLoginBinding}
+                onCancel={cancelLoginBinding}
+                onOrganizationSelection={showOrganizationSelection}
+                service={controller.service}
+              />
+            ) : organizationSelectionChallenge ? (
               <SdkworkOrganizationSelectionPanel
                 challenge={organizationSelectionChallenge}
                 copy={organizationSelectionCopy}
@@ -2568,6 +2641,10 @@ function SdkworkAuthPageContent({
               onSubmit={async (payload) => {
                 if (qrEntryKey) {
                   try {
+                    // The IAM password-completion endpoint dispatches on the
+                    // stored QR purpose: a `register` session runs the normal
+                    // registration policy and stores the resulting session on
+                    // the QR artifact, so the waiting desktop can exchange it.
                     const result = await completeQrEntryWithPassword("bindRequired", payload);
                     clearQrEntryError();
                     if (handleQrCompletionResult(result)) {
@@ -2642,6 +2719,7 @@ interface SdkworkQrEntryCallbackMetadata {
   externalUserId?: string;
   ipHash?: string;
   pollSecret?: string;
+  scanToken?: string;
   scanSource: string;
   userAgent?: string;
 }
@@ -2682,6 +2760,8 @@ function resolveQrEntryCallbackMetadata(
     : "";
   const pollSecret = readQrEntrySearchParam(searchParams, "poll_secret", "pollSecret")
     ?? readQrEntryHashParam(locationHash, "poll_secret", "pollSecret");
+  const scanToken = readQrEntrySearchParam(searchParams, "scan_token", "scanToken")
+    ?? readQrEntryHashParam(locationHash, "scan_token", "scanToken");
   const scanSource = readQrEntrySearchParam(searchParams, "scan_source");
   const userAgent = readQrEntrySearchParam(searchParams, "user_agent");
   return {
@@ -2690,6 +2770,7 @@ function resolveQrEntryCallbackMetadata(
     ...(externalUserId ? { externalUserId } : {}),
     ...(ipHash ? { ipHash } : {}),
     ...(pollSecret ? { pollSecret } : {}),
+    ...(scanToken ? { scanToken } : {}),
     scanSource: scanSource ?? "browser",
     ...(userAgent ? { userAgent } : {}),
   };

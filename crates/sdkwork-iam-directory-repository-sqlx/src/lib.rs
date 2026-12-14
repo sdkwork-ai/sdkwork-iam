@@ -41,6 +41,7 @@ impl IamTables {
     pub const PERMISSION_RESOURCE_TRANSLATION: &'static str =
         "iam_permission_resource_translation";
     pub const POLICY: &'static str = "iam_policy";
+    pub const LOGIN_BINDING_REQUIREMENT: &'static str = "iam_login_binding_requirement";
     pub const ROLE_PERMISSION: &'static str = "iam_role_permission";
     pub const API_KEY: &'static str = "iam_api_key";
     pub const SECURITY_EVENT: &'static str = "iam_security_event";
@@ -138,6 +139,7 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::PERMISSION_RESOURCE,
         IamTables::PERMISSION_RESOURCE_TRANSLATION,
         IamTables::POLICY,
+        IamTables::LOGIN_BINDING_REQUIREMENT,
         IamTables::ROLE_PERMISSION,
         IamTables::API_KEY,
         IamTables::SECURITY_EVENT,

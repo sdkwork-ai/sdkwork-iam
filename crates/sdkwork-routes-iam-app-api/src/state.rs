@@ -361,6 +361,10 @@ pub(crate) struct LocalQrSession {
     pub(crate) qr_content_mode: String,
     /// Server-rendered QR image URL (WeChat official-account temp QR).
     pub(crate) qr_image_url: Option<String>,
+    /// Short bearer token embedded in the QR content. Scanners present it on
+    /// completion; the long-lived desktop `poll_secret` never leaves the
+    /// desktop response and is not required to scan.
+    pub(crate) scan_token: String,
     pub(crate) session_exchanged: bool,
     pub(crate) session_key: String,
     pub(crate) status: String,

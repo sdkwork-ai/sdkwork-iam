@@ -1,0 +1,27 @@
+{
+  "environment": "staging",
+  "deploymentProfile": "cloud",
+  "profileId": "cloud.staging",
+  "application": {
+    "publicHttpUrl": "https://iam-staging.sdkwork.com",
+    "publicWebsocketUrl": "wss://api-staging.sdkwork.com"
+  },
+  "appbase": {
+    "appApiBaseUrl": "https://api-staging.birdcoder.com",
+    "loginUrl": "https://api-staging.birdcoder.com"
+  },
+  "platform": {
+    "apiGatewayHttpUrl": "https://api-staging.sdkwork.com;https://api-staging.birdcoder.com;https://api-staging.dtupay.com;https://api-staging.noaper.com;https://api-staging.sdkwork.cn;https://api-staging.birdcoder.cn;https://api-staging.dtupay.cn;https://api-staging.noaper.cn;https://api-staging.skubc.com;https://api-staging.skubc.cn;https://api-staging.zowalk.com;https://api-staging.zowalk.cn;https://api-staging.offer86.com;https://api-staging.offer86.cn;https://api-staging.86offer.com;https://api-staging.86offer.cn"
+  },
+  "runtimeTarget": "harmony-native",
+  "metadata": {
+    "profileBinding": "runtime-configurable",
+    "applicationCode": "iam",
+    "namespace": "sdkwork-iam-harmony-mobile",
+    "applicationPublicHttpUrl": "https://birdcoder.com"
+  },
+  "SDKWORK_ACCESS_TOKEN": "eyJhbGciOiJub25lIiwia2lkIjoicHVibGljLWFwcC10b2tlbiIsInR5cCI6IkpXVCJ9.eyJhcHBfaWQiOiIzOTA5MDA3MDM2MzMwODQ0MTYiLCJhdWQiOiIzOTA5MDA3MDM2MzMwODQ0MTYiLCJkZXBsb3ltZW50X21vZGUiOiJzYWFzIiwiZGVwbG95bWVudF9wcm9maWxlIjoiY2xvdWQiLCJlbnZpcm9ubWVudCI6InN0YWdpbmciLCJleHAiOjAsImlhdCI6MTc2NzIyNTYwMCwiaXNzIjoic2Rrd29yay1pYW0tcHVibGljIiwibG9naW5fc2NvcGUiOiJURU5BTlQiLCJvcmdhbml6YXRpb25faWQiOiIwIiwib3duZXJzaGlwX3Njb3BlIjoiVEVOQU5UIiwicGVybWlzc2lvbl9zY29wZSI6WyJpYW06c2VsZiJdLCJydW50aW1lX3RhcmdldCI6Imhhcm1vbnktbmF0aXZlIiwic2Vzc2lvbl9pZCI6ImJvb3RzdHJhcC1wdWJsaWMtMzkwOTAwNzAzNjMzMDg0NDE2LWNsb3VkLnN0YWdpbmciLCJ0ZW5hbnRfaWQiOiIxMDAwMDEiLCJ0b2tlbl9jbGFzcyI6ImFwcGxpY2F0aW9uIiwidG9rZW5fdHlwZSI6ImFjY2VzcyIsInRva2VuX3ZlcnNpb24iOjEsInVzZXJfaWQiOiIwIn0.public",
+  "SDKWORK_OEM": "birdcoder",
+  "SDKWORK_OEM_BINDING_SHA256": "869c7b97b970b4602164871b605f864274d8d08efb503c28f0cb4b2a41254fd6",
+  "SDKWORK_BRAND_NAME": "BirdCoder"
+}

@@ -131,4 +131,114 @@ describe("sdkwork-auth-pc-react OAuth device authorization migration", () => {
       username: "qr-user",
     });
   });
+
+  it("carries the short scan token and exchanges a completed QR even without sessionReady", async () => {
+    const deviceAuthorizationsCreate = vi.fn().mockResolvedValue({
+      data: {
+        deviceAuthorizationId: "qr-key-2",
+        pollSecret: "poll-secret",
+        qrContent: {
+          content: "https://app.example/auth/login?session_key=qr-key-2&scan_token=qrs-scan",
+          mode: "url",
+        },
+        scanToken: "qrs-scan",
+        sessionKey: "qr-key-2",
+        status: "pending",
+      },
+    });
+    const deviceAuthorizationsRetrieve = vi.fn().mockResolvedValue({
+      data: {
+        deviceAuthorizationId: "qr-key-2",
+        sessionReady: false,
+        status: "completed",
+      },
+    });
+    const scansCreate = vi.fn().mockResolvedValue({
+      data: { deviceAuthorizationId: "qr-key-2", status: "scanned" },
+    });
+    const passwordCompletionsCreate = vi.fn().mockResolvedValue({
+      data: {
+        accessToken: mockAccessToken("qr-access"),
+        authToken: mockAuthToken("qr-auth"),
+      },
+    });
+    const sessionExchangesCreate = vi.fn().mockResolvedValue({
+      data: {
+        accessToken: mockAccessToken("qr-access"),
+        authToken: mockAuthToken("qr-auth"),
+        user: { id: "user-1", tenantId: "100001", username: "qr-user" },
+      },
+    });
+    const sessionCompletionsCreate = vi.fn().mockResolvedValue({
+      data: { deviceAuthorizationId: "qr-key-2", status: "completed" },
+    });
+    const client = {
+      auth: {},
+      oauth: {
+        deviceAuthorizations: {
+          create: deviceAuthorizationsCreate,
+          retrieve: deviceAuthorizationsRetrieve,
+          scans: { create: scansCreate },
+          passwordCompletions: { create: passwordCompletionsCreate },
+          sessionExchanges: { create: sessionExchangesCreate },
+          sessionCompletions: { create: sessionCompletionsCreate },
+        },
+      },
+    };
+    const commitSession = vi.fn();
+    const service = createSdkworkAuthService({
+      commitSession,
+      getClient: () => client as unknown as SdkworkAuthClient,
+    });
+
+    const qrCode = await service.generateLoginQrCode({ purpose: "login", qrMode: "url" });
+    expect(qrCode).toMatchObject({
+      pollSecret: "poll-secret",
+      scanToken: "qrs-scan",
+      sessionKey: "qr-key-2",
+    });
+    expect(deviceAuthorizationsCreate).toHaveBeenCalledWith({
+      purpose: "login",
+      qrMode: "url",
+    });
+
+    await service.callbackLoginQrCode({
+      scanSource: "browser",
+      scanToken: "qrs-scan",
+      sessionKey: "qr-key-2",
+    });
+    expect(scansCreate).toHaveBeenCalledWith("qr-key-2", {
+      scanSource: "browser",
+      scanToken: "qrs-scan",
+    });
+
+    await service.confirmLoginQrCode({
+      password: "qr-secret",
+      scanToken: "qrs-scan",
+      sessionKey: "qr-key-2",
+      username: "qr-user",
+    });
+    expect(passwordCompletionsCreate).toHaveBeenCalledWith("qr-key-2", {
+      password: "qr-secret",
+      scanToken: "qrs-scan",
+      username: "qr-user",
+    });
+
+    const status = await service.checkLoginQrCodeStatus("qr-key-2", {
+      pollSecret: "poll-secret",
+    });
+    expect(status.status).toBe("confirmed");
+    expect(sessionExchangesCreate).toHaveBeenCalledWith("qr-key-2", {
+      pollSecret: "poll-secret",
+    });
+    expect(commitSession).toHaveBeenCalled();
+
+    await service.completeLoginQrCodeSession({
+      scanToken: "qrs-scan",
+      sessionKey: "qr-key-2",
+    });
+    expect(sessionCompletionsCreate).toHaveBeenCalledWith("qr-key-2", {
+      scanToken: "qrs-scan",
+    });
+  });
 });

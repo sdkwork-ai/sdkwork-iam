@@ -50,8 +50,25 @@ export interface SdkworkIamOauthBindingPolicy {
   selfServiceUnlinkEnabled: boolean;
 }
 
+/**
+ * One required binding for a credential-entry phase.
+ *
+ * The channel is extensible: `phone`, `email`, `wechat`, or an
+ * `oauth:<provider>` provider code. The phase is open (`login`, `register`)
+ * so a future credential-entry phase can use the same policy shape.
+ */
+export interface SdkworkIamLoginBindingRule {
+  phase: string;
+  channel: string;
+}
+
+export interface SdkworkIamLoginBindingPolicy {
+  rules: SdkworkIamLoginBindingRule[];
+}
+
 export interface SdkworkIamAccountBindingPolicy {
   contactBinding: SdkworkIamContactBindingPolicy;
+  loginBinding: SdkworkIamLoginBindingPolicy;
   oauthLogin: SdkworkIamOauthLoginPolicy;
   oauthBinding: SdkworkIamOauthBindingPolicy;
 }
@@ -89,6 +106,9 @@ export const DEFAULT_ACCOUNT_BINDING_POLICY: SdkworkIamAccountBindingPolicy = {
     emailUnbindEnabled: false,
     phoneUnbindEnabled: false,
     requireVerification: true,
+  },
+  loginBinding: {
+    rules: [],
   },
   oauthLogin: {
     allowedProviders: [],

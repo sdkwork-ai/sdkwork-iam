@@ -906,13 +906,14 @@ fn build_session_from_row(
 }
 
 async fn hydrate_session_authorization_context(pg: &PgPool, session: &mut LocalSession) {
-    if let Ok((_, _, _, standard_role_codes, menu_visibility)) = crate::authorization::resolve_session_authorization(
-        pg,
-        &session.context.tenant_id,
-        &session.user.id,
-        session.context.organization_id.as_deref(),
-    )
-    .await
+    if let Ok((_, _, _, standard_role_codes, menu_visibility)) =
+        crate::authorization::resolve_session_authorization(
+            pg,
+            &session.context.tenant_id,
+            &session.user.id,
+            session.context.organization_id.as_deref(),
+        )
+        .await
     {
         session.context.standard_role_codes = standard_role_codes;
         session.context.menu_visibility = menu_visibility;
@@ -1158,6 +1159,11 @@ pub(crate) async fn rotate_current_session_context(
         crate::state::SessionContextSwitch::Personal => None,
         crate::state::SessionContextSwitch::Organization(organization_id) => Some(organization_id),
     };
+    if target_organization_id.is_none() {
+        // Personal sessions persist the tenant-scoped "0" sentinel so the
+        // session FK holds; older tenants may predate its provisioning.
+        ensure_personal_login_organization(pg, &session.user.tenant_id).await?;
+    }
     let (data_scope, permission_scope, user_surface, standard_role_codes, menu_visibility) =
         crate::authorization::resolve_session_authorization(
             pg,
@@ -1230,7 +1236,10 @@ pub(crate) async fn rotate_current_session_context(
            AND auth_token_hash = $11 AND access_token_hash = $12 AND tenant_id = $14",
     )
     .bind(&session.session_id)
-    .bind(&target_organization_id)
+    // `iam_session.organization_id` is NOT NULL; the personal login context is
+    // persisted as the tenant's platform organization sentinel ("0"), while
+    // the signed context above keeps no organization for that switch.
+    .bind(target_organization_id.as_deref().unwrap_or("0"))
     .bind(login_scope_to_string(&context.login_scope))
     .bind(&auth_token_hash)
     .bind(&access_token_hash)
@@ -1728,6 +1737,26 @@ pub(crate) fn generate_opaque_token(kind: &str) -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     format!("sdkwork-{kind}-{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Generates the QR session key used by device authorizations.
+///
+/// The key doubles as the WeChat mini-program `scene` value, which WeChat
+/// limits to 32 characters. Fifteen random bytes keep 120 bits of entropy
+/// while the complete key stays inside that limit.
+pub(crate) fn generate_qr_session_key() -> String {
+    let mut bytes = [0u8; 15];
+    OsRng.fill_bytes(&mut bytes);
+    format!("sdkwork-qr-{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Generates the short scan token embedded in QR content. Unlike the desktop
+/// poll secret it is allowed to travel inside a QR code, a mini-program scene
+/// or an app deep link.
+pub(crate) fn generate_scan_token() -> String {
+    let mut bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut bytes);
+    format!("qrs-{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
 // ── Header helpers ─────────────────────────────────────────────────

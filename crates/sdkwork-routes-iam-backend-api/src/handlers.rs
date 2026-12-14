@@ -1529,7 +1529,16 @@ async fn update_account_binding_policy(
             );
         }
     };
-    let merged = merge_account_binding_policy_patch(current, &body);
+    let merged = match merge_account_binding_policy_patch(current, &body) {
+        Ok(merged) => merged,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_account_binding_policy_invalid",
+                &error,
+            );
+        }
+    };
 
     match save_account_binding_policy(pg, &tenant_id, &merged).await {
         Ok(()) => appbase_ok(account_binding_policy_to_json(&merged)),
@@ -1544,7 +1553,7 @@ async fn update_account_binding_policy(
 fn merge_account_binding_policy_patch(
     mut current: AccountBindingPolicyDocument,
     body: &Value,
-) -> AccountBindingPolicyDocument {
+) -> Result<AccountBindingPolicyDocument, String> {
     if let Some(contact_binding) = body
         .get("contactBinding")
         .or_else(|| body.get("contact_binding"))
@@ -1572,7 +1581,14 @@ fn merge_account_binding_policy_patch(
         .oauth_binding;
     }
 
-    current
+    if let Some(login_binding) = body
+        .get("loginBinding")
+        .or_else(|| body.get("login_binding"))
+    {
+        current.login_binding = sdkwork_iam_web_adapter::parse_login_binding_policy(login_binding)?;
+    }
+
+    Ok(current)
 }
 
 fn read_required_string(body: &Value, keys: &[&str]) -> Result<String, String> {
@@ -1599,4 +1615,44 @@ pub(crate) fn appbase_created(data: Value) -> Response {
 
 pub(crate) fn appbase_error(status: StatusCode, code: &str, message: &str) -> Response {
     iam_api_error(status, code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_binding_patch_merges_and_validates_login_binding_rules() {
+        let body = json!({
+            "loginBinding": {
+                "rules": [
+                    { "phase": "login", "channel": "PHONE" },
+                    { "phase": "register", "channel": "oauth:google" }
+                ]
+            }
+        });
+        let merged = merge_account_binding_policy_patch(
+            sdkwork_iam_web_adapter::default_account_binding_policy(),
+            &body,
+        )
+        .expect("valid login binding rules must merge");
+        assert_eq!(
+            sdkwork_iam_web_adapter::required_login_binding_channels(&merged, "login"),
+            vec!["phone".to_owned()]
+        );
+        assert_eq!(
+            sdkwork_iam_web_adapter::required_login_binding_channels(&merged, "register"),
+            vec!["oauth:google".to_owned()]
+        );
+
+        let invalid = json!({
+            "loginBinding": {
+                "rules": [{ "phase": "login", "channel": "not a channel" }]
+            }
+        });
+        assert!(
+            merge_account_binding_policy_patch(merged, &invalid).is_err(),
+            "an unknown channel must be rejected instead of saved"
+        );
+    }
 }

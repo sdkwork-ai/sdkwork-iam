@@ -14,6 +14,7 @@ const KIND_CODE_LOGIN: &str = "code_login";
 const KIND_QR_SESSION: &str = "qr_session";
 const KIND_OAUTH_STATE: &str = "oauth_state";
 const KIND_OAUTH_PHONE_BINDING: &str = "oauth_phone_binding";
+const KIND_LOGIN_BINDING: &str = "login_binding";
 
 pub(crate) const OAUTH_STATE_TTL_MILLIS: u128 = 10 * 60 * 1000;
 /// Maximum failed verification attempts for ephemeral code artifacts
@@ -99,9 +100,15 @@ pub(crate) async fn consume_password_reset_request(
     expected_code: &str,
 ) -> Result<bool, String> {
     let storage_key = artifact_key(tenant_id, KIND_PASSWORD_RESET, account_key);
-    consume_code_artifact(pg, &storage_key, "username", expected_username, expected_code)
-        .await
-        .map_err(|error| format!("consume password reset artifact failed: {error}"))
+    consume_code_artifact(
+        pg,
+        &storage_key,
+        "username",
+        expected_username,
+        expected_code,
+    )
+    .await
+    .map_err(|error| format!("consume password reset artifact failed: {error}"))
 }
 
 /// Consumes a verification-code artifact: constant-time hash comparison,
@@ -566,6 +573,99 @@ pub(crate) async fn take_oauth_phone_binding(
     Ok(Some(payload.0))
 }
 
+/// Stores one pending login/registration binding challenge under `token`.
+pub(crate) async fn upsert_login_binding(
+    pg: &PgPool,
+    tenant_id: &str,
+    token: &str,
+    expire_time_millis: u128,
+    payload: &Value,
+) -> Result<(), String> {
+    let storage_key = artifact_key(tenant_id, KIND_LOGIN_BINDING, token);
+    let timestamp = current_timestamp_utc();
+    sqlx::query(
+        "INSERT INTO iam_ephemeral_artifact \
+         (artifact_key, tenant_id, artifact_kind, payload_json, expires_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
+         ON CONFLICT (artifact_key) DO UPDATE SET \
+           payload_json = EXCLUDED.payload_json, \
+           expires_at = EXCLUDED.expires_at, \
+           updated_at = EXCLUDED.updated_at",
+    )
+    .bind(&storage_key)
+    .bind(tenant_id)
+    .bind(KIND_LOGIN_BINDING)
+    .bind(Json(payload.clone()))
+    .bind(millis_to_timestamp(expire_time_millis))
+    .bind(&timestamp)
+    .bind(&timestamp)
+    .execute(pg)
+    .await
+    .map_err(|error| format!("upsert login binding artifact failed: {error}"))?;
+    Ok(())
+}
+
+/// Reads a pending binding challenge without consuming it.
+pub(crate) async fn get_login_binding(
+    pg: &PgPool,
+    tenant_id: &str,
+    token: &str,
+) -> Result<Option<Value>, String> {
+    let storage_key = artifact_key(tenant_id, KIND_LOGIN_BINDING, token);
+    let row = sqlx::query(
+        "SELECT payload_json FROM iam_ephemeral_artifact \
+         WHERE artifact_key = $1 AND expires_at > $2",
+    )
+    .bind(&storage_key)
+    .bind(current_timestamp_utc())
+    .fetch_optional(pg)
+    .await
+    .map_err(|error| format!("load login binding artifact failed: {error}"))?;
+    Ok(row.map(|row| {
+        let payload: Json<Value> = row.get(0);
+        payload.0
+    }))
+}
+
+/// Atomically consumes a pending binding challenge.
+pub(crate) async fn take_login_binding(
+    pg: &PgPool,
+    tenant_id: &str,
+    token: &str,
+) -> Result<Option<Value>, String> {
+    let storage_key = artifact_key(tenant_id, KIND_LOGIN_BINDING, token);
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin login binding transaction failed: {error}"))?;
+    let row = sqlx::query(
+        "SELECT payload_json FROM iam_ephemeral_artifact \
+         WHERE artifact_key = $1 AND expires_at > $2 \
+         FOR UPDATE",
+    )
+    .bind(&storage_key)
+    .bind(current_timestamp_utc())
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| format!("load login binding artifact failed: {error}"))?;
+    let Some(row) = row else {
+        tx.rollback()
+            .await
+            .map_err(|error| format!("rollback empty login binding failed: {error}"))?;
+        return Ok(None);
+    };
+    let payload: Json<Value> = row.get(0);
+    sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+        .bind(&storage_key)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("delete login binding artifact failed: {error}"))?;
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit login binding transaction failed: {error}"))?;
+    Ok(Some(payload.0))
+}
+
 fn login_continuation_to_json(continuation: &LocalLoginContinuation) -> Value {
     json!({
         "continuationKind": continuation.continuation_kind,
@@ -651,15 +751,16 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
         "sessionKey": session.session_key,
         "status": session.status,
     });
+    if !session.scan_token.is_empty() {
+        payload["scanTokenEncrypted"] = json!(encrypt_qr_artifact_secret(&session.scan_token)?);
+    }
     if !session.poll_secret.is_empty() {
-        payload["pollSecretEncrypted"] =
-            json!(encrypt_qr_artifact_secret(&session.poll_secret)?);
+        payload["pollSecretEncrypted"] = json!(encrypt_qr_artifact_secret(&session.poll_secret)?);
     }
     if let Some(completed) = session.completed_session.as_ref() {
         let serialized = serde_json::to_string(&session_to_json(completed))
             .map_err(|error| format!("serialize completed QR session failed: {error}"))?;
-        payload["completedSessionEncrypted"] =
-            json!(encrypt_qr_artifact_secret(&serialized)?);
+        payload["completedSessionEncrypted"] = json!(encrypt_qr_artifact_secret(&serialized)?);
     }
     Ok(payload)
 }
@@ -678,6 +779,10 @@ fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQr
         poll_secret: optional_string(payload.get("pollSecretEncrypted"))
             .and_then(|encrypted| decrypt_qr_artifact_secret(&encrypted))
             .or_else(|| optional_string(payload.get("pollSecret")))?,
+        scan_token: optional_string(payload.get("scanTokenEncrypted"))
+            .and_then(|encrypted| decrypt_qr_artifact_secret(&encrypted))
+            .or_else(|| optional_string(payload.get("scanToken")))
+            .unwrap_or_default(),
         purpose: optional_string(payload.get("purpose"))?,
         qr_content: optional_string(payload.get("qrContent"))?,
         qr_content_mode: optional_string(payload.get("qrContentMode"))?,
@@ -788,6 +893,10 @@ pub(crate) struct OAuthStateRecord {
     pub(crate) pkce_verifier: Option<String>,
     pub(crate) provider: String,
     pub(crate) redirect_uri: String,
+    /// Resource account explicitly selected by a scan-login mode. When set,
+    /// code exchange uses this account's OAuth client instead of the runtime
+    /// application's default provider binding.
+    pub(crate) resource_account_id: Option<String>,
     pub(crate) state: String,
     pub(crate) tenant_id: String,
     pub(crate) runtime_app_id: String,
@@ -795,6 +904,12 @@ pub(crate) struct OAuthStateRecord {
     /// `snsapi_base`/`snsapi_userinfo`). Carried into the code exchange so
     /// the exchange can skip userinfo for silent authorization.
     pub(crate) scope: Option<String>,
+    /// When this OAuth round trip is binding a provider identity onto an
+    /// account that is already authenticated but still owes a required
+    /// binding, this carries the one-time login-binding ticket. The callback
+    /// exchange uses the ticket's user as the signed-in link target instead of
+    /// requiring a session that the user does not have yet.
+    pub(crate) binding_continuation_token: Option<String>,
 }
 
 /// Registers an OAuth state artifact. Returns `Ok(false)` when the state
@@ -811,10 +926,12 @@ pub(crate) async fn upsert_oauth_state(
         "pkceVerifier": record.pkce_verifier,
         "provider": record.provider,
         "redirectUri": record.redirect_uri,
+        "resourceAccountId": record.resource_account_id,
         "state": record.state,
         "tenantId": record.tenant_id,
         "runtimeAppId": record.runtime_app_id,
         "scope": record.scope,
+        "bindingContinuationToken": record.binding_continuation_token,
     });
     let expires_at = millis_to_timestamp(current_millis() + OAUTH_STATE_TTL_MILLIS);
     let timestamp = current_timestamp_utc();
@@ -927,10 +1044,28 @@ pub(crate) async fn take_oauth_state(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
+    let resource_account_id = payload
+        .0
+        .get("resourceAccountId")
+        .or_else(|| payload.0.get("resource_account_id"))
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let binding_continuation_token = payload
+        .0
+        .get("bindingContinuationToken")
+        .or_else(|| payload.0.get("binding_continuation_token"))
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     Ok(Some(OAuthStateRecord {
+        binding_continuation_token,
         pkce_verifier,
         provider,
         redirect_uri,
+        resource_account_id,
         scope,
         state: state.to_string(),
         tenant_id,

@@ -317,6 +317,11 @@ export type IamMpLoginResult =
   | { challenge: IamLoginContextSelectionChallenge; kind: "loginContextSelectionRequired" };
 
 export interface IamMpAuthPort {
+  completeQrLogin(input: {
+    pollSecret?: string;
+    scanToken?: string;
+    sessionKey: string;
+  }): Promise<void>;
   getLoginChallenge(): IamLoginContextSelectionChallenge | undefined;
   isAuthenticated(): boolean;
   loginCode(input: { code: string; phone: string }): Promise<IamMpLoginResult>;
@@ -694,6 +699,15 @@ function createAuthPort(
   };
 
   return {
+    async completeQrLogin(input) {
+      await service.service.oauth.deviceAuthorizations.sessionCompletions.create(
+        input.sessionKey.trim(),
+        {
+          ...(input.pollSecret ? { pollSecret: input.pollSecret } : {}),
+          ...(input.scanToken ? { scanToken: input.scanToken } : {}),
+        },
+      );
+    },
     getLoginChallenge: () => challenge,
     isAuthenticated: () => session.get() !== undefined,
     async loginCode(input) {

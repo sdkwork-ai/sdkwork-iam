@@ -269,6 +269,7 @@ pub(crate) async fn create_oauth_authorization_url(
     state: Option<&str>,
     pkce_challenge: Option<&str>,
     scope: Option<&str>,
+    resource_account_id: Option<&str>,
 ) -> Result<String, String> {
     let normalized = normalize_oauth_provider_code(provider)
         .ok_or_else(|| "OAuth provider is invalid".to_string())?;
@@ -284,6 +285,46 @@ pub(crate) async fn create_oauth_authorization_url(
         return login_ctx
             .local_authority
             .build_authorization_url(&normalized, redirect_uri, state);
+    }
+
+    if let Some(account_id) = resource_account_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let Some(pg) = pg else {
+            return Err("OAuth resource account authorization requires a database".to_string());
+        };
+        let Some(context) = sdkwork_iam_web_adapter::load_oauth_resource_account_exchange_context(
+            pg, tenant_id, account_id,
+        )
+        .await?
+        else {
+            return Err(format!(
+                "OAuth resource account {account_id} is not available for login"
+            ));
+        };
+        if context.provider_code != normalized {
+            return Err(format!(
+                "OAuth resource account {account_id} belongs to provider {}",
+                context.provider_code
+            ));
+        }
+        let url = build_client_authorization_url(
+            pg,
+            &context.tenant_id,
+            &context.oauth_client_row_id,
+            &context.provider_client_id,
+            &normalized,
+            redirect_uri,
+            state,
+            pkce_challenge,
+            scope,
+        )
+        .await?
+        .ok_or_else(|| {
+            format!("OAuth resource account {account_id} is missing a provider authorization URL")
+        })?;
+        return Ok(url);
     }
 
     if let Some(pg) = pg {
@@ -360,6 +401,7 @@ pub(crate) async fn resolve_oauth_login_user(
     pkce_verifier: Option<&str>,
     scope: Option<&str>,
     current_user_id: Option<&str>,
+    resource_account_id: Option<&str>,
 ) -> Result<OAuthLoginResolution, String> {
     let normalized = normalize_oauth_provider_code(provider)
         .ok_or_else(|| "OAuth provider is invalid".to_string())?;
@@ -377,7 +419,15 @@ pub(crate) async fn resolve_oauth_login_user(
         // environment is bound to; other providers keep the integration-app
         // resolution. `..._for_runtime_app` also falls back to the IAM-owned
         // integration when no Deploy binding exists.
-        let exchange_context = if normalized == "wechat" {
+        let exchange_context = if let Some(account_id) = resource_account_id
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            sdkwork_iam_web_adapter::load_oauth_resource_account_exchange_context(
+                pg, tenant_id, account_id,
+            )
+            .await?
+        } else if normalized == "wechat" {
             load_oauth_integration_exchange_context_for_runtime_app(
                 pg,
                 tenant_id,
@@ -414,6 +464,12 @@ pub(crate) async fn resolve_oauth_login_user(
                     .to_string(),
             );
         };
+        if ctx.provider_code != normalized {
+            return Err(format!(
+                "OAuth provider {normalized} does not match the selected resource account provider {}",
+                ctx.provider_code
+            ));
+        }
         let redirect_uri = redirect_uri
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -1513,7 +1569,10 @@ mod tests {
             let (verifier, challenge) =
                 create_oauth_pkce(provider).expect("PKCE provider must issue a pair");
             assert!(verifier.len() >= 43, "{provider} verifier too short");
-            assert!(!challenge.contains('='), "{provider} challenge must be base64url");
+            assert!(
+                !challenge.contains('='),
+                "{provider} challenge must be base64url"
+            );
             assert_eq!(challenge.len(), 43, "{provider} S256 challenge length");
         }
 

@@ -12,6 +12,7 @@ import {
   resolveBootstrapAuth,
   resolveBootstrapAuthProfileCandidates,
   resolveBootstrapAuthProfileDir,
+  resolveBootstrapAuthProfilePaths,
   resolveBootstrapEnvironmentFromEnv,
   writeRegisteredBootstrapCredential,
 } from "@sdkwork/iam-application-bootstrap";
@@ -178,8 +179,13 @@ async function main() {
       lifecycleEnvironment,
     });
     const profileDir = resolveBootstrapAuthProfileDir(envRecord);
+    const expectedPaths = resolveBootstrapAuthProfilePaths({
+      env: envRecord,
+      profileName: options.bootstrapProfile || undefined,
+      lifecycleEnvironment,
+    });
     throw new Error(
-      `no IAM bootstrap auth credentials — write ${join(profileDir, `${candidates[0] ?? "development"}.json`)} `
+      `no IAM bootstrap auth credentials — write ${expectedPaths[0] ?? join(profileDir, `${candidates[0] ?? "development"}.json`)} `
       + `(candidates: ${candidates.join(", ")}) or export SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME/`
       + "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD",
     );

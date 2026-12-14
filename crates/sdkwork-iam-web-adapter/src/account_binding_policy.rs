@@ -194,6 +194,38 @@ pub struct AccountBindingPolicyDocument {
     pub oauth_login: OauthLoginPolicy,
     #[serde(default)]
     pub oauth_binding: OauthBindingPolicy,
+    /// Login/registration-time required bindings.
+    ///
+    /// This section is owned by the normalized
+    /// `iam_login_binding_requirement` table when it is available; the JSON
+    /// copy inside `iam_policy.policy_json` stays as an audit-friendly mirror
+    /// and as the compatibility input for older deployments. The rules use
+    /// open channel identifiers (`phone`, `email`, `wechat`, `oauth:<provider>`)
+    /// so adding a new binding channel never needs a schema migration.
+    #[serde(default)]
+    pub login_binding: LoginBindingPolicy,
+}
+
+/// One required binding for a login/registration phase.
+///
+/// `phase` is `login` or `register` today; the database and parser accept any
+/// bounded lowercase identifier so a future phase can reuse the same table.
+/// `channel` is a catalog channel: `phone`, `email`, `wechat`, or
+/// `oauth:<provider>` for any OAuth provider code the IAM catalog supports.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginBindingRule {
+    #[serde(default)]
+    pub phase: String,
+    #[serde(default)]
+    pub channel: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginBindingPolicy {
+    #[serde(default)]
+    pub rules: Vec<LoginBindingRule>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -250,6 +282,7 @@ pub fn default_account_binding_policy() -> AccountBindingPolicyDocument {
             self_service_unlink_enabled: false,
             allowed_providers: Vec::new(),
         },
+        login_binding: LoginBindingPolicy::default(),
     }
 }
 
@@ -272,7 +305,153 @@ pub fn parse_account_binding_policy(value: &Value) -> AccountBindingPolicyDocume
         policy.oauth_login.account_association =
             OauthLoginAccountAssociationPolicy::from(&policy.oauth_login.phone_association);
     }
+    policy.login_binding = normalize_login_binding_policy(policy.login_binding);
     policy
+}
+
+/// Normalizes one login-binding rule.
+///
+/// Returns `None` for an unknown phase or an unusable channel so a legacy or
+/// hand-edited policy document cannot inject an unsatisfiable requirement
+/// (which would lock the user out) or arbitrary text into the policy table.
+pub fn normalize_login_binding_rule(rule: &LoginBindingRule) -> Option<LoginBindingRule> {
+    let phase = normalize_login_binding_phase(&rule.phase)?;
+    let channel = normalize_login_binding_channel(&rule.channel)?;
+    Some(LoginBindingRule { phase, channel })
+}
+
+pub fn normalize_login_binding_phase(raw: &str) -> Option<String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    if normalized.is_empty() || normalized.len() > 32 {
+        return None;
+    }
+    if !normalized
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    {
+        return None;
+    }
+    if !normalized.as_bytes()[0].is_ascii_lowercase() {
+        return None;
+    }
+    Some(normalized)
+}
+
+/// Normalizes a binding channel identifier.
+///
+/// * `phone` — a verified phone number on the account
+/// * `email` — a verified email address on the account
+/// * `wechat` — any active WeChat OAuth link (official account, mini program or
+///   open platform), i.e. the "scan WeChat QR to bind" channel
+/// * `oauth:<provider>` — one specific OAuth provider code
+pub fn normalize_login_binding_channel(raw: &str) -> Option<String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "phone" => return Some("phone".to_owned()),
+        "email" => return Some("email".to_owned()),
+        "wechat" => return Some("wechat".to_owned()),
+        _ => {}
+    }
+    let provider = normalized.strip_prefix("oauth:")?;
+    let provider = crate::oauth_provider_catalog::normalize_oauth_provider_code(provider)?;
+    Some(format!("oauth:{provider}"))
+}
+
+/// Canonicalizes a rule list: valid rules only, trimmed, de-duplicated and
+/// deterministically ordered by `(phase, channel)`.
+pub fn normalize_login_binding_policy(policy: LoginBindingPolicy) -> LoginBindingPolicy {
+    let mut rules = policy
+        .rules
+        .iter()
+        .filter_map(normalize_login_binding_rule)
+        .collect::<Vec<_>>();
+    rules.sort_by(|left, right| {
+        left.phase
+            .cmp(&right.phase)
+            .then_with(|| left.channel.cmp(&right.channel))
+    });
+    rules.dedup_by(|left, right| left.phase == right.phase && left.channel == right.channel);
+    LoginBindingPolicy { rules }
+}
+
+/// Parses the admin `loginBinding` patch section strictly.
+///
+/// Unlike the tolerant reader for persisted documents, an admin write must not
+/// silently drop an invalid channel: a typo would otherwise save a policy that
+/// looks enabled but never enforces the intended binding. The accepted shape is
+/// `{ "rules": [{ "phase": "login", "channel": "phone" }] }`.
+pub fn parse_login_binding_policy(value: &Value) -> Result<LoginBindingPolicy, String> {
+    let Some(object) = value.as_object() else {
+        return Err("loginBinding must be an object with a rules array".to_owned());
+    };
+    let rules_value = object
+        .get("rules")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    if !rules_value.is_array() {
+        return Err("loginBinding.rules must be an array".to_owned());
+    }
+    let rules: Vec<LoginBindingRule> = serde_json::from_value(rules_value)
+        .map_err(|error| format!("loginBinding.rules is invalid: {error}"))?;
+    if rules.len() > 64 {
+        return Err("loginBinding.rules must include at most 64 items".to_owned());
+    }
+    let mut normalized = Vec::with_capacity(rules.len());
+    for rule in &rules {
+        let normalized_rule = normalize_login_binding_rule(rule).ok_or_else(|| {
+            format!(
+                "loginBinding rule has an unsupported phase or channel: phase={:?}, channel={:?}",
+                rule.phase, rule.channel
+            )
+        })?;
+        normalized.push(normalized_rule);
+    }
+    Ok(normalize_login_binding_policy(LoginBindingPolicy {
+        rules: normalized,
+    }))
+}
+
+/// Returns the required channels for one phase, already normalized.
+pub fn required_login_binding_channels(policy: &AccountBindingPolicyDocument, phase: &str) -> Vec<String> {
+    let Some(phase) = normalize_login_binding_phase(phase) else {
+        return Vec::new();
+    };
+    let mut channels = policy
+        .login_binding
+        .rules
+        .iter()
+        .filter(|rule| rule.phase == phase)
+        .filter_map(|rule| normalize_login_binding_channel(&rule.channel))
+        .collect::<Vec<_>>();
+    channels.sort();
+    channels.dedup();
+    channels
+}
+
+/// True when a user with the given verified contacts and active OAuth provider
+/// codes satisfies one required binding channel.
+pub fn login_binding_channel_satisfied(
+    channel: &str,
+    phone_verified: bool,
+    email_verified: bool,
+    oauth_providers: &[String],
+) -> bool {
+    match channel {
+        "phone" => phone_verified,
+        "email" => email_verified,
+        "wechat" => oauth_providers.iter().any(|provider| {
+            matches!(
+                provider.to_ascii_lowercase().as_str(),
+                "wechat" | "wechat_mini_program" | "wechat_open"
+            )
+        }),
+        other => other.strip_prefix("oauth:").is_some_and(|required_provider| {
+            oauth_providers.iter().any(|provider| {
+                crate::oauth_provider_catalog::normalize_oauth_provider_code(provider).as_deref()
+                    == Some(required_provider)
+            })
+        }),
+    }
 }
 
 pub fn merge_account_binding_policy(
@@ -307,11 +486,23 @@ pub async fn load_account_binding_policy(
     .await
     .map_err(|error| format!("load account binding policy failed: {error}"))?;
 
-    match row {
-        Some(raw) => serde_json::from_str(&raw)
-            .map_err(|error| format!("decode account binding policy failed: {error}")),
-        None => Ok(default_account_binding_policy()),
+    let Some(raw) = row else {
+        // A tenant without a policy row uses the platform default. Orphan
+        // requirement rows left behind by a partial cleanup must not enable a
+        // policy the tenant does not have.
+        return Ok(default_account_binding_policy());
+    };
+    let mut policy = serde_json::from_str::<AccountBindingPolicyDocument>(&raw)
+        .map_err(|error| format!("decode account binding policy failed: {error}"))?;
+    policy.login_binding = normalize_login_binding_policy(policy.login_binding);
+    // The normalized requirement rows are the runtime authority. The JSON
+    // mirror inside `policy_json` is written in the same transaction; when the
+    // table is unavailable (a deployment that has not applied the migration
+    // yet) the mirror still keeps the saved requirement usable.
+    if let Ok(rules) = load_login_binding_rules(pg, tenant_id).await {
+        policy.login_binding = normalize_login_binding_policy(LoginBindingPolicy { rules });
     }
+    Ok(policy)
 }
 
 pub async fn save_account_binding_policy(
@@ -320,10 +511,16 @@ pub async fn save_account_binding_policy(
     policy: &AccountBindingPolicyDocument,
 ) -> Result<(), String> {
     let now = chrono::Utc::now();
-    let policy_json = serde_json::to_string(policy)
+    let mut normalized = policy.clone();
+    normalized.login_binding = normalize_login_binding_policy(normalized.login_binding);
+    let policy_json = serde_json::to_string(&normalized)
         .map_err(|error| format!("serialize account binding policy failed: {error}"))?;
     let policy_id = format!("{tenant_id}:account_binding");
 
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin account binding policy transaction failed: {error}"))?;
     sqlx::query(
         "INSERT INTO iam_policy (id, tenant_id, code, name, policy_json, status, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'active', $6, $6) \
@@ -339,11 +536,56 @@ pub async fn save_account_binding_policy(
     .bind("Account binding policy")
     .bind(policy_json)
     .bind(now)
-    .execute(pg)
+    .execute(&mut *tx)
     .await
     .map_err(|error| format!("save account binding policy failed: {error}"))?;
 
+    // Replace the tenant's normalized requirements atomically with the policy
+    // document. Future channels/phases are plain rows, so no migration is
+    // needed to add a requirement.
+    sqlx::query("DELETE FROM iam_login_binding_requirement WHERE tenant_id = $1")
+        .bind(tenant_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("replace login binding requirements failed: {error}"))?;
+    for rule in &normalized.login_binding.rules {
+        sqlx::query(
+            "INSERT INTO iam_login_binding_requirement \
+             (tenant_id, phase, channel, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $4) \
+             ON CONFLICT (tenant_id, phase, channel) DO UPDATE SET updated_at = EXCLUDED.updated_at",
+        )
+        .bind(tenant_id)
+        .bind(&rule.phase)
+        .bind(&rule.channel)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| format!("save login binding requirement failed: {error}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit account binding policy transaction failed: {error}"))?;
+
     Ok(())
+}
+
+async fn load_login_binding_rules(
+    pg: &PgPool,
+    tenant_id: &str,
+) -> Result<Vec<LoginBindingRule>, String> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT phase, channel FROM iam_login_binding_requirement \
+         WHERE tenant_id = $1 ORDER BY phase, channel",
+    )
+    .bind(tenant_id)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| format!("load login binding requirements failed: {error}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(phase, channel)| LoginBindingRule { phase, channel })
+        .collect())
 }
 
 pub fn contact_binding_allowed(
@@ -908,6 +1150,219 @@ mod tests {
         assert_eq!(
             decide_oauth_account_association(&policy, false, false),
             OauthAccountAssociationOutcome::RequireContactBinding
+        );
+    }
+
+    #[test]
+    fn login_binding_rules_normalize_supported_channels() {
+        let policy = normalize_login_binding_policy(LoginBindingPolicy {
+            rules: vec![
+                LoginBindingRule {
+                    phase: "LOGIN".to_owned(),
+                    channel: " phone ".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "PHONE".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "register".to_owned(),
+                    channel: "wechat".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "oauth:WeChat-Mini_Program".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "oauth:google".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "oauth:".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "not a channel".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "".to_owned(),
+                    channel: "email".to_owned(),
+                },
+            ],
+        });
+
+        assert_eq!(
+            policy.rules,
+            vec![
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "oauth:google".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "oauth:wechat_mini_program".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "phone".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "register".to_owned(),
+                    channel: "wechat".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn login_binding_phases_are_independent() {
+        let policy = AccountBindingPolicyDocument {
+            login_binding: LoginBindingPolicy {
+                rules: vec![
+                    LoginBindingRule {
+                        phase: "login".to_owned(),
+                        channel: "phone".to_owned(),
+                    },
+                    LoginBindingRule {
+                        phase: "register".to_owned(),
+                        channel: "email".to_owned(),
+                    },
+                ],
+            },
+            ..AccountBindingPolicyDocument::default()
+        };
+        assert_eq!(
+            required_login_binding_channels(&policy, "login"),
+            vec!["phone".to_owned()]
+        );
+        assert_eq!(
+            required_login_binding_channels(&policy, "register"),
+            vec!["email".to_owned()]
+        );
+        assert!(required_login_binding_channels(&policy, "future").is_empty());
+    }
+
+    #[test]
+    fn login_binding_channel_satisfaction_checks_verified_contacts_and_oauth_links() {
+        assert!(login_binding_channel_satisfied(
+            "phone",
+            true,
+            false,
+            &[]
+        ));
+        assert!(!login_binding_channel_satisfied(
+            "phone",
+            false,
+            true,
+            &["wechat".to_owned()]
+        ));
+        assert!(login_binding_channel_satisfied("email", false, true, &[]));
+        assert!(login_binding_channel_satisfied(
+            "wechat",
+            false,
+            false,
+            &["wechat_mini_program".to_owned()]
+        ));
+        assert!(login_binding_channel_satisfied(
+            "wechat",
+            false,
+            false,
+            &["wechat_open".to_owned()]
+        ));
+        assert!(!login_binding_channel_satisfied(
+            "wechat",
+            false,
+            false,
+            &["google".to_owned()]
+        ));
+        assert!(login_binding_channel_satisfied(
+            "oauth:google",
+            false,
+            false,
+            &["google".to_owned()]
+        ));
+        assert!(!login_binding_channel_satisfied(
+            "oauth:google",
+            true,
+            true,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn login_binding_policy_round_trips_through_the_document() {
+        let mut policy = AccountBindingPolicyDocument::default();
+        policy.login_binding = LoginBindingPolicy {
+            rules: vec![LoginBindingRule {
+                phase: "login".to_owned(),
+                channel: "wechat".to_owned(),
+            }],
+        };
+        let json = account_binding_policy_to_json(&policy);
+        assert_eq!(json["loginBinding"]["rules"][0]["phase"], json!("login"));
+        assert_eq!(
+            json["loginBinding"]["rules"][0]["channel"],
+            json!("wechat")
+        );
+        assert_eq!(parse_account_binding_policy(&json), policy);
+    }
+
+    #[test]
+    fn login_binding_policy_keeps_json_mirror_in_sync() {
+        let legacy = json!({
+            "loginBinding": {
+                "rules": [
+                    { "phase": "register", "channel": "WECHAT" },
+                    { "phase": "register", "channel": "oauth:github" }
+                ]
+            }
+        });
+        let policy = parse_account_binding_policy(&legacy);
+        assert_eq!(policy.login_binding.rules.len(), 2);
+        assert_eq!(
+            required_login_binding_channels(&policy, "register"),
+            vec!["oauth:github".to_owned(), "wechat".to_owned()]
+        );
+    }
+
+    #[test]
+    fn admin_login_binding_patch_rejects_unknown_channels() {
+        let value = json!({
+            "rules": [
+                { "phase": "login", "channel": "phone" },
+                { "phase": "login", "channel": "not a channel" }
+            ]
+        });
+        let error = parse_login_binding_policy(&value).expect_err("invalid channel must fail");
+        assert!(error.contains("unsupported phase or channel"), "{error}");
+
+        let empty = parse_login_binding_policy(&json!({ "rules": [] })).unwrap();
+        assert!(empty.rules.is_empty());
+    }
+
+    #[test]
+    fn admin_login_binding_patch_normalizes_rules() {
+        let value = json!({
+            "rules": [
+                { "phase": "LOGIN", "channel": "Phone" },
+                { "phase": "login", "channel": "phone" },
+                { "phase": "register", "channel": "oauth:wechat-mini_program" }
+            ]
+        });
+        let policy = parse_login_binding_policy(&value).unwrap();
+        assert_eq!(
+            policy.rules,
+            vec![
+                LoginBindingRule {
+                    phase: "login".to_owned(),
+                    channel: "phone".to_owned(),
+                },
+                LoginBindingRule {
+                    phase: "register".to_owned(),
+                    channel: "oauth:wechat_mini_program".to_owned(),
+                },
+            ]
         );
     }
 }

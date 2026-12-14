@@ -166,6 +166,12 @@ export interface SdkworkIamService {
     verificationCodeRequests: {
       create(body: Record<string, unknown>): Promise<unknown>;
     };
+    bindingSessions?: {
+      create(body: Record<string, unknown>): Promise<IamSessionResult>;
+      verificationCodeRequests: {
+        create(body: Record<string, unknown>): Promise<unknown>;
+      };
+    };
     passwordResets: {
       create(body: Record<string, unknown>): Promise<unknown>;
     };
@@ -516,6 +522,28 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
       verificationCodeRequests: {
         create: (body) => callRaw(input.appbaseAppClient.auth?.verificationCodeRequests, "create", "appbaseAppClient.auth.verificationCodeRequests.create", body),
+      },
+      bindingSessions: {
+        create: async (body) => {
+          await input.clearSession?.();
+          return handleAuthSession(
+            await callResourceMethod(
+              input.appbaseAppClient.auth?.bindingSessions,
+              "create",
+              "appbaseAppClient.auth.bindingSessions.create",
+              body,
+            ),
+            input,
+          );
+        },
+        verificationCodeRequests: {
+          create: (body) => callRaw(
+            input.appbaseAppClient.auth?.bindingSessions?.verificationCodeRequests,
+            "create",
+            "appbaseAppClient.auth.bindingSessions.verificationCodeRequests.create",
+            body,
+          ),
+        },
       },
       passwordResets: {
         create: (body) => callRaw(input.appbaseAppClient.auth?.passwordResets, "create", "appbaseAppClient.auth.passwordResets.create", body),

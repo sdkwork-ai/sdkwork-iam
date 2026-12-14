@@ -1,14 +1,14 @@
 use sdkwork_iam_web_adapter::{
-    begin_authorization, is_supported_capability, now_epoch_seconds, AuthorizationEntryRequest,
-    PgAuthorizerTokenService, PgComponentPlatformConfigReader, PgComponentTokenCache,
-    ReqwestWechatComponentTransport, WechatAuthorizerCapabilityService, WechatCapabilityError,
-    WechatComponentApi, WechatComponentAuthorizationError, WechatComponentAuthorizationScope,
+    begin_authorization, is_supported_capability, now_epoch_seconds, record_audit_event,
+    AuthorizationEntryRequest, ComponentPlatformConfigReader, PgAuthorizerTokenService,
+    PgComponentPlatformConfigReader, PgComponentTokenCache, ReqwestWechatComponentTransport,
+    WechatAuthorizerCapabilityService, WechatCapabilityError, WechatComponentApi,
+    WechatComponentAuthorizationError, WechatComponentAuthorizationScope,
     WechatComponentAuthorizationSurface, WechatComponentAuthorizerError,
-    WechatComponentTokenService, ComponentPlatformConfigReader, CAPABILITY_MP_AUDIT_STATUS,
-    CAPABILITY_MP_AUDIT_SUBMIT, CAPABILITY_MP_CODE_COMMIT, CAPABILITY_MP_DOMAINS_MODIFY,
-    CAPABILITY_MP_GRAY_RELEASE, CAPABILITY_MP_PRIVACY_SET, CAPABILITY_MP_RELEASE,
-    CAPABILITY_MP_ROLLBACK, CAPABILITY_OA_MENU_PUBLISH, CAPABILITY_OA_MENU_RETRIEVE,
-    record_audit_event,
+    WechatComponentTokenService, CAPABILITY_MP_AUDIT_STATUS, CAPABILITY_MP_AUDIT_SUBMIT,
+    CAPABILITY_MP_CODE_COMMIT, CAPABILITY_MP_DOMAINS_MODIFY, CAPABILITY_MP_GRAY_RELEASE,
+    CAPABILITY_MP_PRIVACY_SET, CAPABILITY_MP_RELEASE, CAPABILITY_MP_ROLLBACK,
+    CAPABILITY_OA_MENU_PUBLISH, CAPABILITY_OA_MENU_RETRIEVE,
 };
 
 const RESOURCE_ACCOUNT_CLIENT_BINDING_CONFLICT: &str =
@@ -649,7 +649,9 @@ async fn enrich_resource_account_owners(
         if let Some(organization_id) = item.get("organizationId").and_then(Value::as_str) {
             let organization_id = organization_id.trim();
             if !organization_id.is_empty()
-                && !organization_ids.iter().any(|existing| existing == organization_id)
+                && !organization_ids
+                    .iter()
+                    .any(|existing| existing == organization_id)
             {
                 organization_ids.push(organization_id.to_owned());
             }
@@ -707,7 +709,9 @@ async fn enrich_resource_account_owners(
             .get("organizationId")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        if let Some(name) = organization.and_then(|organization_id| organizations.get(&organization_id).cloned()) {
+        if let Some(name) =
+            organization.and_then(|organization_id| organizations.get(&organization_id).cloned())
+        {
             map.insert("organizationName".to_owned(), json!(name));
         }
     }
@@ -2090,10 +2094,9 @@ async fn create_integration(
     // anchor: it is the identity the login flows pass back when they look the
     // integration up, and `"0"` keeps meaning "any installation of the tenant".
     if app_id != "0" {
-        if let Err(error) = sdkwork_iam_web_adapter::validate_enabled_tenant_runtime_app(
-            pg, &tenant_id, &app_id,
-        )
-        .await
+        if let Err(error) =
+            sdkwork_iam_web_adapter::validate_enabled_tenant_runtime_app(pg, &tenant_id, &app_id)
+                .await
         {
             return appbase_error(
                 StatusCode::BAD_REQUEST,
@@ -2669,8 +2672,7 @@ async fn create_operator_platform_component_credentials(
         Ok(tenant_id) => tenant_id,
         Err(response) => return response,
     };
-    let Some(component_app_id) =
-        read_string_field(&body, &["componentAppId", "component_appid"])
+    let Some(component_app_id) = read_string_field(&body, &["componentAppId", "component_appid"])
     else {
         return appbase_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -2687,8 +2689,7 @@ async fn create_operator_platform_component_credentials(
             "componentAppSecret is required",
         );
     };
-    let Some(encoding_aes_key) =
-        read_string_field(&body, &["encodingAesKey", "encoding_aes_key"])
+    let Some(encoding_aes_key) = read_string_field(&body, &["encodingAesKey", "encoding_aes_key"])
     else {
         return appbase_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -3100,7 +3101,9 @@ async fn invoke_authorizer_capability(
             Ok(json!({ "status": status }))
         }
         CAPABILITY_MP_RELEASE => {
-            service.release_mini_program_code(authorization_id, now).await?;
+            service
+                .release_mini_program_code(authorization_id, now)
+                .await?;
             Ok(json!({ "released": true }))
         }
         CAPABILITY_MP_ROLLBACK => {
@@ -3198,13 +3201,13 @@ fn capability_error_response(error: WechatCapabilityError) -> Response {
             "iam_oauth_resource_authorization_not_found",
             "resource authorization not found",
         ),
-        WechatCapabilityError::Token(WechatComponentAuthorizerError::NotActive { status, .. }) => {
-            appbase_error(
-                StatusCode::CONFLICT,
-                "iam_oauth_resource_authorization_inactive",
-                &format!("resource authorization is {status}"),
-            )
-        }
+        WechatCapabilityError::Token(WechatComponentAuthorizerError::NotActive {
+            status, ..
+        }) => appbase_error(
+            StatusCode::CONFLICT,
+            "iam_oauth_resource_authorization_inactive",
+            &format!("resource authorization is {status}"),
+        ),
         WechatCapabilityError::Token(error) => appbase_error(
             StatusCode::BAD_GATEWAY,
             "iam_oauth_provider_unavailable",
@@ -3468,7 +3471,10 @@ async fn create_follow_qr_for_resource_account(
     {
         Ok(value) => value,
         Err(error) => {
-            return Err(internal_handler_error("iam_oauth_follow_qr_code_failed", error));
+            return Err(internal_handler_error(
+                "iam_oauth_follow_qr_code_failed",
+                error,
+            ));
         }
     };
     let Some(row) = row else {
@@ -3527,7 +3533,11 @@ async fn create_follow_qr_for_resource_account(
                 "official account credentials are not configured; fill in AppID and AppSecret first",
             ));
         }
-        Err(_) => return Err(resource_account_binding_error("iam_oauth_follow_qr_code_unavailable")),
+        Err(_) => {
+            return Err(resource_account_binding_error(
+                "iam_oauth_follow_qr_code_unavailable",
+            ))
+        }
     };
 
     // One stable scene per account keeps the permanent QR constant and under
@@ -3543,7 +3553,10 @@ async fn create_follow_qr_for_resource_account(
     {
         Ok(value) => value,
         Err(error) => {
-            return Err(internal_handler_error("iam_oauth_follow_qr_code_failed", error));
+            return Err(internal_handler_error(
+                "iam_oauth_follow_qr_code_failed",
+                error,
+            ));
         }
     };
     Ok(FollowQrCode {
@@ -3679,13 +3692,7 @@ async fn update_login_follow_qr_settings(
             return internal_handler_error("iam_oauth_login_follow_qr_update_failed", error);
         }
     };
-    let (
-        mut enabled,
-        mut account_id,
-        mut account_name,
-        mut image_url,
-        mut scene,
-    ) = match existing {
+    let (mut enabled, mut account_id, mut account_name, mut image_url, mut scene) = match existing {
         Some(row) => {
             let enabled: i32 = row.get(0);
             let account_id: String = row.get(1);
@@ -3694,7 +3701,13 @@ async fn update_login_follow_qr_settings(
             let scene: String = row.get(4);
             (enabled != 0, account_id, account_name, image_url, scene)
         }
-        None => (false, String::new(), String::new(), String::new(), String::new()),
+        None => (
+            false,
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
     };
 
     let previous_account_id = account_id.trim().to_string();
@@ -3771,7 +3784,6 @@ async fn update_login_follow_qr_settings(
         Err(error) => internal_handler_error("iam_oauth_login_follow_qr_update_failed", error),
     }
 }
-
 
 fn persisted_custom_menu(config: &Value) -> Option<&Value> {
     config
@@ -3915,10 +3927,7 @@ fn merge_published_custom_menu(
         menu["updatedAt"] = updated_at.clone();
     }
     config["customMenu"] = menu.clone();
-    Ok(PublishedCustomMenuMerge::Updated {
-        config,
-        menu,
-    })
+    Ok(PublishedCustomMenuMerge::Updated { config, menu })
 }
 
 /// Returns the persisted custom menu. If the account has never stored a menu
@@ -4021,9 +4030,7 @@ async fn retrieve_resource_account_custom_menu(
     .await
     {
         Ok(value) => value,
-        Err(_) => {
-            return resource_account_binding_error("iam_oauth_custom_menu_sync_unavailable")
-        }
+        Err(_) => return resource_account_binding_error("iam_oauth_custom_menu_sync_unavailable"),
     };
     let Some(exchange) = exchange else {
         return custom_menu_ok(json!({
@@ -4367,10 +4374,20 @@ async fn publish_resource_account_custom_menu(
         &provider_code,
         app_id,
         oauth_client_id.as_deref(),
-    ).await {
+    )
+    .await
+    {
         Ok(Some(value)) => value,
-        Ok(None) => return appbase_error(StatusCode::CONFLICT, "iam_oauth_custom_menu_publish_unavailable", "official account AppSecret is not configured"),
-        Err(_) => return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable"),
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_oauth_custom_menu_publish_unavailable",
+                "official account AppSecret is not configured",
+            )
+        }
+        Err(_) => {
+            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable")
+        }
     };
     let existing_config: String = row.get(4);
     let config = match parse_custom_menu_account_config(&existing_config) {
@@ -4668,17 +4685,21 @@ async fn sync_resource_account_custom_menu(
             )
         }
     };
-    let normalized = match sdkwork_iam_web_adapter::normalize_wechat_mp_custom_menu_draft(&remote_menu) {
-        Ok(menu) => menu,
-        Err(error) => {
-            return appbase_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "iam_oauth_custom_menu_invalid",
-                &error,
-            )
-        }
-    };
-    let buttons = normalized.get("buttons").cloned().unwrap_or_else(|| json!([]));
+    let normalized =
+        match sdkwork_iam_web_adapter::normalize_wechat_mp_custom_menu_draft(&remote_menu) {
+            Ok(menu) => menu,
+            Err(error) => {
+                return appbase_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "iam_oauth_custom_menu_invalid",
+                    &error,
+                )
+            }
+        };
+    let buttons = normalized
+        .get("buttons")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
     let base_version = body.get("baseVersion").and_then(Value::as_i64);
     let update_tenant_id = tenant_id.clone();
     let update_resource_account_id = resource_account_id.clone();
@@ -4839,7 +4860,9 @@ async fn rollback_resource_account_custom_menu(
                 "official account AppSecret is not configured",
             )
         }
-        Err(_) => return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable"),
+        Err(_) => {
+            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable")
+        }
     };
     let existing_config: String = row.get(4);
     let config = match parse_custom_menu_account_config(&existing_config) {
@@ -4879,8 +4902,10 @@ async fn rollback_resource_account_custom_menu(
             "the requested menu revision is no longer retained",
         );
     };
-    let restored = json!({ "buttons": target.get("buttons").cloned().unwrap_or_else(|| json!([])) });
-    let normalized = match sdkwork_iam_web_adapter::normalize_wechat_mp_custom_menu_draft(&restored) {
+    let restored =
+        json!({ "buttons": target.get("buttons").cloned().unwrap_or_else(|| json!([])) });
+    let normalized = match sdkwork_iam_web_adapter::normalize_wechat_mp_custom_menu_draft(&restored)
+    {
         Ok(menu) => menu,
         Err(error) => {
             return appbase_error(
@@ -4911,7 +4936,10 @@ async fn rollback_resource_account_custom_menu(
             &error,
         );
     }
-    let buttons = normalized.get("buttons").cloned().unwrap_or_else(|| json!([]));
+    let buttons = normalized
+        .get("buttons")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
     let update_tenant_id = tenant_id.clone();
     let update_resource_account_id = resource_account_id.clone();
     let update_timestamp = Utc::now().to_rfc3339();
@@ -5480,7 +5508,10 @@ mod oauth_account_patch_tests {
         for _ in 0..30 {
             current = next_custom_menu(json!([]), "database", None, Some(&current));
         }
-        assert_eq!(custom_menu_history(&current).len(), CUSTOM_MENU_HISTORY_LIMIT);
+        assert_eq!(
+            custom_menu_history(&current).len(),
+            CUSTOM_MENU_HISTORY_LIMIT
+        );
     }
 
     #[test]
@@ -5637,7 +5668,10 @@ mod oauth_account_patch_tests {
             normalize_server_ips_json(r#"["9.9.9.9", " 9.9.9.9 "]"#)
         );
         assert_eq!(json!([]), normalize_server_ips_json("not-json"));
-        assert_eq!(json!([]), normalize_server_ips_value(&json!({ "ip": "1.2.3.4" })));
+        assert_eq!(
+            json!([]),
+            normalize_server_ips_value(&json!({ "ip": "1.2.3.4" }))
+        );
     }
 }
 
@@ -6078,9 +6112,7 @@ async fn create_operator_platform(
 fn canonical_access_mode(value: &str) -> Option<&'static str> {
     match value.trim() {
         "self_managed_account" => Some("self_managed_account"),
-        "operator_authorized_account" | "operator_managed" => {
-            Some("operator_authorized_account")
-        }
+        "operator_authorized_account" | "operator_managed" => Some("operator_authorized_account"),
         _ => None,
     }
 }
@@ -6645,25 +6677,38 @@ async fn scan_login_settings_json(pg: &PgPool, tenant_id: &str) -> Result<Value,
     .fetch_optional(pg)
     .await
     .map_err(|error| format!("load scan login config failed: {error}"))?;
-    let (h5_login_origin, url_login_enabled, default_qr_mode, modes_json, scan_login_enabled, server_ips) =
-        match config_row {
-            Some(row) => {
-                let origin: String = row.get(0);
-                let enabled: i32 = row.get(1);
-                let mode: String = row.get(2);
-                let modes: String = row.get(3);
-                let scan_enabled: i32 = row.get(4);
-                (origin, enabled != 0, mode, modes, scan_enabled != 0, decode_server_ips(&row, 5))
-            }
-            None => (
-                String::new(),
-                true,
-                "auto".to_string(),
-                "[]".to_string(),
-                true,
-                json!([]),
-            ),
-        };
+    let (
+        h5_login_origin,
+        url_login_enabled,
+        default_qr_mode,
+        modes_json,
+        scan_login_enabled,
+        server_ips,
+    ) = match config_row {
+        Some(row) => {
+            let origin: String = row.get(0);
+            let enabled: i32 = row.get(1);
+            let mode: String = row.get(2);
+            let modes: String = row.get(3);
+            let scan_enabled: i32 = row.get(4);
+            (
+                origin,
+                enabled != 0,
+                mode,
+                modes,
+                scan_enabled != 0,
+                decode_server_ips(&row, 5),
+            )
+        }
+        None => (
+            String::new(),
+            true,
+            "auto".to_string(),
+            "[]".to_string(),
+            true,
+            json!([]),
+        ),
+    };
     let modes = serde_json::from_str::<Value>(&normalize_scan_login_modes_json(&modes_json))
         .unwrap_or_else(|_| json!([]));
 
@@ -6743,9 +6788,50 @@ async fn scan_login_settings_json(pg: &PgPool, tenant_id: &str) -> Result<Value,
         })
         .collect();
 
+    let mini_programs = match sqlx::query(
+        "SELECT ra.id, ra.display_name, ra.enabled, ra.qr_default_enabled, ra.verification_status, \
+                ra.integration_id, c.provider_client_id, ra.access_mode, ra.maintainer_user_id \
+         FROM iam_oauth_resource_account ra \
+         LEFT JOIN iam_oauth_client c \
+           ON c.tenant_id = ra.tenant_id AND c.integration_id = ra.integration_id \
+          AND c.id = ra.oauth_client_id AND c.provider_code = ra.provider_code \
+          AND c.provider_client_id = ra.provider_account_id \
+          AND c.enabled = 1 AND c.status = 'active' \
+         WHERE ra.tenant_id = $1 AND ra.provider_code = 'wechat_mini_program' \
+           AND ra.resource_account_kind = 'mini_program' \
+         ORDER BY ra.display_name, ra.id",
+    )
+    .bind(tenant_id)
+    .fetch_all(pg)
+    .await
+    {
+        Ok(rows) => rows
+            .iter()
+            .map(|row| {
+                let access_mode: String = row.get(7);
+                let maintainer_user_id: Option<String> = row.get(8);
+                json!({
+                    "accessMode": access_mode,
+                    "accountId": row.get::<String, _>(0),
+                    "appId": row.get::<Option<String>, _>(6),
+                    "displayName": row.get::<String, _>(1),
+                    "enabled": row.get::<i32, _>(2) != 0,
+                    "integrationId": row.get::<String, _>(5),
+                    "maintainerUserId": maintainer_user_id,
+                    "qrLoginEnabled": row.get::<i32, _>(3) != 0,
+                    "verificationStatus": row.get::<String, _>(4),
+                })
+            })
+            .collect::<Vec<_>>(),
+        Err(error) => {
+            return Err(format!("list mini programs for scan login failed: {error}"));
+        }
+    };
+
     Ok(json!({
         "defaultQrMode": default_qr_mode,
         "enabled": scan_login_enabled,
+        "miniPrograms": mini_programs,
         "modes": modes,
         "officialAccounts": official_accounts,
         "serverIps": server_ips,
@@ -6859,7 +6945,14 @@ async fn update_scan_login_settings(
             let mode: String = row.get(2);
             let modes: String = row.get(3);
             let scan_enabled: i32 = row.get(4);
-            (origin, enabled != 0, mode, modes, scan_enabled != 0, decode_server_ips(&row, 5))
+            (
+                origin,
+                enabled != 0,
+                mode,
+                modes,
+                scan_enabled != 0,
+                decode_server_ips(&row, 5),
+            )
         }
         None => (
             String::new(),
@@ -6883,10 +6976,12 @@ async fn update_scan_login_settings(
         }
     }
     if let Some(mode) = read_string_field(&body, &["defaultQrMode", "default_qr_mode"]) {
-        match mode.as_str() {
-            "official_account" | "url" => default_qr_mode = mode,
-            _ => default_qr_mode = "auto".to_string(),
-        }
+        let trimmed = mode.trim();
+        default_qr_mode = if trimmed.is_empty() {
+            "auto".to_string()
+        } else {
+            trimmed.to_string()
+        };
     }
     if let Some(modes_value) = body.get("modes") {
         modes_json = normalize_scan_login_modes_json(&modes_value.to_string());
@@ -6958,6 +7053,197 @@ async fn create_scan_login_preview(
         None => "url".to_string(),
     };
 
+    if qr_mode == "app" {
+        let scheme = read_string_field(&body, &["appScheme", "app_scheme"])
+            .unwrap_or_else(|| "sdkwork-auth".to_string());
+        let scheme = scheme.trim().trim_end_matches("://").trim_end_matches(':');
+        let scene = sdkwork_iam_web_adapter::generate_wechat_mp_scene("qrpreview");
+        return appbase_ok(json!({
+            "expireSeconds": 300,
+            "qrCode": Value::Null,
+            "qrContent": format!(
+                "{}://auth/qr?session_key={}&purpose=login&scan_source=app&scan_token=preview",
+                if scheme.is_empty() { "sdkwork-auth" } else { scheme },
+                urlencoding::encode(&scene),
+            ),
+            "qrMode": "app",
+        }));
+    }
+
+    if qr_mode == "deeplink" {
+        let h5_login_origin = match resolve_h5_login_origin(pg, &tenant_id).await {
+            Ok(origin) => origin,
+            Err(error) => return error,
+        };
+        let scene = sdkwork_iam_web_adapter::generate_wechat_mp_scene("qrpreview");
+        return appbase_ok(json!({
+            "expireSeconds": 300,
+            "qrCode": Value::Null,
+            "qrContent": format!(
+                "{h5_login_origin}/auth/qr/{}?session_key={}&purpose=login&scan_source=app",
+                urlencoding::encode(&scene),
+                urlencoding::encode(&scene),
+            ),
+            "qrMode": "deeplink",
+        }));
+    }
+
+    if qr_mode == "official_account_oauth" {
+        let h5_login_origin = match resolve_h5_login_origin(pg, &tenant_id).await {
+            Ok(origin) => origin,
+            Err(error) => return error,
+        };
+        let scene = sdkwork_iam_web_adapter::generate_wechat_mp_scene("qrpreview");
+        let account_id = read_string_field(&body, &["accountId", "account_id"]);
+        let scope = read_string_field(&body, &["oauthScope", "oauth_scope"])
+            .filter(|value| matches!(value.as_str(), "base" | "userinfo"))
+            .unwrap_or_else(|| "userinfo".to_string());
+        let mut qr_content = format!(
+            "{h5_login_origin}/auth/login?session_key={}&purpose=login&scan_source=qr&scan_token=preview&mode=official_account_oauth&oauth_scope={scope}",
+            urlencoding::encode(&scene),
+        );
+        if let Some(account_id) = account_id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            qr_content.push_str("&oauth_account_id=");
+            qr_content.push_str(&urlencoding::encode(&account_id));
+        }
+        return appbase_ok(json!({
+            "expireSeconds": 300,
+            "qrCode": Value::Null,
+            "qrContent": qr_content,
+            "qrMode": "official_account_oauth",
+        }));
+    }
+
+    if qr_mode == "mini_program_code" || qr_mode == "mini_program_url" {
+        let account_id = read_string_field(&body, &["accountId", "account_id"]);
+        let row = match sqlx::query(
+            "SELECT ra.id \
+             FROM iam_oauth_resource_account ra \
+             JOIN iam_oauth_integration i \
+               ON i.id = ra.integration_id AND i.tenant_id = ra.tenant_id \
+              AND i.enabled = 1 AND i.status = 'active' \
+             WHERE ra.tenant_id = $1 AND ra.provider_code = 'wechat_mini_program' \
+               AND ra.resource_account_kind = 'mini_program' \
+               AND ra.enabled = 1 AND ra.status = 'active' \
+               AND ($2::text IS NULL OR ra.id = $2) \
+             ORDER BY ra.updated_at DESC LIMIT 1",
+        )
+        .bind(&tenant_id)
+        .bind(account_id.as_deref())
+        .fetch_optional(pg)
+        .await
+        {
+            Ok(row) => row,
+            Err(error) => {
+                return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
+            }
+        };
+        let Some(row) = row else {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_oauth_mini_program_qr_unavailable",
+                "WeChat mini program scan login is not configured; select an enabled mini program account first",
+            );
+        };
+        let resource_account_id: String = row.get(0);
+        let context =
+            match sdkwork_iam_web_adapter::load_oauth_resource_account_exchange_context(
+                pg,
+                &tenant_id,
+                &resource_account_id,
+            )
+            .await
+            {
+                Ok(Some(context)) => context,
+                Ok(None) => {
+                    return appbase_error(
+                        StatusCode::CONFLICT,
+                        "iam_oauth_mini_program_qr_unavailable",
+                        "WeChat mini program integration is not configured",
+                    );
+                }
+                Err(error) => {
+                    return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
+                }
+            };
+        let configured_page = read_string_field(&body, &["pagePath", "page_path"])
+            .unwrap_or_else(|| "pages/login/index".to_string());
+        let page_path = configured_page
+            .split('?')
+            .next()
+            .unwrap_or(configured_page.as_str())
+            .trim_start_matches('/')
+            .to_string();
+        let env_version = read_string_field(&body, &["envVersion", "env_version"]);
+        if qr_mode == "mini_program_code" {
+            // getwxacodeunlimit rejects a query string on `page` and limits
+            // `scene` to 32 visible characters, so the preview mirrors the
+            // production shape: `<L|R><sessionKey>` in scene, bare page path.
+            let preview_id = format!("sdkwork-qr-{}", &Uuid::new_v4().simple().to_string()[..20]);
+            let scene = format!("L{preview_id}");
+            match sdkwork_iam_web_adapter::create_wechat_mini_program_code(
+                pg,
+                &context.provider_client_id,
+                &context.client_secret,
+                &scene,
+                &page_path,
+                env_version.as_deref(),
+            )
+            .await
+            {
+                Ok(code) => {
+                    return appbase_ok(json!({
+                        "expireSeconds": 300,
+                        "qrCode": code.image_data_url,
+                        "qrContent": code.image_data_url,
+                        "qrMode": "mini_program_code",
+                    }));
+                }
+                Err(error) => {
+                    return appbase_error(
+                        StatusCode::BAD_GATEWAY,
+                        "iam_oauth_mini_program_qr_unavailable",
+                        &error,
+                    );
+                }
+            }
+        }
+        let scene = sdkwork_iam_web_adapter::generate_wechat_mp_scene("qrpreview");
+        let query = format!(
+            "session_key={}&scan_token=preview&purpose=login",
+            urlencoding::encode(&scene),
+        );
+        match sdkwork_iam_web_adapter::create_wechat_mini_program_url_link(
+            pg,
+            &context.provider_client_id,
+            &context.client_secret,
+            &page_path,
+            &query,
+            env_version.as_deref(),
+        )
+        .await
+        {
+            Ok(link) => {
+                return appbase_ok(json!({
+                    "expireSeconds": 300,
+                    "qrCode": Value::Null,
+                    "qrContent": link.url_link,
+                    "qrMode": "mini_program_url",
+                }));
+            }
+            Err(error) => {
+                return appbase_error(
+                    StatusCode::BAD_GATEWAY,
+                    "iam_oauth_mini_program_qr_unavailable",
+                    &error,
+                );
+            }
+        }
+    }
+
     if qr_mode == "official_account" {
         let account_id = read_string_field(&body, &["accountId", "account_id"]);
         let row = match sqlx::query(
@@ -6997,31 +7283,30 @@ async fn create_scan_login_preview(
         let integration_id: String = row.get(1);
         let oauth_client_id: Option<String> = row.get(2);
         let provider_account_id: String = row.get(3);
-        let exchange =
-            match load_resource_account_exchange_context(
-                pg,
-                &ctx,
-                &tenant_id,
-                &selected_account_id,
-                &integration_id,
-                "wechat",
-                &provider_account_id,
-                oauth_client_id.as_deref(),
-            )
-            .await
-            {
-                Ok(Some(exchange)) => exchange,
-                Ok(None) => {
-                    return appbase_error(
-                        StatusCode::CONFLICT,
-                        "iam_oauth_official_account_qr_unavailable",
-                        "official account integration is not configured",
-                    );
-                }
-                Err(error) => {
-                    return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
-                }
-            };
+        let exchange = match load_resource_account_exchange_context(
+            pg,
+            &ctx,
+            &tenant_id,
+            &selected_account_id,
+            &integration_id,
+            "wechat",
+            &provider_account_id,
+            oauth_client_id.as_deref(),
+        )
+        .await
+        {
+            Ok(Some(exchange)) => exchange,
+            Ok(None) => {
+                return appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_oauth_official_account_qr_unavailable",
+                    "official account integration is not configured",
+                );
+            }
+            Err(error) => {
+                return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
+            }
+        };
         let scene = sdkwork_iam_web_adapter::generate_wechat_mp_scene("qrpreview");
         let qr = match sdkwork_iam_web_adapter::create_wechat_mp_temp_qr_code(
             pg,
@@ -7231,7 +7516,17 @@ fn normalize_scan_login_modes_json(raw: &str) -> String {
         .filter_map(|entry| {
             let entry = entry.as_object()?;
             let mode = entry.get("mode").and_then(Value::as_str)?.trim();
-            if mode != "official_account" && mode != "url" && mode != "provider" {
+            if !matches!(
+                mode,
+                "official_account"
+                    | "url"
+                    | "provider"
+                    | "app"
+                    | "deeplink"
+                    | "official_account_oauth"
+                    | "mini_program_code"
+                    | "mini_program_url"
+            ) {
                 return None;
             }
             let provider_code = entry
@@ -7270,6 +7565,22 @@ fn normalize_scan_login_modes_json(raw: &str) -> String {
                 .filter(|value| !value.is_empty())
             {
                 clean.insert("displayName".to_string(), json!(display_name));
+            }
+            for (field, aliases) in [
+                ("accountId", &["accountId", "account_id"][..]),
+                ("appScheme", &["appScheme", "app_scheme"][..]),
+                ("envVersion", &["envVersion", "env_version"][..]),
+                ("oauthScope", &["oauthScope", "oauth_scope"][..]),
+                ("pagePath", &["pagePath", "page_path"][..]),
+            ] {
+                let value = aliases
+                    .iter()
+                    .find_map(|key| entry.get(*key).and_then(Value::as_str))
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
+                if let Some(value) = value {
+                    clean.insert(field.to_string(), json!(value));
+                }
             }
             Some(Value::Object(clean))
         })

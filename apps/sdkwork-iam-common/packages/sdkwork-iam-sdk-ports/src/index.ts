@@ -23,6 +23,12 @@ export interface IamAppSdkClient {
     verificationCodeRequests?: {
       create?: IamSdkMethod;
     };
+    bindingSessions?: {
+      create?: IamSdkMethod;
+      verificationCodeRequests?: {
+        create?: IamSdkMethod;
+      };
+    };
     passwordResets?: {
       create?: IamSdkMethod;
     };

@@ -5886,6 +5886,7 @@ $$;
 DROP TRIGGER IF EXISTS trg_iam_organization_enterprise_seats ON iam_organization;
 CREATE TRIGGER trg_iam_organization_enterprise_seats AFTER INSERT OR UPDATE OR DELETE ON iam_organization
     FOR EACH ROW EXECUTE FUNCTION iam_enterprise_organization_reconcile();
+
 -- folded migration: migrations/postgres/0058_iam_enterprise_order_cancellation_reason.up.sql
 -- sdkwork:migration
 -- id: 0058_iam_enterprise_order_cancellation_reason
@@ -6503,4 +6504,141 @@ $$;
 
 COMMIT;
 
+-- folded migration: migrations/postgres/0076_iam_login_binding_requirement.up.sql
+-- sdkwork:migration
+-- id: 0076_iam_login_binding_requirement
+-- engine: postgres
+-- module: sdkwork-iam
+-- purpose: Extensible login/registration required-binding policy.
+--
+--   The account-binding policy document used to describe only OAuth
+--   association. A deployment may also require every login or self-service
+--   registration to finish with a verified phone, a verified email, a linked
+--   WeChat identity, or any other OAuth provider. The requirement is stored
+--   one row per (tenant, phase, channel) so adding a future channel or phase
+--   is data, not a schema migration. Runtime reads join these rows against
+--   the user's verified contacts and active `iam_oauth_account_link` rows;
+--   the policy JSON mirror stays as the audit-friendly copy written in the
+--   same transaction as these rows.
+--
+--   * `phase` is an open lowercase token (`login`, `register`, ...); IAM
+--     validates it at the admin boundary so a new phase can be introduced
+--     without a DDL change.
+--   * `channel` is `phone`, `email`, `wechat`, or `oauth:<provider>`; the
+--     OAuth provider code is validated against the provider catalog by the
+--     application when the policy is saved.
+--   * The primary key makes a duplicated requirement harmless and gives the
+--     runtime loader an index for its per-tenant lookup.
+-- reversible: false
+-- rollback: forward-fix (dropping the table would discard operator-saved
+--   binding requirements that cannot be reconstructed;
+--   DATABASE_FRAMEWORK_SPEC.md section 7.1 forbids a lossy .down.sql)
+-- transactional: true
+-- lock: lightweight (CREATE TABLE only; no existing table is rewritten)
+-- lock_timeout: 2s
+-- statement_timeout: 30s
+
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS iam_login_binding_requirement (
+    tenant_id TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, phase, channel),
+    CONSTRAINT ck_iam_login_binding_requirement_phase
+        CHECK (phase ~ '^[a-z][a-z0-9_]{0,31}$'),
+    CONSTRAINT ck_iam_login_binding_requirement_channel
+        CHECK (channel ~ '^[a-z][a-z0-9_:]{0,127}$')
+);
+
+COMMENT ON TABLE iam_login_binding_requirement IS
+    'Per-tenant login/registration required-binding policy: one row per phase and extensible channel id.';
+
+COMMIT;
+
+-- folded migration: migrations/postgres/0025_iam_session_device_id.up.sql
+ALTER TABLE iam_session ADD COLUMN IF NOT EXISTS device_id TEXT;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'ck_iam_session_device_id'
+  ) THEN
+    ALTER TABLE iam_session
+      ADD CONSTRAINT ck_iam_session_device_id
+      CHECK (
+        device_id IS NULL
+        OR (length(device_id) BETWEEN 1 AND 128 AND device_id ~ '^[A-Za-z0-9._:-]+$')
+      );
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_iam_session_tenant_user_device
+  ON iam_session (tenant_id, user_id, app_id, device_id, revoked_at);
+
+-- folded migration: migrations/postgres/0027_iam_organization_tenant_scoped_identity.up.sql
+ALTER TABLE iam_organization DROP CONSTRAINT IF EXISTS iam_organization_pkey;
+
+ALTER TABLE iam_organization
+  ADD CONSTRAINT iam_organization_pkey PRIMARY KEY (tenant_id, id);
+
+INSERT INTO iam_organization (
+  id,
+  tenant_id,
+  parent_organization_id,
+  code,
+  name,
+  organization_kind,
+  tenant_boundary_kind,
+  data_boundary_kind,
+  app_boundary_enabled,
+  verification_status,
+  path,
+  status,
+  created_at,
+  updated_at
+)
+SELECT
+  '0',
+  t.id,
+  NULL,
+  '__personal_login__',
+  'Root Organization',
+  'team',
+  'exclusive',
+  'tenant',
+  0,
+  'verified',
+  '/0',
+  'active',
+  now()::text,
+  now()::text
+FROM iam_tenant t
+WHERE NOT EXISTS (
+  SELECT 1 FROM iam_organization o
+  WHERE o.tenant_id = t.id AND o.id = '0'
+)
+ON CONFLICT DO NOTHING;
+
+-- folded migration: migrations/postgres/0038_retire_official_account_migration_orphan.up.sql
+DO $$
+DECLARE
+    orphan_count BIGINT;
+BEGIN
+    IF to_regclass('iam_official_account_migration_orphan') IS NULL THEN
+        RETURN;
+    END IF;
+    EXECUTE 'SELECT count(*) FROM iam_official_account_migration_orphan' INTO orphan_count;
+    IF orphan_count > 0 THEN
+        RAISE EXCEPTION
+            'iam_official_account_migration_orphan still holds % unreviewed row(s); review or re-append them before retiring the ledger',
+            orphan_count;
+    END IF;
+END $$;
+
+DROP TABLE IF EXISTS iam_official_account_migration_orphan;
 -- end folded migrations

@@ -41,6 +41,7 @@ export interface RegisteredBootstrapInspectionOptions {
   nowSeconds?: number;
   skewSeconds?: number;
   homeDir?: string;
+  oemDomain?: string;
 }
 
 export function normalizeBootstrapLifecycle(value: string | undefined): SdkworkEnvironment {
@@ -65,18 +66,23 @@ export function resolveRegisteredBootstrapCredentialPath(
   repoRoot: string,
   environment?: string,
   deploymentProfile: "standalone" | "cloud" = "standalone",
-  options: { manifest?: CredentialEntryBootstrapManifest; homeDir?: string; appCode?: string } = {},
+  options: { manifest?: CredentialEntryBootstrapManifest; homeDir?: string; appCode?: string; oemDomain?: string } = {},
 ): string {
   const lifecycle = normalizeBootstrapLifecycle(environment);
+  const oemDomain = options.oemDomain?.trim()
+    || process.env.SDKWORK_OEM_DOMAIN?.trim()
+    || undefined;
   if (options.homeDir === undefined && options.appCode !== undefined) {
     return credentialBundlePath({
       applicationCode: options.appCode,
       profileId: `${deploymentProfile}.${lifecycle}`,
+      ...(oemDomain ? { oemDomain } : {}),
     });
   }
   return resolveRepoBootstrapAccessTokenPaths(repoRoot, lifecycle, deploymentProfile, {
     ...(options.manifest ? { manifest: options.manifest } : {}),
     ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+    ...(oemDomain ? { oemDomain } : {}),
   }).bundlePath;
 }
 
@@ -116,16 +122,23 @@ export async function writeRegisteredBootstrapCredential(
     environment?: string;
     deploymentProfile?: "standalone" | "cloud";
     homeDir?: string;
+    oemDomain?: string;
   } = {},
 ): Promise<string[]> {
   const lifecycle = normalizeBootstrapLifecycle(options.environment);
   const deploymentProfile = options.deploymentProfile ?? "standalone";
   const metadata = record.metadata ?? {};
+  const oemDomain = options.oemDomain?.trim()
+    || process.env.SDKWORK_OEM_DOMAIN?.trim()
+    || undefined;
   const bundlePath = resolveRegisteredBootstrapCredentialPath(
     repoRoot,
     lifecycle,
     deploymentProfile,
-    options.homeDir === undefined ? {} : { homeDir: options.homeDir },
+    {
+      ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+      ...(oemDomain ? { oemDomain } : {}),
+    },
   );
   const backend = metadata.backend?.trim();
   writeCredentialBundle(bundlePath, {

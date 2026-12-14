@@ -28,8 +28,40 @@ Page({
     wechatText: "",
   },
 
-  onLoad() {
+  onLoad(options) {
     const app = getApp();
+    let sessionKey = options && (options.session_key || options.sessionKey);
+    let purpose = options && options.purpose;
+    let scanToken = options && (options.scan_token || options.scanToken);
+    let pollSecret = options && (options.poll_secret || options.pollSecret || "");
+    // getwxacodeunlimit cannot put a query on `page`; the code's 32-char
+    // scene carries `<L|R><sessionKey>` and the session key is the scanner
+    // credential for this mode. URL Link mode still passes the query fields.
+    let scene = options && options.scene ? String(options.scene) : "";
+    if (scene) {
+      try {
+        scene = decodeURIComponent(scene);
+      } catch (error) {
+        // Keep the raw scene when it is not percent-encoded.
+      }
+      const prefix = scene.charAt(0);
+      if (prefix === "L" || prefix === "R") {
+        sessionKey = scene.slice(1);
+        purpose = prefix === "R" ? "register" : "login";
+        scanToken = sessionKey;
+      }
+    }
+    this.scanLoginPurpose = purpose || "login";
+    if (sessionKey) {
+      this.scanLoginContext = {
+        pollSecret,
+        scanToken,
+        sessionKey: decodeURIComponent(sessionKey),
+      };
+      // Keep the context for the context-selection page: that page completes
+      // the login after the person chooses an organization.
+      app.globalData.scanLoginContext = this.scanLoginContext;
+    }
     const locale = app.globalData.runtimeReady ? getIamMpRuntime().locale : "zh-CN";
     const t = (key) => resolveIamMpMessage(locale, key);
     wx.setNavigationBarTitle({ title: t("login.title") });
@@ -52,6 +84,33 @@ Page({
 
     if (!app.globalData.runtimeReady) {
       this.setData({ errorText: app.globalData.runtimeError || t("common.runtimeUnavailable") });
+    } else if (this.scanLoginContext) {
+      if (this.scanLoginPurpose === "register") {
+        getIamMpRuntime().navigation.navigateTo(IAM_MP_PAGE_PATHS.register);
+        return;
+      }
+      void this.completeScanLoginIfNeeded();
+    }
+  },
+
+  async completeScanLoginIfNeeded() {
+    const context = this.scanLoginContext || getApp().globalData.scanLoginContext;
+    if (!context) return;
+    const runtime = getIamMpRuntime();
+    if (!runtime.auth.isAuthenticated()) return;
+    try {
+      await runtime.auth.completeQrLogin({
+        ...(context.pollSecret ? { pollSecret: context.pollSecret } : {}),
+        ...(context.scanToken ? { scanToken: context.scanToken } : {}),
+        sessionKey: context.sessionKey,
+      });
+      this.scanLoginContext = undefined;
+      getApp().globalData.scanLoginContext = undefined;
+      wx.showToast({ icon: "success", title: "登录成功" });
+    } catch (error) {
+      this.setData({
+        errorText: (error && error.message) || "扫码授权失败，请重新扫码",
+      });
     }
   },
 
@@ -71,11 +130,12 @@ Page({
     });
   },
 
-  completeLogin(result) {
+  async completeLogin(result) {
     if (result.kind === "loginContextSelectionRequired") {
       getIamMpRuntime().navigation.navigateTo(IAM_MP_PAGE_PATHS.contextSelection);
       return;
     }
+    await this.completeScanLoginIfNeeded();
     getIamMpRuntime().navigation.reLaunch(IAM_MP_PAGE_PATHS.tenantOverview);
   },
 
@@ -93,7 +153,7 @@ Page({
     }
     this.setData({ errorText: "", pending: true, pendingMode: "password" });
     try {
-      this.completeLogin(await getIamMpRuntime().auth.loginPassword({
+      await this.completeLogin(await getIamMpRuntime().auth.loginPassword({
         password: this.data.password,
         username: account,
       }));
@@ -109,7 +169,7 @@ Page({
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     this.setData({ errorText: "", pending: true, pendingMode: "wechat" });
     try {
-      this.completeLogin(await getIamMpRuntime().auth.loginWechat());
+      await this.completeLogin(await getIamMpRuntime().auth.loginWechat());
     } catch (error) {
       this.setData({ errorText: error?.message || t("error.signInFailed") });
     } finally {
