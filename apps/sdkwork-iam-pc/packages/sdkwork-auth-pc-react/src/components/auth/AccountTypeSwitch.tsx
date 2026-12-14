@@ -5,20 +5,17 @@ import type { SdkworkAuthAccountType } from "../../auth-config.ts";
 export interface SdkworkAuthAccountTypeSwitchProps {
   /** Account types this deployment offers, in preference order. */
   accountTypes: SdkworkAuthAccountType[];
-  /**
-   * Which copy the cards describe.
-   *
-   * Signing in and registering ask different questions ("sign in as a member"
-   * versus "create a workspace"), so the selector shares its mechanics and its
-   * vocabulary but not its explanation.
-   */
-  mode?: "login" | "register";
   onChange: (accountType: SdkworkAuthAccountType) => void;
   value: SdkworkAuthAccountType;
 }
 
 /**
- * Personal / enterprise selector rendered above the credential form.
+ * Compact personal / enterprise selector rendered above the credential form.
+ *
+ * One horizontal card per account type: icon, label and selection mark share a
+ * single line, so the control costs one row instead of a paragraph. The long
+ * explanation of what the choice means belongs to the page heading and the form
+ * sections that follow it, not to the selector itself.
  *
  * The deployment's saved authentication settings decide whether this control
  * appears at all: with one account type the form renders without a choice, and
@@ -34,7 +31,6 @@ export interface SdkworkAuthAccountTypeSwitchProps {
  */
 export function SdkworkAuthAccountTypeSwitch({
   accountTypes,
-  mode = "login",
   onChange,
   value,
 }: SdkworkAuthAccountTypeSwitchProps) {
@@ -51,7 +47,7 @@ export function SdkworkAuthAccountTypeSwitch({
       </legend>
       <div
         aria-label={copy.accountType.label}
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
         role="radiogroup"
       >
         {accountTypes.map((accountType) => {
@@ -60,19 +56,12 @@ export function SdkworkAuthAccountTypeSwitch({
           const label = isEnterprise
             ? copy.accountType.enterpriseLabel
             : copy.accountType.personalLabel;
-          const description = mode === "register"
-            ? (isEnterprise
-              ? copy.register.enterpriseDescription
-              : copy.register.personalDescription)
-            : (isEnterprise
-              ? copy.accountType.enterpriseDescription
-              : copy.accountType.personalDescription);
           const Icon = isEnterprise ? Building2 : UserRound;
           return (
             <button
               key={accountType}
               aria-checked={selected}
-              className={`group relative flex h-full flex-col items-start gap-2.5 rounded-xl border px-4 py-4 text-left transition-all duration-150 ${
+              className={`group flex h-12 w-full items-center gap-2.5 rounded-lg border px-3 text-left transition-colors ${
                 selected
                   ? "border-primary-500 bg-primary-500/[0.07] ring-1 ring-primary-500/30"
                   : "border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] hover:border-primary-400/60"
@@ -82,37 +71,32 @@ export function SdkworkAuthAccountTypeSwitch({
               type="button"
             >
               <span
-                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
                   selected
                     ? "bg-primary-600 text-white"
                     : "bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-[var(--sdkwork-auth-muted-color)]"
                 }`}
               >
-                <Icon aria-hidden="true" className="h-5 w-5" />
+                <Icon aria-hidden="true" className="h-4 w-4" />
               </span>
-              <span className="flex w-full items-center justify-between gap-2 pr-0.5">
-                <span
-                  className={`text-sm font-semibold ${
-                    selected
-                      ? "text-primary-600"
-                      : "text-[var(--sdkwork-auth-content-text-color)]"
-                  }`}
-                >
-                  {label}
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    selected
-                      ? "border-primary-600 bg-primary-600 text-white"
-                      : "border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] text-transparent"
-                  }`}
-                >
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </span>
+              <span
+                className={`min-w-0 flex-1 truncate text-sm font-semibold ${
+                  selected
+                    ? "text-primary-600"
+                    : "text-[var(--sdkwork-auth-content-text-color)]"
+                }`}
+              >
+                {label}
               </span>
-              <span className="text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
-                {description}
+              <span
+                aria-hidden="true"
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                  selected
+                    ? "border-primary-600 bg-primary-600 text-white"
+                    : "border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.14))] text-transparent"
+                }`}
+              >
+                <Check className="h-2.5 w-2.5" strokeWidth={4} />
               </span>
             </button>
           );

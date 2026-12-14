@@ -105,7 +105,6 @@ export interface SdkworkAuthMessages {
   login: {
     badge: string;
     createAccount: string;
-    createAccountHint: string;
     description: string;
     emailCodeMethod: string;
     forgotPassword: string;
@@ -374,7 +373,6 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
   login: {
     badge: "Identity",
     createAccount: "Create an account",
-    createAccountHint: "Create your own account in a few steps.",
     description: "Sign in with the method configured for your account.",
     emailCodeMethod: "Email code",
     forgotPassword: "Forgot password?",
@@ -464,11 +462,11 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     administratorSectionTitle: "Administrator account",
     badge: "Workspace access",
     backHelper: "Already have an account?",
-    certificationHint: "The workspace starts unverified. Finish enterprise certification after sign-up to unlock certified-only capabilities.",
+    certificationHint: "Starts unverified — complete enterprise certification after sign-up.",
     description: "Create your account with a verified email or phone number.",
     emailMethod: "Register with email",
-    enterpriseDescription: "Create your organization workspace and become its administrator. Enterprise certification is completed after sign-up.",
-    enterpriseSectionHint: "Use the legal name shown on your business registration. It can be edited later in the organization settings.",
+    enterpriseDescription: "Create an organization workspace. Enterprise certification follows after sign-up.",
+    enterpriseSectionHint: "Use the legal name on your business registration.",
     enterpriseSectionTitle: "Enterprise details",
     enterpriseTitle: "Create an enterprise account",
     highlights: [
@@ -477,8 +475,8 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
       "Choose a password to secure your account.",
     ],
     legalNotice: "By creating an account you agree to the Service Terms and Privacy Policy.",
-    organizationNameHint: "Legal company or organization name (2-128 characters).",
-    personalDescription: "Set up your personal account with a verified email or phone number. You can join or create an organization later.",
+    organizationNameHint: "2-128 characters",
+    personalDescription: "Create your personal account with an email or phone number.",
     personalTitle: "Create an account",
     phoneMethod: "Register with phone",
     submit: "Sign up",
@@ -644,7 +642,6 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
   login: {
     badge: "\u8eab\u4efd\u8ba4\u8bc1",
     createAccount: "\u521b\u5efa\u8d26\u53f7",
-    createAccountHint: "\u51e0\u6b65\u5373\u53ef\u5b8c\u6210\u6ce8\u518c\u5e76\u5f00\u59cb\u4f7f\u7528\u3002",
     description: "\u4f7f\u7528\u5df2\u4e3a\u8d26\u53f7\u542f\u7528\u7684\u65b9\u5f0f\u767b\u5f55\u3002",
     emailCodeMethod: "\u90ae\u7bb1\u9a8c\u8bc1\u7801",
     forgotPassword: "\u5fd8\u8bb0\u5bc6\u7801\uff1f",
@@ -734,11 +731,11 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     administratorSectionTitle: "\u7ba1\u7406\u5458\u8d26\u53f7",
     badge: "\u521b\u5efa\u8d26\u53f7",
     backHelper: "\u5df2\u6709\u8d26\u53f7\uff1f",
-    certificationHint: "\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\u521b\u5efa\u540e\u4e3a\u5f85\u8ba4\u8bc1\u72b6\u6001\uff1b\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u540e\u53ef\u4f7f\u7528\u4ec5\u9650\u8ba4\u8bc1\u4f01\u4e1a\u7684\u80fd\u529b\u3002",
+    certificationHint: "\u521b\u5efa\u540e\u4e3a\u5f85\u8ba4\u8bc1\u72b6\u6001\uff0c\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
     description: "\u4f7f\u7528\u5df2\u9a8c\u8bc1\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u8d26\u53f7\u3002",
     emailMethod: "\u90ae\u7bb1\u6ce8\u518c",
-    enterpriseDescription: "\u521b\u5efa\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\u5e76\u6210\u4e3a\u7ba1\u7406\u5458\uff0c\u6ce8\u518c\u540e\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
-    enterpriseSectionHint: "\u8bf7\u586b\u5199\u8425\u4e1a\u6267\u7167\u4e0a\u7684\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\uff0c\u540e\u7eed\u53ef\u5728\u7ec4\u7ec7\u8bbe\u7f6e\u4e2d\u4fee\u6539\u3002",
+    enterpriseDescription: "\u521b\u5efa\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\uff0c\u6ce8\u518c\u540e\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
+    enterpriseSectionHint: "\u586b\u5199\u8425\u4e1a\u6267\u7167\u4e0a\u7684\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\u3002",
     enterpriseSectionTitle: "\u4f01\u4e1a\u4fe1\u606f",
     enterpriseTitle: "\u521b\u5efa\u4f01\u4e1a\u8d26\u53f7",
     highlights: [
@@ -747,8 +744,8 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
       "\u8bbe\u7f6e\u5bc6\u7801\u4ee5\u4fdd\u62a4\u8d26\u53f7\u5b89\u5168\u3002",
     ],
     legalNotice: "\u6ce8\u518c\u5373\u8868\u793a\u4f60\u540c\u610f\u300a\u670d\u52a1\u6761\u6b3e\u300b\u4e0e\u300a\u9690\u79c1\u653f\u7b56\u300b\u3002",
-    organizationNameHint: "\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\uff082-128 \u4e2a\u5b57\u7b26\uff09\u3002",
-    personalDescription: "\u4f7f\u7528\u5df2\u9a8c\u8bc1\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u4e2a\u4eba\u8d26\u53f7\uff0c\u4e4b\u540e\u53ef\u968f\u65f6\u52a0\u5165\u6216\u521b\u5efa\u7ec4\u7ec7\u3002",
+    organizationNameHint: "2-128 \u4e2a\u5b57\u7b26",
+    personalDescription: "\u4f7f\u7528\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u4e2a\u4eba\u8d26\u53f7\u3002",
     personalTitle: "\u521b\u5efa\u8d26\u53f7",
     phoneMethod: "\u624b\u673a\u6ce8\u518c",
     submit: "\u6ce8\u518c",

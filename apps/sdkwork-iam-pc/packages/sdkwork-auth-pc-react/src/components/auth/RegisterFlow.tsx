@@ -520,7 +520,6 @@ export function SdkworkRegisterFlow({
       {accountTypes && accountTypes.length > 1 && onAccountTypeChange ? (
         <SdkworkAuthAccountTypeSwitch
           accountTypes={accountTypes}
-          mode="register"
           onChange={onAccountTypeChange}
           value={selectedAccountType}
         />

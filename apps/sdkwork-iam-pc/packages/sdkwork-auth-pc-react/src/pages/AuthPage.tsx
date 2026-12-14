@@ -594,12 +594,10 @@ function DefaultSdkworkAuthLoginActions({
  * technology announces a button, not a sentence.
  */
 function SdkworkAuthRegisterCallToAction({
-  description,
   dividerLabel,
   label,
   navigateToRegister,
 }: {
-  description?: string;
   dividerLabel?: string;
   label: string;
   navigateToRegister(): void;
@@ -623,11 +621,6 @@ function SdkworkAuthRegisterCallToAction({
         <UserPlus aria-hidden="true" className="h-4 w-4" />
         {label}
       </button>
-      {description ? (
-        <p className="text-center text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
-          {description}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -2424,7 +2417,6 @@ function SdkworkAuthPageContent({
 
             {showRegisterAction ? (
               <SdkworkAuthRegisterCallToAction
-                description={copy.login.createAccountHint}
                 dividerLabel={copy.login.needAccount}
                 label={copy.login.createAccount}
                 navigateToRegister={() => navigate(buildAuthRoute(loginRoutePath, { flow: "register" }), { replace: true })}
