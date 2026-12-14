@@ -5475,16 +5475,23 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
             ctx.app_id(),
         )
         .await;
+    let scope_policy_json = json!({
+        "personalLoginEnabled": scope_policy.personal_login_enabled,
+        "enterpriseLoginEnabled": scope_policy.enterprise_login_enabled,
+        "personalRegistrationEnabled": scope_policy.personal_registration_enabled,
+        "enterpriseRegistrationEnabled": scope_policy.enterprise_registration_enabled,
+    });
     if let Some(object) = payload.as_object_mut() {
-        object.insert(
-            "accountScopePolicy".to_owned(),
-            json!({
-                "personalLoginEnabled": scope_policy.personal_login_enabled,
-                "enterpriseLoginEnabled": scope_policy.enterprise_login_enabled,
-                "personalRegistrationEnabled": scope_policy.personal_registration_enabled,
-                "enterpriseRegistrationEnabled": scope_policy.enterprise_registration_enabled,
-            }),
-        );
+        // The policy is reported twice on purpose: at the top level for hosts
+        // that merge the whole runtime document, and inside `auth` so a host
+        // that hands `data.auth` straight to the canonical metadata resolver
+        // still gets the per-application registration switches alongside the
+        // method list. Without the nested copy that resolver would advertise
+        // both account types even when the application closed one.
+        object.insert("accountScopePolicy".to_owned(), scope_policy_json.clone());
+        if let Some(auth) = object.get_mut("auth").and_then(Value::as_object_mut) {
+            auth.insert("accountScopePolicy".to_owned(), scope_policy_json);
+        }
     }
 
     appbase_ok(payload)
