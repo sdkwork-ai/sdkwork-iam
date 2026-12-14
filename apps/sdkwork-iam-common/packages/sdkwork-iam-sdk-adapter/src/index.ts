@@ -103,6 +103,8 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
   const authSessionsOrganizationSelection = toRecord(authSessions.organizationSelection);
   const authSessionsCurrent = toRecord(authSessions.current);
   const authVerificationCodeRequests = toRecord(auth.verificationCodeRequests);
+  const authBindingSessions = toRecord(auth.bindingSessions);
+  const authBindingSessionsVerificationCodeRequests = toRecord(authBindingSessions.verificationCodeRequests);
   const oauth = toRecord(source.oauth);
   const oauthProviders = toRecord(oauth.providers);
   const oauthAuthorizationUrls = toRecord(oauth.authorizationUrls);
@@ -160,6 +162,16 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
           "create",
           "appbaseApp.auth.verificationCodeRequests.create",
         ),
+      },
+      bindingSessions: {
+        create: standardResourceMethod(authBindingSessions, "create", "appbaseApp.auth.bindingSessions.create"),
+        verificationCodeRequests: {
+          create: standardResourceMethod(
+            authBindingSessionsVerificationCodeRequests,
+            "create",
+            "appbaseApp.auth.bindingSessions.verificationCodeRequests.create",
+          ),
+        },
       },
       sessions: {
         create: standardResourceMethod(authSessions, "create", "appbaseApp.auth.sessions.create"),

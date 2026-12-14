@@ -573,6 +573,8 @@ describe("SDKWork IAM generated SDK adapters", () => {
       qrContent: "https://auth.example/follow",
     });
     await appClient.auth?.registrations?.create?.({ password: "secret", username: "alice", verificationCode: "123456" });
+    await appClient.auth?.bindingSessions?.create?.({ channel: "email" });
+    await appClient.auth?.bindingSessions?.verificationCodeRequests?.create?.({ channel: "email", purpose: "bind" });
     await appClient.system?.iam?.runtime?.retrieve?.({ tenantCode: "default" });
     await appClient.system?.iam?.verificationPolicy?.retrieve?.();
     await appClient.iam?.users?.current?.retrieve?.();
@@ -590,6 +592,8 @@ describe("SDKWork IAM generated SDK adapters", () => {
     expect(generatedAppClient.oauth.authorizationUrls.create).toHaveBeenCalledWith({ provider: "github", redirectUri: "https://app.example/callback" });
     expect(generatedAppClient.oauth.sessions.create).toHaveBeenCalledWith({ code: "oauth-code", provider: "github" });
     expect(generatedAppClient.auth.registrations.create).toHaveBeenCalledWith({ password: "secret", username: "alice", verificationCode: "123456" });
+    expect(generatedAppClient.auth.bindingSessions.create).toHaveBeenCalledWith({ channel: "email" });
+    expect(generatedAppClient.auth.bindingSessions.verificationCodeRequests.create).toHaveBeenCalledWith({ channel: "email", purpose: "bind" });
     expect(generatedAppClient.system.iam.runtime.retrieve).toHaveBeenCalledWith({ tenantCode: "default" });
     expect(generatedAppClient.system.iam.verificationPolicy.retrieve).toHaveBeenCalledTimes(1);
     expect(generatedAppClient.iam.users.current.retrieve).toHaveBeenCalled();
