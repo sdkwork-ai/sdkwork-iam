@@ -11,7 +11,6 @@ import {
 } from "react";
 import * as QRCode from "qrcode";
 import {
-  Building2,
   KeyRound,
   Mail,
   MonitorSmartphone,
@@ -2038,20 +2037,7 @@ function SdkworkAuthPageContent({
     : copy.register.personalDescription;
 
   const sideHighlights: SdkworkAuthAsideHighlight[] = mode === "register"
-    ? (isEnterpriseRegistration ? [
-        {
-          description: copy.register.enterpriseSectionHint,
-          icon: <Building2 className="h-5 w-5 text-primary-200" />,
-          key: "register-enterprise",
-          title: copy.register.enterpriseSectionTitle,
-        },
-        {
-          description: copy.register.certificationHint,
-          icon: <ShieldCheck className="h-5 w-5 text-primary-200" />,
-          key: "register-certification",
-          title: copy.register.badge,
-        },
-      ] : [
+    ? [
         registerMethods.includes("email")
           ? {
               description: copy.register.highlights[0] || "",
@@ -2074,7 +2060,7 @@ function SdkworkAuthPageContent({
           key: "register-password",
           title: copy.common.passwordLabel,
         },
-      ]).filter((item): item is SdkworkAuthAsideHighlight => Boolean(item))
+      ].filter((item): item is SdkworkAuthAsideHighlight => Boolean(item))
     : mode === "forgot"
       ? [
           recoveryMethods.includes("email")
@@ -2537,14 +2523,6 @@ function SdkworkAuthPageContent({
                 providers={oauthProviders}
               />
             ) : null}
-
-            <p className="flex items-start justify-center gap-2 pt-1 text-center text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
-              <ShieldCheck
-                aria-hidden="true"
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-500 dark:text-primary-300"
-              />
-              <span>{copy.login.trustNote}</span>
-            </p>
               </>
             )}
           </div>

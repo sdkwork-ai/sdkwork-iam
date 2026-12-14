@@ -120,7 +120,6 @@ export interface SdkworkAuthMessages {
     sessionBridgeMethod: string;
     sessionBridgeSubmit: string;
     signIn: string;
-    trustNote: string;
     title: string;
   };
   oauth: {
@@ -157,7 +156,6 @@ export interface SdkworkAuthMessages {
     registerTitle: string;
     refresh: string;
     scannedHint: string;
-    securityHint: string;
     steps: string[];
     switchMode: string;
     status: {
@@ -187,16 +185,13 @@ export interface SdkworkAuthMessages {
     administratorSectionTitle: string;
     badge: string;
     backHelper: string;
-    certificationHint: string;
     description: string;
     emailMethod: string;
     enterpriseDescription: string;
-    enterpriseSectionHint: string;
     enterpriseSectionTitle: string;
     enterpriseTitle: string;
     highlights: string[];
     legalNotice: string;
-    organizationNameHint: string;
     personalDescription: string;
     personalTitle: string;
     phoneMethod: string;
@@ -391,7 +386,6 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     sessionBridgeMethod: "SSO",
     sessionBridgeSubmit: "Continue sign in",
     signIn: "Sign in",
-    trustNote: "Protected by strong encryption. Never share your password with anyone.",
     title: "Welcome back",
   },
   oauth: {
@@ -424,13 +418,12 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     generateFailed: "Failed to load the login QR code.",
     missingPayload: "The QR code content is invalid.",
     openAppHint: "",
-    registerDescription: "Open the SDKWork app on your phone, scan this code, and follow the prompts to continue.",
+    registerDescription: "Scan with your phone to continue.",
     registerTitle: "Continue on your phone",
     refresh: "Refresh QR code",
     scannedHint: "QR scanned. Complete login on your phone.",
-    securityHint: "Scanning avoids typing your password on this device.",
     steps: [
-      "Open the SDKWork app on your phone",
+      "Open the app on your phone",
       "Scan this QR code",
       "Confirm sign-in on your phone",
     ],
@@ -462,11 +455,9 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     administratorSectionTitle: "Administrator account",
     badge: "Workspace access",
     backHelper: "Already have an account?",
-    certificationHint: "Starts unverified — complete enterprise certification after sign-up.",
     description: "Create your account with a verified email or phone number.",
     emailMethod: "Register with email",
     enterpriseDescription: "Create an organization workspace. Enterprise certification follows after sign-up.",
-    enterpriseSectionHint: "Use the legal name on your business registration.",
     enterpriseSectionTitle: "Enterprise details",
     enterpriseTitle: "Create an enterprise account",
     highlights: [
@@ -475,7 +466,6 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
       "Choose a password to secure your account.",
     ],
     legalNotice: "By creating an account you agree to the Service Terms and Privacy Policy.",
-    organizationNameHint: "2-128 characters",
     personalDescription: "Create your personal account with an email or phone number.",
     personalTitle: "Create an account",
     phoneMethod: "Register with phone",
@@ -494,7 +484,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     completePhoneCodeLoginFailed: "Failed to complete phone code login.",
     currentUserProfileLoadFailed: "Failed to load current user profile.",
     generateQrCodeFailed: "Failed to generate the login QR code.",
-    iamRuntimeAuthMethodName: "SDKWork IAM runtime auth method",
+    iamRuntimeAuthMethodName: "Identity service",
     organizationLoginRequired: "Signed in with a personal account, but this application requires an organization session. If you belong to an organization, sign in again or contact your administrator. If you do not, ask an administrator to add you to an active organization.",
     methodUnavailableTemplate: "{name} is unavailable on the current app client.",
     oauthAuthorizationUrlMissing: "Third-party login link is unavailable.",
@@ -511,7 +501,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     backToHome: "Back to home",
     backToLogin: "Sign in again",
     badge: "Account security",
-    description: "This browser session has ended. Sign in again from any SDKWork product when you need it.",
+    description: "This browser session has ended. Sign in again to continue.",
     signingOut: "Signing out of this account\u2026",
     title: "Signed out",
     workingTitle: "Signing out",
@@ -660,7 +650,6 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     sessionBridgeMethod: "\u5355\u70b9\u767b\u5f55",
     sessionBridgeSubmit: "\u7ee7\u7eed\u767b\u5f55",
     signIn: "\u767b\u5f55",
-    trustNote: "\u91c7\u7528\u5f3a\u52a0\u5bc6\u4fdd\u62a4\u3002\u8bf7\u52ff\u5411\u4efb\u4f55\u4eba\u6cc4\u9732\u5bc6\u7801\u3002",
     title: "\u6b22\u8fce\u56de\u6765",
   },
   oauth: {
@@ -693,13 +682,12 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     generateFailed: "\u52a0\u8f7d\u767b\u5f55\u4e8c\u7ef4\u7801\u5931\u8d25\u3002",
     missingPayload: "\u4e8c\u7ef4\u7801\u5185\u5bb9\u65e0\u6548\u3002",
     openAppHint: "",
-    registerDescription: "\u4f7f\u7528\u624b\u673a\u4e0a\u7684 SDKWork \u5e94\u7528\u626b\u63cf\u672c\u7801\uff0c\u6309\u63d0\u793a\u7ee7\u7eed\u3002",
+    registerDescription: "\u4f7f\u7528\u624b\u673a\u626b\u7801\uff0c\u6309\u63d0\u793a\u7ee7\u7eed\u3002",
     registerTitle: "\u5728\u624b\u673a\u4e0a\u7ee7\u7eed",
     refresh: "\u5237\u65b0\u4e8c\u7ef4\u7801",
     scannedHint: "\u5df2\u626b\u7801\uff0c\u8bf7\u5728\u624b\u673a\u7aef\u5b8c\u6210\u767b\u5f55\u3002",
-    securityHint: "\u626b\u7801\u767b\u5f55\u65e0\u9700\u5728\u672c\u8bbe\u5907\u8f93\u5165\u5bc6\u7801\u3002",
     steps: [
-      "\u6253\u5f00\u624b\u673a\u4e0a\u7684 SDKWork \u5e94\u7528",
+      "\u6253\u5f00\u624b\u673a\u4e0a\u7684\u5e94\u7528",
       "\u626b\u63cf\u5f53\u524d\u4e8c\u7ef4\u7801",
       "\u5728\u624b\u673a\u4e0a\u786e\u8ba4\u767b\u5f55",
     ],
@@ -731,11 +719,9 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     administratorSectionTitle: "\u7ba1\u7406\u5458\u8d26\u53f7",
     badge: "\u521b\u5efa\u8d26\u53f7",
     backHelper: "\u5df2\u6709\u8d26\u53f7\uff1f",
-    certificationHint: "\u521b\u5efa\u540e\u4e3a\u5f85\u8ba4\u8bc1\u72b6\u6001\uff0c\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
     description: "\u4f7f\u7528\u5df2\u9a8c\u8bc1\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u8d26\u53f7\u3002",
     emailMethod: "\u90ae\u7bb1\u6ce8\u518c",
     enterpriseDescription: "\u521b\u5efa\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\uff0c\u6ce8\u518c\u540e\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
-    enterpriseSectionHint: "\u586b\u5199\u8425\u4e1a\u6267\u7167\u4e0a\u7684\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\u3002",
     enterpriseSectionTitle: "\u4f01\u4e1a\u4fe1\u606f",
     enterpriseTitle: "\u521b\u5efa\u4f01\u4e1a\u8d26\u53f7",
     highlights: [
@@ -744,7 +730,6 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
       "\u8bbe\u7f6e\u5bc6\u7801\u4ee5\u4fdd\u62a4\u8d26\u53f7\u5b89\u5168\u3002",
     ],
     legalNotice: "\u6ce8\u518c\u5373\u8868\u793a\u4f60\u540c\u610f\u300a\u670d\u52a1\u6761\u6b3e\u300b\u4e0e\u300a\u9690\u79c1\u653f\u7b56\u300b\u3002",
-    organizationNameHint: "2-128 \u4e2a\u5b57\u7b26",
     personalDescription: "\u4f7f\u7528\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u4e2a\u4eba\u8d26\u53f7\u3002",
     personalTitle: "\u521b\u5efa\u8d26\u53f7",
     phoneMethod: "\u624b\u673a\u6ce8\u518c",
@@ -763,9 +748,9 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     completePhoneCodeLoginFailed: "\u624b\u673a\u9a8c\u8bc1\u7801\u767b\u5f55\u5931\u8d25\u3002",
     currentUserProfileLoadFailed: "\u52a0\u8f7d\u5f53\u524d\u7528\u6237\u4fe1\u606f\u5931\u8d25\u3002",
     generateQrCodeFailed: "\u751f\u6210\u767b\u5f55\u4e8c\u7ef4\u7801\u5931\u8d25\u3002",
-    iamRuntimeAuthMethodName: "SDKWork IAM \u8fd0\u884c\u65f6\u8ba4\u8bc1\u65b9\u6cd5",
+    iamRuntimeAuthMethodName: "\u8eab\u4efd\u8ba4\u8bc1\u670d\u52a1",
     organizationLoginRequired: "\u4f60\u767b\u5f55\u7684\u662f\u4e2a\u4eba\u8d26\u53f7\u4f1a\u8bdd\uff0c\u4f46\u6b64\u5e94\u7528\u9700\u8981\u7ec4\u7ec7\u8d26\u53f7\u4f1a\u8bdd\u3002\u82e5\u4f60\u5df2\u52a0\u5165\u7ec4\u7ec7\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u6216\u8054\u7cfb\u7ba1\u7406\u5458\uff1b\u82e5\u5c1a\u672a\u52a0\u5165\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458\u5c06\u4f60\u52a0\u5165\u4e00\u4e2a\u5df2\u5f00\u901a\u7684\u7ec4\u7ec7\u3002",
-    methodUnavailableTemplate: "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301 {name}\u3002",
+    methodUnavailableTemplate: "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301{name}\u3002",
     oauthAuthorizationUrlMissing: "\u7b2c\u4e09\u65b9\u767b\u5f55\u94fe\u63a5\u6682\u4e0d\u53ef\u7528\u3002",
     oauthProviderRequired: "\u8bf7\u9009\u62e9\u7b2c\u4e09\u65b9\u767b\u5f55\u65b9\u5f0f\u3002",
     qrCodeKeyMissing: "\u7f3a\u5c11\u4e8c\u7ef4\u7801 Key\u3002",
@@ -780,7 +765,7 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     backToHome: "\u8fd4\u56de\u9996\u9875",
     backToLogin: "\u91cd\u65b0\u767b\u5f55",
     badge: "\u8d26\u53f7\u5b89\u5168",
-    description: "\u5f53\u524d\u6d4f\u89c8\u5668\u7684\u8d26\u53f7\u4f1a\u8bdd\u5df2\u7ed3\u675f\u3002\u9700\u8981\u7ee7\u7eed\u4f7f\u7528\u65f6\uff0c\u53ef\u4ece\u4efb\u4e00 SDKWork \u4ea7\u54c1\u91cd\u65b0\u767b\u5f55\u3002",
+    description: "\u5f53\u524d\u6d4f\u89c8\u5668\u7684\u767b\u5f55\u4f1a\u8bdd\u5df2\u7ed3\u675f\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u3002",
     signingOut: "\u6b63\u5728\u9000\u51fa\u5f53\u524d\u8d26\u53f7\u2026",
     title: "\u5df2\u9000\u51fa\u767b\u5f55",
     workingTitle: "\u6b63\u5728\u9000\u51fa\u767b\u5f55",

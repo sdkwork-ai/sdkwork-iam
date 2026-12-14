@@ -568,7 +568,9 @@ export function LoginRoute() {
 ## Host branding
 
 Pass the product identity the host's admin surface manages so the shared auth
-pages do not fall back to the IAM identity:
+pages carry that identity. All shipped copy and the fallback brand are
+vendor-neutral (no "SDKWork" mention), so an OEM build only has to supply its
+own `brand`:
 
 ```tsx
 <SdkworkIamAuthRoutes
@@ -579,8 +581,8 @@ pages do not fall back to the IAM identity:
 
 `brand` is optional. The hosted desktop hand-off page renders it in its page
 header, and the account-choice card names it as the product the waiting
-authorization is for; a host that omits it keeps the shipped `SDKWork IAM` name
-and mark.
+authorization is for; a host that omits it gets the neutral `Account` name and
+`A` mark rather than a vendor identity.
 
 ## Integration rule
 

@@ -234,7 +234,7 @@ export interface CreateSdkworkIamRuntimeAuthControllerOptions
 }
 
 const DEFAULT_METHOD_UNAVAILABLE_MESSAGE =
-  "This SDKWork IAM runtime auth method is not available in the current app contract.";
+  "This sign-in method is not available in the current app.";
 const SESSION_BRIDGE_TOKEN_REQUIRED_MESSAGE = "Session bridge token is required.";
 const VERIFICATION_CODE_REJECTED_MESSAGE = "Failed to verify code.";
 const PASSWORDS_DO_NOT_MATCH_MESSAGE = "Passwords do not match.";
@@ -900,7 +900,7 @@ export function createSdkworkIamRuntimeAuthService(
       || normalizeOptionalScalar(record.url)
       || (typeof result === "string" ? result.trim() : "");
     if (!authUrl) {
-      throw new Error("Third-party login link is missing from the SDKWork IAM runtime response.");
+      throw new Error("The sign-in service did not return a third-party login link.");
     }
 
     return authUrl;
@@ -1338,11 +1338,11 @@ function toAuthSession(session: SdkworkIamRuntimeAuthSessionLike): SdkworkAuthSe
   const authToken = normalizeOptionalScalar(session.authToken);
 
   if (!accessToken) {
-    throw new Error("SDKWork IAM runtime session is missing accessToken");
+    throw new Error("The identity session is missing an access token.");
   }
 
   if (!authToken) {
-    throw new Error("SDKWork IAM runtime session is missing authToken");
+    throw new Error("The identity session is missing an auth token.");
   }
 
   const userSource = session.user;
@@ -1503,7 +1503,7 @@ function unwrapRuntimeResponse(value: unknown): unknown {
   }
 
   if (!isSuccessCode(record.code)) {
-    throw new Error(String(record.message || record.msg || "SDKWork IAM runtime request failed"));
+    throw new Error(String(record.message || record.msg || "The identity service request failed."));
   }
 
   return record.data;
@@ -1573,7 +1573,7 @@ function toPlatformLoginQrCode(value: unknown): SdkworkAuthLoginQrCode {
     || normalizeOptionalScalar(record.deviceAuthorizationId)
     || normalizeOptionalScalar(record.id);
   if (!sessionKey) {
-    throw new Error("SDKWork IAM runtime QR auth session response is missing sessionKey");
+    throw new Error("The QR sign-in response is missing a session key.");
   }
 
   return {

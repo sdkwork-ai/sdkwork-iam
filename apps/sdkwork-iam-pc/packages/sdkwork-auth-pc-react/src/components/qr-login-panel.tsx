@@ -223,11 +223,6 @@ export function SdkworkQrLoginPanel({
             </li>
           ))}
         </ol>
-
-        <p className="flex items-start gap-2 border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] pt-4 text-xs leading-5 opacity-60">
-          <Lock aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{copy.qr.securityHint}</span>
-        </p>
       </div>
     </div>
   );

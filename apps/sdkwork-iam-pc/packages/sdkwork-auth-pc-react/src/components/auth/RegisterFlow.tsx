@@ -8,7 +8,6 @@ import {
 import {
   ArrowRight,
   Building2,
-  CheckCircle2,
   Mail,
   ShieldCheck,
   Smartphone,
@@ -84,13 +83,11 @@ export interface SdkworkRegisterFlowProps {
 /** Bordered section wrapper that groups the enterprise-only fields. */
 function SdkworkRegisterSection({
   children,
-  description,
   icon,
   id,
   title,
 }: {
   children: ReactNode;
-  description?: string;
   icon: ReactNode;
   id: string;
   title: string;
@@ -114,11 +111,6 @@ function SdkworkRegisterSection({
           >
             {title}
           </h2>
-          {description ? (
-            <p className="mt-1 text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
-              {description}
-            </p>
-          ) : null}
         </div>
       </div>
       {children}
@@ -529,7 +521,6 @@ export function SdkworkRegisterFlow({
         {isEnterpriseAccount ? (
           <>
             <SdkworkRegisterSection
-              description={copy.register.enterpriseSectionHint}
               icon={<Building2 aria-hidden="true" className="h-5 w-5" />}
               id="sdkwork-auth-register-enterprise-heading"
               title={copy.register.enterpriseSectionTitle}
@@ -552,7 +543,7 @@ export function SdkworkRegisterFlow({
                   <Input
                     aria-describedby={errors.organizationName
                       ? "sdkwork-auth-register-organization-name-error"
-                      : "sdkwork-auth-register-organization-name-hint"}
+                      : undefined}
                     aria-invalid={errors.organizationName ? true : undefined}
                     autoComplete="organization"
                     className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
@@ -574,19 +565,6 @@ export function SdkworkRegisterFlow({
                   id="sdkwork-auth-register-organization-name-error"
                   message={errors.organizationName}
                 />
-                <p
-                  className="text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]"
-                  id="sdkwork-auth-register-organization-name-hint"
-                >
-                  {copy.register.organizationNameHint}
-                </p>
-              </div>
-              <div className="flex items-start gap-2 rounded-lg bg-primary-500/[0.08] px-3 py-2.5 text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
-                <CheckCircle2
-                  aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0 text-primary-600"
-                />
-                <span>{copy.register.certificationHint}</span>
               </div>
             </SdkworkRegisterSection>
 

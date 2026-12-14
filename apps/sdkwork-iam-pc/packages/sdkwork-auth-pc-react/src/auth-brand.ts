@@ -1,10 +1,11 @@
 /**
  * Host-supplied product branding for the shared auth surfaces.
  *
- * The IAM auth pages are mounted by every SDKWork application, so they must
- * not hard-code the IAM product identity: the host passes the brand operators
- * configure in that application's admin surface. Every field is optional so an
- * unconfigured host keeps the shipped IAM identity.
+ * The IAM auth pages are mounted by every application, including OEM builds
+ * that rebrand the product, so they must not hard-code a vendor identity: the
+ * host passes the brand operators configure in that application's admin
+ * surface. The fallback below is intentionally vendor-neutral; a host that
+ * supplies no brand still does not advertise one.
  */
 export interface SdkworkAuthBrand {
   /** Product name rendered in the auth header. */
@@ -13,11 +14,11 @@ export interface SdkworkAuthBrand {
   logoUrl?: string;
 }
 
-/** Shipped brand name shown when the host supplies none. */
-export const SDKWORK_AUTH_DEFAULT_BRAND_NAME = "SDKWork IAM";
+/** Vendor-neutral brand name shown when the host supplies none. */
+export const SDKWORK_AUTH_DEFAULT_BRAND_NAME = "Account";
 
-/** Shipped mark shown when the host supplies no logo. */
-export const SDKWORK_AUTH_DEFAULT_BRAND_MARK = "IAM";
+/** Vendor-neutral mark shown when the host supplies no logo. */
+export const SDKWORK_AUTH_DEFAULT_BRAND_MARK = "A";
 
 export function resolveSdkworkAuthBrandName(
   brand?: SdkworkAuthBrand | null,

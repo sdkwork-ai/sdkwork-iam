@@ -234,7 +234,7 @@ describe("sdkwork IAM auth route i18n", () => {
     ).toBeInTheDocument();
     expect(iamRuntimeCapture.options).toHaveLength(1);
     expect(iamRuntimeCapture.options[0]?.methodUnavailableMessage).toBe(
-      "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301 SDKWork IAM \u8fd0\u884c\u65f6\u8ba4\u8bc1\u65b9\u6cd5\u3002",
+      "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301\u8eab\u4efd\u8ba4\u8bc1\u670d\u52a1\u3002",
     );
   });
 });

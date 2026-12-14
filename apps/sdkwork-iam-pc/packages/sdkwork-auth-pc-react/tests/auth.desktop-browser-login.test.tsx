@@ -376,12 +376,12 @@ describe("sdkwork desktop launch page", () => {
     expect(within(header).queryByTestId("sdkwork-auth-brand-logo")).not.toBeInTheDocument();
   });
 
-  it("keeps the shipped IAM identity when the host supplies no brand", () => {
+  it("keeps a vendor-neutral identity when the host supplies no brand", () => {
     renderLaunchPage("/oauth/desktop/launch");
 
     const header = screen.getByRole("banner");
-    expect(within(header).getByTestId("sdkwork-auth-brand-name")).toHaveTextContent("SDKWork IAM");
-    expect(within(header).getByTestId("sdkwork-auth-brand-mark")).toHaveTextContent("IAM");
+    expect(within(header).getByTestId("sdkwork-auth-brand-name")).toHaveTextContent("Account");
+    expect(within(header).getByTestId("sdkwork-auth-brand-mark")).toHaveTextContent("A");
   });
 });
 
