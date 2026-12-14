@@ -54,7 +54,11 @@ describe("auth register navigation", () => {
       </SdkworkThemeProvider>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /sign up|注册/i }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /create an account|创建账号/i,
+      }),
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("auth-location")).toHaveTextContent("/auth/login?flow=register");
@@ -83,7 +87,11 @@ describe("auth register navigation", () => {
       </SdkworkThemeProvider>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /sign up|注册/i }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /create an account|创建账号/i,
+      }),
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("auth-location")).toHaveTextContent("/auth/login?flow=register");

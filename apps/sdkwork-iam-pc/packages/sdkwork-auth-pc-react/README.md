@@ -242,6 +242,36 @@ runtime returns `completed` without token data, the controller runs normal
 session bootstrap; token issuing and storage stay owned by IAM/runtime rather
 than the QR device authorization record.
 
+## Registration entry and account types
+
+Registration is a first-class action of the sign-in page, not a link hidden in
+body copy. When the deployment offers at least one registration method and at
+least one account type may self-register, the login form renders a full-width
+"Create an account" entry below the primary sign-in button. The entry is driven
+by `runtimeConfig.registerMethods` together with `accountScopePolicy`; an empty
+method list (or a policy that closes both registration channels) keeps the page
+as sign-in only and renders no registration route — a direct `/auth/register`
+visit is redirected back to sign-in.
+
+The registration surface has two distinct flows, selected by the same
+`SdkworkAuthAccountTypeSwitch` used for login:
+
+- **Personal** — verifies an email or phone (or uses a username when the
+  deployment allows it) and creates a personal account.
+- **Enterprise** — additionally asks for the organization's legal name and
+  states that the new workspace starts unverified. Submitting creates the
+  account, the organization, its owner membership, and the organization-admin
+  binding in one server-side registration call (`organizationName` +
+  `accountType: "enterprise"`). The page heading, description, side rail and
+  section groups all follow the selected account type; the enterprise form is
+  grouped into an "Enterprise details" section and an "Administrator account"
+  section.
+
+The IAM runtime adapter (`createSdkworkIamRuntimeAuthController`) forwards both
+`accountType` and `organizationName` to `auth.registrations.create`; dropping
+the organization name makes the server reject the request, so adapters must
+preserve it.
+
 ## Login and registration verification policy
 
 `SdkworkAuthPage` supports an explicit `verificationPolicy` in `runtimeConfig`.

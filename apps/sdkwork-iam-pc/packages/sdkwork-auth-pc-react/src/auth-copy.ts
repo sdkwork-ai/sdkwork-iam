@@ -104,6 +104,8 @@ export interface SdkworkAuthMessages {
   };
   login: {
     badge: string;
+    createAccount: string;
+    createAccountHint: string;
     description: string;
     emailCodeMethod: string;
     forgotPassword: string;
@@ -119,6 +121,7 @@ export interface SdkworkAuthMessages {
     sessionBridgeMethod: string;
     sessionBridgeSubmit: string;
     signIn: string;
+    trustNote: string;
     title: string;
   };
   oauth: {
@@ -151,8 +154,12 @@ export interface SdkworkAuthMessages {
     generateFailed: string;
     missingPayload: string;
     openAppHint: string;
+    registerDescription: string;
+    registerTitle: string;
     refresh: string;
     scannedHint: string;
+    securityHint: string;
+    steps: string[];
     switchMode: string;
     status: {
       bindRequired: string;
@@ -178,11 +185,21 @@ export interface SdkworkAuthMessages {
     unavailable: string;
   };
   register: {
+    administratorSectionTitle: string;
     badge: string;
     backHelper: string;
+    certificationHint: string;
     description: string;
     emailMethod: string;
+    enterpriseDescription: string;
+    enterpriseSectionHint: string;
+    enterpriseSectionTitle: string;
+    enterpriseTitle: string;
     highlights: string[];
+    legalNotice: string;
+    organizationNameHint: string;
+    personalDescription: string;
+    personalTitle: string;
     phoneMethod: string;
     submit: string;
     title: string;
@@ -356,6 +373,8 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
   },
   login: {
     badge: "Identity",
+    createAccount: "Create an account",
+    createAccountHint: "Create your own account in a few steps.",
     description: "Sign in with the method configured for your account.",
     emailCodeMethod: "Email code",
     forgotPassword: "Forgot password?",
@@ -374,6 +393,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     sessionBridgeMethod: "SSO",
     sessionBridgeSubmit: "Continue sign in",
     signIn: "Sign in",
+    trustNote: "Protected by strong encryption. Never share your password with anyone.",
     title: "Welcome back",
   },
   oauth: {
@@ -406,8 +426,16 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     generateFailed: "Failed to load the login QR code.",
     missingPayload: "The QR code content is invalid.",
     openAppHint: "",
+    registerDescription: "Open the SDKWork app on your phone, scan this code, and follow the prompts to continue.",
+    registerTitle: "Continue on your phone",
     refresh: "Refresh QR code",
     scannedHint: "QR scanned. Complete login on your phone.",
+    securityHint: "Scanning avoids typing your password on this device.",
+    steps: [
+      "Open the SDKWork app on your phone",
+      "Scan this QR code",
+      "Confirm sign-in on your phone",
+    ],
     switchMode: "Try another scan method",
     status: {
       bindRequired: "Account binding required",
@@ -433,15 +461,25 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     unavailable: "QR login is currently unavailable.",
   },
   register: {
+    administratorSectionTitle: "Administrator account",
     badge: "Workspace access",
     backHelper: "Already have an account?",
+    certificationHint: "The workspace starts unverified. Finish enterprise certification after sign-up to unlock certified-only capabilities.",
     description: "Create your account with a verified email or phone number.",
     emailMethod: "Register with email",
+    enterpriseDescription: "Create your organization workspace and become its administrator. Enterprise certification is completed after sign-up.",
+    enterpriseSectionHint: "Use the legal name shown on your business registration. It can be edited later in the organization settings.",
+    enterpriseSectionTitle: "Enterprise details",
+    enterpriseTitle: "Create an enterprise account",
     highlights: [
       "Verify your email with a one-time code.",
       "Verify your phone with an SMS code.",
       "Choose a password to secure your account.",
     ],
+    legalNotice: "By creating an account you agree to the Service Terms and Privacy Policy.",
+    organizationNameHint: "Legal company or organization name (2-128 characters).",
+    personalDescription: "Set up your personal account with a verified email or phone number. You can join or create an organization later.",
+    personalTitle: "Create an account",
     phoneMethod: "Register with phone",
     submit: "Sign up",
     title: "Create an account",
@@ -605,6 +643,8 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
   },
   login: {
     badge: "\u8eab\u4efd\u8ba4\u8bc1",
+    createAccount: "\u521b\u5efa\u8d26\u53f7",
+    createAccountHint: "\u51e0\u6b65\u5373\u53ef\u5b8c\u6210\u6ce8\u518c\u5e76\u5f00\u59cb\u4f7f\u7528\u3002",
     description: "\u4f7f\u7528\u5df2\u4e3a\u8d26\u53f7\u542f\u7528\u7684\u65b9\u5f0f\u767b\u5f55\u3002",
     emailCodeMethod: "\u90ae\u7bb1\u9a8c\u8bc1\u7801",
     forgotPassword: "\u5fd8\u8bb0\u5bc6\u7801\uff1f",
@@ -623,6 +663,7 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     sessionBridgeMethod: "\u5355\u70b9\u767b\u5f55",
     sessionBridgeSubmit: "\u7ee7\u7eed\u767b\u5f55",
     signIn: "\u767b\u5f55",
+    trustNote: "\u91c7\u7528\u5f3a\u52a0\u5bc6\u4fdd\u62a4\u3002\u8bf7\u52ff\u5411\u4efb\u4f55\u4eba\u6cc4\u9732\u5bc6\u7801\u3002",
     title: "\u6b22\u8fce\u56de\u6765",
   },
   oauth: {
@@ -655,8 +696,16 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     generateFailed: "\u52a0\u8f7d\u767b\u5f55\u4e8c\u7ef4\u7801\u5931\u8d25\u3002",
     missingPayload: "\u4e8c\u7ef4\u7801\u5185\u5bb9\u65e0\u6548\u3002",
     openAppHint: "",
+    registerDescription: "\u4f7f\u7528\u624b\u673a\u4e0a\u7684 SDKWork \u5e94\u7528\u626b\u63cf\u672c\u7801\uff0c\u6309\u63d0\u793a\u7ee7\u7eed\u3002",
+    registerTitle: "\u5728\u624b\u673a\u4e0a\u7ee7\u7eed",
     refresh: "\u5237\u65b0\u4e8c\u7ef4\u7801",
     scannedHint: "\u5df2\u626b\u7801\uff0c\u8bf7\u5728\u624b\u673a\u7aef\u5b8c\u6210\u767b\u5f55\u3002",
+    securityHint: "\u626b\u7801\u767b\u5f55\u65e0\u9700\u5728\u672c\u8bbe\u5907\u8f93\u5165\u5bc6\u7801\u3002",
+    steps: [
+      "\u6253\u5f00\u624b\u673a\u4e0a\u7684 SDKWork \u5e94\u7528",
+      "\u626b\u63cf\u5f53\u524d\u4e8c\u7ef4\u7801",
+      "\u5728\u624b\u673a\u4e0a\u786e\u8ba4\u767b\u5f55",
+    ],
     switchMode: "换一种扫码方式",
     status: {
       bindRequired: "\u9700\u8981\u7ed1\u5b9a\u8d26\u53f7",
@@ -682,15 +731,25 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     unavailable: "\u5f53\u524d\u6682\u65f6\u65e0\u6cd5\u4f7f\u7528\u626b\u7801\u767b\u5f55\u3002",
   },
   register: {
+    administratorSectionTitle: "\u7ba1\u7406\u5458\u8d26\u53f7",
     badge: "\u521b\u5efa\u8d26\u53f7",
     backHelper: "\u5df2\u6709\u8d26\u53f7\uff1f",
+    certificationHint: "\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\u521b\u5efa\u540e\u4e3a\u5f85\u8ba4\u8bc1\u72b6\u6001\uff1b\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u540e\u53ef\u4f7f\u7528\u4ec5\u9650\u8ba4\u8bc1\u4f01\u4e1a\u7684\u80fd\u529b\u3002",
     description: "\u4f7f\u7528\u5df2\u9a8c\u8bc1\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u8d26\u53f7\u3002",
     emailMethod: "\u90ae\u7bb1\u6ce8\u518c",
+    enterpriseDescription: "\u521b\u5efa\u4f01\u4e1a\u5de5\u4f5c\u7a7a\u95f4\u5e76\u6210\u4e3a\u7ba1\u7406\u5458\uff0c\u6ce8\u518c\u540e\u9700\u5b8c\u6210\u4f01\u4e1a\u8ba4\u8bc1\u3002",
+    enterpriseSectionHint: "\u8bf7\u586b\u5199\u8425\u4e1a\u6267\u7167\u4e0a\u7684\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\uff0c\u540e\u7eed\u53ef\u5728\u7ec4\u7ec7\u8bbe\u7f6e\u4e2d\u4fee\u6539\u3002",
+    enterpriseSectionTitle: "\u4f01\u4e1a\u4fe1\u606f",
+    enterpriseTitle: "\u521b\u5efa\u4f01\u4e1a\u8d26\u53f7",
     highlights: [
       "\u901a\u8fc7\u90ae\u7bb1\u9a8c\u8bc1\u7801\u786e\u8ba4\u5f52\u5c5e\u3002",
       "\u901a\u8fc7\u77ed\u4fe1\u9a8c\u8bc1\u7801\u786e\u8ba4\u624b\u673a\u53f7\u3002",
       "\u8bbe\u7f6e\u5bc6\u7801\u4ee5\u4fdd\u62a4\u8d26\u53f7\u5b89\u5168\u3002",
     ],
+    legalNotice: "\u6ce8\u518c\u5373\u8868\u793a\u4f60\u540c\u610f\u300a\u670d\u52a1\u6761\u6b3e\u300b\u4e0e\u300a\u9690\u79c1\u653f\u7b56\u300b\u3002",
+    organizationNameHint: "\u4f01\u4e1a\u6cd5\u5b9a\u540d\u79f0\uff082-128 \u4e2a\u5b57\u7b26\uff09\u3002",
+    personalDescription: "\u4f7f\u7528\u5df2\u9a8c\u8bc1\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\u521b\u5efa\u4e2a\u4eba\u8d26\u53f7\uff0c\u4e4b\u540e\u53ef\u968f\u65f6\u52a0\u5165\u6216\u521b\u5efa\u7ec4\u7ec7\u3002",
+    personalTitle: "\u521b\u5efa\u8d26\u53f7",
     phoneMethod: "\u624b\u673a\u6ce8\u518c",
     submit: "\u6ce8\u518c",
     title: "\u521b\u5efa\u8d26\u53f7",

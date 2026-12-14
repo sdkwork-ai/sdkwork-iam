@@ -278,9 +278,11 @@ describe("sdkwork-auth-pc-react service", () => {
       authToken: mockAuthToken("session-auth-token"),
     });
     await expect(controller.register({
+      accountType: "enterprise",
       channel: "EMAIL",
       confirmPassword: "secret",
       email: "registered@sdkwork.ai",
+      organizationName: "  Acme Works  ",
       password: "secret",
       username: "registered",
       verificationCode: "123456",
@@ -391,9 +393,11 @@ describe("sdkwork-auth-pc-react service", () => {
       subject: "sdkwork:bridge-user",
     });
     expect(runtime.service.auth.registrations.create).toHaveBeenCalledWith({
+      accountType: "enterprise",
       channel: "EMAIL",
       confirmPassword: "secret",
       email: "registered@sdkwork.ai",
+      organizationName: "Acme Works",
       password: "secret",
       phone: undefined,
       username: "registered",

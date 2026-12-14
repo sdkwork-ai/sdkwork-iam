@@ -1376,7 +1376,7 @@ describe("sdkwork-auth-pc-react page", () => {
     expect(screen.getByText("\u8fd8\u6ca1\u6709\u8d26\u53f7\uff1f")).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "\u6ce8\u518c",
+        name: "\u521b\u5efa\u8d26\u53f7",
       }),
     ).toBeInTheDocument();
 

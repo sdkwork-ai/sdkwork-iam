@@ -1,10 +1,18 @@
-import { Building2, UserRound } from "lucide-react";
+import { Building2, Check, UserRound } from "lucide-react";
 import { useSdkworkAuthIntl } from "../../auth-intl.tsx";
 import type { SdkworkAuthAccountType } from "../../auth-config.ts";
 
 export interface SdkworkAuthAccountTypeSwitchProps {
   /** Account types this deployment offers, in preference order. */
   accountTypes: SdkworkAuthAccountType[];
+  /**
+   * Which copy the cards describe.
+   *
+   * Signing in and registering ask different questions ("sign in as a member"
+   * versus "create a workspace"), so the selector shares its mechanics and its
+   * vocabulary but not its explanation.
+   */
+  mode?: "login" | "register";
   onChange: (accountType: SdkworkAuthAccountType) => void;
   value: SdkworkAuthAccountType;
 }
@@ -17,9 +25,16 @@ export interface SdkworkAuthAccountTypeSwitchProps {
  * with both the person picks which context they are signing in to. Registration
  * reuses the same control, so "sign in as an enterprise" and "create an
  * enterprise" always use the same vocabulary.
+ *
+ * Colors come from the `--sdkwork-auth-*` tokens rather than Tailwind's `dark:`
+ * variants: embedding hosts (Cloud Router, the account center) skin this
+ * surface with their own palette and some of them switch to a dark palette
+ * without adding the global `.dark` class, so a `dark:`-only design would fall
+ * back to light colors on a dark page.
  */
 export function SdkworkAuthAccountTypeSwitch({
   accountTypes,
+  mode = "login",
   onChange,
   value,
 }: SdkworkAuthAccountTypeSwitchProps) {
@@ -36,44 +51,67 @@ export function SdkworkAuthAccountTypeSwitch({
       </legend>
       <div
         aria-label={copy.accountType.label}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         role="radiogroup"
       >
         {accountTypes.map((accountType) => {
           const selected = value === accountType;
-          const label = accountType === "enterprise"
+          const isEnterprise = accountType === "enterprise";
+          const label = isEnterprise
             ? copy.accountType.enterpriseLabel
             : copy.accountType.personalLabel;
-          const description = accountType === "enterprise"
-            ? copy.accountType.enterpriseDescription
-            : copy.accountType.personalDescription;
+          const description = mode === "register"
+            ? (isEnterprise
+              ? copy.register.enterpriseDescription
+              : copy.register.personalDescription)
+            : (isEnterprise
+              ? copy.accountType.enterpriseDescription
+              : copy.accountType.personalDescription);
+          const Icon = isEnterprise ? Building2 : UserRound;
           return (
             <button
               key={accountType}
-              type="button"
-              role="radio"
               aria-checked={selected}
-              onClick={() => onChange(accountType)}
-              className={`flex h-full flex-col items-start gap-2 rounded-lg border px-3 py-3 text-left transition-colors ${selected
-                ? "border-lobster-500 bg-lobster-50 dark:border-lobster-400/70 dark:bg-lobster-500/10"
-                : "border-slate-200 bg-white hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+              className={`group relative flex h-full flex-col items-start gap-2.5 rounded-xl border px-4 py-4 text-left transition-all duration-150 ${
+                selected
+                  ? "border-primary-500 bg-primary-500/[0.07] ring-1 ring-primary-500/30"
+                  : "border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] hover:border-primary-400/60"
               }`}
+              onClick={() => onChange(accountType)}
+              role="radio"
+              type="button"
             >
-              <span className={`flex h-8 w-8 items-center justify-center rounded-full ${selected
-                ? "bg-lobster-500 text-white"
-                : "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"
-              }`}>
-                {accountType === "enterprise"
-                  ? <Building2 className="h-4 w-4" />
-                  : <UserRound className="h-4 w-4" />}
+              <span
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                  selected
+                    ? "bg-primary-600 text-white"
+                    : "bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-[var(--sdkwork-auth-muted-color)]"
+                }`}
+              >
+                <Icon aria-hidden="true" className="h-5 w-5" />
               </span>
-              <span className={`text-sm font-medium ${selected
-                ? "text-lobster-700 dark:text-lobster-300"
-                : "text-slate-700 dark:text-slate-200"
-              }`}>
-                {label}
+              <span className="flex w-full items-center justify-between gap-2 pr-0.5">
+                <span
+                  className={`text-sm font-semibold ${
+                    selected
+                      ? "text-primary-600"
+                      : "text-[var(--sdkwork-auth-content-text-color)]"
+                  }`}
+                >
+                  {label}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    selected
+                      ? "border-primary-600 bg-primary-600 text-white"
+                      : "border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] text-transparent"
+                  }`}
+                >
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                </span>
               </span>
-              <span className="text-xs leading-5 text-slate-500 dark:text-slate-400">
+              <span className="text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
                 {description}
               </span>
             </button>

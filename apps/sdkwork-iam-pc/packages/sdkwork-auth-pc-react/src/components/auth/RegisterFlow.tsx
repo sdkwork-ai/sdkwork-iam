@@ -3,11 +3,14 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   ArrowRight,
   Building2,
+  CheckCircle2,
   Mail,
+  ShieldCheck,
   Smartphone,
   UserCircle2,
 } from "lucide-react";
@@ -76,6 +79,51 @@ export interface SdkworkRegisterFlowProps {
     SdkworkAuthResolvedVerificationPolicy,
     "emailRegistrationVerificationRequired" | "phoneRegistrationVerificationRequired"
   >;
+}
+
+/** Bordered section wrapper that groups the enterprise-only fields. */
+function SdkworkRegisterSection({
+  children,
+  description,
+  icon,
+  id,
+  title,
+}: {
+  children: ReactNode;
+  description?: string;
+  icon: ReactNode;
+  id: string;
+  title: string;
+}) {
+  return (
+    <section
+      aria-labelledby={id}
+      className="space-y-4 rounded-xl border border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] p-4 sm:p-5"
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--sdkwork-auth-content-text-color,#09090b)_10%,transparent)] text-primary-600"
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2
+            className="text-sm font-semibold text-[var(--sdkwork-auth-content-text-color)]"
+            id={id}
+          >
+            {title}
+          </h2>
+          {description ? (
+            <p className="mt-1 text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
+              {description}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
 }
 
 export function SdkworkRegisterFlow({
@@ -264,255 +312,300 @@ export function SdkworkRegisterFlow({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {accountTypes && accountTypes.length > 1 && onAccountTypeChange ? (
-        <SdkworkAuthAccountTypeSwitch
-          accountTypes={accountTypes}
-          onChange={onAccountTypeChange}
-          value={selectedAccountType}
-        />
-      ) : null}
-      {enabledMethods.length > 1 ? (
-        <SdkworkAuthMethodTabs
-          items={enabledMethods.map((item) => ({
-            icon: item === "username"
-              ? <UserCircle2 className="h-4 w-4" />
-              : item === "email"
-                ? <Mail className="h-4 w-4" />
-                : <Smartphone className="h-4 w-4" />,
-            label: item === "username"
-              ? copy.register.usernameMethod
-              : item === "email"
-                ? copy.register.emailMethod
-                : copy.register.phoneMethod,
-            value: item,
-          }))}
-          onChange={(value) => handleMethodChange(value as SdkworkAuthRegisterMethod)}
-          value={method}
-        />
-      ) : null}
+  const methodTabs = enabledMethods.length > 1 ? (
+    <SdkworkAuthMethodTabs
+      items={enabledMethods.map((item) => ({
+        icon: item === "username"
+          ? <UserCircle2 className="h-4 w-4" />
+          : item === "email"
+            ? <Mail className="h-4 w-4" />
+            : <Smartphone className="h-4 w-4" />,
+        label: item === "username"
+          ? copy.register.usernameMethod
+          : item === "email"
+            ? copy.register.emailMethod
+            : copy.register.phoneMethod,
+        value: item,
+      }))}
+      onChange={(value) => handleMethodChange(value as SdkworkAuthRegisterMethod)}
+      value={method}
+    />
+  ) : null;
 
-      <form className="space-y-5" noValidate onSubmit={handleSubmit}>
-        {isEnterpriseAccount ? (
-          <div className="space-y-2">
-            <Label
-              className="text-[var(--sdkwork-auth-label-color)]"
-              htmlFor="sdkwork-auth-register-organization-name"
-            >
-              {copy.accountType.organizationNameLabel}
-            </Label>
-            <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
-              <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
-                <Building2
-                  aria-hidden="true"
-                  className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
-                  style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
-                />
-              </span>
-              <Input
-                aria-describedby={errors.organizationName
-                  ? "sdkwork-auth-register-organization-name-error"
-                  : undefined}
-                aria-invalid={errors.organizationName ? true : undefined}
-                autoComplete="organization"
-                className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
-                id="sdkwork-auth-register-organization-name"
-                style={SDKWORK_AUTH_ICON_INPUT_STYLE}
-                onChange={(event) => {
-                  setOrganizationName(event.target.value);
-                  setErrors((current) => ({
-                    ...current,
-                    organizationName: undefined,
-                  }));
-                }}
-                placeholder={copy.accountType.organizationNamePlaceholder}
-                type="text"
-                value={organizationName}
-              />
-            </div>
-            <SdkworkAuthFieldError
-              id="sdkwork-auth-register-organization-name-error"
-              message={errors.organizationName}
+  const accountFields = (
+    <>
+      <div className="space-y-2">
+        <Label
+          className="text-[var(--sdkwork-auth-label-color)]"
+          htmlFor="sdkwork-auth-register-username"
+        >
+          {copy.common.usernameLabel}
+        </Label>
+        <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
+          <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
+            <UserCircle2
+              aria-hidden="true"
+              className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
+              style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
             />
-          </div>
-        ) : null}
+          </span>
+          <Input
+            aria-describedby={errors.username ? "sdkwork-auth-register-username-error" : undefined}
+            aria-invalid={errors.username ? true : undefined}
+            autoComplete="username"
+            className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
+            id="sdkwork-auth-register-username"
+            style={SDKWORK_AUTH_ICON_INPUT_STYLE}
+            onChange={(event) => {
+              setUsername(event.target.value);
+              setErrors((current) => ({
+                ...current,
+                username: undefined,
+              }));
+            }}
+            placeholder={copy.common.usernamePlaceholder}
+            type="text"
+            value={username}
+          />
+        </div>
+        <SdkworkAuthFieldError
+          id="sdkwork-auth-register-username-error"
+          message={errors.username}
+        />
+      </div>
 
+      {method === "username" ? null : method === "email" ? (
         <div className="space-y-2">
-          <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-username">
-            {copy.common.usernameLabel}
+          <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-email">
+            {copy.common.emailLabel}
           </Label>
           <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
             <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
-              <UserCircle2
+              <Mail
                 aria-hidden="true"
                 className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
                 style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
               />
             </span>
             <Input
-              aria-describedby={errors.username ? "sdkwork-auth-register-username-error" : undefined}
-              aria-invalid={errors.username ? true : undefined}
-              autoComplete="username"
+              aria-describedby={errors.email ? "sdkwork-auth-register-email-error" : undefined}
+              aria-invalid={errors.email ? true : undefined}
+              autoComplete="email"
               className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
-              id="sdkwork-auth-register-username"
+              id="sdkwork-auth-register-email"
               style={SDKWORK_AUTH_ICON_INPUT_STYLE}
               onChange={(event) => {
-                setUsername(event.target.value);
+                setEmail(event.target.value);
                 setErrors((current) => ({
                   ...current,
-                  username: undefined,
+                  email: undefined,
                 }));
               }}
-              placeholder={copy.common.usernamePlaceholder}
-              type="text"
-              value={username}
+              placeholder={copy.common.emailPlaceholder}
+              type="email"
+              value={email}
             />
           </div>
           <SdkworkAuthFieldError
-            id="sdkwork-auth-register-username-error"
-            message={errors.username}
+            id="sdkwork-auth-register-email-error"
+            message={errors.email}
           />
         </div>
-
-        {method === "username" ? null : method === "email" ? (
-          <div className="space-y-2">
-            <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-email">
-              {copy.common.emailLabel}
-            </Label>
-            <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
-              <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
-                <Mail
-                  aria-hidden="true"
-                  className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
-                  style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
-                />
-              </span>
-              <Input
-                aria-describedby={errors.email ? "sdkwork-auth-register-email-error" : undefined}
-                aria-invalid={errors.email ? true : undefined}
-                autoComplete="email"
-                className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
-                id="sdkwork-auth-register-email"
-                style={SDKWORK_AUTH_ICON_INPUT_STYLE}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  setErrors((current) => ({
-                    ...current,
-                    email: undefined,
-                  }));
-                }}
-                placeholder={copy.common.emailPlaceholder}
-                type="email"
-                value={email}
+      ) : (
+        <div className="space-y-2">
+          <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-phone">
+            {copy.common.phoneLabel}
+          </Label>
+          <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
+            <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
+              <Smartphone
+                aria-hidden="true"
+                className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
+                style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
               />
-            </div>
-            <SdkworkAuthFieldError
-              id="sdkwork-auth-register-email-error"
-              message={errors.email}
+            </span>
+            <Input
+              aria-describedby={errors.phone ? "sdkwork-auth-register-phone-error" : undefined}
+              aria-invalid={errors.phone ? true : undefined}
+              autoComplete="tel"
+              className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
+              id="sdkwork-auth-register-phone"
+              style={SDKWORK_AUTH_ICON_INPUT_STYLE}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                setErrors((current) => ({
+                  ...current,
+                  phone: undefined,
+                }));
+              }}
+              placeholder={copy.common.phonePlaceholder}
+              type="tel"
+              value={phone}
             />
           </div>
-        ) : (
-          <div className="space-y-2">
-            <Label className="text-[var(--sdkwork-auth-label-color)]" htmlFor="sdkwork-auth-register-phone">
-              {copy.common.phoneLabel}
-            </Label>
-            <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
-              <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
-                <Smartphone
-                  aria-hidden="true"
-                  className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
-                  style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
-                />
-              </span>
-              <Input
-                aria-describedby={errors.phone ? "sdkwork-auth-register-phone-error" : undefined}
-                aria-invalid={errors.phone ? true : undefined}
-                autoComplete="tel"
-                className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
-                id="sdkwork-auth-register-phone"
-                style={SDKWORK_AUTH_ICON_INPUT_STYLE}
-                onChange={(event) => {
-                  setPhone(event.target.value);
-                  setErrors((current) => ({
-                    ...current,
-                    phone: undefined,
-                  }));
-                }}
-                placeholder={copy.common.phonePlaceholder}
-                type="tel"
-                value={phone}
-              />
-            </div>
-            <SdkworkAuthFieldError
-              id="sdkwork-auth-register-phone-error"
-              message={errors.phone}
-            />
-          </div>
-        )}
-
-        {isVerificationRequired ? (
-          <SdkworkVerificationCodeField
-            actionLabel={copy.common.sendCode}
-            disabled={!isTargetValid}
-            isCoolingDown={isCoolingDown}
-            isSending={isSendingCode}
-            label={copy.common.verificationCodeLabel}
-            error={errors.verificationCode}
-            errorId="sdkwork-auth-register-verification-code-error"
-            onAction={() => {
-              void handleSendCode();
-            }}
-            onChange={(value) => {
-              setVerificationCode(value);
-              setErrors((current) => ({
-                ...current,
-                verificationCode: undefined,
-              }));
-            }}
-            placeholder={copy.common.verificationCodePlaceholder}
-            remainingSeconds={remainingSeconds}
-            resendLabel={copy.common.resendCode}
-            value={verificationCode}
+          <SdkworkAuthFieldError
+            id="sdkwork-auth-register-phone-error"
+            message={errors.phone}
           />
-        ) : null}
+        </div>
+      )}
 
-        <SdkworkPasswordField
-          autoComplete="new-password"
-          error={errors.password}
-          errorId="sdkwork-auth-register-password-error"
-          id="sdkwork-auth-register-password"
-          label={copy.common.passwordLabel}
+      {isVerificationRequired ? (
+        <SdkworkVerificationCodeField
+          actionLabel={copy.common.sendCode}
+          disabled={!isTargetValid}
+          isCoolingDown={isCoolingDown}
+          isSending={isSendingCode}
+          label={copy.common.verificationCodeLabel}
+          error={errors.verificationCode}
+          errorId="sdkwork-auth-register-verification-code-error"
+          onAction={() => {
+            void handleSendCode();
+          }}
           onChange={(value) => {
-            setPassword(value);
+            setVerificationCode(value);
             setErrors((current) => ({
               ...current,
-              password: undefined,
-              confirmPassword: current.confirmPassword === copy.validation.passwordsDoNotMatch
-                ? undefined
-                : current.confirmPassword,
+              verificationCode: undefined,
             }));
           }}
-          placeholder={copy.common.passwordPlaceholder}
-          value={password}
+          placeholder={copy.common.verificationCodePlaceholder}
+          remainingSeconds={remainingSeconds}
+          resendLabel={copy.common.resendCode}
+          value={verificationCode}
         />
+      ) : null}
 
-        <SdkworkPasswordField
-          autoComplete="new-password"
-          error={errors.confirmPassword}
-          errorId="sdkwork-auth-register-confirm-password-error"
-          id="sdkwork-auth-register-confirm-password"
-          label={copy.common.confirmPasswordLabel}
-          onChange={(value) => {
-            setConfirmPassword(value);
-            setErrors((current) => ({
-              ...current,
-              confirmPassword: undefined,
-            }));
-          }}
-          placeholder={copy.common.confirmPasswordPlaceholder}
-          value={confirmPassword}
+      <SdkworkPasswordField
+        autoComplete="new-password"
+        error={errors.password}
+        errorId="sdkwork-auth-register-password-error"
+        id="sdkwork-auth-register-password"
+        label={copy.common.passwordLabel}
+        onChange={(value) => {
+          setPassword(value);
+          setErrors((current) => ({
+            ...current,
+            password: undefined,
+            confirmPassword: current.confirmPassword === copy.validation.passwordsDoNotMatch
+              ? undefined
+              : current.confirmPassword,
+          }));
+        }}
+        placeholder={copy.common.passwordPlaceholder}
+        value={password}
+      />
+
+      <SdkworkPasswordField
+        autoComplete="new-password"
+        error={errors.confirmPassword}
+        errorId="sdkwork-auth-register-confirm-password-error"
+        id="sdkwork-auth-register-confirm-password"
+        label={copy.common.confirmPasswordLabel}
+        onChange={(value) => {
+          setConfirmPassword(value);
+          setErrors((current) => ({
+            ...current,
+            confirmPassword: undefined,
+          }));
+        }}
+        placeholder={copy.common.confirmPasswordPlaceholder}
+        value={confirmPassword}
+      />
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      {accountTypes && accountTypes.length > 1 && onAccountTypeChange ? (
+        <SdkworkAuthAccountTypeSwitch
+          accountTypes={accountTypes}
+          mode="register"
+          onChange={onAccountTypeChange}
+          value={selectedAccountType}
         />
+      ) : null}
+
+      <form className="space-y-5" noValidate onSubmit={handleSubmit}>
+        {isEnterpriseAccount ? (
+          <>
+            <SdkworkRegisterSection
+              description={copy.register.enterpriseSectionHint}
+              icon={<Building2 aria-hidden="true" className="h-5 w-5" />}
+              id="sdkwork-auth-register-enterprise-heading"
+              title={copy.register.enterpriseSectionTitle}
+            >
+              <div className="space-y-2">
+                <Label
+                  className="text-[var(--sdkwork-auth-label-color)]"
+                  htmlFor="sdkwork-auth-register-organization-name"
+                >
+                  {copy.accountType.organizationNameLabel}
+                </Label>
+                <div className={SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME} style={SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE}>
+                  <span aria-hidden="true" data-slot="sdkwork-auth-leading-icon-slot" style={SDKWORK_AUTH_ICON_SLOT_STYLE}>
+                    <Building2
+                      aria-hidden="true"
+                      className="pointer-events-none h-5 w-5 text-[var(--sdkwork-auth-icon-muted-color)]"
+                      style={SDKWORK_AUTH_ICON_GLYPH_STYLE}
+                    />
+                  </span>
+                  <Input
+                    aria-describedby={errors.organizationName
+                      ? "sdkwork-auth-register-organization-name-error"
+                      : "sdkwork-auth-register-organization-name-hint"}
+                    aria-invalid={errors.organizationName ? true : undefined}
+                    autoComplete="organization"
+                    className={SDKWORK_AUTH_ICON_INPUT_CLASS_NAME}
+                    id="sdkwork-auth-register-organization-name"
+                    style={SDKWORK_AUTH_ICON_INPUT_STYLE}
+                    onChange={(event) => {
+                      setOrganizationName(event.target.value);
+                      setErrors((current) => ({
+                        ...current,
+                        organizationName: undefined,
+                      }));
+                    }}
+                    placeholder={copy.accountType.organizationNamePlaceholder}
+                    type="text"
+                    value={organizationName}
+                  />
+                </div>
+                <SdkworkAuthFieldError
+                  id="sdkwork-auth-register-organization-name-error"
+                  message={errors.organizationName}
+                />
+                <p
+                  className="text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]"
+                  id="sdkwork-auth-register-organization-name-hint"
+                >
+                  {copy.register.organizationNameHint}
+                </p>
+              </div>
+              <div className="flex items-start gap-2 rounded-lg bg-primary-500/[0.08] px-3 py-2.5 text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
+                <CheckCircle2
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-primary-600"
+                />
+                <span>{copy.register.certificationHint}</span>
+              </div>
+            </SdkworkRegisterSection>
+
+            <SdkworkRegisterSection
+              icon={<ShieldCheck aria-hidden="true" className="h-5 w-5" />}
+              id="sdkwork-auth-register-admin-heading"
+              title={copy.register.administratorSectionTitle}
+            >
+              {methodTabs}
+              {accountFields}
+            </SdkworkRegisterSection>
+          </>
+        ) : (
+          <>
+            {methodTabs}
+            {accountFields}
+          </>
+        )}
 
         <Button
           className={SDKWORK_AUTH_PRIMARY_BUTTON_CLASS_NAME}
@@ -523,6 +616,10 @@ export function SdkworkRegisterFlow({
           {copy.register.submit}
           <ArrowRight className="h-4 w-4" />
         </Button>
+
+        <p className="text-center text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
+          {copy.register.legalNotice}
+        </p>
       </form>
     </div>
   );

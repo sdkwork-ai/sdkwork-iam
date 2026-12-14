@@ -129,6 +129,22 @@ pub fn build_runtime_auth_metadata_json(
                 .and_then(normalize_oauth_provider_code)
         })
         .collect::<Vec<_>>();
+    // Self-service registration exists exactly when this deployment accepts
+    // local credentials: the registration endpoint writes a local password, so
+    // a deployment that disabled local credentials has nothing for a client to
+    // call. The method list names the channels the sign-up surface may offer;
+    // the per-application account-scope policy decides which account types may
+    // use them, and the registration endpoint enforces it again on submit.
+    let register_methods = if input.supports_local_credentials {
+        vec!["username", "email", "phone"]
+    } else {
+        Vec::new()
+    };
+    let recovery_methods = if input.supports_local_credentials {
+        vec!["email", "phone"]
+    } else {
+        Vec::new()
+    };
 
     json!({
         "auth": {
@@ -138,6 +154,9 @@ pub fn build_runtime_auth_metadata_json(
             "oauthProviderRegion": oauth_provider_region,
             "oauthProviders": oauth_provider_codes,
             "loginMethods": login_methods,
+            "registerMethods": register_methods,
+            "recoveryMethods": recovery_methods,
+            "registrationEnabled": input.supports_local_credentials,
             "sdkworkOAuthProviderEnabled": input.sdkwork_oauth_provider_enabled,
         },
         "accountBinding": account_binding_policy_to_json(policy),
@@ -222,6 +241,46 @@ mod tests {
         assert_eq!(
             metadata.pointer("/auth/oauthProviderRegion"),
             Some(&json!("overseas"))
+        );
+        assert_eq!(
+            metadata.pointer("/auth/registerMethods"),
+            Some(&json!(["username", "email", "phone"]))
+        );
+        assert_eq!(
+            metadata.pointer("/auth/recoveryMethods"),
+            Some(&json!(["email", "phone"]))
+        );
+        assert_eq!(
+            metadata.pointer("/auth/registrationEnabled"),
+            Some(&json!(true))
+        );
+    }
+
+    #[test]
+    fn runtime_metadata_hides_registration_without_local_credentials() {
+        let metadata = build_runtime_auth_metadata_json(
+            &AccountBindingPolicyDocument::default(),
+            &[],
+            &RuntimeAuthMetadataInput {
+                environment: "production".to_owned(),
+                deployment_mode: "saas".to_owned(),
+                supports_local_credentials: false,
+                supports_session_exchange: true,
+                sdkwork_oauth_provider_enabled: false,
+            },
+        );
+
+        assert_eq!(
+            metadata.pointer("/auth/registerMethods"),
+            Some(&json!([]))
+        );
+        assert_eq!(
+            metadata.pointer("/auth/recoveryMethods"),
+            Some(&json!([]))
+        );
+        assert_eq!(
+            metadata.pointer("/auth/registrationEnabled"),
+            Some(&json!(false))
         );
     }
 

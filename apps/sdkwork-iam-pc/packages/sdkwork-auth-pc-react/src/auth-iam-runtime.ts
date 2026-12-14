@@ -619,6 +619,13 @@ export function createSdkworkIamRuntimeAuthService(
       channel: input.channel,
       confirmPassword: input.confirmPassword,
       email: normalizeOptionalScalar(input.email),
+      // Enterprise registration creates the organization the new owner
+      // administers. The server rejects an enterprise registration that omits
+      // it, so the value has to survive this adapter exactly like it survives
+      // `auth-service.ts`'s direct client path.
+      ...(normalizeOptionalScalar(input.organizationName)
+        ? { organizationName: normalizeOptionalScalar(input.organizationName) }
+        : {}),
       password: input.password,
       phone: normalizeOptionalScalar(input.phone),
       username: input.username.trim(),

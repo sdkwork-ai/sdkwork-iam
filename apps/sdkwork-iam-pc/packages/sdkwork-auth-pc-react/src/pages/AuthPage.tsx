@@ -11,13 +11,15 @@ import {
 } from "react";
 import * as QRCode from "qrcode";
 import {
+  Building2,
   KeyRound,
   Mail,
   MonitorSmartphone,
-  TriangleAlert,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  TriangleAlert,
+  UserPlus,
 } from "lucide-react";
 import {
   createSdkworkAuthPageRouting,
@@ -550,42 +552,81 @@ function SdkworkAuthAsideContent({
   );
 }
 
+/**
+ * Default auxiliary row under the credential form.
+ *
+ * Registration deliberately does not live here: it is the primary secondary
+ * action of the page, so the page renders one full-width entry point
+ * (`SdkworkAuthRegisterCallToAction`) instead of a link tucked into a row of
+ * body copy. A host that supplies its own `LoginActions` slot still receives
+ * the register-related props and can render whatever it needs.
+ */
 function DefaultSdkworkAuthLoginActions({
   forgotPasswordLabel,
   navigateToForgot,
-  navigateToRegister,
-  needAccountLabel,
   showForgotPasswordAction,
-  showRegisterAction,
-  signUpLabel,
 }: SdkworkAuthLoginActionsSlotProps) {
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 text-sm ${
-        showForgotPasswordAction ? "justify-between" : "justify-end"
-      }`}
-    >
-      {showForgotPasswordAction ? (
-        <button
-          className="font-medium text-[var(--sdkwork-auth-muted-color)] transition-colors hover:text-primary-300"
-          onClick={navigateToForgot}
-          type="button"
-        >
-          {forgotPasswordLabel}
-        </button>
-      ) : null}
+  if (!showForgotPasswordAction) {
+    return null;
+  }
 
-      {showRegisterAction ? (
-        <div className="text-[var(--sdkwork-auth-muted-color)]">
-          {needAccountLabel}{" "}
-          <button
-            className="font-semibold text-primary-600 transition-colors hover:text-primary-500"
-            onClick={navigateToRegister}
-            type="button"
-          >
-            {signUpLabel}
-          </button>
-        </div>
+  return (
+    <div className="flex justify-end text-sm">
+      <button
+        className="font-medium text-[var(--sdkwork-auth-muted-color)] underline-offset-4 transition-colors hover:text-primary-600 hover:underline dark:hover:text-primary-300"
+        onClick={navigateToForgot}
+        type="button"
+      >
+        {forgotPasswordLabel}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The sign-in page's registration entry point.
+ *
+ * A visitor who has no account is a first-class audience of the sign-in page,
+ * so registration gets a full-width secondary button instead of a small link:
+ * the account-type choice (personal or enterprise) is made on the registration
+ * page itself, and the hint tells the visitor both channels are open. The
+ * accessible name stays the plain action ("Create an account") so assistive
+ * technology announces a button, not a sentence.
+ */
+function SdkworkAuthRegisterCallToAction({
+  description,
+  dividerLabel,
+  label,
+  navigateToRegister,
+}: {
+  description?: string;
+  dividerLabel?: string;
+  label: string;
+  navigateToRegister(): void;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <span className="h-px flex-1 bg-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))]" />
+        {dividerLabel ? (
+          <span className="text-xs text-[var(--sdkwork-auth-muted-color)]">
+            {dividerLabel}
+          </span>
+        ) : null}
+        <span className="h-px flex-1 bg-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))]" />
+      </div>
+      <button
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.12))] bg-transparent text-sm font-semibold text-[var(--sdkwork-auth-content-text-color)] transition-colors hover:border-primary-400 hover:bg-primary-500/[0.08] hover:text-primary-600"
+        onClick={navigateToRegister}
+        type="button"
+      >
+        <UserPlus aria-hidden="true" className="h-4 w-4" />
+        {label}
+      </button>
+      {description ? (
+        <p className="text-center text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
+          {description}
+        </p>
       ) : null}
     </div>
   );
@@ -602,7 +643,7 @@ function DefaultSdkworkAuthModeFooter({
         <>
           {helperText}{" "}
           <button
-            className="font-bold text-primary-600 transition-colors hover:text-primary-500"
+            className="font-semibold text-primary-600 underline-offset-4 transition-colors hover:underline dark:text-primary-300"
             onClick={navigateToLogin}
             type="button"
           >
@@ -611,7 +652,7 @@ function DefaultSdkworkAuthModeFooter({
         </>
       ) : (
         <button
-          className="font-bold text-primary-600 transition-colors hover:text-primary-500"
+          className="font-semibold text-primary-600 underline-offset-4 transition-colors hover:underline dark:text-primary-300"
           onClick={navigateToLogin}
           type="button"
         >
@@ -1958,7 +1999,12 @@ function SdkworkAuthPageContent({
     ...extraQuery,
   });
 
-  if (mode === "register" && registerMethods.length === 0) {
+  // Registration exists only when the deployment offers at least one method
+  // *and* at least one account type may self-register. With no saved policy
+  // both account types are open, so the method list alone decides.
+  const registrationSupported = registerMethods.length > 0
+    && (!accountScopePolicy || registerAccountTypes.length > 0);
+  if (mode === "register" && !registrationSupported) {
     return <Navigate replace to={buildAuthRoute(loginRoutePath)} />;
   }
 
@@ -1971,7 +2017,7 @@ function SdkworkAuthPageContent({
     && recoveryMethods.length > 0
     && activeLoginMethods.includes("password")
     && loginMethod === "password";
-  const showRegisterAction = !qrEntryKey && registerMethods.length > 0;
+  const showRegisterAction = !qrEntryKey && registrationSupported;
   const isPasswordOnlyLogin =
     mode === "login"
     && !qrEntryKey
@@ -1986,8 +2032,33 @@ function SdkworkAuthPageContent({
     ? copy.login.passwordOnlyHighlight
     : copy.login.highlights[0] || "";
 
+  // Registration has two genuinely different outcomes — a personal account or
+  // a brand-new organization workspace — so the page heading, the explanation
+  // and the side rail all follow the selected account type. Personal keeps the
+  // historical wording; enterprise states that a workspace is being created.
+  const isEnterpriseRegistration = effectiveAccountType === "enterprise";
+  const registerTitle = isEnterpriseRegistration
+    ? copy.register.enterpriseTitle
+    : copy.register.personalTitle;
+  const registerDescription = isEnterpriseRegistration
+    ? copy.register.enterpriseDescription
+    : copy.register.personalDescription;
+
   const sideHighlights: SdkworkAuthAsideHighlight[] = mode === "register"
-    ? [
+    ? (isEnterpriseRegistration ? [
+        {
+          description: copy.register.enterpriseSectionHint,
+          icon: <Building2 className="h-5 w-5 text-primary-200" />,
+          key: "register-enterprise",
+          title: copy.register.enterpriseSectionTitle,
+        },
+        {
+          description: copy.register.certificationHint,
+          icon: <ShieldCheck className="h-5 w-5 text-primary-200" />,
+          key: "register-certification",
+          title: copy.register.badge,
+        },
+      ] : [
         registerMethods.includes("email")
           ? {
               description: copy.register.highlights[0] || "",
@@ -2010,7 +2081,7 @@ function SdkworkAuthPageContent({
           key: "register-password",
           title: copy.common.passwordLabel,
         },
-      ].filter((item): item is SdkworkAuthAsideHighlight => Boolean(item))
+      ]).filter((item): item is SdkworkAuthAsideHighlight => Boolean(item))
     : mode === "forgot"
       ? [
           recoveryMethods.includes("email")
@@ -2076,21 +2147,33 @@ function SdkworkAuthPageContent({
     || (mode === "login" && !isPasswordOnlyLogin && sideHighlights.length > 0);
 
   const pageTitle = mode === "register"
-    ? copy.register.title
+    ? registerTitle
     : mode === "forgot"
       ? copy.forgot.title
       : shouldRenderQrRail
         ? copy.login.qrRailFormTitle
         : copy.login.title;
   const pageDescription = mode === "register"
-    ? copy.register.description
+    ? registerDescription
     : mode === "forgot"
       ? copy.forgot.description
       : shouldRenderQrRail
         ? copy.login.qrRailFormDescription
         : loginDescription;
-  const qrPanelTitle = mode === "login" ? undefined : pageTitle;
-  const qrPanelDescription = mode === "login" ? undefined : pageDescription;
+  // The rail repeats the page heading for the recovery step, where the QR is
+  // the only alternative path back. Registration owns its own rail copy: the
+  // form heading already names the selected account type, and printing the
+  // same paragraph twice on one screen reads like a layout mistake.
+  const qrPanelTitle = mode === "login"
+    ? undefined
+    : mode === "register"
+      ? copy.qr.registerTitle
+      : pageTitle;
+  const qrPanelDescription = mode === "login"
+    ? undefined
+    : mode === "register"
+      ? copy.qr.registerDescription
+      : pageDescription;
   const authPageContext: SdkworkAuthPageRenderContext = {
     appearance,
     basePath,
@@ -2108,9 +2191,9 @@ function SdkworkAuthPageContent({
       <SdkworkToaster />
       <SdkworkAuthPageShell
         appearance={resolvedAppearance}
-        header={pendingAppAuthorization ? (
+        header={pendingAppAuthorization || brand || brandHeader ? (
           <SdkworkAuthSurfaceHeader
-            account={authState.isAuthenticated && authState.user ? {
+            account={pendingAppAuthorization && authState.isAuthenticated && authState.user ? {
               displayName: authState.user.displayName,
               email: authState.user.email,
               initials: resolveSdkworkAccountInitials(
@@ -2124,7 +2207,12 @@ function SdkworkAuthPageContent({
               ...switcherAccountFields,
             } : undefined}
             brand={brand}
-            brandNode={brandHeader}
+            // The always-on product lockup uses the resolved brand object so
+            // its colors come from the surface tokens. The host's own
+            // `brandHeader` node is a navigation component with fixed theme
+            // classes; it is only reused where the page already renders the
+            // host's identity (the pending application authorization step).
+            brandNode={pendingAppAuthorization ? brandHeader : undefined}
           />
         ) : undefined}
         aside={shouldRenderQrRail ? (
@@ -2334,6 +2422,15 @@ function SdkworkAuthPageContent({
               signUpLabel={copy.register.submit}
             />
 
+            {showRegisterAction ? (
+              <SdkworkAuthRegisterCallToAction
+                description={copy.login.createAccountHint}
+                dividerLabel={copy.login.needAccount}
+                label={copy.login.createAccount}
+                navigateToRegister={() => navigate(buildAuthRoute(loginRoutePath, { flow: "register" }), { replace: true })}
+              />
+            ) : null}
+
             {desktopBrowserLogin && mode === "login" && !qrEntryKey ? (
               desktopBrowserLoginWaiting ? (
                 <div
@@ -2448,6 +2545,14 @@ function SdkworkAuthPageContent({
                 providers={oauthProviders}
               />
             ) : null}
+
+            <p className="flex items-start justify-center gap-2 pt-1 text-center text-xs leading-5 text-[var(--sdkwork-auth-muted-color)]">
+              <ShieldCheck
+                aria-hidden="true"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-500 dark:text-primary-300"
+              />
+              <span>{copy.login.trustNote}</span>
+            </p>
               </>
             )}
           </div>

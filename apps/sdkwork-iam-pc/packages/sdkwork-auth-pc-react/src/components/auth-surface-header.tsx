@@ -105,7 +105,7 @@ export function SdkworkAuthSurfaceHeader({
   return (
     <header className="relative z-20 flex w-full items-center justify-between gap-3">
       {brandNode ?? (
-        <div className="flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight text-zinc-600 dark:text-zinc-300">
+        <div className="flex min-w-0 items-center gap-2 text-sm font-bold tracking-tight text-[var(--sdkwork-auth-content-text-color,#3f3f46)]">
           {brandLogoUrl ? (
             <img
               alt=""
@@ -116,7 +116,7 @@ export function SdkworkAuthSurfaceHeader({
           ) : (
             <span
               aria-hidden="true"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-[10px] font-black tracking-wide text-white dark:bg-white dark:text-zinc-950"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--sdkwork-auth-content-text-color,#09090b)_92%,transparent)] text-[10px] font-black tracking-wide text-[var(--sdkwork-auth-page-background-color,#fafafa)]"
               data-testid="sdkwork-auth-brand-mark"
             >
               {resolveSdkworkAuthBrandMark(brandName)}

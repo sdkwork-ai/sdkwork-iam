@@ -2402,14 +2402,16 @@ async fn create_registration(
                     "organizationName is required for enterprise registration",
                 );
             };
-            if name.chars().count() > 128 {
-                return appbase_error(
-                    StatusCode::BAD_REQUEST,
-                    "iam_organization_name_invalid",
-                    "organizationName must be at most 128 characters",
-                );
+            match normalize_enterprise_organization_name(&name) {
+                Ok(name) => Some(name),
+                Err(message) => {
+                    return appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_organization_name_invalid",
+                        message,
+                    )
+                }
             }
-            Some(name)
         }
         LoginAccountScope::Personal => None,
     };
@@ -2552,6 +2554,24 @@ async fn create_registration(
         Some(account_scope),
     )
     .await
+}
+
+/// Validates the organization name an enterprise registration creates.
+///
+/// The name becomes the workspace's public label in the directory and in every
+/// organization picker, so blank-looking, too-short, oversized or
+/// control-character values are rejected at the boundary instead of persisting
+/// an entry an administrator would later have to repair by hand.
+fn normalize_enterprise_organization_name(raw: &str) -> Result<String, &'static str> {
+    let name = raw.trim();
+    let length = name.chars().count();
+    if length < 2 || length > 128 {
+        return Err("organizationName must be 2-128 characters");
+    }
+    if name.chars().any(char::is_control) {
+        return Err("organizationName must not contain control characters");
+    }
+    Ok(name.to_owned())
 }
 
 /// Creates the organization an enterprise self-service registration owns.
@@ -5511,6 +5531,27 @@ async fn retrieve_verification_policy(
         }
         Err(_) => true,
     };
+    // Registration availability is a saved per-application policy, not a
+    // constant: the sign-up surface must not advertise registration when the
+    // deployment switched both account types off. A database failure keeps the
+    // historical permissive answer, because the registration endpoint enforces
+    // the policy again and hiding the whole feature on a transient read error
+    // would be the worse failure.
+    let registration_enabled = match postgres_pool_or_error(&state) {
+        Ok(_pg) => {
+            let scope_policy = state
+                .account_scope_policy_for_app(
+                    ctx.tenant_id()
+                        .filter(|value| !value.trim().is_empty())
+                        .unwrap_or(LOCAL_EPHEMERAL_SCOPE),
+                    ctx.app_id(),
+                )
+                .await;
+            scope_policy.registration_enabled(LoginAccountScope::Personal)
+                || scope_policy.registration_enabled(LoginAccountScope::Enterprise)
+        }
+        Err(_) => true,
+    };
 
     appbase_ok(json!({
         "accountBinding": account_binding,
@@ -5522,7 +5563,7 @@ async fn retrieve_verification_policy(
         "phoneRegisterVerificationRequired": state.config.phone_verification_required,
         "phoneRegistrationVerificationRequired": state.config.phone_verification_required,
         "qrLoginEnabled": qr_login_enabled,
-        "registrationEnabled": true
+        "registrationEnabled": registration_enabled
     }))
 }
 
@@ -8586,6 +8627,7 @@ mod tests {
     use super::{
         decide_enterprise_login, directory_organization_scope,
         login_eligible_organization_memberships, sole_allowed_organization_id,
+        normalize_enterprise_organization_name,
         EnterpriseLoginDecision,
     };
     use crate::state::{LocalIamUser, LocalOrganizationMembership};
@@ -8731,5 +8773,27 @@ mod tests {
             sole_allowed_organization_id(&["org_a".to_string(), "org_b".to_string()]),
             None
         );
+    }
+
+    #[test]
+    fn enterprise_organization_name_is_trimmed_and_bounded() {
+        assert_eq!(
+            normalize_enterprise_organization_name("  Acme Works  "),
+            Ok("Acme Works".to_string())
+        );
+        assert_eq!(
+            normalize_enterprise_organization_name("Acme"),
+            Ok("Acme".to_string())
+        );
+        for invalid in ["", " ", "A", "   A   ", "Ac\nme", "Ac\tme"] {
+            assert!(
+                normalize_enterprise_organization_name(invalid).is_err(),
+                "{invalid:?} must be rejected"
+            );
+        }
+        let oversized = "n".repeat(129);
+        assert!(normalize_enterprise_organization_name(&oversized).is_err());
+        let boundary = "n".repeat(128);
+        assert!(normalize_enterprise_organization_name(&boundary).is_ok());
     }
 }

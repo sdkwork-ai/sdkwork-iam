@@ -141,6 +141,14 @@ export function SdkworkAuthPageShell({
         slotProps?.page?.className,
       ),
       style: mergeSdkworkAuthStyles(
+        // The product header is pinned to the page's top edge, so the centered
+        // card starts below it instead of sliding underneath: a tall surface
+        // (the enterprise registration form) must never hide content behind
+        // the brand row. Inline, because the class list is the public contract
+        // hosts and tests assert on.
+        !isModalPresentation && header !== undefined
+          ? { paddingTop: "5.5rem" }
+          : undefined,
         resolvedAppearance?.pageStyle,
         slotProps?.page?.style,
       ),
@@ -182,7 +190,11 @@ export function SdkworkAuthPageShell({
         ShellSlot,
         {
           className: mergeSdkworkAuthClassNames(
-            "sdkwork-auth-shell relative z-10 flex w-full flex-col overflow-hidden rounded-xl bg-white dark:bg-zinc-950",
+            // `my-auto` centers the card while keeping an oversized card
+            // scrollable to its first pixel: with `align-items: center`, a card
+            // taller than the viewport would otherwise overflow above the
+            // scroll origin and trap its own heading off-screen.
+            "sdkwork-auth-shell relative z-10 my-auto flex w-full flex-col overflow-hidden rounded-xl bg-white dark:bg-zinc-950",
             showAside ? "max-w-[920px] md:min-h-[560px] md:flex-row" : "max-w-md",
             isModalPresentation
               ? "max-h-[min(90dvh,720px)] overflow-y-auto shadow-2xl md:min-h-0"
