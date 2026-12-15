@@ -56,6 +56,8 @@ function explicitBootstrapPermission(operationId) {
     // the organization-scoped active-membership check on top.
     case 'organizations.members.list':
       return 'iam.memberships.read';
+    case 'organizations.superAdmin.update':
+      return 'iam.organization_enterprise_console.manage';
     case 'installations.create':
     case 'installations.management.create':
       return 'iam.installations.provision';

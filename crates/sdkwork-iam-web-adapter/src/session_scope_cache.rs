@@ -103,3 +103,5 @@ pub fn insert_session_scopes(tenant_id: &str, session_id: &str, scopes: SessionS
 pub fn invalidate_session_scopes(tenant_id: &str, session_id: &str) {
     shared_cache().invalidate(tenant_id, session_id);
 }
+
+

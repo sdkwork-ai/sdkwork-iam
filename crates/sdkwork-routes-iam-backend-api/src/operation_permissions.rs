@@ -93,6 +93,9 @@ fn oauth_account_maintenance_operation(operation_id: &str) -> bool {
 
 fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
     match operation_id {
+        "organizations.superAdmin.update" => {
+            Some("iam.organization_enterprise_console.manage")
+        }
         // Organization resource initialization writes the organization's
         // role resources, so it rides the organization update boundary.
         "organizations.initializeResources" => Some("iam.organizations.update"),

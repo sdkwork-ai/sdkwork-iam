@@ -289,6 +289,8 @@ export interface SdkworkIamOrganizationNode extends SdkworkIamOrganization {
  * resulting enterprise session able to manage the organization.
  */
 export interface SdkworkIamOrganizationSuperAdmin {
+  /** Server snapshot of the organization's enterprise console certification. */
+  certified?: boolean;
   /** False when the organization has no active `owner` membership yet. */
   assigned: boolean;
   displayName?: string | null;
@@ -440,6 +442,8 @@ export interface SdkworkIamOrganizationController {
    * `owner`, and the organization-scoped `org_admin` role is bound to them.
    */
   updateSuperAdmin(organizationId: string, userId: string): Promise<SdkworkIamOrganizationSuperAdmin>;
+  /** Atomically changes certification and scoped console access for the current super administrator. */
+  setOrganizationCertified(organizationId: string, certified: boolean): Promise<SdkworkIamOrganizationSuperAdmin>;
   /** Server-side user search for the super-administrator picker. */
   searchSuperAdminCandidates(query: string, pageSize?: number): Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>;
   /**

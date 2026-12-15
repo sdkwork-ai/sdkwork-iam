@@ -88,6 +88,24 @@ describe("organization super administrator controller", () => {
     expect(assigned).toMatchObject({ assigned: true, membershipKind: "owner", userId: "1002" });
   });
 
+  it("passes an explicit certification boolean and returns the server snapshot", async () => {
+    const service = createService();
+    service.iam.organizations.superAdmin.update.mockResolvedValue({
+      assigned: true, certified: true, membershipId: "iamom-2", organizationId: "org-1", userId: "1002",
+    });
+    const controller = createSdkworkIamOrganizationController(service as never);
+    const certified = await controller.setOrganizationCertified("org-1", true);
+    expect(service.iam.organizations.superAdmin.update).toHaveBeenCalledWith("org-1", { certified: true });
+    expect(certified).toMatchObject({ assigned: true, certified: true });
+  });
+
+  it("rejects a response that does not confirm the requested certification state", async () => {
+    const service = createService();
+    service.iam.organizations.superAdmin.update.mockResolvedValue({ assigned: true, certified: true, organizationId: "org-1" });
+    const controller = createSdkworkIamOrganizationController(service as never);
+    await expect(controller.setOrganizationCertified("org-1", false)).rejects.toThrow("certification response is invalid");
+  });
+
   it("searches picker candidates server-side and keeps the free-text term in the query", async () => {
     const service = createService();
     service.iam.users.list.mockResolvedValue({

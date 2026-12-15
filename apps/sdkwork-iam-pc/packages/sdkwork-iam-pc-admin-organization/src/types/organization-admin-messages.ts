@@ -115,6 +115,10 @@ export interface SdkworkIamOrganizationAdminMessages {
     membershipUpdated: string;
     organizationCreated: string;
     organizationDeleted: string;
+    organizationDisabled: string;
+    organizationEnabled: string;
+    organizationCertified: string;
+    organizationCertificationRevoked: string;
     organizationLogoAttachFailed: string;
     organizationUpdated: string;
   };
@@ -129,6 +133,8 @@ export interface SdkworkIamOrganizationAdminMessages {
     emptyDescription: string;
     emptyTitle: string;
     manage: string;
+    moreActions: string;
+    rowActionsFor: string;
     organizationKinds: { enterprise: string; government: string; nonprofit: string; other: string; team: string; unknown: string };
     searchAction: string;
     searchLabel: string;
@@ -143,6 +149,16 @@ export interface SdkworkIamOrganizationAdminMessages {
   };
   superAdmin: {
     alreadyAssigned: string;
+    certificationTitle: string;
+    certificationDescription: string;
+    certifiedBadge: string;
+    uncertifiedBadge: string;
+    certify: string;
+    revokeCertification: string;
+    certifying: string;
+    delegationNotice: string;
+    handoverWarning: string;
+    superAdminRequired: string;
     candidatesLabel: string;
     createAction: string;
     createDisplayName: string;

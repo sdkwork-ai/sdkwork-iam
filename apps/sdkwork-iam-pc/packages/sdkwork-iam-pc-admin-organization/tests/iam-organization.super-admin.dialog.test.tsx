@@ -211,5 +211,41 @@ describe("organization super administrator dialog", () => {
     // assertion waits for the options instead of sampling the empty frame.
     await waitFor(() => expect(within(listbox).getAllByRole("option")).toHaveLength(1));
   });
-});
 
+  it("changes certification directly for the current super administrator", async () => {
+    const onCertificationChange = vi.fn().mockResolvedValue({
+      assigned: true, certified: true, organizationId: ORGANIZATION_ID, userId: "1001",
+    });
+    const { view } = renderDialog({
+      onCertificationChange,
+      superAdmin: {
+        assigned: true, certified: false, displayName: "Alice Chen", organizationId: ORGANIZATION_ID, userId: "1001",
+      },
+    });
+    expect(screen.getByText("未认证")).toBeTruthy();
+    expect(screen.getByText(/仅对企业控制台授予有范围约束的角色/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "直接认证" }));
+    await waitFor(() => expect(onCertificationChange).toHaveBeenCalledWith(true));
+    expect(onCertificationChange).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <SdkworkI18nProvider locale="zh-CN">
+        <OrganizationSuperAdminDialog
+          createUserAllowed={true} onClose={vi.fn()} onCreateCandidate={vi.fn()}
+          onSave={vi.fn()} onSearchCandidates={vi.fn().mockResolvedValue([])}
+          onCertificationChange={onCertificationChange}
+          open organizationId={ORGANIZATION_ID} organizationName="Acme Group"
+          superAdmin={{ assigned: true, certified: true, organizationId: ORGANIZATION_ID, userId: "1001" }}
+        />
+      </SdkworkI18nProvider>,
+    );
+    expect(screen.getByText("已认证")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消认证" }));
+    await waitFor(() => expect(onCertificationChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it("requires a super administrator before enabling certification", () => {
+    renderDialog({ onCertificationChange: vi.fn(), superAdmin: { assigned: false, certified: false, organizationId: ORGANIZATION_ID } });
+    expect(screen.getByText("请先设置超级管理员，再进行认证。")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "直接认证" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

@@ -209,7 +209,7 @@ pub use iam_session::{
     resolve_iam_app_context_from_access_token, resolve_iam_app_context_from_access_token_pool,
     resolve_iam_app_context_from_auth_token, resolve_iam_app_context_from_dual_tokens,
     resolve_iam_app_context_from_dual_tokens_pool, resolve_iam_app_context_from_oauth_bearer,
-    resolve_iam_app_context_from_oauth_bearer_pool,
+    resolve_iam_app_context_from_oauth_bearer_pool, reconcile_session_authorization,
 };
 pub use installation_lifecycle::{
     canonical_environment_key, classify_installation_lifecycle_error,

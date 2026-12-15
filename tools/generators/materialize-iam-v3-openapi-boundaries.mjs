@@ -1275,6 +1275,9 @@ function requestBodySchemaRef(route) {
   if (route.operationId === 'iam.oauth.clients.create') {
     return '#/components/schemas/IamOauthClientCreateCommand';
   }
+  if (route.operationId === 'organizations.superAdmin.update') {
+    return '#/components/schemas/OrganizationSuperAdminUpdateCommand';
+  }
 
   return '#/components/schemas/AppbaseOperationCommand';
 }
@@ -3222,6 +3225,22 @@ function buildSchemas() {
         clientId: { type: 'string', minLength: 1, maxLength: 255 },
         clientSecret: { type: 'string', minLength: 1, maxLength: 512, format: 'password', writeOnly: true },
       },
+    },
+    OrganizationSuperAdminUpdateCommand: {
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['userId'],
+          properties: { userId: { type: 'string', minLength: 1, maxLength: 128 } },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['certified'],
+          properties: { certified: { type: 'boolean', description: 'Enable or revoke the organization console certification and the super administrator scoped management permissions.' } },
+        },
+      ],
     },
   };
 }

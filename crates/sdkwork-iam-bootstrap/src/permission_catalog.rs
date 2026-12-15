@@ -3,6 +3,9 @@
 //! This module retains iam-kernel permissions for backward-compatible tests only.
 use crate::PermissionSeed;
 
+pub const ORGANIZATION_ENTERPRISE_CONSOLE_PERMISSION: &str =
+    "iam.organization_enterprise_console.manage";
+
 pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
     PermissionSeed {
         code: "*",
@@ -645,5 +648,11 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         name: "Update IAM users",
         resource: "iam.users",
         action: "update",
+    },
+    PermissionSeed {
+        code: ORGANIZATION_ENTERPRISE_CONSOLE_PERMISSION,
+        name: "Configure the organization enterprise console",
+        resource: "iam.organization_enterprise_console",
+        action: "manage",
     },
 ];

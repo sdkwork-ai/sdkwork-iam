@@ -57,6 +57,8 @@ export interface OrganizationSuperAdminDialogProps {
   ) => Promise<SdkworkIamOrganizationSuperAdminCandidate>;
   /** Applies the handover; resolves the persisted super administrator. */
   onSave: (userId: string) => Promise<SdkworkIamOrganizationSuperAdmin>;
+  /** Applies certification for this organization only. */
+  onCertificationChange?: (certified: boolean) => Promise<SdkworkIamOrganizationSuperAdmin>;
   /** Server-side user search used by the picker. */
   onSearchCandidates: (query: string) => Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>;
   open: boolean;
@@ -80,6 +82,7 @@ export function OrganizationSuperAdminDialog({
   organizationName,
   onClose,
   onCreateCandidate,
+  onCertificationChange,
   onSave,
   onSearchCandidates,
   open,
@@ -94,6 +97,7 @@ export function OrganizationSuperAdminDialog({
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [changingCertification, setChangingCertification] = useState(false);
   const [userDraft, setUserDraft] = useState<SdkworkIamOrganizationSuperAdminUserDraft>(emptyUserDraft);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [error, setError] = useState<string>();
@@ -104,6 +108,9 @@ export function OrganizationSuperAdminDialog({
   searchRef.current = onSearchCandidates;
 
   const currentUserId = superAdmin?.assigned ? superAdmin.userId ?? undefined : undefined;
+  const certified = superAdmin?.certified === true;
+  const certificationTarget = useRef(superAdmin);
+  certificationTarget.current = superAdmin;
   const selectedCandidate = useMemo(
     () => candidates.find((candidate) => candidate.id === selectedUserId),
     [candidates, selectedUserId],
@@ -135,6 +142,7 @@ export function OrganizationSuperAdminDialog({
     setSelectedUserId(undefined);
     setUserDraft(emptyUserDraft());
     setSubmitAttempted(false);
+    setChangingCertification(false);
     setError(undefined);
     setNotice(undefined);
   }, [open, organizationId]);
@@ -226,6 +234,21 @@ export function OrganizationSuperAdminDialog({
     }
   };
 
+  const changeCertification = async (desired: boolean) => {
+    if (!onCertificationChange || changingCertification || saving || certificationTarget.current?.certified === desired || (!desired && !superAdmin?.assigned)) return;
+    setChangingCertification(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const updated = await onCertificationChange(desired);
+      certificationTarget.current = updated;
+    } catch (reason) {
+      setError(toErrorMessage(reason, messages.common.operationError));
+    } finally {
+      setChangingCertification(false);
+    }
+  };
+
   const switchMode = (value: string) => {
     if (value !== "select" && value !== "create") return;
     setMode(value);
@@ -260,7 +283,7 @@ export function OrganizationSuperAdminDialog({
           {error ? <StatusNotice role="alert" tone="danger">{error}</StatusNotice> : null}
           {notice ? <StatusNotice role="status" tone="success">{notice}</StatusNotice> : null}
 
-          {superAdmin?.assigned ? (
+              {superAdmin?.assigned ? (
             <section
               aria-label={copy.currentTitle}
               className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] p-3"
@@ -281,10 +304,35 @@ export function OrganizationSuperAdminDialog({
                 <p className="mt-1 text-sm text-[var(--sdk-color-text-muted)]">{superAdmin.email}</p>
               ) : null}
               <p className="mt-2 text-sm text-[var(--sdk-color-text-muted)]">{copy.replaceHint}</p>
+              <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">{copy.handoverWarning}</p>
             </section>
           ) : (
             <StatusNotice tone="warning">{copy.emptyCurrentNotice}</StatusNotice>
           )}
+
+          {onCertificationChange ? (
+            <section aria-labelledby="organization-certification-title" className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-semibold" id="organization-certification-title">{copy.certificationTitle}</h3>
+                  <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">{copy.certificationDescription}</p>
+                </div>
+                <StatusBadge label={certified ? copy.certifiedBadge : copy.uncertifiedBadge} status={certified ? "active" : "unknown"} />
+              </div>
+              <p className="mt-2 text-xs text-[var(--sdk-color-text-muted)]">{copy.delegationNotice}</p>
+              {!superAdmin?.assigned ? <p className="mt-1 text-xs" role="status">{copy.superAdminRequired}</p> : null}
+              <Button
+                className="mt-3"
+                disabled={!superAdmin?.assigned || saving}
+                loading={changingCertification}
+                onClick={() => void changeCertification(!certified)}
+                type="button"
+                variant={certified ? "outline" : "primary"}
+              >
+                {changingCertification ? copy.certifying : certified ? copy.revokeCertification : copy.certify}
+              </Button>
+            </section>
+          ) : null}
 
           <SegmentedControl
             aria-label={copy.modeLabel}

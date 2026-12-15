@@ -628,6 +628,8 @@ pub fn ensure_assigner_covers_role_permissions(
     assigner_scope: &[String],
     role_permission_codes: &[String],
 ) -> Result<(), String> {
+    // The organization console role is a catalog-exact grant, not a platform
+    // wildcard. Its assigner must hold its dedicated management permission.
     if role_permission_codes.iter().any(|code| code == "*") {
         if !has_permission_in_scope(assigner_scope, "*") {
             return Err(

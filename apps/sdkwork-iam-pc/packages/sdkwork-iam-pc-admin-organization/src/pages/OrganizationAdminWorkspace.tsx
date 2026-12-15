@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Boxes, Briefcase, Building2, GitBranch, Image as ImageIcon, Pencil, Plus, Search, Settings2, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Briefcase, Building2, GitBranch, Image as ImageIcon, Pencil, Plus, Search, ShieldCheck, Trash2, Users } from "lucide-react";
 import { DriveUploadImage, type DriveUploadImageHandle } from "sdkwork-drive-pc-upload-image";
 import {
   formatDriveUploadImageBytes,
@@ -33,6 +33,7 @@ import {
 } from "@sdkwork/ui-pc-react";
 
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
+import { OrganizationRowActions } from "../organizations/OrganizationRowActions";
 import { OrganizationSuperAdminDialog } from "../superAdmin/OrganizationSuperAdminDialog";
 import type { SdkworkIamOrganizationAdminMessages } from "../types/organization-admin-messages";
 import type {
@@ -100,15 +101,16 @@ export function SdkworkIamOrganizationAdminWorkspace({
   onOpenDetail,
   onOpenStructure,
   renderOrganizationRowActions,
-  permissions = {
+  permissions,
+}: SdkworkIamOrganizationAdminWorkspaceProps) {
+  const permissionFlags = permissions ?? {
     departments: { create: true, delete: true, read: true, update: true },
     memberships: { create: true, read: true, update: true },
     organizations: { create: true, delete: true, update: true },
     positions: { read: true },
     roleBindings: { read: true },
     superAdmin: { createUser: true, read: true, update: true },
-  },
-}: SdkworkIamOrganizationAdminWorkspaceProps) {
+  };
   const messages = useSdkworkIamOrganizationAdminMessages();
   const state = controller.getState();
   const [organizations, setOrganizations] = useState(state.organizations);
@@ -147,6 +149,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [togglingOrganizationId, setTogglingOrganizationId] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   // The shared upload field owns the picked file in its own controller
@@ -175,22 +178,22 @@ export function SdkworkIamOrganizationAdminWorkspace({
   // the server reports it, so the dialog can open on the real current state.
   const [superAdminTarget, setSuperAdminTarget] = useState<SdkworkIamOrganization>();
   const [superAdminCurrent, setSuperAdminCurrent] = useState<SdkworkIamOrganizationSuperAdmin>();
-  const superAdminPermissions = permissions.superAdmin ?? DEFAULT_SUPER_ADMIN_PERMISSIONS;
+  const superAdminPermissions = permissionFlags.superAdmin ?? DEFAULT_SUPER_ADMIN_PERMISSIONS;
 
   const detailTabs = useMemo(() => [
-    ...(permissions.departments.read
+    ...(permissionFlags.departments.read
       ? [{ icon: <GitBranch className="h-4 w-4" />, label: messages.tabs.departments, value: "departments" as const }]
       : []),
-    ...(permissions.memberships.read
+    ...(permissionFlags.memberships.read
       ? [{ icon: <Users className="h-4 w-4" />, label: messages.tabs.memberships, value: "memberships" as const }]
       : []),
-    ...(permissions.positions.read
+    ...(permissionFlags.positions.read
       ? [{ icon: <Briefcase className="h-4 w-4" />, label: messages.tabs.positions, value: "positions" as const }]
       : []),
-    ...(permissions.roleBindings.read
+    ...(permissionFlags.roleBindings.read
       ? [{ icon: <ShieldCheck className="h-4 w-4" />, label: messages.tabs.roleBindings, value: "roleBindings" as const }]
       : []),
-  ], [messages, permissions]);
+  ], [messages, permissionFlags]);
 
   const syncPageInfo = () => {
     const next = controller.getState();
@@ -416,6 +419,29 @@ export function SdkworkIamOrganizationAdminWorkspace({
     void loadParentOptions();
   };
 
+  const changeOrganizationStatus = async (organization: SdkworkIamOrganization, status: "active" | "disabled") => {
+    if (!permissionFlags.organizations.update && !permissionFlags.organizations.delete) return;
+    setBusy(true);
+    setTogglingOrganizationId(organization.organizationId);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const { organizationId } = organization;
+      const updated = await controller.updateOrganization(organizationId, { status });
+      setOrganizations((rows) => rows.map((row) => row.organizationId === organizationId ? { ...row, ...updated } : row));
+      setSelectedOrganization((current) => current?.organizationId === organizationId ? { ...current, ...updated } : current);
+      setOrganizationEditTarget((current) => current?.organizationId === organizationId ? { ...current, ...updated } : current);
+      setSuperAdminTarget((current) => current?.organizationId === organizationId ? { ...current, ...updated } : current);
+      setDeleteOrganizationTarget((current) => current?.organizationId === organizationId ? { ...current, ...updated } : current);
+      setNotice(status === "active" ? messages.notices.organizationEnabled : messages.notices.organizationDisabled);
+    } catch (statusError) {
+      setError(toErrorMessage(statusError, messages.common.operationError));
+    } finally {
+      setTogglingOrganizationId(undefined);
+      setBusy(false);
+    }
+  };
+
   /**
    * Submits the organization drawer.
    *
@@ -572,7 +598,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
             </label>
             <Button disabled={loading} type="submit" variant="outline"><Search className="h-4 w-4" />{messages.organizations.searchAction}</Button>
           </form>
-          {permissions.organizations.create ? (
+          {permissionFlags.organizations.create ? (
             <Button onClick={openOrganizationCreator} type="button">
               <Plus className="h-4 w-4" />{messages.organizations.create}
             </Button>
@@ -589,54 +615,28 @@ export function SdkworkIamOrganizationAdminWorkspace({
           loading={loading}
           onRowClick={(item) => (onOpenStructure ? onOpenStructure(item) : void selectOrganization(item))}
           rowActionsLabel={messages.organizations.table.actions}
-          rowActions={(item) => (
-            <div className="flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
-              {onOpenDetail ? (
-                <Button onClick={() => onOpenDetail(item)} size="sm" type="button" variant="outline">
-                  <Settings2 className="h-3.5 w-3.5" />
-                  {messages.organizations.detail}
-                </Button>
-              ) : null}
-              {onOpenApplications ? (
-                <Button onClick={() => onOpenApplications(item)} size="sm" type="button" variant="outline">
-                  <Boxes className="h-3.5 w-3.5" />
-                  {messages.organizations.applications}
-                </Button>
-              ) : null}
-              {onOpenStructure ? (
-                <Button onClick={() => onOpenStructure(item)} size="sm" type="button" variant="outline">
-                  <GitBranch className="h-3.5 w-3.5" />
-                  {messages.organizations.structure}
-                </Button>
-              ) : (
-                <Button onClick={() => void selectOrganization(item)} size="sm" type="button" variant="outline">{messages.organizations.manage}</Button>
-              )}
-              {superAdminPermissions.read ? (
-                <Button
-                  disabled={!superAdminPermissions.update}
-                  onClick={() => void openSuperAdminDialog(item)}
-                  size="sm"
-                  title={superAdminPermissions.update ? undefined : messages.superAdmin.selectRequired}
-                  type="button"
-                  variant="outline"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {messages.organizations.superAdmin}
-                </Button>
-              ) : null}
-              {permissions.organizations.update ? (
-                <IconButton aria-label={messages.organizations.edit} onClick={() => openOrganizationEditor(item)} title={messages.organizations.edit} variant="ghost">
-                  <Pencil className="h-3.5 w-3.5" />
-                </IconButton>
-              ) : null}
-              {permissions.organizations.delete ? (
-                <IconButton aria-label={messages.organizations.delete} onClick={() => setDeleteOrganizationTarget(item)} title={messages.organizations.delete} variant="ghost">
-                  <Trash2 className="h-3.5 w-3.5 text-[var(--sdk-color-state-danger)]" />
-                </IconButton>
-              ) : null}
-              {renderOrganizationRowActions ? renderOrganizationRowActions(item) : null}
-            </div>
-          )}
+          rowActions={(item) => {
+            const organization = organizations.find((row) => row.organizationId === item.organizationId) ?? item;
+            const hasActions = permissionFlags.organizations.update || permissionFlags.organizations.delete
+              || Boolean(onOpenDetail || onOpenApplications || onOpenStructure || renderOrganizationRowActions || superAdminPermissions.read);
+            return hasActions ? (
+              <OrganizationRowActions
+                busy={busy}
+                onDelete={() => setDeleteOrganizationTarget(organization)}
+                onEdit={() => openOrganizationEditor(organization)}
+                onManage={() => void selectOrganization(organization)}
+                onOpenApplications={onOpenApplications}
+                onOpenDetail={onOpenDetail}
+                onOpenStructure={onOpenStructure}
+                onSuperAdmin={() => void openSuperAdminDialog(organization)}
+                onToggleStatus={(status) => void changeOrganizationStatus(organization, status)}
+                organization={organization}
+                permissions={permissionFlags}
+                renderOrganizationRowActions={renderOrganizationRowActions}
+                toggling={togglingOrganizationId === organization.organizationId}
+              />
+            ) : null;
+          }}
           rows={[...organizations]}
           slotProps={{
             surface: { className: "flex min-h-0 flex-1 flex-col" },
@@ -683,12 +683,12 @@ export function SdkworkIamOrganizationAdminWorkspace({
                   footer={<CatalogPagination busy={busy} copy={paginationCopy} onPageChange={(page) => changePage("departments", page)} onPageSizeChange={(pageSize) => changePageSize("departments", pageSize)} pageInfo={pageInfo.departmentListPageInfo} />}
                   getRowId={(item) => item.departmentId}
                   loading={detailLoading}
-                  onRowClick={permissions.departments.update ? openDepartmentEditor : undefined}
+                  onRowClick={permissionFlags.departments.update ? openDepartmentEditor : undefined}
                   rowActionsLabel={messages.departments.table.actions}
-                  rowActions={permissions.departments.update || permissions.departments.delete ? (item) => (
+                  rowActions={permissionFlags.departments.update || permissionFlags.departments.delete ? (item) => (
                     <div className="flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
-                      {permissions.departments.update ? <IconButton aria-label={messages.common.edit} onClick={() => openDepartmentEditor(item)} title={messages.common.edit} variant="ghost"><Pencil className="h-3.5 w-3.5" /></IconButton> : null}
-                      {permissions.departments.delete ? <IconButton aria-label={messages.departments.delete} onClick={() => setDeleteDepartmentTarget(item)} title={messages.departments.delete} variant="ghost"><Trash2 className="h-3.5 w-3.5 text-[var(--sdk-color-state-danger)]" /></IconButton> : null}
+                      {permissionFlags.departments.update ? <IconButton aria-label={messages.common.edit} onClick={() => openDepartmentEditor(item)} title={messages.common.edit} variant="ghost"><Pencil className="h-3.5 w-3.5" /></IconButton> : null}
+                      {permissionFlags.departments.delete ? <IconButton aria-label={messages.departments.delete} onClick={() => setDeleteDepartmentTarget(item)} title={messages.departments.delete} variant="ghost"><Trash2 className="h-3.5 w-3.5 text-[var(--sdk-color-state-danger)]" /></IconButton> : null}
                     </div>
                   ) : undefined}
                   rows={[...departments]}
@@ -699,7 +699,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
                   }}
                   stickyHeader
                   title={template(messages.departments.titleTemplate, { name: selectedOrganization.name })}
-                  toolbar={permissions.departments.create ? <Button onClick={() => { setSelectedDepartment(undefined); setDepartmentDraft(emptyDepartmentDraft(selectedOrganization.organizationId)); setDepartmentDrawerMode("create"); }} type="button"><Plus className="h-4 w-4" />{messages.departments.create}</Button> : undefined}
+                  toolbar={permissionFlags.departments.create ? <Button onClick={() => { setSelectedDepartment(undefined); setDepartmentDraft(emptyDepartmentDraft(selectedOrganization.organizationId)); setDepartmentDrawerMode("create"); }} type="button"><Plus className="h-4 w-4" />{messages.departments.create}</Button> : undefined}
                 />
               ) : null}
 
@@ -712,9 +712,9 @@ export function SdkworkIamOrganizationAdminWorkspace({
                   footer={<CatalogPagination busy={busy} copy={paginationCopy} onPageChange={(page) => changePage("memberships", page)} onPageSizeChange={(pageSize) => changePageSize("memberships", pageSize)} pageInfo={pageInfo.membershipListPageInfo} />}
                   getRowId={(item) => item.id}
                   loading={detailLoading}
-                  onRowClick={permissions.memberships.update ? openMembershipEditor : undefined}
+                  onRowClick={permissionFlags.memberships.update ? openMembershipEditor : undefined}
                   rowActionsLabel={messages.memberships.table.actions}
-                  rowActions={permissions.memberships.update ? (item) => <IconButton aria-label={messages.common.edit} onClick={() => openMembershipEditor(item)} title={messages.common.edit} variant="ghost"><Pencil className="h-3.5 w-3.5" /></IconButton> : undefined}
+                  rowActions={permissionFlags.memberships.update ? (item) => <IconButton aria-label={messages.common.edit} onClick={() => openMembershipEditor(item)} title={messages.common.edit} variant="ghost"><Pencil className="h-3.5 w-3.5" /></IconButton> : undefined}
                   rows={[...memberships]}
                   slotProps={{
                     surface: { className: "flex min-h-0 flex-1 flex-col" },
@@ -723,7 +723,7 @@ export function SdkworkIamOrganizationAdminWorkspace({
                   }}
                   stickyHeader
                   title={template(messages.memberships.titleTemplate, { name: selectedOrganization.name })}
-                  toolbar={permissions.memberships.create ? <Button onClick={() => { setSelectedMembership(undefined); setMembershipDraft(emptyMembershipDraft()); setMembershipDrawerMode("create"); }} type="button"><Plus className="h-4 w-4" />{messages.memberships.add}</Button> : undefined}
+                  toolbar={permissionFlags.memberships.create ? <Button onClick={() => { setSelectedMembership(undefined); setMembershipDraft(emptyMembershipDraft()); setMembershipDrawerMode("create"); }} type="button"><Plus className="h-4 w-4" />{messages.memberships.add}</Button> : undefined}
                 />
               ) : null}
 
@@ -829,6 +829,20 @@ export function SdkworkIamOrganizationAdminWorkspace({
               .replace("{name}", assigned.displayName || assigned.username || assigned.userId || "")
               .replace("{username}", assigned.username || ""));
             return assigned;
+          }}
+          onCertificationChange={async (certified) => {
+            const superAdmin = superAdminTarget;
+            if (!superAdmin) throw new Error(messages.common.operationError);
+            const targetId = superAdmin.organizationId;
+            const current = await controller.setOrganizationCertified(targetId, certified);
+            if (current.certified !== certified || current.organizationId !== targetId) {
+              throw new Error("SDKWork IAM organization certification response is invalid");
+            }
+            setSuperAdminCurrent(current);
+            setOrganizations((rows) => rows.map((row) => row.organizationId === targetId
+              ? { ...row, ...(certified ? { status: "active" as const } : {}) } : row));
+            setNotice(certified ? messages.notices.organizationCertified : messages.notices.organizationCertificationRevoked);
+            return current;
           }}
           onSearchCandidates={(query) => controller.searchSuperAdminCandidates(query)}
           open={Boolean(superAdminTarget)}

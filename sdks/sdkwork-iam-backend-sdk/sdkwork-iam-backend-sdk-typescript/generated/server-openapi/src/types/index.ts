@@ -75,3 +75,4 @@ export type { AppbaseAccessCredentialCreateCommand } from './appbase-access-cred
 export type { ServiceAccountCredentialCreateCommand } from './service-account-credential-create-command';
 export type { ServiceAccountCredentialRevokeCommand } from './service-account-credential-revoke-command';
 export type { ServiceAccountTokenExchangeCommand } from './service-account-token-exchange-command';
+export type { OrganizationSuperAdminUpdateCommand } from './organization-super-admin-update-command';

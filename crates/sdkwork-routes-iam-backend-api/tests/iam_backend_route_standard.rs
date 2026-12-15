@@ -12,6 +12,11 @@ use tower::ServiceExt;
 #[test]
 fn exposes_standard_backend_prefix() {
     assert_eq!(BACKEND_API_PREFIX, "/backend/v3/api");
+    let route = backend_routes()
+        .into_iter()
+        .find(|route| route.operation_id == "organizations.superAdmin.update")
+        .expect("organization super administrator mutation route");
+    assert_eq!(route.required_permission.as_deref(), Some("iam.organization_enterprise_console.manage"));
 }
 
 #[test]

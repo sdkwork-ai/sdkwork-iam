@@ -22555,14 +22555,14 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
-        "x-sdkwork-permission": "iam.organizations.update",
+        "x-sdkwork-permission": "iam.organization_enterprise_console.manage",
         "x-sdkwork-required-surface": "organizationMember",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AppbaseOperationCommand"
+                "$ref": "#/components/schemas/OrganizationSuperAdminUpdateCommand"
               }
             }
           }
@@ -42791,6 +42791,37 @@
             "writeOnly": true
           }
         }
+      },
+      "OrganizationSuperAdminUpdateCommand": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "userId"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "certified"
+            ],
+            "properties": {
+              "certified": {
+                "type": "boolean",
+                "description": "Enable or revoke the organization console certification and the super administrator scoped management permissions."
+              }
+            }
+          }
+        ]
       }
     }
   },

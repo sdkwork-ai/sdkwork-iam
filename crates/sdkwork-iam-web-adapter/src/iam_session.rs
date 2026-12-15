@@ -28,6 +28,8 @@ fn signatures_equal(expected: &str, actual: &str) -> bool {
 
 pub(crate) const LOCAL_SESSION_TOKEN_ISSUER: &str = "sdkwork-iam-local";
 
+
+
 pub(crate) const IAM_SESSION_CONTEXT_SELECT: &str =
     "s.id, s.tenant_id, s.organization_id, s.login_scope, s.user_id, s.app_id, \
      s.environment, s.deployment_mode, s.auth_level, \
@@ -38,7 +40,10 @@ pub(crate) const IAM_SESSION_CONTEXT_SELECT: &str =
      s.principal_kind, COALESCE(s.principal_id, s.user_id) AS principal_id, \
      s.authz_epoch AS session_authz_epoch, \
      COALESCE((SELECT e.epoch FROM iam_authz_epoch e WHERE e.id = 1), 0) AS current_authz_epoch, \
-     s.scope_kind";
+     s.scope_kind, (SELECT m.id FROM iam_organization_membership m \
+       WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
+         AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active' \
+         AND m.organization_id <> '0' ORDER BY m.is_primary DESC, m.joined_at, m.id LIMIT 1) AS enterprise_console_membership_id";
 
 const IAM_SESSION_CONTEXT_JOINS: &str =
     "JOIN iam_tenant t ON t.id = s.tenant_id AND t.status = 'active' \
@@ -56,7 +61,7 @@ fn iam_session_principal_active(timestamp_param: &str) -> String {
             JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
               AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active' \
-              AND o.status = 'active'))) \
+              AND o.status = 'active' AND o.verification_status = 'verified'))) \
           OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
               AND sac.status = 'active' \
               AND (sac.expires_at IS NULL OR sac.expires_at > {timestamp_param}::timestamptz)))"
@@ -98,13 +103,86 @@ pub async fn resolve_iam_app_context_from_auth_token(
     find_iam_context_from_auth_token(pg, &auth_token).await
 }
 
+/// An organization console session is checked against the organization's
+/// verification directly, even when the global RBAC epoch did not move.
+/// Persisted authorization for organization-scoped application grants is a
+/// projection of the current credentials, never a bearer-cached privilege.
+pub async fn reconcile_session_authorization(
+    pg: &PgPool,
+    context: &mut IamAppContext,
+    verified_organization: Option<&str>,
+) -> bool {
+    if context.principal_kind != IamPrincipalKind::User {
+        return true;
+    }
+    let Some(org) = context.organization_id.as_deref().filter(|id| !id.is_empty() && *id != "0") else {
+        return true;
+    };
+    refresh_session_authorization(pg, context, verified_organization).await
+}
+
+async fn refresh_organization_console_authorization(
+    pg: &PgPool, tenant_id: &str, organization_id: Option<&str>, user_id: &str,
+) -> Result<bool, ()> {
+    let Some(org) = organization_id.filter(|id| !id.is_empty() && *id != "0") else {
+        return Ok(false);
+    };
+    let verified: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM iam_organization o \
+           JOIN iam_organization_membership m ON m.tenant_id = o.tenant_id AND m.organization_id = o.id \
+           JOIN iam_role_binding b ON b.tenant_id = m.tenant_id AND b.organization_id = m.organization_id \
+             AND b.principal_kind = 'organization_membership' AND b.principal_id = m.id \
+           JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
+          WHERE o.tenant_id = $1 AND o.id = $2 AND o.status = 'active' AND o.verification_status = 'verified' \
+            AND m.user_id = $3 AND m.status = 'active' AND m.membership_kind = 'owner' \
+            AND b.status = 'active' AND b.effect = 'allow' AND b.scope_kind = 'organization' AND b.scope_id = o.id \
+            AND r.code = 'org_enterprise_console_admin' AND r.status = 'active' AND r.organization_id = '0')",
+    ).bind(tenant_id).bind(org).bind(user_id).fetch_one(pg).await.map_err(|_| ())?;
+    if !verified {
+        return Ok(false);
+    }
+    let permissions = sdkwork_iam_bootstrap::resolve_user_permission_scope(pg, tenant_id, user_id, Some(org)).await.map_err(|_| ())?;
+    Ok(permissions.iter().any(|code| code == "iam.organization_enterprise_console.manage"))
+}
+
+async fn has_fixed_organization_console_owner(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: Option<&str>,
+    user_id: &str,
+    expected: Option<&str>,
+) -> bool {
+    let Some(org) = organization_id.filter(|id| !id.is_empty() && *id != "0") else {
+        return false;
+    };
+    let fresh = expected.is_some_and(|id| id == org && !id.is_empty());
+    if !fresh && !matches!(refresh_organization_console_authorization(pg, tenant_id, Some(org), user_id).await, Ok(true)) {
+        return false;
+    }
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM iam_organization_membership m \
+         JOIN iam_role_binding b ON b.tenant_id = m.tenant_id AND b.organization_id = m.organization_id \
+           AND b.principal_kind = 'organization_membership' AND b.principal_id = m.id \
+         JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id \
+         WHERE m.tenant_id = $1 AND m.organization_id = $2 AND m.user_id = $3 \
+           AND m.membership_kind = 'owner' AND m.status = 'active' AND b.status = 'active' \
+           AND b.scope_kind = 'organization' AND b.scope_id = $2 \
+           AND r.code = 'org_enterprise_console_admin' AND r.organization_id = '0' AND r.status = 'active')",
+    ).bind(tenant_id).bind(org).bind(user_id).fetch_one(pg).await.unwrap_or(false)
+}
+
 pub async fn resolve_iam_app_context_from_dual_tokens(
     pg: &PgPool,
     raw_auth_token: &str,
     raw_access_token: &str,
 ) -> Option<IamAppContext> {
     let auth_token = strip_optional_bearer_prefix(raw_auth_token)?;
-    find_iam_context_from_dual_tokens(pg, &auth_token, raw_access_token.trim()).await
+    let access_token = strip_optional_bearer_prefix(raw_access_token)?;
+    let mut context = find_iam_context_from_dual_tokens(pg, &auth_token, &access_token).await?;
+    // A freshly read active verified membership is also the fence for control
+    // plane changes which do not bump the global RBAC epoch (certificate/owner).
+    let current = session_member_org(pg, &context).await;
+    reconcile_session_authorization(pg, &mut context, current.as_deref()).await.then_some(context)
 }
 
 pub async fn resolve_iam_app_context_from_access_token(
@@ -337,21 +415,23 @@ async fn find_iam_context_from_dual_tokens(
     let expiry_predicate = auth_token_expiry_predicate("$3");
     let principal_active = iam_session_principal_active("$3");
 
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let session_query = format!(
         "SELECT {IAM_SESSION_CONTEXT_SELECT} \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
          WHERE s.auth_token_hash = $1 AND s.access_token_hash = $2 \
-           AND s.revoked_at IS NULL AND {expiry_predicate} \
+           AND s.revoked_at IS NULL \
+           AND (s.expires_at::timestamptz <= 'epoch'::timestamptz \
+             OR s.expires_at::timestamptz > $3::timestamptz) \
            AND {principal_active} \
          LIMIT 1"
-    )))
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(session_query.as_str()))
     .bind(&auth_hash)
     .bind(&access_hash)
     .bind(current_timestamp_utc())
     .fetch_optional(pg)
     .await;
     let row = row.ok()??;
-
     let mut context = iam_context_from_session_row(&row)?;
     let row_scope = session_row_ownership_scope(&row);
     if !session_claims_match_context(&auth_claims, &context)
@@ -362,10 +442,25 @@ async fn find_iam_context_from_dual_tokens(
     {
         return None;
     }
+    let member_org = session_member_org(pg, &context).await;
     if !refresh_session_authorization_if_stale(pg, &row, &mut context).await {
         return None;
     }
+    if !reconcile_session_authorization(pg, &mut context, member_org.as_deref()).await {
+        return None;
+    }
     Some(context)
+}
+
+async fn session_member_org(pg: &PgPool, context: &IamAppContext) -> Option<String> {
+    if context.principal_kind != IamPrincipalKind::User { return None; }
+    sqlx::query_scalar(
+        "SELECT o.id FROM iam_organization o JOIN iam_organization_membership m \
+           ON m.tenant_id = o.tenant_id AND m.organization_id = o.id \
+          WHERE o.tenant_id = $1 AND o.id = $2 AND o.status = 'active' \
+            AND o.verification_status = 'verified' AND m.user_id = $3 AND m.status = 'active'",
+    ).bind(&context.tenant_id).bind(context.organization_id.as_deref()).bind(&context.user_id)
+     .fetch_optional(pg).await.ok().flatten()
 }
 
 /// Refreshes a local session's authorization snapshot when the platform
@@ -420,56 +515,49 @@ async fn refresh_session_authorization_if_stale(
         // widen that credential, so stale service-account snapshots fail closed.
         return false;
     }
-    if context.principal_kind != IamPrincipalKind::User || session_epoch == Some(current_epoch) {
+    if context.principal_kind != IamPrincipalKind::User
+        || session_epoch == Some(current_epoch)
+    {
         return true;
     }
-    let Ok((data_scope, permission_scope)) = sdkwork_iam_bootstrap::resolve_session_scopes(
-        pg,
-        &context.tenant_id,
-        &context.user_id,
-        context.organization_id.as_deref(),
-    )
-    .await
-    else {
+    refresh_session_authorization(pg, context, None).await
+}
+
+/// Rebuild every session from its active bindings, ignoring the credential's
+/// snapshot. Session caches use the same resolver rather than retaining a
+/// permission after an organization certificate toggle.
+pub async fn refresh_session_authorization(
+    pg: &PgPool,
+    context: &mut IamAppContext,
+    verified_organization: Option<&str>,
+) -> bool {
+    let Some(epoch) = sqlx::query_scalar::<_, i64>("SELECT epoch FROM iam_authz_epoch WHERE id = 1").fetch_optional(pg).await.ok().flatten() else {
         return false;
     };
+    let Ok((data_scope, mut permission_scope)) = sdkwork_iam_bootstrap::resolve_session_scopes(
+        pg, &context.tenant_id, &context.user_id, context.organization_id.as_deref(),
+    ).await else {
+        return false;
+    };
+    let Some(org) = context.organization_id.as_deref().filter(|id| !id.is_empty() && *id != "0") else {
+        return false;
+    };
+    if !has_fixed_organization_console_owner(pg, &context.tenant_id, Some(org), &context.user_id, verified_organization).await {
+        permission_scope.retain(|code| code != "iam.organization_enterprise_console.manage");
+    }
     let persisted = sqlx::query(
-        "UPDATE iam_session \
-            SET data_scope_json = $2, permission_scope_json = $3, \
-                authz_epoch = $4, updated_at = CURRENT_TIMESTAMP \
-          WHERE id = $1 AND authz_epoch IS NOT DISTINCT FROM $5",
-    )
-    .bind(&context.session_id)
-    .bind(Json(&data_scope))
-    .bind(Json(&permission_scope))
-    .bind(current_epoch)
-    .bind(session_epoch)
-    .execute(pg)
-    .await;
-    let Ok(persisted) = persisted else {
+        "UPDATE iam_session SET data_scope_json = $2, permission_scope_json = $3, \
+           authz_epoch = $4, updated_at = CURRENT_TIMESTAMP \
+         WHERE id = $1 AND tenant_id = $5 AND organization_id = $6 AND user_id = $7 \
+           AND principal_kind = 'user' AND revoked_at IS NULL",
+    ).bind(&context.session_id).bind(Json(&data_scope)).bind(Json(&permission_scope))
+     .bind(epoch).bind(&context.tenant_id).bind(org).bind(&context.user_id).execute(pg).await;
+    if !matches!(persisted, Ok(ref result) if result.rows_affected() == 1) {
         return false;
-    };
-    if persisted.rows_affected() != 1 {
-        // The compare-and-set lost to a concurrent request of the same session.
-        // A freshly created session carries no epoch yet, and every client fires
-        // its first authenticated batch in parallel, so several requests observe
-        // the same missing epoch: the winner refreshes and stamps it, the losers
-        // see zero affected rows even though the session is now current. Treating
-        // that as a stale, unrefreshable snapshot rejected the loser with 401
-        // "invalid or expired IAM session" while the identical token pair was
-        // accepted milliseconds later, and the client abandoned a valid session.
-        return adopt_concurrent_session_refresh(pg, context).await;
     }
     context.data_scope = data_scope.clone();
     context.permission_scope = permission_scope.clone();
-    insert_session_scopes(
-        &context.tenant_id,
-        &context.session_id,
-        SessionScopes {
-            data_scope,
-            permission_scope,
-        },
-    );
+    insert_session_scopes(&context.tenant_id, &context.session_id, SessionScopes { data_scope, permission_scope });
     true
 }
 
@@ -565,7 +653,10 @@ async fn find_iam_context_from_auth_token(pg: &PgPool, auth_token: &str) -> Opti
             return None;
         }
     }
-    if !refresh_session_authorization_if_stale(pg, &row, &mut context).await {
+    let member_org = session_member_org(pg, &context).await;
+    if !refresh_session_authorization_if_stale(pg, &row, &mut context).await
+        || !reconcile_session_authorization(pg, &mut context, member_org.as_deref()).await
+    {
         return None;
     }
     Some(context)
@@ -614,7 +705,10 @@ async fn find_iam_context_from_access_token(
             return None;
         }
     }
-    if !refresh_session_authorization_if_stale(pg, &row, &mut context).await {
+    let member_org = session_member_org(pg, &context).await;
+    if !refresh_session_authorization_if_stale(pg, &row, &mut context).await
+        || !reconcile_session_authorization(pg, &mut context, member_org.as_deref()).await
+    {
         return None;
     }
     Some(context)
@@ -677,7 +771,10 @@ async fn resolve_oauth_bearer_authorization(
     {
         return None;
     }
-    if !refresh_session_authorization_if_stale(pg, &row, &mut session_context).await {
+    let member_org = session_member_org(pg, &session_context).await;
+    if !refresh_session_authorization_if_stale(pg, &row, &mut session_context).await
+        || !reconcile_session_authorization(pg, &mut session_context, member_org.as_deref()).await
+    {
         return None;
     }
 
@@ -1054,7 +1151,7 @@ struct TenantSigningKey {
     secret: Vec<u8>,
 }
 
-fn iam_context_from_session_row(row: &sqlx::postgres::PgRow) -> Option<IamAppContext> {
+pub(crate) fn iam_context_from_session_row(row: &sqlx::postgres::PgRow) -> Option<IamAppContext> {
     let session_id: String = row.get(0);
     let tenant_id: String = row.get(1);
     let organization_id: String = row.get(2);
@@ -1480,6 +1577,10 @@ mod tests {
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("s.authz_epoch"));
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("current_authz_epoch"));
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("iam_authz_epoch"));
+        assert!(IAM_SESSION_CONTEXT_SELECT.contains("enterprise_console_membership_id"));
+        let active = iam_session_principal_active("$2");
+        assert!(active.contains("o.verification_status = 'verified'"));
+        assert!(active.contains("o.status = 'active'"));
     }
 
     #[test]

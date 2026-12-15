@@ -351,6 +351,15 @@
         "replacementCode": null
       },
       {
+        "code": "iam.organization_enterprise_console.manage",
+        "name": "Configure the organization enterprise console",
+        "resource": "iam.organization_enterprise_console",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null
+      },
+      {
         "code": "iam.permissions.create",
         "name": "Create IAM permissions",
         "resource": "iam.permissions",

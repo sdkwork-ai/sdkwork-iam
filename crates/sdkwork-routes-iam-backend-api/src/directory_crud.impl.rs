@@ -7864,13 +7864,32 @@ async fn update_organization_super_admin(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let Some(user_id) = read_string_field(&body, &["userId", "user_id"]) else {
+    let certification = match body.get("certified") {
+        Some(_) if matches!(&body, Value::Object(fields) if fields.contains_key("userId") || fields.contains_key("user_id")) => {
+            return appbase_error(StatusCode::BAD_REQUEST, "iam_organization_certification_invalid", "certified cannot be combined with a user handover");
+        }
+        Some(value) => match value.as_bool() {
+            Some(certified) => Some(certified),
+            None => return appbase_error(StatusCode::BAD_REQUEST, "iam_organization_certification_invalid", "certified must be a boolean"),
+        },
+        None => None,
+    };
+    let permission_scope = match crate::handlers::assigner_permission_scope(&ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
+        let certification_scope = permission_scope.iter().any(|code| code == "*") && sdkwork_iam_context_service::has_permission_in_scope(&permission_scope, "iam.organization_enterprise_console.manage") && ctx.login_scope() != Some(sdkwork_web_core::WebLoginScope::Organization);
+    if certification.is_some() && !certification_scope {
+        return appbase_error(StatusCode::FORBIDDEN, "iam_organization_certification_forbidden", "changing certification requires iam.organizations.update");
+    }
+    let user_id = read_string_field(&body, &["userId", "user_id"]);
+    if user_id.is_none() && certification.is_none() {
         return appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_organization_super_admin_user_required",
             "userId is required",
         );
-    };
+    }
     match fetch_organization_row(pg, &tenant_id, &organization_id).await {
         Ok(Some(_)) => {}
         Ok(None) => {
@@ -7885,7 +7904,7 @@ async fn update_organization_super_admin(
     // The super administrator is an organization member, so the person must be
     // an active user of the same tenant. Cross-tenant and disabled accounts fail
     // closed instead of being silently enrolled.
-    let user_is_active: Option<i32> = sqlx::query_scalar(
+    let user_is_active: Option<i32> = if user_id.is_some() { sqlx::query_scalar(
         "SELECT 1 FROM iam_user \
          WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND COALESCE(is_deleted, 0) = 0 \
          LIMIT 1",
@@ -7894,7 +7913,7 @@ async fn update_organization_super_admin(
     .bind(&user_id)
     .fetch_optional(pg)
     .await
-    .unwrap_or(None);
+    .unwrap_or(None) } else { Some(1) };
     if user_is_active.is_none() {
         return appbase_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -7907,7 +7926,7 @@ async fn update_organization_super_admin(
     // (`active_organization_memberships_for_user` in the app-api), so an
     // appointment on any other organization would succeed and then never appear
     // as a login option — refuse it instead of reporting a false success.
-    let organization_is_login_eligible: Option<i32> = sqlx::query_scalar(
+    let organization_is_login_eligible: Option<i32> = if user_id.is_some() { sqlx::query_scalar(
         "SELECT 1 FROM iam_organization \
          WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
            AND verification_status = 'verified' \
@@ -7917,7 +7936,7 @@ async fn update_organization_super_admin(
     .bind(&organization_id)
     .fetch_optional(pg)
     .await
-    .unwrap_or(None);
+    .unwrap_or(None) } else { Some(1) };
     if organization_is_login_eligible.is_none() {
         return appbase_error(
             StatusCode::CONFLICT,
@@ -7925,7 +7944,7 @@ async fn update_organization_super_admin(
             "the organization must be active and verified before it can have a super administrator",
         );
     }
-    let role_id: Option<String> = sqlx::query_scalar(
+    let role_id: Option<String> = if user_id.is_some() { sqlx::query_scalar(
         "SELECT id FROM iam_role \
          WHERE tenant_id = $1 AND code = $2 AND status = 'active' LIMIT 1",
     )
@@ -7933,14 +7952,14 @@ async fn update_organization_super_admin(
     .bind(ORGANIZATION_SUPER_ADMIN_ROLE_CODE)
     .fetch_optional(pg)
     .await
-    .unwrap_or(None);
-    let Some(role_id) = role_id else {
+    .unwrap_or(None) } else { None };
+    if user_id.is_some() && role_id.is_none() {
         return appbase_error(
             StatusCode::CONFLICT,
             "iam_organization_super_admin_role_missing",
             "the standard organization administrator role is not materialized for this tenant",
         );
-    };
+    }
     let Ok(assigner_scope) = assigner_permission_scope(&ctx) else {
         return appbase_error(
             StatusCode::FORBIDDEN,
@@ -7948,18 +7967,29 @@ async fn update_organization_super_admin(
             "the caller permission scope is unavailable",
         );
     };
+    // The console status is read from the organization, not inferred from the
+    // request: a handover to a user can also return a currently certified org.
+    let certification_at_start: Option<bool> = if certification.is_none() {
+        match sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(verification_status, 'unverified') FROM iam_organization \
+             WHERE tenant_id = $1 AND id = $2",
+        ).bind(&tenant_id).bind(&organization_id).fetch_optional(pg).await {
+            Ok(Some(status)) => Some(status.eq_ignore_ascii_case("verified")),
+            Ok(None) => None,
+            Err(error) => return internal_handler_error("iam_organization_super_admin_retrieve_failed", error),
+        }
+    } else { certification };
 
     // The mutation closure owns its inputs; the retrieve after commit needs the
     // originals, so the identity tuple is cloned once here instead of borrowed.
     let tx_tenant_id = tenant_id.clone();
     let tx_organization_id = organization_id.clone();
-    let tx_user_id = user_id.clone();
-    let tx_role_id = role_id.clone();
     let audit_detail = json!({
         "organizationId": organization_id.clone(),
-        "userId": user_id.clone(),
+        "userId": user_id,
+        "certified": certification,
     });
-    let result = execute_mutation_with_audit(
+    let result = execute_conditional_mutation_with_audit_typed(
         pg,
         &ctx,
         "iam_organization.super_admin.update",
@@ -7969,6 +7999,48 @@ async fn update_organization_super_admin(
         move |tx| {
             Box::pin(async move {
                 let now = Utc::now().to_rfc3339();
+                if let Some(certified) = certification {
+                    let owner_id: Option<String> = sqlx::query_scalar(
+                        "SELECT id FROM iam_organization_membership \
+                         WHERE tenant_id = $1 AND organization_id = $2 \
+                           AND membership_kind = 'owner' AND status = 'active' \
+                         ORDER BY is_primary DESC, joined_at, id LIMIT 1 FOR UPDATE",
+                    ).bind(&tx_tenant_id).bind(&tx_organization_id).fetch_optional(&mut **tx).await?;
+                    let status = if certified { "verified" } else { "revoked" };
+                    let updated = sqlx::query(
+                        "UPDATE iam_organization SET verification_status = $3, updated_at = $4 \
+                         WHERE tenant_id = $1 AND id = $2 \
+                           AND status IN ('active', 'disabled') AND COALESCE(verification_status, 'unverified') <> $3",
+                    ).bind(&tx_tenant_id).bind(&tx_organization_id).bind(status)
+                     .bind(&now).execute(&mut **tx).await?;
+                    if updated.rows_affected() != 1 {
+                        return Err(sqlx::Error::Protocol("iam_organization_certification_state_conflict: organization is disabled or already has this certification state".to_owned()));
+                    }
+                    if !certified {
+                        sqlx::query("UPDATE iam_session SET revoked_at = $3, updated_at = $3 \
+                           WHERE tenant_id = $1 AND organization_id = $2 AND revoked_at IS NULL \
+                             AND (login_scope = 'ORGANIZATION' OR (login_scope = 'TENANT' \
+                               AND EXISTS (SELECT 1 FROM iam_role_binding b JOIN iam_role r ON r.tenant_id = b.tenant_id \
+                                 AND r.id = b.role_id WHERE b.tenant_id = iam_session.tenant_id AND b.organization_id = $2 \
+                                   AND b.principal_kind = 'organization_membership' AND b.principal_id IN \
+                                     (SELECT m.id FROM iam_organization_membership m WHERE m.tenant_id = $1 \
+                                       AND m.organization_id = $2 AND m.user_id = iam_session.user_id AND m.status = 'active') \
+                                   AND b.status = 'active' AND r.code = 'org_enterprise_console_admin')))")
+                           .bind(&tx_tenant_id).bind(&tx_organization_id).bind(&now)
+                           .execute(&mut **tx).await?;
+                        sqlx::query("UPDATE iam_enterprise_certification SET status = 'revoked', updated_at = CURRENT_TIMESTAMP \
+                           WHERE tenant_id = $1 AND organization_id = $2 AND status = 'verified'")
+                           .bind(&tx_tenant_id).bind(&tx_organization_id).execute(&mut **tx).await?;
+                    }
+                    if let Some(membership_id) = owner_id {
+                        crate::organization_enterprise_console::sync_organization_enterprise_console_tx(
+                            tx, &tx_tenant_id, &tx_organization_id, &membership_id, certified,
+                        ).await.map_err(sqlx::Error::Protocol)?;
+                    } else if certified {
+                        return Err(sqlx::Error::Protocol("iam_organization_super_admin_required: assign a super administrator before certifying the organization".to_owned()));
+                    }
+                }
+                if let (Some(user_id), Some(role_id)) = (user_id, role_id) {
                 // Lock the organization's owner rows first: two concurrent
                 // handovers must serialize instead of each demoting the other.
                 let current_owners: Vec<(String, String)> = sqlx::query_as(
@@ -7982,7 +8054,7 @@ async fn update_organization_super_admin(
                 .fetch_all(&mut **tx)
                 .await?;
                 for (membership_id, owner_user_id) in &current_owners {
-                    if owner_user_id == &tx_user_id {
+                    if owner_user_id == &user_id {
                         continue;
                     }
                     sqlx::query(
@@ -7999,7 +8071,7 @@ async fn update_organization_super_admin(
 
                 let existing_owner_id = current_owners
                     .iter()
-                    .find(|(_, owner_user_id)| owner_user_id == &tx_user_id)
+                    .find(|(_, owner_user_id)| owner_user_id == &user_id)
                     .map(|(membership_id, _)| membership_id.clone());
                 let membership_id = match existing_owner_id {
                     Some(membership_id) => membership_id,
@@ -8017,7 +8089,7 @@ async fn update_organization_super_admin(
                         )
                         .bind(&tx_tenant_id)
                         .bind(&tx_organization_id)
-                        .bind(&tx_user_id)
+                        .bind(&user_id)
                         .fetch_optional(&mut **tx)
                         .await?;
                         match promotable {
@@ -8047,7 +8119,7 @@ async fn update_organization_super_admin(
                                 .bind(&membership_id)
                                 .bind(&tx_tenant_id)
                                 .bind(&tx_organization_id)
-                                .bind(&tx_user_id)
+                                .bind(&user_id)
                                 .bind(&now)
                                 .execute(&mut **tx)
                                 .await?;
@@ -8081,7 +8153,7 @@ async fn update_organization_super_admin(
                 sdkwork_iam_bootstrap::ensure_role_grant_within_assigner_scope_tx(
                     &mut *tx,
                     &tx_tenant_id,
-                    &tx_role_id,
+                    &role_id,
                     &assigner_scope,
                 )
                 .await
@@ -8108,30 +8180,64 @@ async fn update_organization_super_admin(
                 .bind(sdkwork_iam_bootstrap::new_iam_snowflake_id())
                 .bind(&tx_tenant_id)
                 .bind(&tx_organization_id)
-                .bind(&tx_role_id)
+                .bind(&role_id)
                 .bind(&membership_id)
                 .bind(&now)
                 .execute(&mut **tx)
                 .await?;
-                Ok(())
+                }
+                Ok(true)
             })
         },
+        |_| true,
     )
     .await;
     if let Err(error) = result {
-        return super_admin_mutation_error_response(&error);
+        return if error.to_string().contains("iam_organization_super_admin_required") {
+            appbase_error(StatusCode::CONFLICT, "iam_organization_super_admin_required", "assign a super administrator before certifying the organization")
+        } else if error.to_string().contains("iam_organization_certification_state_conflict") {
+            appbase_error(StatusCode::CONFLICT, "iam_organization_certification_state_conflict", "organization is disabled or already has this certification state")
+        } else {
+            super_admin_mutation_error_response(&error.to_string())
+        };
     }
     match fetch_organization_super_admin(pg, &tenant_id, &organization_id).await {
-        Ok(Some(row)) => appbase_ok(json!({ "item": super_admin_json(&row) })),
+        Ok(Some(row)) => appbase_ok(json!({ "item": {
+            "certified": if certification.is_some() { certification.unwrap_or(false) } else {
+                match sqlx::query_scalar::<_, String>("SELECT COALESCE(verification_status, 'unverified') \
+                  FROM iam_organization WHERE tenant_id = $1 AND id = $2")
+                    .bind(&tenant_id).bind(&organization_id).fetch_optional(pg).await {
+                        Ok(Some(status)) => status.eq_ignore_ascii_case("verified"),
+                        _ => certification_at_start.unwrap_or(false),
+                    }
+            },
+            "assigned": true,
+            "displayName": row.get::<String, _>(5),
+            "email": row.get::<Option<String>, _>(6),
+            "membershipId": row.get::<String, _>(0),
+            "membershipKind": row.get::<String, _>(2),
+            "organizationId": row.get::<String, _>(1),
+            "phone": row.get::<Option<String>, _>(7),
+            "userId": row.get::<String, _>(3),
+            "username": row.get::<String, _>(4),
+        } })),
+        Ok(None) if certification.is_some() => {
+            let mut item = organization_without_super_admin_json(&organization_id);
+            appbase_ok(json!({ "item": item }))
+        }
         Ok(None) => appbase_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "iam_organization_super_admin_update_failed",
             "the super administrator was assigned but could not be loaded",
         ),
-        Err(error) => internal_handler_error(
-            "iam_organization_super_admin_retrieve_failed",
-            error,
-        ),
+        Err(error) => {
+            if certification.is_none() { return internal_handler_error(
+                "iam_organization_super_admin_retrieve_failed", error,
+            ); }
+            let mut item = organization_without_super_admin_json(&organization_id);
+            item["certified"] = json!(certification == Some(true));
+            appbase_ok(json!({ "item": item }))
+        },
     }
 }
 

@@ -123,7 +123,8 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
         "iam",
         "organizations.superAdmin.update",
-    ),
+    )
+    .with_required_permission("iam.organization_enterprise_console.manage"),
     // Organization resource initialization: materializes the organization's
     // own standard-role copies (grants, menu policies, exclusions) from the
     // tenant templates. Idempotent; also runs automatically on creation.

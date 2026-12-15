@@ -860,6 +860,24 @@ export function createSdkworkIamOrganizationController(
         throw error;
       }
     },
+    setOrganizationCertified: async (organizationId, certified) => {
+      const normalizedOrganizationId = requireId(organizationId, "organizationId");
+      setState({ status: "loading" });
+      try {
+        const superAdmin = toOrganizationSuperAdmin(
+          await resolved.service.iam.organizations.superAdmin.update(normalizedOrganizationId, { certified }),
+          normalizedOrganizationId,
+        );
+        if (!superAdmin || superAdmin.certified !== certified) {
+          throw new Error("SDKWork IAM organization certification response is invalid");
+        }
+        setState({ status: "ready" });
+        return superAdmin;
+      } catch (error) {
+        setState({ status: "error" });
+        throw error;
+      }
+    },
     searchSuperAdminCandidates: async (query, pageSize = SUPER_ADMIN_CANDIDATE_PAGE_SIZE) => {
       const normalizedQuery = query.trim();
       const params: Record<string, unknown> = { page: 1, page_size: pageSize };
@@ -1144,7 +1162,7 @@ function toOrganization(value: unknown): SdkworkIamOrganization | undefined {
  */
 function logoSnapshot(value: unknown): SdkworkIamOrganizationLogoMediaResource | undefined {
   const record = toRecord(value);
-  if (Object.keys(record).length === 0) {
+    if (Object.keys(record).length === 0) {
     return undefined;
   }
   const metadata = toRecord(record.metadata);
@@ -1652,6 +1670,7 @@ function toOrganizationSuperAdmin(
   const assigned = optionalBoolean(record.assigned) ?? userId !== undefined;
   return {
     assigned,
+    certified: optionalBoolean(record.certified),
     displayName: optionalString(record.displayName) || optionalString(record.display_name),
     email: optionalString(record.email),
     membershipId: optionalString(record.membershipId) || optionalString(record.membership_id),

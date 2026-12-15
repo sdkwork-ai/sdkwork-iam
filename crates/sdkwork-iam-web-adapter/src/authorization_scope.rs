@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 /// Row predicate kept byte-identical in spirit to the request-path session
 /// lookup: a revoked, expired, or inactive-principal session has no scope.
-const SCOPE_SELECT: &str = "SELECT s.data_scope_json, s.permission_scope_json, s.updated_at \
+const SCOPE_SELECT: &str = "SELECT s.id, s.tenant_id, s.organization_id, s.login_scope, s.user_id, s.app_id, s.environment, s.deployment_mode, s.auth_level, s.data_scope_json, s.permission_scope_json, COALESCE(u.display_name,''), COALESCE(u.email,''), u.email_verified, s.principal_kind, COALESCE(s.principal_id,s.user_id), s.authz_epoch, COALESCE((SELECT e.epoch FROM iam_authz_epoch e WHERE e.id=1),0), s.scope_kind, (SELECT o.id FROM iam_organization o WHERE o.tenant_id=s.tenant_id AND o.id=s.organization_id AND o.status='active' AND o.verification_status='verified'), s.updated_at \
      FROM iam_session s \
      LEFT JOIN iam_user u ON s.principal_kind = 'user' \
        AND u.id = COALESCE(s.principal_id, s.user_id) AND u.tenant_id = s.tenant_id \
@@ -84,9 +84,22 @@ impl DynamicAuthorizationScopeSource for IamSessionAuthorizationScopeSource {
             return Ok(None);
         };
 
-        let data_scope = json_string_vec(&row, 0);
-        let permission_scope = json_string_vec(&row, 1);
-        let updated_at: chrono::DateTime<chrono::Utc> = row.try_get(2).map_err(|error| {
+        let mut context = crate::iam_session::iam_context_from_session_row(&row).ok_or_else(|| {
+            WebFrameworkError::forbidden("IAM session authorization subject is invalid")
+                .with_reason("iam-session-scope-invalid")
+        })?;
+        let verified_organization: Option<String> = row.try_get(19).map_err(|error| {
+            WebFrameworkError::dependency_unavailable(format!("IAM organization scope is invalid: {error}"))
+        })?;
+        if context.principal_kind == sdkwork_iam_context_service::IamPrincipalKind::User {
+            if !crate::iam_session::reconcile_session_authorization(self.pool.as_ref(), &mut context, verified_organization.as_deref()).await {
+                return Err(WebFrameworkError::forbidden("IAM session authorization could not be reconciled")
+                    .with_reason("iam-session-scope-unavailable"));
+            }
+        }
+        let data_scope = context.data_scope;
+        let permission_scope = context.permission_scope;
+        let updated_at: chrono::DateTime<chrono::Utc> = row.try_get(20).map_err(|error| {
             WebFrameworkError::dependency_unavailable(format!(
                 "IAM session row is missing updated_at: {error}"
             ))

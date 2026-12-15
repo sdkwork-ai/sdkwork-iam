@@ -10,6 +10,7 @@ mod management;
 mod manifest;
 mod oauth_management;
 mod operation_permissions;
+mod organization_enterprise_console;
 mod paths;
 mod provider_accounts;
 mod routes;
