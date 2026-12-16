@@ -19,6 +19,10 @@ const tableRegistry = JSON.parse(
 const sqlScope = JSON.parse(
   fs.readFileSync(path.join(root, 'database/contract/sql-scope.json'), 'utf8'),
 );
+const epochGuards = fs.readFileSync(
+  path.join(root, 'database/migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql'),
+  'utf8',
+).replace(/\r\n/g, '\n');
 
 test('0079 permission group migration is folded into the baseline', () => {
   const marker =
@@ -68,4 +72,15 @@ test('permission group constraints encode lifecycle and membership invariants', 
     assert.match(source, /fk_iam_permission_group_translation_group/u);
     assert.match(source, /ck_iam_application_installation_access_permission_groups/u);
   }
+});
+
+test('group metadata and installation group-link changes advance the authorization epoch', () => {
+  for (const source of [baseline, epochGuards]) {
+    assert.match(source, /trg_iam_permission_group_authz_epoch/u);
+    assert.match(source, /trg_iam_installation_access_groups_authz_epoch/u);
+    assert.match(source, /OLD\.access_permission_groups_json IS DISTINCT FROM NEW\.access_permission_groups_json/u);
+  }
+  const marker =
+    '-- folded migration: migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql';
+  assert.equal(baseline.split(marker).length - 1, 1, '0080 must be folded exactly once');
 });

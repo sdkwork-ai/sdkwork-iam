@@ -7498,4 +7498,29 @@ END $$;
 
 COMMENT ON COLUMN iam_application_installation.access_permission_groups_json IS
   'Deploy-application permission-group association; effective access is access_permissions_json union the expansion of these active non-platform groups (PERMISSION_GROUP_SPEC.md section 7).';
+
+-- folded migration: migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql
+DROP TRIGGER IF EXISTS trg_iam_permission_group_authz_epoch ON iam_permission_group;
+CREATE TRIGGER trg_iam_permission_group_authz_epoch
+  AFTER INSERT OR UPDATE OR DELETE ON iam_permission_group
+  FOR EACH STATEMENT EXECUTE FUNCTION iam_bump_authz_epoch();
+
+CREATE OR REPLACE FUNCTION iam_bump_authz_epoch_on_installation_access_groups()
+RETURNS trigger AS $$
+BEGIN
+  IF OLD.access_permission_groups_json IS DISTINCT FROM NEW.access_permission_groups_json THEN
+    UPDATE iam_authz_epoch
+       SET epoch = epoch + 1,
+           updated_at = CURRENT_TIMESTAMP
+     WHERE id = 1;
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_iam_installation_access_groups_authz_epoch
+  ON iam_application_installation;
+CREATE TRIGGER trg_iam_installation_access_groups_authz_epoch
+  AFTER UPDATE OF access_permission_groups_json ON iam_application_installation
+  FOR EACH ROW EXECUTE FUNCTION iam_bump_authz_epoch_on_installation_access_groups();
 -- end folded migrations

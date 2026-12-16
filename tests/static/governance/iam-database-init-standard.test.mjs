@@ -42,7 +42,7 @@ test("IAM workspace exposes governed database lifecycle entrypoints", () => {
   );
   assert.equal(
     packageJson.scripts?.["test:contract:database"],
-    "node --test tests/contract/database-framework.contract.test.mjs tests/contract/iam-database-contract-alignment.test.mjs",
+    "node --test tests/contract/database-framework.contract.test.mjs tests/contract/iam-database-contract-alignment.test.mjs tests/contract/iam-permission-group-database.test.mjs",
   );
 });
 
@@ -536,6 +536,7 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0077_iam_role_bilingual_name_uniqueness.up.sql",
   "migrations/postgres/0078_iam_industry_directory_role_templates.up.sql",
   "migrations/postgres/0079_iam_permission_groups.up.sql",
+  "migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
