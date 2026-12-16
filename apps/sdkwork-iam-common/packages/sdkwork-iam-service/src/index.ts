@@ -326,6 +326,18 @@ export interface SdkworkIamService {
       };
       update(departmentId: string, body: Record<string, unknown>): Promise<unknown>;
     };
+    /**
+     * Industry department templates (platform catalog content). Reads serve the
+     * organization console's department initialization; mutations require the
+     * platform catalog tenant.
+     */
+    departmentTemplates: {
+      create(body: Record<string, unknown>): Promise<unknown>;
+      delete(templateId: string): Promise<unknown>;
+      list(params?: Record<string, unknown>): Promise<unknown>;
+      retrieve(templateId: string): Promise<unknown>;
+      update(templateId: string, body: Record<string, unknown>): Promise<unknown>;
+    };
     departmentAssignments: {
       create(body: Record<string, unknown>): Promise<unknown>;
       list(params?: Record<string, unknown>): Promise<unknown>;
@@ -389,6 +401,18 @@ export interface SdkworkIamService {
         delete(roleId: string, permissionId: string): Promise<unknown>;
         list(roleId: string, params?: Record<string, unknown>): Promise<unknown>;
       };
+    };
+    /**
+     * Industry role templates. `apply` creates the template roles inside the
+     * caller's resolved organization scope with their permission grants.
+     */
+    roleTemplates: {
+      apply(templateId: string, body?: Record<string, unknown>): Promise<unknown>;
+      create(body: Record<string, unknown>): Promise<unknown>;
+      delete(templateId: string): Promise<unknown>;
+      list(params?: Record<string, unknown>): Promise<unknown>;
+      retrieve(templateId: string): Promise<unknown>;
+      update(templateId: string, body: Record<string, unknown>): Promise<unknown>;
     };
     roleBindings: {
       create(body: Record<string, unknown>): Promise<unknown>;
@@ -886,6 +910,13 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
         },
         update: (departmentId, body) => callBackendIam(backendIam, (iam) => iam.departments, "update", "iam.departments.update", departmentId, body),
       },
+      departmentTemplates: {
+        create: (body) => callBackendIam(backendIam, (iam) => iam.departmentTemplates, "create", "iam.departmentTemplates.create", body),
+        delete: (templateId) => callBackendIam(backendIam, (iam) => iam.departmentTemplates, "delete", "iam.departmentTemplates.delete", templateId),
+        list: (params) => callBackendIam(backendIam, (iam) => iam.departmentTemplates, "list", "iam.departmentTemplates.list", iamListQuery(params)),
+        retrieve: (templateId) => callBackendIam(backendIam, (iam) => iam.departmentTemplates, "retrieve", "iam.departmentTemplates.retrieve", templateId),
+        update: (templateId, body) => callBackendIam(backendIam, (iam) => iam.departmentTemplates, "update", "iam.departmentTemplates.update", templateId, body),
+      },
       departmentAssignments: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.departmentAssignments, "create", "iam.departmentAssignments.create", body),
         list: (params) =>
@@ -980,6 +1011,14 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
           delete: (roleId, permissionId) => callBackendIam(backendIam, (iam) => iam.roles?.permissions, "delete", "iam.roles.permissions.delete", roleId, permissionId),
           list: (roleId, params) => callBackendIam(backendIam, (iam) => iam.roles?.permissions, "list", "iam.roles.permissions.list", roleId, iamListQuery(params)),
         },
+      },
+      roleTemplates: {
+        apply: (templateId, body) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "apply", "iam.roleTemplates.apply", templateId, body ?? {}),
+        create: (body) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "create", "iam.roleTemplates.create", body),
+        delete: (templateId) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "delete", "iam.roleTemplates.delete", templateId),
+        list: (params) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "list", "iam.roleTemplates.list", iamListQuery(params)),
+        retrieve: (templateId) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "retrieve", "iam.roleTemplates.retrieve", templateId),
+        update: (templateId, body) => callBackendIam(backendIam, (iam) => iam.roleTemplates, "update", "iam.roleTemplates.update", templateId, body),
       },
       roleBindings: {
         create: (body) => callBackendIam(backendIam, (iam) => iam.roleBindings, "create", "iam.roleBindings.create", body),

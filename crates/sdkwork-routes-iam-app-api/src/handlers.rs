@@ -423,6 +423,186 @@ fn request_runtime_environment(ctx: &WebRequestContext) -> Option<&'static str> 
     })
 }
 
+/// Resolve the environment-scoped application SSO login entry advertised by
+/// `iam.runtime.retrieve`. The database row is optional and means LOCAL; a
+/// present but unreadable or no-longer-matching binding means UNAVAILABLE.
+async fn resolve_runtime_login_entry(
+    pg: &PgPool,
+    tenant_id: &str,
+    app_id: &str,
+    environment: &str,
+) -> Value {
+    let unavailable = || json!({ "state": "UNAVAILABLE" });
+    let row = match sqlx::query(
+        "SELECT sso_login_enabled, sso_login_origin, sso_authority_id, \
+                sso_authority_revision, revision \
+         FROM iam_application_sso_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2 \
+           AND environment = $3 LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(app_id)
+    .bind(environment)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(row) => row,
+        Err(error) => {
+            tracing::warn!(%error, "runtime SSO login policy read failed");
+            return unavailable();
+        }
+    };
+    let Some(row) = row else {
+        return json!({ "state": "LOCAL", "policyRevision": "0" });
+    };
+    let enabled = row.try_get::<bool, _>("sso_login_enabled").unwrap_or(false);
+    let revision = row.try_get::<i64, _>("revision").unwrap_or(0);
+    let policy_revision = revision.to_string();
+    if !enabled {
+        return json!({ "state": "LOCAL", "policyRevision": policy_revision });
+    }
+    let Ok(Some(origin)) = row.try_get::<Option<String>, _>("sso_login_origin") else {
+        return unavailable();
+    };
+    let Some(origin) = canonical_runtime_origin(origin) else {
+        return unavailable();
+    };
+    let Ok(Some(authority_id)) = row.try_get::<Option<String>, _>("sso_authority_id") else {
+        return unavailable();
+    };
+    let Ok(Some(authority_revision)) = row
+        .try_get::<Option<i64>, _>("sso_authority_revision")
+    else {
+        return unavailable();
+    };
+    let rows = match sqlx::query(
+        "SELECT i.id AS integration_id, i.version AS integration_version, i.environment, \
+                COALESCE(NULLIF(c.issuer_override, ''), NULLIF(cat.issuer, ''), \
+                         NULLIF(c.authorization_endpoint_override, ''), \
+                         NULLIF(cat.authorization_endpoint, '')) AS issuer_or_endpoint \
+         FROM iam_oauth_integration i \
+         JOIN iam_oauth_client c ON c.integration_id = i.id AND c.tenant_id = i.tenant_id \
+              AND c.organization_id = '0' AND c.enabled = 1 AND c.status = 'active' \
+         JOIN iam_oauth_provider_catalog cat ON cat.id = i.provider_catalog_id \
+         WHERE i.tenant_id = $1 AND i.organization_id = '0' AND i.app_id = $2 \
+           AND i.provider_code = 'sdkwork' AND i.enabled = 1 AND i.status = 'active'",
+    )
+    .bind(tenant_id)
+    .bind(app_id)
+    .fetch_all(pg)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!(%error, "runtime SSO authority lookup failed");
+            return unavailable();
+        }
+    };
+    let mut candidates: Vec<(String, i64, Option<String>)> = Vec::new();
+    for row in rows {
+        let Ok(integration_id) = row.try_get::<String, _>("integration_id") else {
+            return unavailable();
+        };
+        let Ok(integration_version) = row.try_get::<i64, _>("integration_version") else {
+            return unavailable();
+        };
+        let Ok(row_environment) = row.try_get::<String, _>("environment") else {
+            return unavailable();
+        };
+        let Ok(issuer) = row.try_get::<Option<String>, _>("issuer_or_endpoint") else {
+            return unavailable();
+        };
+        if sdkwork_iam_web_adapter::canonical_environment_key(&row_environment) != environment {
+            continue;
+        }
+        let candidate = issuer.as_deref().and_then(runtime_issuer_origin);
+        let entry = (integration_id, integration_version, candidate);
+        if !candidates.contains(&entry) {
+            candidates.push(entry);
+        }
+    }
+    if candidates.len() != 1 {
+        return unavailable();
+    }
+    let Some((matched_id, matched_revision, matched_origin)) = candidates.pop() else {
+        return unavailable();
+    };
+    let Some(matched_origin) = matched_origin else {
+        return unavailable();
+    };
+    if matched_origin != origin {
+        return unavailable();
+    }
+    if matched_id != authority_id || matched_revision != authority_revision {
+        return unavailable();
+    }
+    json!({
+        "state": "SSO",
+        "policyRevision": policy_revision,
+        "ssoAuthorityId": matched_id,
+        "ssoAuthorityRevision": matched_revision.to_string(),
+        "ssoLoginOrigin": matched_origin,
+    })
+}
+
+/// Refuse a non-SSO interactive login while this application/environment is in
+/// SSO mode. The SSO provider exchange itself uses `provider=sdkwork` and is
+/// deliberately allowed through this gate.
+async fn enforce_sso_login_entry(
+    state: &LocalIamState,
+    ctx: &WebRequestContext,
+) -> Option<Response> {
+    let tenant_id = ctx.tenant_id().filter(|value| !value.is_empty())?;
+    let app_id = ctx.app_id().filter(|value| !value.is_empty())?;
+    let environment = request_runtime_environment(ctx)
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            sdkwork_iam_web_adapter::canonical_environment_key(&state.config.environment)
+        });
+    let pg = match postgres_pool_or_error(state) {
+        Ok(pg) => pg,
+        Err(response) => return Some(response),
+    };
+    let entry = resolve_runtime_login_entry(pg, tenant_id, app_id, &environment).await;
+    match entry.get("state").and_then(Value::as_str) {
+        Some("SSO") => Some(appbase_error(
+            StatusCode::FORBIDDEN,
+            "iam_sso_login_required",
+            "SSO login is required for this application",
+        )),
+        Some("UNAVAILABLE") => Some(appbase_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "iam_sso_unavailable",
+            "SSO login is unavailable; the configured SSO authority could not be validated",
+        )),
+        _ => None,
+    }
+}
+
+fn canonical_runtime_origin(raw: String) -> Option<String> {
+    let origin = sdkwork_iam_web_adapter::normalize_origin(&raw).ok()?;
+    if let Some(host) = origin
+        .strip_prefix("https://")
+        .and_then(|value| value.strip_suffix(":443"))
+    {
+        return Some(format!("https://{host}"));
+    }
+    if let Some(host) = origin
+        .strip_prefix("http://")
+        .and_then(|value| value.strip_suffix(":80"))
+    {
+        return Some(format!("http://{host}"));
+    }
+    Some(origin)
+}
+
+fn runtime_issuer_origin(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let (scheme, rest) = value.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    canonical_runtime_origin(format!("{scheme}://{authority}"))
+}
+
 /// Effective official-account login policy for one runtime application.
 ///
 /// The tenant policy remains the outer gate; the application binding can only
@@ -601,6 +781,9 @@ async fn create_session(
         Ok(tenant_id) => tenant_id,
         Err(response) => return response,
     };
+    if let Some(response) = enforce_sso_login_entry(&state, &ctx).await {
+        return response;
+    }
     // Invite-code admission runs before any credential is read, so a scope that
     // requires an invitation cannot be probed for valid passwords or issued
     // sessions by someone who was never invited.
@@ -4376,6 +4559,11 @@ async fn create_oauth_session(
             "OAuth provider is required",
         );
     };
+    if !provider.trim().eq_ignore_ascii_case("sdkwork") {
+        if let Some(response) = enforce_sso_login_entry(&state, &ctx).await {
+            return response;
+        }
+    }
     let Some(code) = optional_string(body.get("code")) else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -6312,6 +6500,24 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
     // The login surface reads this to offer only the enabled account types;
     // enforcement happens again server-side on every credential entry.
     let mut payload = payload;
+    let runtime_environment = request_runtime_environment(&ctx)
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            sdkwork_iam_web_adapter::canonical_environment_key(&state.config.environment)
+        });
+    let login_entry = match (
+        postgres_pool_or_error(&state),
+        ctx.tenant_id().filter(|value| !value.is_empty()),
+        ctx.app_id().filter(|value| !value.is_empty()),
+    ) {
+        (Ok(pg), Some(tenant_id), Some(app_id)) => {
+            resolve_runtime_login_entry(pg, tenant_id, app_id, &runtime_environment).await
+        }
+        _ => json!({ "state": "UNAVAILABLE" }),
+    };
+    if let Some(auth) = payload.get_mut("auth").and_then(Value::as_object_mut) {
+        auth.insert("loginEntry".to_owned(), login_entry);
+    }
     let scope_policy = state
         .account_scope_policy_for_app(
             ctx.tenant_id()

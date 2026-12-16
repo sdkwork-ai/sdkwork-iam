@@ -1,5 +1,6 @@
 mod application_enterprise_order;
 mod application_login_policy;
+mod application_sso_login_policy;
 mod backend_audit;
 mod backend_sql;
 mod enterprise_certification_review;
@@ -15,6 +16,7 @@ mod paths;
 mod provider_accounts;
 mod routes;
 mod service_account_credentials;
+mod template_catalog;
 mod web_bootstrap;
 
 pub use handlers::build_sdkwork_iam_backend_api_router_from_env;

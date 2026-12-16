@@ -1242,7 +1242,8 @@ pub fn parse_installation_credential_policy_command(
 /// A browser origin never carries a path, query, fragment, or userinfo, so a
 /// value that does is rejected instead of silently truncated: truncation would
 /// widen the allow-list to an origin the caller never named.
-fn normalize_origin(raw: &str) -> Result<String, String> {
+/// Parses and canonicalizes an HTTP(S) origin without a path, query, fragment, or userinfo.
+pub fn normalize_origin(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     if value.is_empty() {
         return Err(invalid("origin must not be empty"));

@@ -2289,6 +2289,165 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
 }
 
 #[tokio::test]
+async fn backend_postgres_role_list_organization_scope_separates_current_and_system_roles() {
+    use backend_postgres_bootstrap::{
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_role_list_organization_scope_separates_current_and_system_roles: IAM postgres URL not configured"
+        );
+        return;
+    };
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+    let router = build_backend_integration_business_router().await;
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let org_role_id = format!("iamr_scope_org_{unique}");
+    let system_role_id = format!("iamr_scope_system_{unique}");
+    for (role_id, organization_id, code) in [
+        (&org_role_id, INTEGRATION_ORGANIZATION_ID, format!("scope_org_{unique}")),
+        (&system_role_id, "0", format!("scope_system_{unique}")),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'Scope Fixture Role', 'active', $5, $5)",
+        )
+        .bind(role_id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(organization_id)
+        .bind(&code)
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert scoped role fixture");
+    }
+
+    let list_codes = |payload: &serde_json::Value| -> Vec<String> {
+        payload["data"]["items"]
+            .as_array()
+            .expect("role items")
+            .iter()
+            .filter_map(|item| item["code"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let org_code = format!("scope_org_{unique}");
+    let system_code = format!("scope_system_{unique}");
+
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=current_organization"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    assert_eq!(list_codes(&payload), vec![org_code.clone()], "{text}");
+
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=system"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    assert_eq!(list_codes(&payload), vec![system_code.clone()], "{text}");
+
+    // A tenant-level session has no current organization to resolve.
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=current_organization"
+        ),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{text}");
+    assert_eq!(payload["code"], 40304, "{text}");
+
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=bogus"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::BAD_REQUEST, status, "{text}");
+    assert_eq!(payload["code"], 40003, "{text}");
+
+    // Enterprise-owned roles stay editable and deletable by their
+    // organization, including a standard-flagged clone of a preset role:
+    // the standard lock only protects tenant-level platform templates.
+    let clone_role_id = format!("iamr_scope_clone_{unique}");
+    sqlx::query(
+        "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, standard, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'Org Admin Clone', 'active', 1, $5, $5)",
+    )
+    .bind(&clone_role_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(INTEGRATION_ORGANIZATION_ID)
+    .bind(format!("org_admin_{unique}"))
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert enterprise-owned standard clone fixture");
+    for role_id in [&org_role_id, &clone_role_id] {
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::PATCH,
+            &format!("/backend/v3/api/iam/roles/{role_id}"),
+            Some(INTEGRATION_ORGANIZATION_ID),
+            Some(r#"{"name":"Renamed Scope Role"}"#),
+        )
+        .await;
+        assert_eq!(StatusCode::OK, status, "{text}");
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::DELETE,
+            &format!("/backend/v3/api/iam/roles/{role_id}"),
+            Some(INTEGRATION_ORGANIZATION_ID),
+            None,
+        )
+        .await;
+        assert_eq!(StatusCode::NO_CONTENT, status, "{text}");
+    }
+    sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(&clone_role_id)
+        .execute(&pg)
+        .await
+        .expect("clean enterprise-owned standard clone fixture");
+
+    for role_id in [&org_role_id, &system_role_id] {
+        sqlx::query("DELETE FROM iam_role WHERE tenant_id = $1 AND id = $2")
+            .bind(DEFAULT_IAM_TENANT_ID)
+            .bind(role_id)
+            .execute(&pg)
+            .await
+            .expect("clean scoped role fixture");
+    }
+}
+
+#[tokio::test]
 async fn backend_postgres_role_resource_catalog_filters_and_relation_integrity() {
     use backend_postgres_bootstrap::{
         build_backend_integration_business_router, configure_backend_integration_runtime_env,

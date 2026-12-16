@@ -99,6 +99,20 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         // Organization resource initialization writes the organization's
         // role resources, so it rides the organization update boundary.
         "organizations.initializeResources" => Some("iam.organizations.update"),
+        // Industry initialization templates are platform catalog content. The
+        // maintenance operations ride the directory/role boundaries they feed,
+        // so no new permission code is introduced; the handlers additionally
+        // require platform catalog access for every template mutation.
+        "departmentTemplates.list" | "departmentTemplates.retrieve" => {
+            Some("iam.departments.read")
+        }
+        "departmentTemplates.create" => Some("iam.departments.create"),
+        "departmentTemplates.update" => Some("iam.departments.update"),
+        "departmentTemplates.delete" => Some("iam.departments.delete"),
+        "roleTemplates.list" | "roleTemplates.retrieve" => Some("iam.roles.read"),
+        "roleTemplates.create" | "roleTemplates.apply" => Some("iam.roles.create"),
+        "roleTemplates.update" => Some("iam.roles.update"),
+        "roleTemplates.delete" => Some("iam.roles.delete"),
         // Enterprise certification review rides the organization read/update
         // boundary (deciding certification gates what an organization may buy).
         "enterpriseCertifications.list" | "enterpriseCertifications.retrieve" => {
@@ -222,6 +236,12 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
             Some("iam.application_login_policies.read")
         }
         "applicationLoginPolicies.update" => Some("iam.application_login_policies.manage"),
+        "applicationSsoLoginPolicies.retrieve" => {
+            Some("iam.application_login_policies.read")
+        }
+        "applicationSsoLoginPolicies.update" | "applicationSsoLoginPolicies.reaccept" => {
+            Some("iam.application_login_policies.manage")
+        }
         _ => None,
     }
 }
@@ -658,6 +678,30 @@ mod tests {
         assert_eq!(
             iam_backend_permission_for_operation("providerCredentials.revoke"),
             Some("iam.provider_credentials.revoke")
+        );
+    }
+
+    #[test]
+    fn maps_template_catalog_operations_to_their_directory_and_role_boundaries() {
+        assert_eq!(
+            iam_backend_permission_for_operation("departmentTemplates.list"),
+            Some("iam.departments.read")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("departmentTemplates.update"),
+            Some("iam.departments.update")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("roleTemplates.list"),
+            Some("iam.roles.read")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("roleTemplates.apply"),
+            Some("iam.roles.create")
+        );
+        assert_eq!(
+            iam_backend_permission_for_operation("roleTemplates.delete"),
+            Some("iam.roles.delete")
         );
     }
 }

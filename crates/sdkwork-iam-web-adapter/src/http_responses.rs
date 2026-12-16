@@ -131,6 +131,14 @@ pub fn iam_wire_result_code(status: StatusCode, wire_code: &str) -> SdkWorkResul
         | "iam_assignment_position_organization_mismatch"
         | "iam_membership_reports_to_organization_mismatch" => SdkWorkResultCode::ValidationError,
         "iam_current_password_required" => SdkWorkResultCode::MissingRequiredField,
+        // `roles.list` organization_scope: an unknown enum value is the
+        // 40003 invalid-parameter result, and asking for the caller
+        // organization's roles from a tenant-level session is the 40304
+        // organization-access result (API_SPEC section 10.4).
+        "iam_role_invalid_organization_scope" => SdkWorkResultCode::InvalidParameter,
+        "iam_role_current_organization_requires_organization_session" => {
+            SdkWorkResultCode::OrganizationAccessDenied
+        }
         code if code.ends_with("_not_found") => SdkWorkResultCode::NotFound,
         code if code.contains("forbidden") => SdkWorkResultCode::PermissionRequired,
         code if code.contains("invalid") && !code.contains("token") => {

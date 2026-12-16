@@ -238,6 +238,72 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "departments.update",
     ),
     HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/department_templates",
+        "iam",
+        "departmentTemplates.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/department_templates",
+        "iam",
+        "departmentTemplates.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/department_templates/{templateId}",
+        "iam",
+        "departmentTemplates.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Patch,
+        "/backend/v3/api/iam/department_templates/{templateId}",
+        "iam",
+        "departmentTemplates.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Delete,
+        "/backend/v3/api/iam/department_templates/{templateId}",
+        "iam",
+        "departmentTemplates.delete",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/role_templates",
+        "iam",
+        "roleTemplates.list",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/role_templates",
+        "iam",
+        "roleTemplates.create",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/role_templates/{templateId}",
+        "iam",
+        "roleTemplates.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Patch,
+        "/backend/v3/api/iam/role_templates/{templateId}",
+        "iam",
+        "roleTemplates.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Delete,
+        "/backend/v3/api/iam/role_templates/{templateId}",
+        "iam",
+        "roleTemplates.delete",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/role_templates/{templateId}/apply",
+        "iam",
+        "roleTemplates.apply",
+    ),
+    HttpRoute::dual_token(
         HttpMethod::Post,
         "/backend/v3/api/iam/department_assignments",
         "iam",
@@ -1642,6 +1708,24 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "/backend/v3/api/iam/application_login_policies/{applicationId}",
         "iam",
         "applicationLoginPolicies.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Get,
+        "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}",
+        "iam",
+        "applicationSsoLoginPolicies.retrieve",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Put,
+        "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}",
+        "iam",
+        "applicationSsoLoginPolicies.update",
+    ),
+    HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}/reaccept",
+        "iam",
+        "applicationSsoLoginPolicies.reaccept",
     ),
 ];
 

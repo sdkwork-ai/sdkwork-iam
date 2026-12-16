@@ -488,8 +488,12 @@ export function createSdkworkIamH5AuthController(
       // Silent authorization (`snsapi_base`) never shows a consent page to
       // followers; the explicit flow (`snsapi_userinfo`) asks for nickname
       // and avatar on the WeChat consent page.
-      const scope: SdkworkIamH5OAuthScope =
-        input.mode === "silent" ? "snsapi_base" : "snsapi_userinfo";
+      // WeChat uses its own snsapi scopes. Other providers (including the
+      // SDKWork SSO authority) must use their registered default scopes,
+      // otherwise the authorization request is invalid for that provider.
+      const scope: SdkworkIamH5OAuthScope | undefined = provider === WECHAT_PROVIDER
+        ? (input.mode === "silent" ? "snsapi_base" : "snsapi_userinfo")
+        : undefined;
       // Beginning an authorization is explicit user intent (automatic
       // redirect or a manual entry click), so the previous failure block no
       // longer applies.

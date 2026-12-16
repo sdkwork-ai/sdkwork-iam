@@ -1,3 +1,16 @@
+/// An explicit target organization is a resource identifier, never an
+/// ambient override: an ORGANIZATION session may only address its own
+/// organization. Tenant-level callers keep the route's own permission check.
+fn guard_organization_scope(
+    ctx: &sdkwork_web_core::WebRequestContext,
+    organization_id: Option<String>,
+) -> Result<Option<String>, axum::response::Response> {
+    if let Some(target) = organization_id.as_deref() {
+        crate::handlers::ensure_session_organization_matches(ctx, target)?;
+    }
+    Ok(organization_id)
+}
+
 fn patch_fields(body: &Value) -> Vec<(String, PatchValue)> {
     let mut assignments = Vec::new();
     for (column, keys) in [
@@ -31,10 +44,10 @@ fn patch_fields(body: &Value) -> Vec<(String, PatchValue)> {
             "credential_kind",
             ["credentialKind", "credential_kind"].as_slice(),
         ),
-        (
-            "organization_id",
-            ["organizationId", "organization_id"].as_slice(),
-        ),
+        // Organization ownership is an isolation boundary, not a generic
+        // mutable field. Moving a record between organizations requires an
+        // explicit typed operation; a PATCH must never widen or escape the
+        // caller's resolved organization scope.
     ] {
         if let Some(value) = read_string_field(body, keys) {
             assignments.push((column.to_owned(), PatchValue::Text(value)));
@@ -1059,6 +1072,7 @@ enum RoleCrudError {
     NotFound,
     StandardRoleReadOnly,
     DuplicateCode,
+    DuplicateName,
     Database(sqlx::Error),
 }
 
@@ -1085,7 +1099,105 @@ fn role_crud_error_response(error: RoleCrudError, failure_code: &str) -> Respons
             "iam_role_code_exists",
             "role code already exists",
         ),
+        RoleCrudError::DuplicateName => appbase_error(
+            StatusCode::CONFLICT,
+            "iam_role_name_exists",
+            "role name already exists",
+        ),
         RoleCrudError::Database(error) => internal_handler_error(failure_code, error),
+    }
+}
+
+/// Role codes are stable machine identifiers shared with bindings and
+/// catalog grants: a lowercase letter followed by lowercase letters,
+/// digits, or underscores, 2-64 characters total. The console's
+/// click-to-generate flow mints codes in exactly this shape
+/// (`<english-name-slug>_<random suffix>`).
+fn is_valid_role_code(code: &str) -> bool {
+    let mut chars = code.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    code.len() >= 2
+        && code.len() <= 64
+        && chars.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+        })
+}
+
+/// Locale tags accepted on `iam_role_translation` rows, mirroring the
+/// table check `locale ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$'`.
+fn is_valid_role_locale(locale: &str) -> bool {
+    let mut subtags = locale.split('-');
+    let Some(language) = subtags.next() else {
+        return false;
+    };
+    if language.len() < 2 || language.len() > 3 || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    subtags.all(|subtag| {
+        subtag.len() >= 2
+            && subtag.len() <= 8
+            && subtag.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
+/// Reads the optional bilingual `labels` map (`{"en-US": "...", "zh-CN":
+/// "..."}`) a role create/update may carry. Returns locale-sorted
+/// `(locale, label)` pairs with trimmed, non-empty labels. An absent or
+/// empty map yields an empty vec (legacy `{code, name}` clients keep
+/// working); a present map must be an object of valid locales to
+/// non-empty strings, otherwise the caller answers 400. Labels land in
+/// `iam_role_translation`; the `en-US` label is also the canonical
+/// `iam_role.name`.
+fn role_labels_from_body(body: &Value) -> Result<Vec<(String, String)>, String> {
+    let Some(raw) = body.get("labels") else {
+        return Ok(Vec::new());
+    };
+    let Some(map) = raw.as_object() else {
+        return Err("labels must be an object keyed by locale".to_owned());
+    };
+    let mut labels = Vec::with_capacity(map.len());
+    for (locale, value) in map {
+        if !is_valid_role_locale(locale) {
+            return Err(format!("labels locale is invalid: {locale}"));
+        }
+        let Some(label) = value.as_str().map(str::trim).filter(|v| !v.is_empty()) else {
+            return Err(format!("labels.{locale} must be a non-empty role name"));
+        };
+        labels.push((locale.clone(), label.to_owned()));
+    }
+    labels.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(labels)
+}
+
+/// Maps a Postgres unique-violation on a role write onto the typed
+/// duplicate errors the console renders distinctly: the code conflict
+/// (`uk_iam_role_tenant_org_code`, 0070), the canonical English name
+/// conflict (`uk_iam_role_tenant_org_name`, 0077), and any localized
+/// label conflict (`uk_iam_role_translation_tenant_org_locale_label`,
+/// 0077). Anything else stays a database failure.
+fn role_unique_violation(error: &sqlx::Error) -> Option<RoleCrudError> {
+    let sqlx::Error::Database(database_error) = error else {
+        return None;
+    };
+    if database_error.code().as_deref() != Some("23505") {
+        return None;
+    }
+    match (
+        database_error.table().as_deref(),
+        database_error.constraint().as_deref(),
+    ) {
+        (Some("iam_role"), Some("uk_iam_role_tenant_org_code")) => {
+            Some(RoleCrudError::DuplicateCode)
+        }
+        (Some("iam_role"), Some("uk_iam_role_tenant_org_name"))
+        | (
+            Some("iam_role_translation"),
+            Some("uk_iam_role_translation_tenant_org_locale_label"),
+        ) => Some(RoleCrudError::DuplicateName),
+        _ => None,
     }
 }
 
@@ -1094,17 +1206,21 @@ async fn lock_role_for_crud_mutation(
     tenant_id: &str,
     role_id: &str,
 ) -> Result<(), RoleCrudError> {
-    let standard: Option<i32> = sqlx::query_scalar(
-        "SELECT standard FROM iam_role WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    let row = sqlx::query(
+        "SELECT standard, organization_id FROM iam_role WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(tenant_id)
     .bind(role_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(standard) = standard else {
+    let Some(row) = row else {
         return Err(RoleCrudError::NotFound);
     };
-    if standard != 0 {
+    // Only platform-managed standard templates (tenant-level, organization
+    // '0') are read-only. Enterprise-owned roles — including the standard
+    // clones organization initialization stamps into the organization —
+    // belong to that organization and stay editable and deletable by it.
+    if row.get::<i32, _>(0) != 0 && row.get::<String, _>(1) == "0" {
         return Err(RoleCrudError::StandardRoleReadOnly);
     }
     Ok(())
@@ -1118,6 +1234,7 @@ async fn create_role_record(
     id: &str,
     code: &str,
     name: &str,
+    labels: &[(String, String)],
     now: &str,
 ) -> Result<(), RoleCrudError> {
     let mut tx = pg.begin().await?;
@@ -1134,11 +1251,24 @@ async fn create_role_record(
     .execute(&mut *tx)
     .await
     {
-        return Err(if is_role_code_unique_violation(&error) {
-            RoleCrudError::DuplicateCode
-        } else {
-            RoleCrudError::Database(error)
-        });
+        return Err(role_unique_violation(&error).unwrap_or(RoleCrudError::Database(error)));
+    }
+    // Localized display names land in the same transaction; the sync
+    // trigger copies tenant/organization scope onto each translation row.
+    for (locale, label) in labels {
+        if let Err(error) = sqlx::query(
+            "INSERT INTO iam_role_translation (role_id, locale, label, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, 0, $4, $4)",
+        )
+        .bind(id)
+        .bind(locale)
+        .bind(label)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        {
+            return Err(role_unique_violation(&error).unwrap_or(RoleCrudError::Database(error)));
+        }
     }
     record_backend_mutation_audit_tx(
         &mut *tx,
@@ -1146,21 +1276,16 @@ async fn create_role_record(
         "iam_role.create",
         "iam_role",
         id,
-        json!({ "code": code, "organizationId": organization_id }),
+        json!({
+            "code": code,
+            "organizationId": organization_id,
+            "locales": labels.iter().map(|(locale, _)| locale.as_str()).collect::<Vec<_>>(),
+        }),
     )
     .await
     .map_err(|error| RoleCrudError::Database(sqlx::Error::Protocol(error)))?;
     tx.commit().await?;
     Ok(())
-}
-
-fn is_role_code_unique_violation(error: &sqlx::Error) -> bool {
-    let sqlx::Error::Database(database_error) = error else {
-        return false;
-    };
-    database_error.code().as_deref() == Some("23505")
-        && database_error.table().as_deref() == Some("iam_role")
-        && database_error.constraint().as_deref() == Some("uk_iam_role_tenant_org_code")
 }
 
 async fn revoke_role_bindings_tx(
@@ -1193,11 +1318,38 @@ async fn update_role_record(
     tenant_id: &str,
     role_id: &str,
     assignments: &[(String, PatchValue)],
+    labels: &[(String, String)],
 ) -> Result<bool, RoleCrudError> {
     let mut tx = pg.begin().await?;
     lock_role_for_crud_mutation(&mut tx, tenant_id, role_id).await?;
-    let updated =
-        patch_tenant_row_tx(&mut *tx, tenant_id, "iam_role", role_id, assignments).await?;
+    let updated = match patch_tenant_row_tx(&mut *tx, tenant_id, "iam_role", role_id, assignments).await {
+        Ok(updated) => updated,
+        Err(error) => {
+            return Err(role_unique_violation(&error).unwrap_or(RoleCrudError::Database(error)));
+        }
+    };
+    // Localized display names upsert in the same transaction (and under
+    // the same standard-role lock) as the scalar patch.
+    let label_now = Utc::now().to_rfc3339();
+    for (locale, label) in labels {
+        if let Err(error) = sqlx::query(
+            "INSERT INTO iam_role_translation (role_id, locale, label, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, 0, $4, $4) \
+             ON CONFLICT (role_id, locale) DO UPDATE SET \
+               label = EXCLUDED.label, \
+               version = iam_role_translation.version + 1, \
+               updated_at = EXCLUDED.updated_at",
+        )
+        .bind(role_id)
+        .bind(locale)
+        .bind(label)
+        .bind(&label_now)
+        .execute(&mut *tx)
+        .await
+        {
+            return Err(role_unique_violation(&error).unwrap_or(RoleCrudError::Database(error)));
+        }
+    }
     if updated {
         if role_patch_disables_role(assignments) {
             revoke_role_bindings_tx(&mut tx, tenant_id, role_id, &Utc::now().to_rfc3339()).await?;
@@ -1207,7 +1359,8 @@ async fn update_role_record(
                 .iter()
                 .map(|(column, _)| column.as_str())
                 .filter(|column| *column != "updated_at")
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>(),
+            "labelLocales": labels.iter().map(|(locale, _)| locale.as_str()).collect::<Vec<_>>(),
         });
         record_backend_mutation_audit_tx(
             &mut *tx,
@@ -1275,13 +1428,61 @@ async fn create_role(
     };
     let code = read_string_field(&body, &["code"]);
     let name = read_string_field(&body, &["name"]);
-    if code.as_deref().unwrap_or("").is_empty() || name.as_deref().unwrap_or("").is_empty() {
+    let Some(code_value) = code.filter(|value| !value.trim().is_empty()) else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
             "iam_role_invalid",
             "code and name are required",
         );
+    };
+    if !is_valid_role_code(&code_value) {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_role_invalid",
+            "code must be 2-64 characters: a lowercase letter followed by lowercase letters, digits, or underscores",
+        );
     }
+    let labels = match role_labels_from_body(&body) {
+        Ok(labels) => labels,
+        Err(message) => {
+            return appbase_error(StatusCode::BAD_REQUEST, "iam_role_invalid", &message);
+        }
+    };
+    let label_of = |locale: &str| {
+        labels
+            .iter()
+            .find(|(candidate, _)| candidate == locale)
+            .map(|(_, label)| label.clone())
+    };
+    // Bilingual creates (the console always sends both names) must carry
+    // en-US and zh-CN together; the en-US label is the canonical
+    // `iam_role.name`. A legacy `{code, name}` body without labels keeps
+    // its previous meaning.
+    if !labels.is_empty() && (label_of("en-US").is_none() || label_of("zh-CN").is_none()) {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_role_invalid",
+            "labels must include en-US and zh-CN role names",
+        );
+    }
+    let name_value = match (label_of("en-US"), &name) {
+        (Some(english), Some(provided)) if &english != provided => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_invalid",
+                "name and labels.en-US must agree",
+            );
+        }
+        (Some(english), _) => english,
+        (None, Some(provided)) => provided.clone(),
+        (None, None) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_invalid",
+                "code and name are required",
+            );
+        }
+    };
     // Organization-scoped roles: an organization session always creates
     // roles inside its own organization; a tenant session may target any
     // organization (or the tenant level with the '0' sentinel).
@@ -1326,9 +1527,7 @@ async fn create_role(
     }
     let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
-    let code_value = code.as_ref().expect("validated").clone();
-    let name_value = name.as_ref().expect("validated").clone();
-    match create_role_record(pg, &ctx, &tenant_id, &organization_id, &id, &code_value, &name_value, &now).await {
+    match create_role_record(pg, &ctx, &tenant_id, &organization_id, &id, &code_value, &name_value, &labels, &now).await {
         Ok(()) => match fetch_role_row(pg, &tenant_id, &id).await {
             Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
             Ok(None) => internal_handler_error(
@@ -1383,12 +1582,48 @@ async fn update_role(
         }
         Err(error) => return internal_handler_error("iam_role_update_failed", error),
     }
+    let labels = match role_labels_from_body(&body) {
+        Ok(labels) => labels,
+        Err(message) => {
+            return appbase_error(StatusCode::BAD_REQUEST, "iam_role_invalid", &message);
+        }
+    };
     let mut assignments = patch_fields(&body);
+    if let Some((_, PatchValue::Text(code))) = assignments.iter().find(|(column, _)| column == "code") {
+        if !is_valid_role_code(code) {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_invalid",
+                "code must be 2-64 characters: a lowercase letter followed by lowercase letters, digits, or underscores",
+            );
+        }
+    }
+    // The en-US label is the canonical `iam_role.name`; keep the scalar
+    // patch and the translation row in agreement in one write.
+    if let Some(english) = labels
+        .iter()
+        .find(|(locale, _)| locale == "en-US")
+        .map(|(_, label)| label.clone())
+    {
+        if let Some((_, PatchValue::Text(existing))) =
+            assignments.iter().find(|(column, _)| column == "name")
+        {
+            if existing != &english {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_role_invalid",
+                    "name and labels.en-US must agree",
+                );
+            }
+        }
+        assignments.retain(|(column, _)| column != "name");
+        assignments.push(("name".to_owned(), PatchValue::Text(english)));
+    }
     assignments.push((
         "updated_at".to_owned(),
         PatchValue::Text(Utc::now().to_rfc3339()),
     ));
-    match update_role_record(pg, &ctx, &tenant_id, &role_id, &assignments).await {
+    match update_role_record(pg, &ctx, &tenant_id, &role_id, &assignments, &labels).await {
         Ok(true) => match fetch_role_row(pg, &tenant_id, &role_id).await {
             Ok(Some(row)) => appbase_ok(role_row_to_json(&row)),
             Ok(None) => appbase_error(
@@ -1754,12 +1989,14 @@ async fn lock_role_for_permission_mutation(
     let Some(role) = role else {
         return Err(RolePermissionMutationError::NotFound);
     };
-    if let Some((code, message)) =
-        role_permission_mutation_denial(role.get::<String, _>(1).as_str(), role.get::<i32, _>(2))
-    {
+    let role_organization_id: String = role.get(3);
+    if let Some((code, message)) = role_permission_mutation_denial(
+        role.get::<String, _>(1).as_str(),
+        role.get::<i32, _>(2),
+        &role_organization_id,
+    ) {
         return Err(RolePermissionMutationError::Conflict(code, message));
     }
-    let role_organization_id: String = role.get(3);
     if !role_organization_visible(&role_organization_id, caller_organization_id) {
         return Err(RolePermissionMutationError::NotFound);
     }
@@ -2935,8 +3172,14 @@ async fn create_organization_membership(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let user_id = read_string_field(&body, &["userId", "user_id"]);
     if organization_id.as_deref().unwrap_or("").is_empty()
         || user_id.as_deref().unwrap_or("").is_empty()
@@ -3233,7 +3476,15 @@ async fn organization_membership_roster(
                 .fetch_all(pg)
                 .await;
                 match rows {
-                    Ok(rows) if !rows.is_empty() => Some(rows),
+                    Ok(mut rows) if !rows.is_empty() => {
+                        // The closure may not contain the department itself
+                        // for legacy rows, so the selected department is
+                        // always added (parity with department assignments).
+                        if !rows.iter().any(|value| value == &department_id) {
+                            rows.push(department_id.to_owned());
+                        }
+                        Some(rows)
+                    }
                     Ok(_) => Some(vec![department_id]),
                     Err(error) => return internal_handler_error("iam_member_roster_failed", error),
                 }
@@ -3370,8 +3621,14 @@ async fn replace_organization_membership_departments(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let Some(organization_id) = organization_id else {
         return appbase_error(
             StatusCode::BAD_REQUEST,
@@ -4118,8 +4375,14 @@ async fn create_department(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let code = read_string_field(&body, &["code"]);
     let name = read_string_field(&body, &["name"]);
     if organization_id.as_deref().unwrap_or("").is_empty()
@@ -4858,6 +5121,13 @@ async fn departments_tree(
     };
     let organization_id = optional_query_value(&query, "organization_id")
         .or_else(|| organization_id_from_context(&ctx));
+    if let Some(target) = organization_id.as_deref() {
+        if let Err(response) =
+            crate::handlers::ensure_session_organization_matches(&ctx, target)
+        {
+            return response;
+        }
+    }
     let tree_limit = sdkwork_iam_bootstrap::IAM_TREE_MAX_NODES + 1;
     let rows = if let Some(organization_id) = organization_id.as_deref() {
         sqlx::query("SELECT id, tenant_id, organization_id, code, name, status, parent_department_id, sort_order, department_kind, path, version FROM iam_department WHERE tenant_id = $1 AND organization_id = $2 AND status = 'active' ORDER BY sort_order, name, id LIMIT $3").bind(&tenant_id).bind(organization_id).bind(tree_limit).fetch_all(pg).await
@@ -4909,6 +5179,13 @@ async fn list_department_assignments(
     let department_id = optional_query_value_any(&query, &["department_id", "departmentId"]);
     let organization_id = optional_query_value_any(&query, &["organization_id", "organizationId"])
         .or_else(|| organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0"));
+    if let Some(target) = organization_id.as_deref() {
+        if let Err(response) =
+            crate::handlers::ensure_session_organization_matches(&ctx, target)
+        {
+            return response;
+        }
+    }
     let include_descendants = query
         .get("include_descendants")
         .map(|value| value != "false")
@@ -5285,8 +5562,14 @@ async fn create_department_assignment(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let user_id = read_string_field(&body, &["userId", "user_id"]);
     let department_id = read_string_field(&body, &["departmentId", "department_id"]);
     let membership_id = read_string_field(
@@ -5542,8 +5825,14 @@ async fn create_position(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let code = read_string_field(&body, &["code"]);
     let name = read_string_field(&body, &["name"]);
     if organization_id.as_deref().unwrap_or("").is_empty()
@@ -5710,8 +5999,14 @@ async fn create_position_assignment(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let department_assignment_id = read_string_field(
         &body,
         &["departmentAssignmentId", "department_assignment_id"],
@@ -7123,8 +7418,14 @@ async fn create_group(
             "code and name are required",
         );
     }
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| crate::handlers::organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| crate::handlers::organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let group_kind = read_string_field(&body, &["groupKind", "group_kind"])
         .unwrap_or_else(|| "general".to_owned());
     let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
@@ -7543,8 +7844,14 @@ async fn create_service_account(
             "code and name are required",
         );
     }
-    let organization_id = read_string_field(&body, &["organizationId", "organization_id"])
-        .or_else(|| crate::handlers::organization_id_from_context(&ctx));
+    let organization_id = match guard_organization_scope(
+        &ctx,
+        read_string_field(&body, &["organizationId", "organization_id"])
+            .or_else(|| crate::handlers::organization_id_from_context(&ctx)),
+    ) {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let credential_kind = read_string_field(&body, &["credentialKind", "credential_kind"])
         .unwrap_or_else(|| "api_key".to_owned());
     let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
@@ -8454,6 +8761,115 @@ mod role_crud_error_tests {
             assert!(!String::from_utf8_lossy(&body).contains(diagnostic));
             assert!(!String::from_utf8_lossy(&body).contains("secret-host-value"));
         }
+    }
+
+    #[tokio::test]
+    async fn duplicate_role_name_maps_to_a_distinct_conflict() {
+        let response = role_crud_error_response(
+            RoleCrudError::DuplicateName,
+            "iam_role_create_failed",
+        );
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+
+        let body = BodyExt::collect(response.into_body())
+            .await
+            .expect("collect error response")
+            .to_bytes();
+        let payload: serde_json::Value =
+            serde_json::from_slice(&body).expect("valid problem JSON");
+        // Both role conflicts share the platform conflict result code
+        // (40901); the wire code (`iam_role_name_exists`) selects it and
+        // the detail names the field. Clients must not parse the detail:
+        // the console distinguishes code vs name duplicates through its
+        // own pre-submit uniqueness check and reserves this conflict for
+        // the race it loses.
+        assert_eq!(payload["code"], 40901);
+        assert_eq!(payload["detail"], "role name already exists");
+    }
+}
+
+#[cfg(test)]
+mod role_bilingual_name_tests {
+    use super::{is_valid_role_code, is_valid_role_locale, role_labels_from_body};
+    use serde_json::json;
+
+    #[test]
+    fn role_codes_follow_the_generated_shape() {
+        assert!(is_valid_role_code("department_admin"));
+        assert!(is_valid_role_code("department_admin_a1b2c3d4"));
+        assert!(is_valid_role_code("ab"));
+        assert!(!is_valid_role_code("a"));
+        assert!(!is_valid_role_code("Department_Admin"));
+        assert!(!is_valid_role_code("1department_admin"));
+        assert!(!is_valid_role_code("department-admin"));
+        assert!(!is_valid_role_code("department admin"));
+        assert!(!is_valid_role_code(""));
+        assert!(!is_valid_role_code(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn role_locales_follow_the_translation_table_check() {
+        assert!(is_valid_role_locale("en-US"));
+        assert!(is_valid_role_locale("zh-CN"));
+        assert!(is_valid_role_locale("en"));
+        assert!(!is_valid_role_locale("e"));
+        assert!(!is_valid_role_locale("english-US"));
+        assert!(!is_valid_role_locale("en_US"));
+        assert!(!is_valid_role_locale("en-U"));
+        assert!(!is_valid_role_locale(""));
+    }
+
+    #[test]
+    fn role_labels_are_trimmed_sorted_and_validated() {
+        let labels = role_labels_from_body(&json!({
+            "labels": { "zh-CN": " 部门管理员 ", "en-US": "Department Admin" }
+        }))
+        .expect("valid labels");
+        assert_eq!(
+            labels,
+            vec![
+                ("en-US".to_owned(), "Department Admin".to_owned()),
+                ("zh-CN".to_owned(), "部门管理员".to_owned()),
+            ]
+        );
+
+        assert!(role_labels_from_body(&json!({ "code": "department_admin" }))
+            .expect("legacy body")
+            .is_empty());
+        assert!(role_labels_from_body(&json!({ "labels": {} }))
+            .expect("empty labels")
+            .is_empty());
+        assert!(role_labels_from_body(&json!({ "labels": { "zh-CN": "  " } })).is_err());
+        assert!(role_labels_from_body(&json!({ "labels": { "zh_CN": "部门管理员" } })).is_err());
+        assert!(role_labels_from_body(&json!({ "labels": "部门管理员" })).is_err());
+    }
+
+    #[test]
+    fn role_create_and_update_write_translations_with_unique_mapping() {
+        let source = include_str!("directory_crud.impl.rs");
+        let create = source
+            .split_once("async fn create_role_record")
+            .expect("role create record")
+            .1
+            .split_once("async fn revoke_role_bindings_tx")
+            .expect("next helper")
+            .0;
+        assert!(create.contains("INSERT INTO iam_role_translation"));
+        assert!(create.contains("role_unique_violation(&error)"));
+
+        let update = source
+            .split_once("async fn update_role_record")
+            .expect("role update record")
+            .1
+            .split_once("async fn soft_delete_role_record")
+            .expect("next helper")
+            .0;
+        assert!(update.contains("INSERT INTO iam_role_translation"));
+        assert!(update.contains("ON CONFLICT (role_id, locale)"));
+        assert!(update.contains("role_unique_violation(&error)"));
+
+        assert!(source.contains("uk_iam_role_translation_tenant_org_locale_label"));
+        assert!(source.contains("uk_iam_role_tenant_org_name"));
     }
 }
 

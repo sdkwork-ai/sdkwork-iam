@@ -1,4 +1,7 @@
-import type { IamLoginContextSelectionChallenge } from "@sdkwork/iam-contracts";
+import type {
+  IamLoginContextSelectionChallenge,
+  SdkworkAuthLoginEntry,
+} from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
 
 /** Verification-code delivery channel supported by the mobile auth surface. */
@@ -52,6 +55,7 @@ export interface SdkworkIamH5AuthRuntimeConfig {
   registerMethods?: Array<"email" | "phone" | "username">;
   recoveryMethods?: Array<"email" | "phone">;
   oauthLoginEnabled?: boolean;
+  loginEntry?: SdkworkAuthLoginEntry;
   verificationPolicy?: {
     emailCodeLoginEnabled?: boolean;
     emailRegistrationVerificationRequired?: boolean;

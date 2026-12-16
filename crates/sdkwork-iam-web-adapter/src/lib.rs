@@ -221,6 +221,7 @@ pub use installation_lifecycle::{
     ensure_installation_environment_active, installation_credential_to_json,
     installation_environment_to_json, installation_lifecycle_error_detail,
     list_installation_credentials, list_installation_environments, normalize_environment_key,
+    normalize_origin,
     parse_installation_credential_create_command, parse_installation_credential_policy_command,
     parse_installation_credential_rotate_command, parse_installation_environment_upsert_command,
     revoke_installation_credential, rotate_installation_credential,

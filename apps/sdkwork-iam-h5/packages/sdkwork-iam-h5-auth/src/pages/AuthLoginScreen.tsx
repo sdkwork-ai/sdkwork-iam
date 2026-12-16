@@ -126,6 +126,8 @@ export function SdkworkIamH5AuthLoginScreen({
   const [completed, setCompleted] = useState(false);
 
   const [wechatRedirecting, setWechatRedirecting] = useState(false);
+  const [ssoError, setSsoError] = useState<string>();
+  const ssoStartAttemptedRef = useRef(false);
   // The application binding owns the official-account scope. `base` logs a
   // follower in silently; `userinfo` shows WeChat's consent page. The default
   // stays the historical silent flow when no binding exists.
@@ -252,6 +254,31 @@ export function SdkworkIamH5AuthLoginScreen({
       cancelled = true;
     };
   }, [controller, redirectToWechatAuthorization, wechatRedirecting]);
+
+  const loginEntryState = runtimeConfig?.loginEntry?.state;
+  useEffect(() => {
+    if (loginEntryState !== "SSO") {
+      ssoStartAttemptedRef.current = false;
+      return;
+    }
+    if (ssoStartAttemptedRef.current || typeof window === "undefined") {
+      return;
+    }
+    ssoStartAttemptedRef.current = true;
+    setSsoError(undefined);
+    void controller.beginOAuthAuthorization({
+      mode: "silent",
+      provider: "sdkwork",
+      redirectUri: `${window.location.origin}${resolvedOAuthCallbackPath}`,
+    }).catch((error: unknown) => {
+      setSsoError(resolveAuthErrorMessage(error, messages.toasts.operationFailed));
+    });
+  }, [
+    controller,
+    loginEntryState,
+    messages.toasts.operationFailed,
+    resolvedOAuthCallbackPath,
+  ]);
 
   const handleSendCode = useCallback(async () => {
     if (!account) {
@@ -502,6 +529,31 @@ export function SdkworkIamH5AuthLoginScreen({
             && (!registerVerificationRequired || code.length > 0)
           : code.length > 0 && password.length > 0) &&
     agreed;
+
+  if (loginEntryState === "SSO" || loginEntryState === "UNAVAILABLE") {
+    const message = ssoError
+      ?? (loginEntryState === "UNAVAILABLE" ? messages.toasts.operationFailed : "");
+    return (
+      <div
+        aria-busy={message === ""}
+        aria-live="polite"
+        className="flex min-h-[60vh] items-center justify-center px-6"
+        data-sdkwork-h5-auth-sso-entry={loginEntryState}
+        role="status"
+      >
+        {message ? (
+          <p className="max-w-md text-center text-sm text-[var(--sdk-color-text-secondary)]">
+            {message}
+          </p>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--sdk-color-border-default)] border-t-[var(--sdk-color-accent-primary)]"
+          />
+        )}
+      </div>
+    );
+  }
 
   if (loginBindingChallenge) {
     return (

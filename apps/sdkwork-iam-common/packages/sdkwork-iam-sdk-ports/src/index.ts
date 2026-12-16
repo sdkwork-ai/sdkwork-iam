@@ -239,6 +239,13 @@ export interface IamBackendIamResourceClient {
       retrieve?: IamSdkMethod;
     };
   };
+  departmentTemplates?: {
+    create?: IamSdkMethod;
+    delete?: IamSdkMethod;
+    list?: IamSdkMethod;
+    retrieve?: IamSdkMethod;
+    update?: IamSdkMethod;
+  };
   departmentAssignments?: {
     create?: IamSdkMethod;
     list?: IamSdkMethod;
@@ -301,6 +308,14 @@ export interface IamBackendIamResourceClient {
       delete?: IamSdkMethod;
       list?: IamSdkMethod;
     };
+  };
+  roleTemplates?: {
+    apply?: IamSdkMethod;
+    create?: IamSdkMethod;
+    delete?: IamSdkMethod;
+    list?: IamSdkMethod;
+    retrieve?: IamSdkMethod;
+    update?: IamSdkMethod;
   };
   roleBindings?: {
     create?: IamSdkMethod;

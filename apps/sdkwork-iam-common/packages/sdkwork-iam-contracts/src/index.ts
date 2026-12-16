@@ -180,6 +180,7 @@ export const SDKWORK_IAM_TABLES = {
   applicationEnterpriseSeatPolicy: "iam_application_enterprise_seat_policy",
   applicationEnterpriseSeatBlacklist: "iam_application_enterprise_seat_blacklist",
   applicationLoginPolicy: "iam_application_login_policy",
+  applicationSsoLoginPolicy: "iam_application_sso_login_policy",
   applicationInstallation: "iam_application_installation",
   applicationInstallationCredential: "iam_application_installation_credential",
   applicationInstallationEnvironment: "iam_application_installation_environment",
@@ -1355,6 +1356,7 @@ export {
 } from "./backend-operation-permissions.ts";
 
 export {
+  isSdkworkAuthLoginEntry,
   isSdkworkAuthLoginMethod,
   isSdkworkAuthOAuthProviderRegion,
   isSdkworkAuthRecoveryMethod,
@@ -1364,6 +1366,8 @@ export {
   type SdkworkAuthAccountScopePolicyConfig,
   type SdkworkAuthAccountType,
   type SdkworkAuthLoginMethod,
+  type SdkworkAuthLoginEntry,
+  type SdkworkAuthLoginEntryState,
   type SdkworkAuthOAuthProviderRegion,
   type SdkworkAuthRecoveryMethod,
   type SdkworkAuthResolvedAccountScopePolicy,

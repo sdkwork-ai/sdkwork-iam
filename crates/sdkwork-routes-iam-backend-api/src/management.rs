@@ -266,7 +266,6 @@ async fn list_users(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
             .err()
@@ -494,11 +493,39 @@ async fn list_roles(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
-    // Organization sessions see tenant-level roles plus their own
-    // organization's roles; tenant sessions see everything and may narrow
-    // with the `organization_id` query filter.
+    // Explicit organization scope (the enterprise console's role tabs): the
+    // caller organization is resolved from the verified credential, never
+    // from the request, and a scoped request only ever returns rows of that
+    // one scope (API_SPEC section 10.4). Without the parameter the legacy
+    // visibility applies: organization sessions see tenant-level roles plus
+    // their own organization's roles; tenant sessions see everything and may
+    // narrow with the `organization_id` query filter.
     let caller_organization_id = role_binding_organization_id(&ctx);
-    let organization_filter = if caller_organization_id.is_none() {
+    let requested_organization_scope =
+        optional_query_value_any(&query, &["organization_scope", "organizationScope"]);
+    let scoped_organization_id = match resolve_role_list_organization_filter(
+        requested_organization_scope.as_deref(),
+        caller_organization_id.as_deref(),
+    ) {
+        Ok(filter) => filter,
+        Err(RoleListOrganizationScopeError::InvalidScope) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_invalid_organization_scope",
+                "organization_scope must be current_organization or system",
+            );
+        }
+        Err(RoleListOrganizationScopeError::CurrentOrganizationRequiresOrganizationSession) => {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_role_current_organization_requires_organization_session",
+                "the current_organization role scope requires an organization session",
+            );
+        }
+    };
+    let organization_filter = if scoped_organization_id.is_some() {
+        None
+    } else if caller_organization_id.is_none() {
         optional_query_value(&query, "organization_id")
             .or_else(|| optional_query_value(&query, "organizationId"))
     } else {
@@ -523,6 +550,7 @@ async fn list_roles(
                            WHERE q.role_id = r.id AND LOWER(q.label) LIKE $4)) \
            AND ($5::text IS NULL OR r.organization_id = $5) \
            AND ($6::text IS NULL OR r.organization_id = '0' OR r.organization_id = $6) \
+           AND ($7::text IS NULL OR r.organization_id = $7) \
          ORDER BY r.organization_id, r.code, r.id \
          LIMIT $2 OFFSET $3"
     )))
@@ -532,6 +560,7 @@ async fn list_roles(
     .bind(&search_pattern)
     .bind(&organization_filter)
     .bind(&caller_organization_id)
+    .bind(&scoped_organization_id)
     .fetch_all(pg)
     .await;
 
@@ -809,12 +838,14 @@ async fn update_role_menu_policy(
         }
         Err(error) => return internal_handler_error("iam_role_menu_policy_update_failed", error),
     };
-    if let Some((code, message)) =
-        role_permission_mutation_denial(&role_row.get::<String, _>(4), role_row.get::<i32, _>(8))
-    {
+    let role_organization_id = role_row_organization_id(&role_row);
+    if let Some((code, message)) = role_permission_mutation_denial(
+        &role_row.get::<String, _>(4),
+        role_row.get::<i32, _>(8),
+        &role_organization_id,
+    ) {
         return appbase_error(StatusCode::FORBIDDEN, code, message);
     }
-    let role_organization_id = role_row_organization_id(&role_row);
     let caller_organization_id = role_binding_organization_id(&ctx);
     if !role_organization_visible(&role_organization_id, caller_organization_id.as_deref()) {
         return appbase_error(
@@ -2836,6 +2867,8 @@ async fn list_organizations(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
+    let organization_scope = organization_id_from_context(&ctx)
+        .filter(|value| !value.is_empty() && value != "0");
 
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
@@ -2848,6 +2881,7 @@ async fn list_organizations(
                 {}, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_organization \
          WHERE tenant_id = $1 AND status = 'active' \
+           AND ($5::text IS NULL OR id = $5) \
            AND ($4::text IS NULL OR LOWER(name) LIKE $4 OR LOWER(code) LIKE $4) \
          ORDER BY name, id \
          LIMIT $2 OFFSET $3",
@@ -2857,6 +2891,7 @@ async fn list_organizations(
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(organization_scope.as_deref())
     .fetch_all(pg)
     .await;
 
@@ -2881,6 +2916,11 @@ async fn list_organization_memberships(
     };
     let organization_id = optional_query_value(&query, "organization_id")
         .or_else(|| organization_id_from_context(&ctx));
+    if let Some(target) = organization_id.as_deref() {
+        if let Err(response) = ensure_session_organization_matches(&ctx, target) {
+            return response;
+        }
+    }
     let department_id = optional_query_value(&query, "department_id");
 
     let Ok(params) = list_page_params_or_error(&query) else {
@@ -2965,6 +3005,11 @@ async fn list_departments(
     };
     let organization_id = optional_query_value(&query, "organization_id")
         .or_else(|| organization_id_from_context(&ctx));
+    if let Some(target) = organization_id.as_deref() {
+        if let Err(response) = ensure_session_organization_matches(&ctx, target) {
+            return response;
+        }
+    }
 
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
@@ -3035,12 +3080,13 @@ async fn list_api_keys(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    let organization_scope = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id, tenant_id, organization_id, user_id, name, status, expires_at, \
                 key_prefix, revoked_at, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_api_key \
-         WHERE tenant_id = $1 \
+         WHERE tenant_id = $1 AND organization_id = $5 \
            AND ($4::text IS NULL OR LOWER(name) LIKE $4) \
          ORDER BY created_at DESC NULLS LAST, id \
          LIMIT $2 OFFSET $3"
@@ -3049,6 +3095,7 @@ async fn list_api_keys(
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(&organization_scope)
     .fetch_all(pg)
     .await;
 
@@ -3078,9 +3125,11 @@ async fn list_security_events(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
     match list_timeline_feed(
         pg,
         &tenant_id,
+        &organization_id,
         "iam_security_event",
         "id, tenant_id, organization_id, user_id, event_type, severity, created_at",
         "LOWER(event_type) LIKE $4 OR LOWER(severity) LIKE $4",
@@ -3116,9 +3165,11 @@ async fn list_audit_events(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
     match list_timeline_feed(
         pg,
         &tenant_id,
+        &organization_id,
         "iam_audit_event",
         "id, tenant_id, organization_id, actor_user_id, action, resource_type, resource_id, environment, created_at",
         "LOWER(action) LIKE $4 OR LOWER(resource_type) LIKE $4",
@@ -3137,6 +3188,7 @@ async fn list_audit_events(
 async fn list_timeline_feed<F, C>(
     pg: &PgPool,
     tenant_id: &str,
+    organization_id: &str,
     table: &str,
     select: &str,
     search_predicate: &str,
@@ -3154,7 +3206,7 @@ where
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {select}, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
                  FROM {table} \
-                 WHERE tenant_id = $1 \
+                 WHERE tenant_id = $1 AND organization_id = $5 \
                    AND ($4::text IS NULL OR {search_predicate}) \
                  ORDER BY created_at DESC NULLS LAST, id \
                  LIMIT $2 OFFSET $3"
@@ -3163,6 +3215,7 @@ where
             .bind(offset.page_size)
             .bind(offset.offset)
             .bind(&search_pattern)
+            .bind(organization_id)
             .fetch_all(pg)
             .await?;
             Ok(page_json_from_rows(rows, &offset, map_row))
@@ -3172,7 +3225,7 @@ where
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {select} \
                  FROM {table} \
-                 WHERE tenant_id = $1 \
+                 WHERE tenant_id = $1 AND organization_id = $5 \
                    AND ($4::text IS NULL OR {search_predicate}) \
                  ORDER BY created_at DESC NULLS LAST, id \
                  LIMIT $2 OFFSET $3"
@@ -3181,6 +3234,7 @@ where
             .bind(limit)
             .bind(cursor.offset as i64)
             .bind(&search_pattern)
+            .bind(organization_id)
             .fetch_all(pg)
             .await?;
             let has_more = rows.len() > cursor.page_size;
@@ -3202,7 +3256,7 @@ where
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT {select} \
                  FROM {table} \
-                 WHERE tenant_id = $1 \
+                 WHERE tenant_id = $1 AND organization_id = $6 \
                    AND ($3::text IS NULL OR {search_predicate}) \
                    AND (created_at < $4 OR (created_at = $4 AND id < $5)) \
                  ORDER BY created_at DESC NULLS LAST, id \
@@ -3213,6 +3267,7 @@ where
             .bind(&search_pattern)
             .bind(&cursor.created_at)
             .bind(&cursor.id)
+            .bind(organization_id)
             .fetch_all(pg)
             .await?;
             Ok(timeline_cursor_page_from_rows(
@@ -3239,7 +3294,8 @@ async fn retrieve_audit_event(
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
 
-    match fetch_audit_event_row(pg, &tenant_id, &audit_event_id).await {
+    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
+    match fetch_audit_event_row(pg, &tenant_id, &organization_id, &audit_event_id).await {
         Ok(Some(row)) => appbase_ok(sdkwork_resource_json(audit_event_detail_row_to_json(&row))),
         Ok(None) => appbase_error(
             StatusCode::NOT_FOUND,
@@ -3264,7 +3320,8 @@ async fn retrieve_security_event(
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
 
-    match fetch_security_event_row(pg, &tenant_id, &security_event_id).await {
+    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
+    match fetch_security_event_row(pg, &tenant_id, &organization_id, &security_event_id).await {
         Ok(Some(row)) => appbase_ok(sdkwork_resource_json(security_event_detail_row_to_json(
             &row,
         ))),
@@ -3280,16 +3337,18 @@ async fn retrieve_security_event(
 async fn fetch_audit_event_row<'e>(
     pg: &'e PgPool,
     tenant_id: &str,
+    organization_id: &str,
     audit_event_id: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
     sqlx::query(
         "SELECT id, tenant_id, organization_id, actor_user_id, action, resource_type, resource_id, request_id, environment, detail_json, created_at \
          FROM iam_audit_event \
-         WHERE tenant_id = $1 AND id = $2 \
+         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
          LIMIT 1",
     )
     .bind(tenant_id)
     .bind(audit_event_id)
+    .bind(organization_id)
     .fetch_optional(pg)
     .await
 }
@@ -3297,16 +3356,18 @@ async fn fetch_audit_event_row<'e>(
 async fn fetch_security_event_row<'e>(
     pg: &'e PgPool,
     tenant_id: &str,
+    organization_id: &str,
     security_event_id: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
     sqlx::query(
         "SELECT id, tenant_id, organization_id, user_id, session_id, event_type, severity, detail_json, created_at \
          FROM iam_security_event \
-         WHERE tenant_id = $1 AND id = $2 \
+         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
          LIMIT 1",
     )
     .bind(tenant_id)
     .bind(security_event_id)
+    .bind(organization_id)
     .fetch_optional(pg)
     .await
 }
@@ -3358,8 +3419,13 @@ async fn fetch_role_row<'e>(
 fn role_permission_mutation_denial(
     status: &str,
     standard: i32,
+    organization_id: &str,
 ) -> Option<(&'static str, &'static str)> {
-    if standard != 0 {
+    // Only platform-managed standard templates (tenant-level, organization
+    // '0') deny permission mutations; enterprise-owned standard clones keep
+    // their grants editable by their organization, like every other role
+    // the organization owns.
+    if standard != 0 && organization_id == "0" {
         Some((
             "iam_standard_role_read_only",
             "standard role permissions are platform-managed",
@@ -3454,6 +3520,41 @@ fn role_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     })
 }
 
+/// Why an explicit `organization_scope` list filter cannot be resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoleListOrganizationScopeError {
+    /// The supplied scope is not a documented `roles.list` enum value.
+    InvalidScope,
+    /// `current_organization` was requested by a tenant-level session, which
+    /// has no caller organization to resolve (API_SPEC section 10.4).
+    CurrentOrganizationRequiresOrganizationSession,
+}
+
+/// Resolves the explicit `organization_scope` filter of `roles.list` to the
+/// single `organization_id` an additionally bound SQL predicate must match:
+/// `system` pins the tenant-level sentinel `'0'`, `current_organization`
+/// pins the caller organization resolved from the verified credential, and
+/// an omitted scope keeps the legacy combined visibility (`Ok(None)`).
+/// The client never supplies the organization id itself (API_SPEC section
+/// 10.4); a tenant-level session asking for its "current organization" is
+/// rejected instead of silently widening to every organization's roles.
+fn resolve_role_list_organization_filter(
+    requested_scope: Option<&str>,
+    caller_organization_id: Option<&str>,
+) -> Result<Option<String>, RoleListOrganizationScopeError> {
+    match requested_scope {
+        None => Ok(None),
+        Some("system") => Ok(Some("0".to_string())),
+        Some("current_organization") => match caller_organization_id {
+            Some(organization_id) => Ok(Some(organization_id.to_string())),
+            None => Err(
+                RoleListOrganizationScopeError::CurrentOrganizationRequiresOrganizationSession,
+            ),
+        },
+        Some(_) => Err(RoleListOrganizationScopeError::InvalidScope),
+    }
+}
+
 /// A role is visible to a caller when it is tenant-level (`'0'`), belongs to
 /// the caller's organization, or the caller holds a tenant-level session
 /// (platform administration may administer every organization's roles).
@@ -3467,6 +3568,9 @@ fn role_organization_visible(role_organization_id: &str, caller_organization_id:
 /// (`'0'`) roles stay manageable by organization sessions exactly as before
 /// (standard-role protection still applies on top), organization roles only
 /// inside their own organization, and tenant sessions manage everything.
+/// The enterprise console presents system roles read-only in its own UI; the
+/// scoped `organization_scope` list filter keeps the two scopes apart
+/// without changing this established mutation authority.
 fn role_organization_manageable(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
     role_organization_visible(role_organization_id, caller_organization_id)
 }
@@ -3752,10 +3856,12 @@ include!("directory_crud.impl.rs");
 mod tests {
     use super::{
         apply_role_binding_patch, media_delivery_url, nest_tree, organization_patch_fields,
-        parse_role_binding_patch, retry_role_binding_transaction, role_binding_assignment_key,
+        parse_role_binding_patch, resolve_role_list_organization_filter,
+        retry_role_binding_transaction, role_binding_assignment_key,
         role_binding_assignment_keys, role_binding_list_filter_sql,
         role_binding_mutation_scope_sql, role_binding_visibility_sql, role_patch_disables_role,
         role_permission_mutation_denial, tenant_patch_fields, validate_locked_role_permission,
+        RoleListOrganizationScopeError,
         validate_role_binding_data_scope, validate_role_binding_effective_window,
         validate_role_binding_principal_organization, validate_tenant_role_binding_scope,
         PatchValue, RoleBindingErrorKind, RoleBindingMutationError, RoleBindingPatch,
@@ -3773,6 +3879,45 @@ mod tests {
         let error = validate_role_binding_principal_organization("org-1", "org-2")
             .expect_err("a principal from another organization must be rejected");
         assert!(matches!(error.kind, RoleBindingErrorKind::InvalidScope));
+    }
+
+    #[test]
+    fn role_list_organization_scope_resolves_server_side() {
+        // Omitted scope keeps the legacy combined visibility.
+        assert_eq!(
+            resolve_role_list_organization_filter(None, Some("org-1")),
+            Ok(None)
+        );
+        assert_eq!(resolve_role_list_organization_filter(None, None), Ok(None));
+        // System roles pin the tenant-level sentinel for either session.
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("system"), Some("org-1")),
+            Ok(Some("0".to_string()))
+        );
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("system"), None),
+            Ok(Some("0".to_string()))
+        );
+        // Current-organization roles pin the caller organization resolved
+        // from the verified credential.
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("current_organization"), Some("org-1")),
+            Ok(Some("org-1".to_string()))
+        );
+        // A tenant-level session has no current organization to resolve.
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("current_organization"), None),
+            Err(RoleListOrganizationScopeError::CurrentOrganizationRequiresOrganizationSession)
+        );
+        // Undocumented enum values are invalid parameters, never widened.
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("all"), Some("org-1")),
+            Err(RoleListOrganizationScopeError::InvalidScope)
+        );
+        assert_eq!(
+            resolve_role_list_organization_filter(Some("org-1"), Some("org-1")),
+            Err(RoleListOrganizationScopeError::InvalidScope)
+        );
     }
 
     #[test]
@@ -3823,26 +3968,37 @@ mod tests {
 
     #[test]
     fn role_permission_mutations_require_an_active_custom_role() {
-        assert_eq!(role_permission_mutation_denial("active", 0), None);
+        assert_eq!(role_permission_mutation_denial("active", 0, "0"), None);
+        assert_eq!(role_permission_mutation_denial("active", 0, "org-1"), None);
         assert_eq!(
-            role_permission_mutation_denial("disabled", 0),
+            role_permission_mutation_denial("disabled", 0, "org-1"),
             Some((
                 "iam_role_permission_role_inactive",
                 "role must be active before changing permissions",
             ))
         );
+        // Platform-managed standard templates (tenant-level) stay read-only.
         assert_eq!(
-            role_permission_mutation_denial("active", 1),
+            role_permission_mutation_denial("active", 1, "0"),
             Some((
                 "iam_standard_role_read_only",
                 "standard role permissions are platform-managed",
             ))
         );
         assert_eq!(
-            role_permission_mutation_denial("disabled", 1),
+            role_permission_mutation_denial("disabled", 1, "0"),
             Some((
                 "iam_standard_role_read_only",
                 "standard role permissions are platform-managed",
+            ))
+        );
+        // Enterprise-owned standard clones remain editable by their organization.
+        assert_eq!(role_permission_mutation_denial("active", 1, "org-1"), None);
+        assert_eq!(
+            role_permission_mutation_denial("disabled", 1, "org-1"),
+            Some((
+                "iam_role_permission_role_inactive",
+                "role must be active before changing permissions",
             ))
         );
     }

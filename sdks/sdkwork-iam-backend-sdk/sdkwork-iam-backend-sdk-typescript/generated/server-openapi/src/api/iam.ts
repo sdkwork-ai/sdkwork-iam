@@ -2195,6 +2195,30 @@ export class IamAuditEventsApi {
   }
 }
 
+export class IamApplicationSsoLoginPoliciesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Application Sso Login Policies retrieve. */
+  async retrieve(applicationId: string, environment: string, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_sso_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/${serializePathParameter(environment, { name: 'environment', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
+  }
+
+/** Application Sso Login Policies update. */
+  async update(applicationId: string, environment: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_sso_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/${serializePathParameter(environment, { name: 'environment', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PUT' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+
+/** Application Sso Login Policies reaccept. */
+  async reaccept(applicationId: string, environment: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
+    return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_sso_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}/${serializePathParameter(environment, { name: 'environment', style: 'simple', explode: false })}/reaccept`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
+  }
+}
+
 export interface IamApplicationLoginPoliciesListParams {
   page?: number;
   pageSize?: number;
@@ -2316,6 +2340,7 @@ export class IamApi {
   public readonly accountBindingPolicy: IamAccountBindingPolicyApi;
   public readonly apiKeys: IamApiKeysApi;
   public readonly applicationLoginPolicies: IamApplicationLoginPoliciesApi;
+  public readonly applicationSsoLoginPolicies: IamApplicationSsoLoginPoliciesApi;
   public readonly auditEvents: IamAuditEventsApi;
   public readonly departmentAssignments: IamDepartmentAssignmentsApi;
   public readonly departmentTemplates: IamDepartmentTemplatesApi;
@@ -2359,6 +2384,7 @@ export class IamApi {
     this.accountBindingPolicy = new IamAccountBindingPolicyApi(client);
     this.apiKeys = new IamApiKeysApi(client);
     this.applicationLoginPolicies = new IamApplicationLoginPoliciesApi(client);
+    this.applicationSsoLoginPolicies = new IamApplicationSsoLoginPoliciesApi(client);
     this.auditEvents = new IamAuditEventsApi(client);
     this.departmentAssignments = new IamDepartmentAssignmentsApi(client);
     this.departmentTemplates = new IamDepartmentTemplatesApi(client);

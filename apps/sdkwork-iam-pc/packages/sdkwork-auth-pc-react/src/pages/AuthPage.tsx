@@ -958,6 +958,8 @@ function SdkworkAuthPageContent({
           : qrPanelEnabled;
   const [loginMethod, setLoginMethod] = useState<SdkworkAuthLoginMethod>("password");
   const [activeOAuthProvider, setActiveOAuthProvider] = useState<string | null>(null);
+  const [ssoStartError, setSsoStartError] = useState<string>();
+  const ssoStartAttemptedRef = useRef(false);
   const [qrCode, setQrCode] = useState<SdkworkAuthLoginQrCode | null>(null);
   const [qrState, setQrState] = useState<SdkworkAuthQrPanelState>("idle");
   const [qrImageSrc, setQrImageSrc] = useState("");
@@ -1171,6 +1173,70 @@ function SdkworkAuthPageContent({
 
     finalizeAuthenticatedRedirect();
   };
+
+  /**
+   * SSO entry replaces the whole local login surface. Starting it through the
+   * same OAuth authorization call preserves the target callback, safe return
+   * destination, and account-type intent; the IAM server remains the authority
+   * for whether the configured SSO integration is valid.
+   */
+  const beginSsoRedirect = useCallback(async () => {
+    setSsoStartError(undefined);
+    try {
+      setActiveOAuthProvider("sdkwork");
+      const providerAuthorizationStateId = pendingAppAuthorization
+        ? await ensureOAuthAuthorizationState()
+        : "";
+      const authUrl = await controller.getOAuthAuthorizationUrl({
+        provider: "sdkwork",
+        redirectUri: buildSdkworkAuthOAuthCallbackUri("sdkwork", redirectTarget, {
+          basePath,
+          fallbackRoute: homePath,
+          oauthAuthorizationStateId: providerAuthorizationStateId || undefined,
+        }),
+        state: redirectTarget !== homePath ? redirectTarget : undefined,
+      });
+      try {
+        if (explicitAccountType) {
+          window.sessionStorage.setItem(
+            "sdkwork.auth.oauthAccountType",
+            explicitAccountType,
+          );
+        }
+      } catch {
+        // Storage may be unavailable; the exchange then falls back to the
+        // deployment's implicit policy.
+      }
+      window.location.assign(authUrl);
+    } catch (error) {
+      setActiveOAuthProvider(null);
+      setSsoStartError(
+        readSdkworkIdentityErrorMessage(error, copy.service.startOAuthFailed),
+      );
+    }
+  }, [
+    basePath,
+    controller,
+    copy.service.startOAuthFailed,
+    ensureOAuthAuthorizationState,
+    explicitAccountType,
+    homePath,
+    pendingAppAuthorization,
+    redirectTarget,
+  ]);
+
+  const loginEntryState = runtimeConfig?.loginEntry?.state;
+  useEffect(() => {
+    if (loginEntryState !== "SSO") {
+      ssoStartAttemptedRef.current = false;
+      return;
+    }
+    if (ssoStartAttemptedRef.current) {
+      return;
+    }
+    ssoStartAttemptedRef.current = true;
+    void beginSsoRedirect();
+  }, [beginSsoRedirect, loginEntryState]);
 
   const finalizeAuthenticatedRedirect = () => {
     if (presentation === "modal") {
@@ -2205,6 +2271,31 @@ function SdkworkAuthPageContent({
   const HeaderSupplementSlot = slots?.HeaderSupplement;
   const LoginActionsSlot = slots?.LoginActions ?? DefaultSdkworkAuthLoginActions;
   const ModeFooterSlot = slots?.ModeFooter ?? DefaultSdkworkAuthModeFooter;
+
+  if (loginEntryState === "SSO" || loginEntryState === "UNAVAILABLE") {
+    const message = ssoStartError
+      ?? (loginEntryState === "UNAVAILABLE" ? copy.service.startOAuthFailed : "");
+    return (
+      <div
+        aria-busy={message === ""}
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center px-6"
+        data-sdkwork-auth-sso-entry={loginEntryState}
+        role="status"
+      >
+        {message ? (
+          <p className="max-w-md text-center text-sm text-[var(--sdk-color-text-secondary)]">
+            {message}
+          </p>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--sdk-color-border-default)] border-t-[var(--sdk-color-accent-primary)]"
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <>

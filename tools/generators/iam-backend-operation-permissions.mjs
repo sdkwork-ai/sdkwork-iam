@@ -1,4 +1,8 @@
 export function resolveIamBackendOperationPermission(operationId) {
+  const templatePermission = templatePermissionForOperation(operationId);
+  if (templatePermission) {
+    return templatePermission;
+  }
   const explicit = explicitBootstrapPermission(operationId);
   if (explicit) {
     return explicit;
@@ -17,6 +21,34 @@ export function resolveIamBackendOperationPermission(operationId) {
     return undefined;
   }
   return permissionCode(parsed.resource, parsed.action);
+}
+
+// Industry initialization template maintenance rides the directory/role
+// boundaries it feeds, so no new permission code is seeded.
+function templatePermissionForOperation(operationId) {
+  switch (operationId) {
+    case 'departmentTemplates.list':
+    case 'departmentTemplates.retrieve':
+      return 'iam.departments.read';
+    case 'departmentTemplates.create':
+      return 'iam.departments.create';
+    case 'departmentTemplates.update':
+      return 'iam.departments.update';
+    case 'departmentTemplates.delete':
+      return 'iam.departments.delete';
+    case 'roleTemplates.list':
+    case 'roleTemplates.retrieve':
+      return 'iam.roles.read';
+    case 'roleTemplates.create':
+    case 'roleTemplates.apply':
+      return 'iam.roles.create';
+    case 'roleTemplates.update':
+      return 'iam.roles.update';
+    case 'roleTemplates.delete':
+      return 'iam.roles.delete';
+    default:
+      return undefined;
+  }
 }
 
 function isOauthAccountMaintenanceOperation(operationId) {

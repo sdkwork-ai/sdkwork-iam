@@ -4,6 +4,24 @@ export type SdkworkAuthLoginMethod = "emailCode" | "password" | "phoneCode" | "s
 export type SdkworkAuthRegisterMethod = "email" | "phone" | "username";
 export type SdkworkAuthRecoveryMethod = "email" | "phone";
 export type SdkworkAuthOAuthProviderRegion = "mainland" | "overseas";
+export type SdkworkAuthLoginEntryState = "LOCAL" | "SSO" | "UNAVAILABLE";
+
+/**
+ * The server-resolved login entry for the current application and environment.
+ *
+ * `LOCAL` uses the application's integrated SDKWork IAM login. `SSO` redirects
+ * the login entry to the trusted authority origin before any local credential
+ * form is rendered. `UNAVAILABLE` forbids both entries until the policy or
+ * authority binding is repaired. The server remains the enforcement authority;
+ * this value is the client routing and rendering contract.
+ */
+export interface SdkworkAuthLoginEntry {
+  state: SdkworkAuthLoginEntryState;
+  policyRevision?: string;
+  ssoAuthorityId?: string;
+  ssoAuthorityRevision?: string;
+  ssoLoginOrigin?: string;
+}
 
 /**
  * The two account types the authentication surface can offer.
@@ -42,6 +60,7 @@ export interface SdkworkAuthVerificationPolicyConfig {
 
 export interface SdkworkAuthRuntimeConfig {
   accountScopePolicy?: SdkworkAuthResolvedAccountScopePolicy;
+  loginEntry?: SdkworkAuthLoginEntry;
   loginMethods?: SdkworkAuthLoginMethod[];
   oauthLoginEnabled?: boolean;
   oauthProviderRegion?: SdkworkAuthOAuthProviderRegion;
@@ -59,6 +78,7 @@ export interface SdkworkCanonicalAuthMetadataLike {
   emailCodeLoginEnabled?: boolean;
   emailRegistrationVerificationRequired?: boolean;
   loginMethods?: readonly (string | undefined)[];
+  loginEntry?: SdkworkAuthLoginEntry;
   oauthLoginEnabled?: boolean;
   oauthProviderRegion?: SdkworkAuthOAuthProviderRegion;
   oauthProviders?: readonly string[];
@@ -158,6 +178,9 @@ export function resolveSdkworkAuthRuntimeConfigFromMetadata<
     ...(authConfig?.accountScopePolicy
       ? { accountScopePolicy: resolveMetadataAccountScopePolicy(authConfig) }
       : {}),
+    ...(isSdkworkAuthLoginEntry(authConfig?.loginEntry)
+      ? { loginEntry: authConfig.loginEntry }
+      : {}),
     loginMethods,
     ...(requiredLoginScope ? { requiredLoginScope } : {}),
     oauthLoginEnabled: authConfig?.oauthLoginEnabled ?? false,
@@ -175,6 +198,16 @@ export function resolveSdkworkAuthRuntimeConfigFromMetadata<
     registerMethods,
     ...(Object.keys(verificationPolicy).length > 0 ? { verificationPolicy } : {}),
   };
+}
+
+export function isSdkworkAuthLoginEntry(
+  value: unknown,
+): value is SdkworkAuthLoginEntry {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const state = (value as { state?: unknown }).state;
+  return state === "LOCAL" || state === "SSO" || state === "UNAVAILABLE";
 }
 
 const DEFAULT_ACCOUNT_SCOPE_POLICY: SdkworkAuthResolvedAccountScopePolicy = {

@@ -13,6 +13,14 @@ export { SdkworkIamAuthorizationAdminWorkspace } from "./pages/AuthorizationAdmi
 export { SdkworkIamPermissionAdminWorkspace } from "./pages/PermissionAdminWorkspace";
 export { SdkworkIamPolicyAdminWorkspace } from "./pages/PolicyAdminWorkspace";
 export { SdkworkIamRoleAdminWorkspace } from "./pages/RoleAdminWorkspace";
+export {
+  SdkworkIamTemplateCatalogWorkspace,
+  type IamDepartmentTemplate,
+  type IamDepartmentTemplateNode,
+  type IamRoleTemplate,
+  type IamRoleTemplateItem,
+  type SdkworkIamTemplateCatalogWorkspaceProps,
+} from "./pages/TemplateCatalogWorkspace";
 export { IAM_PC_ADMIN_PERMISSION_ROUTES } from "./routes/permission-admin-routes";
 export {
   RequireBackendAccess,

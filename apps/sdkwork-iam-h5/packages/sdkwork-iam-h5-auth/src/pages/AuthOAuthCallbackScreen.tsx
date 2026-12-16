@@ -152,7 +152,9 @@ export function SdkworkIamH5AuthOAuthCallbackScreen({
     }
     const redirectUri = `${window.location.origin}${resolvedOAuthCallbackPath}`;
     try {
-      const provider = readScanLoginProviderFromOAuthState(oauthParams.state) || "wechat";
+      const provider = flowContext?.provider
+        || readScanLoginProviderFromOAuthState(oauthParams.state)
+        || "wechat";
       const result = await controller.loginWithOAuth({
         code: oauthParams.code,
         provider,
