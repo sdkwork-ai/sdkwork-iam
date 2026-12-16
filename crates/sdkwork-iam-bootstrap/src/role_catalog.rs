@@ -5,7 +5,8 @@
 use sdkwork_iam_context_service::{
     expand_permission_patterns, APP_USER_ROLE_CODE, IAM_STANDARD_ROLE_DEFINITIONS,
     ORG_ADMIN_ROLE_CODE, ORG_ASSISTANT_ROLE_CODE, ORG_AUDITOR_ROLE_CODE, ORG_FINANCE_ROLE_CODE,
-    ORG_OPERATIONS_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE, PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
+    ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE,
+    PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
 };
 
 use crate::permission_catalog::IAM_STANDARD_PERMISSION_SEEDS;
@@ -148,6 +149,27 @@ pub const IAM_STANDARD_ROLE_GRANTS: &[StandardRoleGrant] = &[
             "integrations.*",
             "ai.*",
             "ops.monitor.read",
+        ],
+    },
+    StandardRoleGrant {
+        role_code: ORG_SEAT_ADMIN_ROLE_CODE,
+        // Seat administration only: read the enterprise orders that carry
+        // seats, assign/release seats, manage department seat policies and
+        // the seat blacklist (all behind `iam.enterprise_orders.manage` at
+        // the route layer, still narrowed server-side by the member's
+        // department management scope and the order scope checks), and
+        // export the seat roster. The directory reads exist so the pickers
+        // can resolve departments and members inside that scope.
+        // Deliberately absent: every other `iam.*` administration right
+        // (roles, users, department writes) and all commerce rights.
+        patterns: &[
+            "iam:self",
+            "iam.enterprise_orders.read",
+            "iam.enterprise_orders.manage",
+            "iam.enterprise_seats.export",
+            "iam.organizations.read",
+            "iam.memberships.read",
+            "iam.departments.read",
         ],
     },
     StandardRoleGrant {
@@ -322,6 +344,34 @@ mod tests {
     /// (`spaces.list` / `spaces.members.list`) runs on the fine-grained read
     /// permission, while every mutation stays behind the platform permission
     /// that organization roles must never hold.
+    #[test]
+    fn seat_administrator_manages_seats_without_directory_or_role_admin() {
+        let expanded = expanded_role_permission_codes(ORG_SEAT_ADMIN_ROLE_CODE);
+        for permission in [
+            "iam.enterprise_orders.read",
+            "iam.enterprise_orders.manage",
+            "iam.enterprise_seats.export",
+            "iam.departments.read",
+            "iam.memberships.read",
+            "iam.organizations.read",
+        ] {
+            assert!(
+                expanded.iter().any(|code| code == permission),
+                "org_seat_admin should include {permission}, got: {expanded:?}"
+            );
+        }
+        for forbidden_prefix in ["iam.roles.", "iam.role_permissions.", "iam.role_bindings.", "iam.users.create", "iam.users.delete", "iam.departments.create", "iam.departments.delete", "commerce."] {
+            assert!(
+                !expanded.iter().any(|code| code.starts_with(forbidden_prefix)),
+                "org_seat_admin must not hold {forbidden_prefix}*, got: {expanded:?}"
+            );
+        }
+        assert!(
+            !expanded.iter().any(|code| code == "*"),
+            "org_seat_admin must not hold the global wildcard, got: {expanded:?}"
+        );
+    }
+
     #[test]
     fn org_admin_reads_enterprise_knowledge_spaces_without_platform_manage() {
         let expanded = expanded_role_permission_codes(ORG_ADMIN_ROLE_CODE);

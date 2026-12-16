@@ -15,7 +15,8 @@
         "action": "*",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_all"
       },
       {
         "code": "iam:self",
@@ -24,7 +25,8 @@
         "action": "self",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_iam"
       },
       {
         "code": "iam.access_credentials.create",
@@ -33,7 +35,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_access_credentials"
       },
       {
         "code": "iam.app_tokens.create",
@@ -42,7 +45,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_app_tokens"
       },
       {
         "code": "iam.app_tokens.admin",
@@ -51,7 +55,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_app_tokens"
       },
       {
         "code": "iam.account_binding_policy.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_account_binding_policy"
       },
       {
         "code": "iam.account_binding_policy.update",
@@ -69,7 +75,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_account_binding_policy"
       },
       {
         "code": "iam.api_keys.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_api_keys"
       },
       {
         "code": "iam.api_keys.create",
@@ -87,7 +95,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_api_keys"
       },
       {
         "code": "iam.api_keys.rotate",
@@ -96,7 +105,8 @@
         "action": "rotate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_api_keys"
       },
       {
         "code": "iam.api_keys.revoke",
@@ -105,7 +115,8 @@
         "action": "revoke",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_api_keys"
       },
       {
         "code": "iam.assignments.create",
@@ -114,7 +125,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_assignments"
       },
       {
         "code": "iam.assignments.deactivate",
@@ -123,7 +135,8 @@
         "action": "deactivate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_assignments"
       },
       {
         "code": "iam.assignments.read",
@@ -132,7 +145,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_assignments"
       },
       {
         "code": "iam.assignments.update",
@@ -141,7 +155,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_assignments"
       },
       {
         "code": "iam.audit_events.read",
@@ -150,7 +165,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_audit_events"
       },
       {
         "code": "iam.departments.create",
@@ -159,7 +175,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_departments"
       },
       {
         "code": "iam.departments.delete",
@@ -168,7 +185,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_departments"
       },
       {
         "code": "iam.departments.manage",
@@ -177,7 +195,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_departments"
       },
       {
         "code": "iam.departments.read",
@@ -186,7 +205,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_departments"
       },
       {
         "code": "iam.departments.update",
@@ -195,7 +215,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_departments"
       },
       {
         "code": "iam.group_members.create",
@@ -204,7 +225,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_group_members"
       },
       {
         "code": "iam.group_members.delete",
@@ -213,7 +235,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_group_members"
       },
       {
         "code": "iam.group_members.read",
@@ -222,7 +245,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_group_members"
       },
       {
         "code": "iam.groups.create",
@@ -231,7 +255,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_groups"
       },
       {
         "code": "iam.groups.delete",
@@ -240,7 +265,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_groups"
       },
       {
         "code": "iam.groups.read",
@@ -249,7 +275,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_groups"
       },
       {
         "code": "iam.groups.update",
@@ -258,7 +285,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_groups"
       },
       {
         "code": "iam.memberships.create",
@@ -267,7 +295,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_memberships"
       },
       {
         "code": "iam.memberships.deactivate",
@@ -276,7 +305,8 @@
         "action": "deactivate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_memberships"
       },
       {
         "code": "iam.memberships.read",
@@ -285,7 +315,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_memberships"
       },
       {
         "code": "iam.memberships.update",
@@ -294,7 +325,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_memberships"
       },
       {
         "code": "iam.oauth.manage",
@@ -303,7 +335,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_oauth"
       },
       {
         "code": "iam.oauth.read",
@@ -312,7 +345,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_oauth"
       },
       {
         "code": "iam.organizations.create",
@@ -321,7 +355,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_organizations"
       },
       {
         "code": "iam.organizations.delete",
@@ -330,7 +365,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_organizations"
       },
       {
         "code": "iam.organizations.read",
@@ -339,7 +375,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_organizations"
       },
       {
         "code": "iam.organizations.update",
@@ -348,7 +385,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_organizations"
       },
       {
         "code": "iam.organization_enterprise_console.manage",
@@ -357,7 +395,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_organization_enterprise_console"
       },
       {
         "code": "iam.permissions.create",
@@ -366,7 +405,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_permissions"
       },
       {
         "code": "iam.permissions.delete",
@@ -375,7 +415,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_permissions"
       },
       {
         "code": "iam.permissions.manage",
@@ -384,7 +425,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_permissions"
       },
       {
         "code": "iam.permissions.read",
@@ -393,7 +435,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_permissions"
       },
       {
         "code": "iam.permissions.update",
@@ -402,7 +445,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_permissions"
       },
       {
         "code": "iam.policies.create",
@@ -411,7 +455,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_policies"
       },
       {
         "code": "iam.policies.delete",
@@ -420,7 +465,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_policies"
       },
       {
         "code": "iam.policies.read",
@@ -429,7 +475,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_policies"
       },
       {
         "code": "iam.policies.update",
@@ -438,7 +485,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_policies"
       },
       {
         "code": "iam.positions.create",
@@ -447,7 +495,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_positions"
       },
       {
         "code": "iam.positions.delete",
@@ -456,7 +505,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_positions"
       },
       {
         "code": "iam.positions.read",
@@ -465,7 +515,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_positions"
       },
       {
         "code": "iam.positions.update",
@@ -474,7 +525,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_positions"
       },
       {
         "code": "iam.profile.read",
@@ -483,7 +535,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_profile"
       },
       {
         "code": "iam.profile.update",
@@ -492,7 +545,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_profile"
       },
       {
         "code": "iam.provider_accounts.create",
@@ -501,7 +555,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_accounts.delete",
@@ -510,7 +565,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_accounts.manage_shared",
@@ -519,7 +575,8 @@
         "action": "manage_shared",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_accounts.read",
@@ -528,7 +585,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_accounts.resolve",
@@ -537,7 +595,8 @@
         "action": "resolve",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_accounts.update",
@@ -546,7 +605,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_accounts"
       },
       {
         "code": "iam.provider_credentials.create",
@@ -555,7 +615,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_credentials"
       },
       {
         "code": "iam.provider_credentials.delete",
@@ -564,7 +625,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_credentials"
       },
       {
         "code": "iam.provider_credentials.read",
@@ -573,7 +635,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_credentials"
       },
       {
         "code": "iam.provider_credentials.reveal",
@@ -582,7 +645,8 @@
         "action": "reveal",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_credentials"
       },
       {
         "code": "iam.provider_credentials.revoke",
@@ -591,7 +655,8 @@
         "action": "revoke",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_provider_credentials"
       },
       {
         "code": "iam.role_bindings.create",
@@ -600,7 +665,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_bindings"
       },
       {
         "code": "iam.role_bindings.update",
@@ -609,7 +675,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_bindings"
       },
       {
         "code": "iam.role_bindings.delete",
@@ -618,7 +685,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_bindings"
       },
       {
         "code": "iam.role_bindings.manage",
@@ -627,7 +695,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_bindings"
       },
       {
         "code": "iam.role_bindings.read",
@@ -636,7 +705,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_bindings"
       },
       {
         "code": "iam.role_permissions.create",
@@ -645,7 +715,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_permissions"
       },
       {
         "code": "iam.role_permissions.delete",
@@ -654,7 +725,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_permissions"
       },
       {
         "code": "iam.role_permissions.manage",
@@ -663,7 +735,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_permissions"
       },
       {
         "code": "iam.role_permissions.read",
@@ -672,7 +745,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_permissions"
       },
       {
         "code": "iam.role_menu_policies.manage",
@@ -681,7 +755,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_menu_policies"
       },
       {
         "code": "iam.role_menu_policies.read",
@@ -690,7 +765,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_menu_policies"
       },
       {
         "code": "iam.role_menu_policies.update",
@@ -699,7 +775,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_role_menu_policies"
       },
       {
         "code": "iam.roles.create",
@@ -708,7 +785,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_roles"
       },
       {
         "code": "iam.roles.delete",
@@ -717,7 +795,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_roles"
       },
       {
         "code": "iam.roles.manage",
@@ -726,7 +805,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_roles"
       },
       {
         "code": "iam.roles.read",
@@ -735,7 +815,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_roles"
       },
       {
         "code": "iam.roles.update",
@@ -744,7 +825,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_roles"
       },
       {
         "code": "iam.security_events.read",
@@ -753,7 +835,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_security_events"
       },
       {
         "code": "iam.service_account_credentials.create",
@@ -762,7 +845,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_account_credentials"
       },
       {
         "code": "iam.service_account_credentials.revoke",
@@ -771,7 +855,8 @@
         "action": "revoke",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_account_credentials"
       },
       {
         "code": "iam.service_accounts.create",
@@ -780,7 +865,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_accounts"
       },
       {
         "code": "iam.service_accounts.delete",
@@ -789,7 +875,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_accounts"
       },
       {
         "code": "iam.service_accounts.read",
@@ -798,7 +885,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_accounts"
       },
       {
         "code": "iam.service_accounts.update",
@@ -807,7 +895,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_service_accounts"
       },
       {
         "code": "iam.sessions.read",
@@ -816,7 +905,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_sessions"
       },
       {
         "code": "iam.sessions.revoke",
@@ -825,7 +915,8 @@
         "action": "revoke",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_sessions"
       },
       {
         "code": "iam.installations.enable",
@@ -834,7 +925,8 @@
         "action": "enable",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_installations"
       },
       {
         "code": "iam.installations.provision",
@@ -843,7 +935,8 @@
         "action": "provision",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_installations"
       },
       {
         "code": "iam.installations.reconcile",
@@ -852,7 +945,8 @@
         "action": "reconcile",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_installations"
       },
       {
         "code": "iam.installations.update",
@@ -861,7 +955,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_installations"
       },
       {
         "code": "iam.enterprise_orders.read",
@@ -870,7 +965,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_enterprise_orders"
       },
       {
         "code": "iam.enterprise_seats.export",
@@ -879,7 +975,8 @@
         "action": "export",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_enterprise_seats"
       },
       {
         "code": "iam.enterprise_orders.manage",
@@ -888,7 +985,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_enterprise_orders"
       },
       {
         "code": "iam.tenant_members.create",
@@ -897,7 +995,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenant_members"
       },
       {
         "code": "iam.tenant_members.delete",
@@ -906,7 +1005,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenant_members"
       },
       {
         "code": "iam.tenant_members.read",
@@ -915,7 +1015,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenant_members"
       },
       {
         "code": "iam.tenant_members.update",
@@ -924,7 +1025,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenant_members"
       },
       {
         "code": "iam.tenants.create",
@@ -933,7 +1035,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenants"
       },
       {
         "code": "iam.tenants.delete",
@@ -942,7 +1045,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenants"
       },
       {
         "code": "iam.tenants.read",
@@ -951,7 +1055,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenants"
       },
       {
         "code": "iam.tenants.update",
@@ -960,7 +1065,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_tenants"
       },
       {
         "code": "iam.users.create",
@@ -969,7 +1075,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_users"
       },
       {
         "code": "iam.users.delete",
@@ -978,7 +1085,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_users"
       },
       {
         "code": "iam.users.read",
@@ -987,7 +1095,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_users"
       },
       {
         "code": "iam.users.update",
@@ -996,10 +1105,328 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "iam.iam_kernel_users"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "iam.iam_kernel_access_credentials",
+        "name": "Access Credentials",
+        "description": "Permission bundle owned by iam-kernel for access_credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_account_binding_policy",
+        "name": "Account Binding Policy",
+        "description": "Permission bundle owned by iam-kernel for account_binding_policy",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_all",
+        "name": "All",
+        "description": "Permission bundle owned by iam-kernel for all",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_api_keys",
+        "name": "Api Keys",
+        "description": "Permission bundle owned by iam-kernel for api_keys",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_app_tokens",
+        "name": "App Tokens",
+        "description": "Permission bundle owned by iam-kernel for app_tokens",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_assignments",
+        "name": "Assignments",
+        "description": "Permission bundle owned by iam-kernel for assignments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_audit_events",
+        "name": "Audit Events",
+        "description": "Permission bundle owned by iam-kernel for audit_events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_departments",
+        "name": "Departments",
+        "description": "Permission bundle owned by iam-kernel for departments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_enterprise_orders",
+        "name": "Enterprise Orders",
+        "description": "Permission bundle owned by iam-kernel for enterprise_orders",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_enterprise_seats",
+        "name": "Enterprise Seats",
+        "description": "Permission bundle owned by iam-kernel for enterprise_seats",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_group_members",
+        "name": "Group Members",
+        "description": "Permission bundle owned by iam-kernel for group_members",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_groups",
+        "name": "Groups",
+        "description": "Permission bundle owned by iam-kernel for groups",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_iam",
+        "name": "Iam",
+        "description": "Permission bundle owned by iam-kernel for iam",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_installations",
+        "name": "Installations",
+        "description": "Permission bundle owned by iam-kernel for installations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_memberships",
+        "name": "Memberships",
+        "description": "Permission bundle owned by iam-kernel for memberships",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_oauth",
+        "name": "Oauth",
+        "description": "Permission bundle owned by iam-kernel for oauth",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_organization_enterprise_console",
+        "name": "Organization Enterprise Console",
+        "description": "Permission bundle owned by iam-kernel for organization_enterprise_console",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_organizations",
+        "name": "Organizations",
+        "description": "Permission bundle owned by iam-kernel for organizations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_permissions",
+        "name": "Permissions",
+        "description": "Permission bundle owned by iam-kernel for permissions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_policies",
+        "name": "Policies",
+        "description": "Permission bundle owned by iam-kernel for policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_positions",
+        "name": "Positions",
+        "description": "Permission bundle owned by iam-kernel for positions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_profile",
+        "name": "Profile",
+        "description": "Permission bundle owned by iam-kernel for profile",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_provider_accounts",
+        "name": "Provider Accounts",
+        "description": "Permission bundle owned by iam-kernel for provider_accounts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_provider_credentials",
+        "name": "Provider Credentials",
+        "description": "Permission bundle owned by iam-kernel for provider_credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_role_bindings",
+        "name": "Role Bindings",
+        "description": "Permission bundle owned by iam-kernel for role_bindings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_role_menu_policies",
+        "name": "Role Menu Policies",
+        "description": "Permission bundle owned by iam-kernel for role_menu_policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_role_permissions",
+        "name": "Role Permissions",
+        "description": "Permission bundle owned by iam-kernel for role_permissions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_roles",
+        "name": "Roles",
+        "description": "Permission bundle owned by iam-kernel for roles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_security_events",
+        "name": "Security Events",
+        "description": "Permission bundle owned by iam-kernel for security_events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_service_account_credentials",
+        "name": "Service Account Credentials",
+        "description": "Permission bundle owned by iam-kernel for service_account_credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_service_accounts",
+        "name": "Service Accounts",
+        "description": "Permission bundle owned by iam-kernel for service_accounts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_sessions",
+        "name": "Sessions",
+        "description": "Permission bundle owned by iam-kernel for sessions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_tenant_members",
+        "name": "Tenant Members",
+        "description": "Permission bundle owned by iam-kernel for tenant_members",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_tenants",
+        "name": "Tenants",
+        "description": "Permission bundle owned by iam-kernel for tenants",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "iam.iam_kernel_users",
+        "name": "Users",
+        "description": "Permission bundle owned by iam-kernel for users",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],
@@ -1120,6 +1547,18 @@
           "integrations.*",
           "ai.*",
           "ops.monitor.read"
+        ]
+      },
+      {
+        "roleCode": "org_seat_admin",
+        "patterns": [
+          "iam:self",
+          "iam.enterprise_orders.read",
+          "iam.enterprise_orders.manage",
+          "iam.enterprise_seats.export",
+          "iam.organizations.read",
+          "iam.memberships.read",
+          "iam.departments.read"
         ]
       },
       {

@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_applications"
       },
       {
         "code": "company.applications.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_applications"
       },
       {
         "code": "company.applications.write",
@@ -33,7 +35,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_applications"
       },
       {
         "code": "company.bids.manage",
@@ -42,7 +45,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_bids"
       },
       {
         "code": "company.bids.read",
@@ -51,7 +55,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_bids"
       },
       {
         "code": "company.bids.write",
@@ -60,7 +65,8 @@
         "action": "write",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_bids"
       },
       {
         "code": "company.demand_categories.manage",
@@ -69,7 +75,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_demand_categories"
       },
       {
         "code": "company.demand_categories.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_demand_categories"
       },
       {
         "code": "company.demands.manage",
@@ -87,7 +95,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_demands"
       },
       {
         "code": "company.demands.read",
@@ -96,7 +105,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_demands"
       },
       {
         "code": "company.demands.write",
@@ -105,7 +115,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_demands"
       },
       {
         "code": "company.hotwords.manage",
@@ -114,7 +125,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_hotwords"
       },
       {
         "code": "company.hotwords.read",
@@ -123,7 +135,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_hotwords"
       },
       {
         "code": "company.jobs.manage",
@@ -132,7 +145,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_jobs"
       },
       {
         "code": "company.jobs.read",
@@ -141,7 +155,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_jobs"
       },
       {
         "code": "company.jobs.write",
@@ -150,7 +165,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_jobs"
       },
       {
         "code": "company.moderation.manage",
@@ -159,7 +175,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_moderation"
       },
       {
         "code": "company.profiles.manage",
@@ -168,7 +185,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_profiles"
       },
       {
         "code": "company.profiles.read",
@@ -177,7 +195,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_profiles"
       },
       {
         "code": "company.profiles.write",
@@ -186,7 +205,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_profiles"
       },
       {
         "code": "company.resumes.read",
@@ -195,7 +215,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_resumes"
       },
       {
         "code": "company.resumes.write",
@@ -204,7 +225,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_resumes"
       },
       {
         "code": "company.supplies.manage",
@@ -213,7 +235,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_supplies"
       },
       {
         "code": "company.supplies.read",
@@ -222,7 +245,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_supplies"
       },
       {
         "code": "company.supplies.write",
@@ -231,10 +255,103 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "company.company_supplies"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "company.company_applications",
+        "name": "Applications",
+        "description": "Permission bundle owned by company for applications",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_bids",
+        "name": "Bids",
+        "description": "Permission bundle owned by company for bids",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_demand_categories",
+        "name": "Demand Categories",
+        "description": "Permission bundle owned by company for demand_categories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_demands",
+        "name": "Demands",
+        "description": "Permission bundle owned by company for demands",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_hotwords",
+        "name": "Hotwords",
+        "description": "Permission bundle owned by company for hotwords",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_jobs",
+        "name": "Jobs",
+        "description": "Permission bundle owned by company for jobs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_moderation",
+        "name": "Moderation",
+        "description": "Permission bundle owned by company for moderation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_profiles",
+        "name": "Profiles",
+        "description": "Permission bundle owned by company for profiles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_resumes",
+        "name": "Resumes",
+        "description": "Permission bundle owned by company for resumes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_supplies",
+        "name": "Supplies",
+        "description": "Permission bundle owned by company for supplies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

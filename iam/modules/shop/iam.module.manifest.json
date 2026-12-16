@@ -12,7 +12,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.shop_catalog"
       },
       {
         "code": "commerce.catalog.read",
@@ -21,7 +22,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.shop_catalog"
       },
       {
         "code": "commerce.shops.manage",
@@ -30,7 +32,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.shop_shops"
       },
       {
         "code": "commerce.shops.read",
@@ -39,10 +42,31 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.shop_shops"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "commerce.shop_catalog",
+        "name": "Catalog",
+        "description": "Permission bundle owned by shop for catalog",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.shop_shops",
+        "name": "Shops",
+        "description": "Permission bundle owned by shop for shops",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_catalog"
       },
       {
         "code": "commerce.catalog.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_catalog"
       },
       {
         "code": "commerce.inventory.manage",
@@ -33,7 +35,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_inventory"
       },
       {
         "code": "commerce.inventory.read",
@@ -42,7 +45,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_inventory"
       },
       {
         "code": "commerce.marketing.manage",
@@ -51,7 +55,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_marketing"
       },
       {
         "code": "commerce.marketing.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_marketing"
       },
       {
         "code": "commerce.memberships.manage",
@@ -69,7 +75,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_memberships"
       },
       {
         "code": "commerce.memberships.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_memberships"
       },
       {
         "code": "commerce.memberships.write",
@@ -87,7 +95,8 @@
         "action": "write",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_memberships"
       },
       {
         "code": "commerce.accountValue.manage",
@@ -96,7 +105,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_account_value"
       },
       {
         "code": "commerce.accountValue.read",
@@ -105,7 +115,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_account_value"
       },
       {
         "code": "commerce.accountValue.review",
@@ -114,7 +125,8 @@
         "action": "review",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_account_value"
       },
       {
         "code": "commerce.afterSales.read",
@@ -123,7 +135,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_after_sales"
       },
       {
         "code": "commerce.afterSales.review",
@@ -132,7 +145,8 @@
         "action": "review",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_after_sales"
       },
       {
         "code": "commerce.orders.fulfill",
@@ -141,7 +155,8 @@
         "action": "fulfill",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_orders"
       },
       {
         "code": "commerce.dispatch.tasks.read",
@@ -150,7 +165,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_tasks"
       },
       {
         "code": "commerce.dispatch.tasks.manage",
@@ -159,7 +175,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_tasks"
       },
       {
         "code": "commerce.dispatch.tasks.assign",
@@ -168,7 +185,8 @@
         "action": "assign",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_tasks"
       },
       {
         "code": "commerce.dispatch.workers.read",
@@ -177,7 +195,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_workers"
       },
       {
         "code": "commerce.dispatch.workers.manage",
@@ -186,7 +205,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_workers"
       },
       {
         "code": "commerce.dispatch.policies.read",
@@ -195,7 +215,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_policies"
       },
       {
         "code": "commerce.dispatch.policies.manage",
@@ -204,7 +225,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_policies"
       },
       {
         "code": "commerce.dispatch.templates.read",
@@ -213,7 +235,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_templates"
       },
       {
         "code": "commerce.dispatch.templates.manage",
@@ -222,7 +245,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_templates"
       },
       {
         "code": "commerce.dispatch.earnings.read",
@@ -231,7 +255,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_earnings"
       },
       {
         "code": "commerce.dispatch.earnings.manage",
@@ -240,7 +265,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_dispatch_earnings"
       },
       {
         "code": "commerce.orders.approve",
@@ -249,7 +275,8 @@
         "action": "approve",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_orders"
       },
       {
         "code": "commerce.orders.manage",
@@ -258,7 +285,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_orders"
       },
       {
         "code": "commerce.orders.read",
@@ -267,7 +295,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_orders"
       },
       {
         "code": "commerce.orders.reject",
@@ -276,7 +305,8 @@
         "action": "reject",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_orders"
       },
       {
         "code": "commerce.payments.attempts.read",
@@ -285,7 +315,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_attempts"
       },
       {
         "code": "commerce.payments.certificates.create",
@@ -294,7 +325,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_certificates"
       },
       {
         "code": "commerce.payments.certificates.delete",
@@ -303,7 +335,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_certificates"
       },
       {
         "code": "commerce.payments.certificates.read",
@@ -312,7 +345,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_certificates"
       },
       {
         "code": "commerce.payments.channels.create",
@@ -321,7 +355,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_channels"
       },
       {
         "code": "commerce.payments.channels.delete",
@@ -330,7 +365,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_channels"
       },
       {
         "code": "commerce.payments.channels.read",
@@ -339,7 +375,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_channels"
       },
       {
         "code": "commerce.payments.channels.update",
@@ -348,7 +385,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_channels"
       },
       {
         "code": "commerce.payments.dev.sandbox_trigger",
@@ -357,7 +395,8 @@
         "action": "sandbox_trigger",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_dev"
       },
       {
         "code": "commerce.payments.dev.test_payments",
@@ -366,7 +405,8 @@
         "action": "test_payments",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_dev"
       },
       {
         "code": "commerce.payments.dev.webhook_signature_test",
@@ -375,7 +415,8 @@
         "action": "webhook_signature_test",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_dev"
       },
       {
         "code": "commerce.payments.intents.read",
@@ -384,7 +425,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_intents"
       },
       {
         "code": "commerce.payments.manage",
@@ -393,7 +435,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments"
       },
       {
         "code": "commerce.payments.methods.create",
@@ -402,7 +445,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_methods"
       },
       {
         "code": "commerce.payments.methods.read",
@@ -411,7 +455,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_methods"
       },
       {
         "code": "commerce.payments.methods.update",
@@ -420,7 +465,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_methods"
       },
       {
         "code": "commerce.payments.notify_domains.create",
@@ -429,7 +475,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_notify_domains"
       },
       {
         "code": "commerce.payments.notify_domains.delete",
@@ -438,7 +485,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_notify_domains"
       },
       {
         "code": "commerce.payments.notify_domains.list",
@@ -447,7 +495,8 @@
         "action": "list",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_notify_domains"
       },
       {
         "code": "commerce.payments.notify_domains.update",
@@ -456,7 +505,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_notify_domains"
       },
       {
         "code": "commerce.payments.provider_accounts.create",
@@ -465,7 +515,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.credentials.rotate",
@@ -474,7 +525,8 @@
         "action": "rotate",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.delete",
@@ -483,7 +535,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.read",
@@ -492,7 +545,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.test",
@@ -501,7 +555,8 @@
         "action": "test",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.update",
@@ -510,7 +565,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_provider_accounts"
       },
       {
         "code": "commerce.payments.read",
@@ -519,7 +575,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments"
       },
       {
         "code": "commerce.payments.reconciliation_runs.create",
@@ -528,7 +585,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_reconciliation_runs"
       },
       {
         "code": "commerce.payments.reconciliation_runs.read",
@@ -537,7 +595,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_reconciliation_runs"
       },
       {
         "code": "commerce.payments.refunds.create",
@@ -546,7 +605,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_refunds"
       },
       {
         "code": "commerce.payments.refunds.read",
@@ -555,7 +615,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_refunds"
       },
       {
         "code": "commerce.payments.refunds.retry",
@@ -564,7 +625,8 @@
         "action": "retry",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_refunds"
       },
       {
         "code": "commerce.payments.route_rules.create",
@@ -573,7 +635,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.delete",
@@ -582,7 +645,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.read",
@@ -591,7 +655,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.update",
@@ -600,7 +665,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_route_rules"
       },
       {
         "code": "commerce.payments.sub_merchants.create",
@@ -609,7 +675,8 @@
         "action": "create",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.delete",
@@ -618,7 +685,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.read",
@@ -627,7 +695,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.update",
@@ -636,7 +705,8 @@
         "action": "update",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_sub_merchants"
       },
       {
         "code": "commerce.payments.webhook_events.read",
@@ -645,7 +715,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_webhook_events"
       },
       {
         "code": "commerce.payments.webhook_events.replay",
@@ -654,7 +725,8 @@
         "action": "replay",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_payments_webhook_events"
       },
       {
         "code": "finance.revenue.read",
@@ -663,10 +735,256 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.commerce_finance_revenue"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "commerce.commerce_account_value",
+        "name": "AccountValue",
+        "description": "Permission bundle owned by commerce for accountValue",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_after_sales",
+        "name": "AfterSales",
+        "description": "Permission bundle owned by commerce for afterSales",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_catalog",
+        "name": "Catalog",
+        "description": "Permission bundle owned by commerce for catalog",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_dispatch_earnings",
+        "name": "Dispatch Earnings",
+        "description": "Permission bundle owned by commerce for dispatch.earnings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_dispatch_policies",
+        "name": "Dispatch Policies",
+        "description": "Permission bundle owned by commerce for dispatch.policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_dispatch_tasks",
+        "name": "Dispatch Tasks",
+        "description": "Permission bundle owned by commerce for dispatch.tasks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_dispatch_templates",
+        "name": "Dispatch Templates",
+        "description": "Permission bundle owned by commerce for dispatch.templates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_dispatch_workers",
+        "name": "Dispatch Workers",
+        "description": "Permission bundle owned by commerce for dispatch.workers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_finance_revenue",
+        "name": "Finance Revenue",
+        "description": "Permission bundle owned by commerce for finance.revenue",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_inventory",
+        "name": "Inventory",
+        "description": "Permission bundle owned by commerce for inventory",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_marketing",
+        "name": "Marketing",
+        "description": "Permission bundle owned by commerce for marketing",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_memberships",
+        "name": "Memberships",
+        "description": "Permission bundle owned by commerce for memberships",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_orders",
+        "name": "Orders",
+        "description": "Permission bundle owned by commerce for orders",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments",
+        "name": "Payments",
+        "description": "Permission bundle owned by commerce for payments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_attempts",
+        "name": "Payments Attempts",
+        "description": "Permission bundle owned by commerce for payments.attempts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_certificates",
+        "name": "Payments Certificates",
+        "description": "Permission bundle owned by commerce for payments.certificates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_channels",
+        "name": "Payments Channels",
+        "description": "Permission bundle owned by commerce for payments.channels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_dev",
+        "name": "Payments Dev",
+        "description": "Permission bundle owned by commerce for payments.dev",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_intents",
+        "name": "Payments Intents",
+        "description": "Permission bundle owned by commerce for payments.intents",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_methods",
+        "name": "Payments Methods",
+        "description": "Permission bundle owned by commerce for payments.methods",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_notify_domains",
+        "name": "Payments Notify Domains",
+        "description": "Permission bundle owned by commerce for payments.notify_domains",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_provider_accounts",
+        "name": "Payments Provider Accounts",
+        "description": "Permission bundle owned by commerce for payments.provider_accounts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_reconciliation_runs",
+        "name": "Payments Reconciliation Runs",
+        "description": "Permission bundle owned by commerce for payments.reconciliation_runs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_refunds",
+        "name": "Payments Refunds",
+        "description": "Permission bundle owned by commerce for payments.refunds",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_route_rules",
+        "name": "Payments Route Rules",
+        "description": "Permission bundle owned by commerce for payments.route_rules",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_sub_merchants",
+        "name": "Payments Sub Merchants",
+        "description": "Permission bundle owned by commerce for payments.sub_merchants",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_payments_webhook_events",
+        "name": "Payments Webhook Events",
+        "description": "Permission bundle owned by commerce for payments.webhook_events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "apps.apps_app_center"
       },
       {
         "code": "apps.app_center.read",
@@ -24,10 +25,22 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "apps.apps_app_center"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "apps.apps_app_center",
+        "name": "App Center",
+        "description": "Permission bundle owned by apps for app_center",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [

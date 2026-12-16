@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_apps"
       },
       {
         "code": "deploy.artifacts.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_artifacts"
       },
       {
         "code": "deploy.auditLogs.read",
@@ -34,7 +36,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_audit_logs"
       },
       {
         "code": "deploy.clusters.read",
@@ -44,7 +47,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_clusters"
       },
       {
         "code": "deploy.deployments.read",
@@ -54,7 +58,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_deployments"
       },
       {
         "code": "deploy.healthChecks.read",
@@ -64,7 +69,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_health_checks"
       },
       {
         "code": "deploy.nginx.write",
@@ -74,7 +80,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_nginx"
       },
       {
         "code": "deploy.releases.read",
@@ -84,7 +91,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_releases"
       },
       {
         "code": "deploy.servers.read",
@@ -94,10 +102,94 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "deploy.deployments_servers"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "deploy.deployments_apps",
+        "name": "Apps",
+        "description": "Permission bundle owned by deployments for apps",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_artifacts",
+        "name": "Artifacts",
+        "description": "Permission bundle owned by deployments for artifacts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_audit_logs",
+        "name": "AuditLogs",
+        "description": "Permission bundle owned by deployments for auditLogs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_clusters",
+        "name": "Clusters",
+        "description": "Permission bundle owned by deployments for clusters",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_deployments",
+        "name": "Deployments",
+        "description": "Permission bundle owned by deployments for deployments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_health_checks",
+        "name": "HealthChecks",
+        "description": "Permission bundle owned by deployments for healthChecks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_nginx",
+        "name": "Nginx",
+        "description": "Permission bundle owned by deployments for nginx",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_releases",
+        "name": "Releases",
+        "description": "Permission bundle owned by deployments for releases",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "deploy.deployments_servers",
+        "name": "Servers",
+        "description": "Permission bundle owned by deployments for servers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

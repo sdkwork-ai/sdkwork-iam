@@ -15,7 +15,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_audit"
       },
       {
         "code": "drive.download_packages.admin",
@@ -24,7 +25,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_download_packages"
       },
       {
         "code": "drive.labels.admin",
@@ -33,7 +35,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_labels"
       },
       {
         "code": "drive.maintenance.admin",
@@ -42,7 +45,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_maintenance"
       },
       {
         "code": "drive.nodes.manage",
@@ -51,7 +55,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_nodes"
       },
       {
         "code": "drive.nodes.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_nodes"
       },
       {
         "code": "drive.permissions.manage",
@@ -69,7 +75,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_permissions"
       },
       {
         "code": "drive.permissions.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_permissions"
       },
       {
         "code": "drive.quota.admin",
@@ -87,7 +95,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_quota"
       },
       {
         "code": "drive.sandboxes.admin",
@@ -96,7 +105,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_sandboxes"
       },
       {
         "code": "drive.spaces.admin",
@@ -105,7 +115,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_spaces"
       },
       {
         "code": "drive.spaces.manage",
@@ -114,7 +125,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_spaces"
       },
       {
         "code": "drive.spaces.read",
@@ -123,7 +135,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_spaces"
       },
       {
         "code": "drive.storage.admin",
@@ -132,7 +145,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_storage"
       },
       {
         "code": "storage.providers.manage",
@@ -141,7 +155,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_storage_providers"
       },
       {
         "code": "storage.providers.read",
@@ -150,10 +165,112 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "drive.drive_storage_providers"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "drive.drive_audit",
+        "name": "Audit",
+        "description": "Permission bundle owned by drive for audit",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_download_packages",
+        "name": "Download Packages",
+        "description": "Permission bundle owned by drive for download_packages",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_labels",
+        "name": "Labels",
+        "description": "Permission bundle owned by drive for labels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_maintenance",
+        "name": "Maintenance",
+        "description": "Permission bundle owned by drive for maintenance",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_nodes",
+        "name": "Nodes",
+        "description": "Permission bundle owned by drive for nodes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_permissions",
+        "name": "Permissions",
+        "description": "Permission bundle owned by drive for permissions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_quota",
+        "name": "Quota",
+        "description": "Permission bundle owned by drive for quota",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_sandboxes",
+        "name": "Sandboxes",
+        "description": "Permission bundle owned by drive for sandboxes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_spaces",
+        "name": "Spaces",
+        "description": "Permission bundle owned by drive for spaces",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_storage",
+        "name": "Storage",
+        "description": "Permission bundle owned by drive for storage",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "drive.drive_storage_providers",
+        "name": "Storage Providers",
+        "description": "Permission bundle owned by drive for storage.providers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

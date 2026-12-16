@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_catalog"
       },
       {
         "code": "courses.catalog.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_catalog"
       },
       {
         "code": "courses.content.approve",
@@ -33,7 +35,8 @@
         "action": "approve",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_content"
       },
       {
         "code": "courses.content.manage",
@@ -42,7 +45,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_content"
       },
       {
         "code": "courses.content.read",
@@ -51,7 +55,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_content"
       },
       {
         "code": "courses.content.reject",
@@ -60,10 +65,31 @@
         "action": "reject",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "courses.courses_content"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "courses.courses_catalog",
+        "name": "Catalog",
+        "description": "Permission bundle owned by courses for catalog",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "courses.courses_content",
+        "name": "Content",
+        "description": "Permission bundle owned by courses for content",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [

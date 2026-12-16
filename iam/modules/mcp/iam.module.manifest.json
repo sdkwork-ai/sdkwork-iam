@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_categories"
       },
       {
         "code": "mcp.admin.invocation.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_invocations"
       },
       {
         "code": "mcp.admin.marketplace.read",
@@ -33,7 +35,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_marketplace"
       },
       {
         "code": "mcp.admin.server.manage",
@@ -42,7 +45,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_servers"
       },
       {
         "code": "mcp.connectors.create",
@@ -51,7 +55,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_connectors"
       },
       {
         "code": "mcp.connectors.delete",
@@ -60,7 +65,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_connectors"
       },
       {
         "code": "mcp.invocations.read",
@@ -69,7 +75,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_invocations"
       },
       {
         "code": "mcp.marketplace.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_marketplace"
       },
       {
         "code": "mcp.servers.create",
@@ -87,7 +95,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_servers"
       },
       {
         "code": "mcp.servers.delete",
@@ -96,7 +105,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_servers"
       },
       {
         "code": "mcp.servers.update",
@@ -105,12 +115,60 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "mcp.mcp_servers"
       }
     ],
     "openapiAuthorities": [
       "sdkwork-mcp-app-api",
       "sdkwork-mcp-backend-api"
+    ],
+    "groups": [
+      {
+        "code": "mcp.mcp_categories",
+        "name": "Categories",
+        "description": "Permission bundle owned by mcp for categories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "mcp.mcp_connectors",
+        "name": "Connectors",
+        "description": "Permission bundle owned by mcp for connectors",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "mcp.mcp_invocations",
+        "name": "Invocations",
+        "description": "Permission bundle owned by mcp for invocations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "mcp.mcp_marketplace",
+        "name": "Marketplace",
+        "description": "Permission bundle owned by mcp for marketplace",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "mcp.mcp_servers",
+        "name": "Servers",
+        "description": "Permission bundle owned by mcp for servers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
     ]
   },
   "roles": {

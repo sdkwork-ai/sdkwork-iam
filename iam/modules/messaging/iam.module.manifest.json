@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_providers"
       },
       {
         "code": "messaging.providers.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_providers"
       },
       {
         "code": "messaging.requests.manage",
@@ -33,7 +35,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_requests"
       },
       {
         "code": "messaging.requests.read",
@@ -42,7 +45,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_requests"
       },
       {
         "code": "messaging.templates.manage",
@@ -51,7 +55,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_templates"
       },
       {
         "code": "messaging.templates.read",
@@ -60,10 +65,40 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "messaging.messaging_templates"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "messaging.messaging_providers",
+        "name": "Providers",
+        "description": "Permission bundle owned by messaging for providers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "messaging.messaging_requests",
+        "name": "Requests",
+        "description": "Permission bundle owned by messaging for requests",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "messaging.messaging_templates",
+        "name": "Templates",
+        "description": "Permission bundle owned by messaging for templates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

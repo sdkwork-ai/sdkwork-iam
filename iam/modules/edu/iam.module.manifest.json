@@ -15,7 +15,8 @@
         "action": "publish",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assessments"
       },
       {
         "code": "edu.assessments.read",
@@ -26,7 +27,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assessments"
       },
       {
         "code": "edu.assessments.write",
@@ -37,7 +39,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assessments"
       },
       {
         "code": "edu.assignments.grade",
@@ -48,7 +51,8 @@
         "action": "grade",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assignments"
       },
       {
         "code": "edu.assignments.read",
@@ -59,7 +63,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assignments"
       },
       {
         "code": "edu.assignments.write",
@@ -70,7 +75,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_assignments"
       },
       {
         "code": "edu.attendance.read",
@@ -81,7 +87,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_attendance"
       },
       {
         "code": "edu.attendance.review",
@@ -92,7 +99,8 @@
         "action": "review",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_attendance"
       },
       {
         "code": "edu.attendance.write",
@@ -103,7 +111,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_attendance"
       },
       {
         "code": "edu.audit_logs.read",
@@ -114,7 +123,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_audit_logs"
       },
       {
         "code": "edu.classes.archive",
@@ -125,7 +135,8 @@
         "action": "archive",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_classes"
       },
       {
         "code": "edu.classes.read",
@@ -136,7 +147,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_classes"
       },
       {
         "code": "edu.classes.write",
@@ -147,7 +159,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_classes"
       },
       {
         "code": "edu.enrollments.read",
@@ -158,7 +171,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_enrollments"
       },
       {
         "code": "edu.enrollments.review",
@@ -169,7 +183,8 @@
         "action": "review",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_enrollments"
       },
       {
         "code": "edu.enrollments.write",
@@ -180,7 +195,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_enrollments"
       },
       {
         "code": "edu.guardians.read",
@@ -191,7 +207,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_guardians"
       },
       {
         "code": "edu.guardians.write",
@@ -202,7 +219,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_guardians"
       },
       {
         "code": "edu.materials.read",
@@ -213,7 +231,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_materials"
       },
       {
         "code": "edu.materials.write",
@@ -224,7 +243,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_materials"
       },
       {
         "code": "edu.reports.export",
@@ -235,7 +255,8 @@
         "action": "export",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_reports"
       },
       {
         "code": "edu.reports.read",
@@ -246,7 +267,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_reports"
       },
       {
         "code": "edu.schedules.read",
@@ -257,7 +279,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_schedules"
       },
       {
         "code": "edu.schedules.write",
@@ -268,7 +291,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_schedules"
       },
       {
         "code": "edu.scores.publish",
@@ -279,7 +303,8 @@
         "action": "publish",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_scores"
       },
       {
         "code": "edu.scores.read",
@@ -290,7 +315,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_scores"
       },
       {
         "code": "edu.scores.write",
@@ -301,7 +327,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_scores"
       },
       {
         "code": "edu.students.export",
@@ -312,7 +339,8 @@
         "action": "export",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_students"
       },
       {
         "code": "edu.students.read",
@@ -323,7 +351,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_students"
       },
       {
         "code": "edu.students.write",
@@ -334,7 +363,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_students"
       },
       {
         "code": "edu.submissions.read",
@@ -345,7 +375,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_submissions"
       },
       {
         "code": "edu.submissions.review",
@@ -356,7 +387,8 @@
         "action": "review",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_submissions"
       },
       {
         "code": "edu.teachers.read",
@@ -367,7 +399,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_teachers"
       },
       {
         "code": "edu.teachers.write",
@@ -378,7 +411,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_teachers"
       },
       {
         "code": "edu.terms.read",
@@ -389,7 +423,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_terms"
       },
       {
         "code": "edu.terms.write",
@@ -400,12 +435,150 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "edu.edu_terms"
       }
     ],
     "openapiAuthorities": [
       "sdkwork-edu-app-api",
       "sdkwork-edu-backend-api"
+    ],
+    "groups": [
+      {
+        "code": "edu.edu_assessments",
+        "name": "Assessments",
+        "description": "Permission bundle owned by edu for assessments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_assignments",
+        "name": "Assignments",
+        "description": "Permission bundle owned by edu for assignments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_attendance",
+        "name": "Attendance",
+        "description": "Permission bundle owned by edu for attendance",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_audit_logs",
+        "name": "Audit Logs",
+        "description": "Permission bundle owned by edu for audit_logs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_classes",
+        "name": "Classes",
+        "description": "Permission bundle owned by edu for classes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_enrollments",
+        "name": "Enrollments",
+        "description": "Permission bundle owned by edu for enrollments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_guardians",
+        "name": "Guardians",
+        "description": "Permission bundle owned by edu for guardians",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_materials",
+        "name": "Materials",
+        "description": "Permission bundle owned by edu for materials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_reports",
+        "name": "Reports",
+        "description": "Permission bundle owned by edu for reports",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_schedules",
+        "name": "Schedules",
+        "description": "Permission bundle owned by edu for schedules",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_scores",
+        "name": "Scores",
+        "description": "Permission bundle owned by edu for scores",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_students",
+        "name": "Students",
+        "description": "Permission bundle owned by edu for students",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_submissions",
+        "name": "Submissions",
+        "description": "Permission bundle owned by edu for submissions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_teachers",
+        "name": "Teachers",
+        "description": "Permission bundle owned by edu for teachers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "edu.edu_terms",
+        "name": "Terms",
+        "description": "Permission bundle owned by edu for terms",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
     ]
   },
   "roles": {

@@ -124,6 +124,7 @@ pub async fn materialize_postgres_catalog_with_manifests(
         DEFAULT_IAM_ORGANIZATION_ID,
     )
     .await?;
+    upsert_postgres_permission_groups(&mut tx, &merged).await?;
     upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
     upsert_postgres_roles(&mut tx, DEFAULT_IAM_TENANT_ID, &merged).await?;
     upsert_postgres_role_exclusions(&mut tx, DEFAULT_IAM_TENANT_ID, &modules).await?;
@@ -314,9 +315,9 @@ async fn upsert_postgres_permissions_from_catalog(
         sqlx::query(
             r#"
             INSERT INTO iam_permission
-                (id, code, name, resource, action, module_id, domain, catalog_version, status, replacement_code, created_at, updated_at)
+                (id, code, name, resource, action, module_id, domain, catalog_version, status, replacement_code, group_code, created_at, updated_at)
             VALUES
-                ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             ON CONFLICT(code) DO UPDATE SET
                 name = excluded.name,
                 resource = excluded.resource,
@@ -326,6 +327,7 @@ async fn upsert_postgres_permissions_from_catalog(
                 catalog_version = excluded.catalog_version,
                 status = excluded.status,
                 replacement_code = excluded.replacement_code,
+                group_code = excluded.group_code,
                 updated_at = CURRENT_TIMESTAMP
             "#,
         )
@@ -339,11 +341,63 @@ async fn upsert_postgres_permissions_from_catalog(
         .bind("1.0.0")
         .bind(&entry.status)
         .bind(&entry.replacement_code)
+        .bind(&entry.group)
         .execute(&mut **tx)
         .await
         .map_err(|error| format!("upsert permission {} failed: {error}", entry.code))?;
     }
     Ok(())
+}
+
+/// Upsert the module-owned permission-group catalog before permissions so the
+/// `iam_permission.group_code` foreign key can resolve on the same run.
+async fn upsert_postgres_permission_groups(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    merged: &crate::merge::MergedIamCatalog,
+) -> Result<(), String> {
+    for (group, module_id) in merged.permission_groups.values() {
+        sqlx::query(
+            r#"
+            INSERT INTO iam_permission_group
+                (code, module_id, domain, name, description, kind, status, since, replacement_group, sort_order, created_at, updated_at)
+            VALUES
+                ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            ON CONFLICT(code) DO UPDATE SET
+                module_id = excluded.module_id,
+                domain = excluded.domain,
+                name = excluded.name,
+                description = excluded.description,
+                kind = excluded.kind,
+                status = excluded.status,
+                since = excluded.since,
+                replacement_group = excluded.replacement_group,
+                sort_order = excluded.sort_order,
+                updated_at = CURRENT_TIMESTAMP
+            "#,
+        )
+        .bind(&group.code)
+        .bind(module_id)
+        .bind(&group_code_domain(group))
+        .bind(&group.name)
+        .bind(&group.description)
+        .bind(&group.kind)
+        .bind(&group.status)
+        .bind(&group.since)
+        .bind(&group.replacement_group)
+        .bind(group.sort_order)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| format!("upsert permission group {} failed: {error}", group.code))?;
+    }
+    Ok(())
+}
+
+fn group_code_domain(group: &crate::manifest::PermissionGroup) -> String {
+    group
+        .code
+        .split_once('.')
+        .map(|(domain, _)| domain.to_string())
+        .unwrap_or_default()
 }
 
 /// Canonical English label for a permission resource code.
@@ -1262,6 +1316,7 @@ fn write_lock_file(
             "manifestSha256": entry.4,
         })).collect::<Vec<_>>(),
         "permissionCount": merged.permissions.len(),
+        "permissionGroupCount": merged.permission_groups.len(),
         "roleCount": IAM_STANDARD_ROLE_DEFINITIONS.len() + merged.domain_roles.len(),
     });
     let serialized = serde_json::to_string_pretty(&lock)

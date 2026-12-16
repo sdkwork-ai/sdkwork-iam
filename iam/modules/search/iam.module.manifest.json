@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_ab_experiments"
       },
       {
         "code": "search.ab_experiments.write",
@@ -25,7 +26,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_ab_experiments"
       },
       {
         "code": "search.analytics.read",
@@ -36,7 +38,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_analytics"
       },
       {
         "code": "search.documents.write",
@@ -47,7 +50,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_documents"
       },
       {
         "code": "search.embedding_jobs.read",
@@ -58,7 +62,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_embedding_jobs"
       },
       {
         "code": "search.embedding_jobs.write",
@@ -69,7 +74,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_embedding_jobs"
       },
       {
         "code": "search.events.create",
@@ -80,7 +86,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_events"
       },
       {
         "code": "search.indexes.read",
@@ -91,7 +98,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_indexes"
       },
       {
         "code": "search.indexes.write",
@@ -102,7 +110,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_indexes"
       },
       {
         "code": "search.jobs.write",
@@ -113,7 +122,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_jobs"
       },
       {
         "code": "search.promotions.create",
@@ -124,7 +134,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_promotions"
       },
       {
         "code": "search.promotions.read",
@@ -135,7 +146,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_promotions"
       },
       {
         "code": "search.promotions.write",
@@ -146,7 +158,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_promotions"
       },
       {
         "code": "search.providers.read",
@@ -157,7 +170,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_providers"
       },
       {
         "code": "search.providers.write",
@@ -168,7 +182,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_providers"
       },
       {
         "code": "search.queries.create",
@@ -179,7 +194,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_queries"
       },
       {
         "code": "search.ranking_profiles.read",
@@ -190,7 +206,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_ranking_profiles"
       },
       {
         "code": "search.ranking_profiles.write",
@@ -201,7 +218,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_ranking_profiles"
       },
       {
         "code": "search.recent_queries.read",
@@ -212,7 +230,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_recent_queries"
       },
       {
         "code": "search.recommendation_strategies.read",
@@ -223,7 +242,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_recommendation_strategies"
       },
       {
         "code": "search.recommendation_strategies.write",
@@ -234,7 +254,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_recommendation_strategies"
       },
       {
         "code": "search.recommendations.create",
@@ -245,7 +266,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_recommendations"
       },
       {
         "code": "search.semantic_queries.create",
@@ -256,7 +278,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_semantic_queries"
       },
       {
         "code": "search.suggestions.read",
@@ -267,7 +290,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_suggestions"
       },
       {
         "code": "search.synonyms.read",
@@ -278,7 +302,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_synonyms"
       },
       {
         "code": "search.synonyms.write",
@@ -289,10 +314,166 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "search.search_synonyms"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "search.search_ab_experiments",
+        "name": "Ab Experiments",
+        "description": "Permission bundle owned by search for ab_experiments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_analytics",
+        "name": "Analytics",
+        "description": "Permission bundle owned by search for analytics",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_documents",
+        "name": "Documents",
+        "description": "Permission bundle owned by search for documents",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_embedding_jobs",
+        "name": "Embedding Jobs",
+        "description": "Permission bundle owned by search for embedding_jobs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_events",
+        "name": "Events",
+        "description": "Permission bundle owned by search for events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_indexes",
+        "name": "Indexes",
+        "description": "Permission bundle owned by search for indexes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_jobs",
+        "name": "Jobs",
+        "description": "Permission bundle owned by search for jobs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_promotions",
+        "name": "Promotions",
+        "description": "Permission bundle owned by search for promotions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_providers",
+        "name": "Providers",
+        "description": "Permission bundle owned by search for providers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_queries",
+        "name": "Queries",
+        "description": "Permission bundle owned by search for queries",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_ranking_profiles",
+        "name": "Ranking Profiles",
+        "description": "Permission bundle owned by search for ranking_profiles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_recent_queries",
+        "name": "Recent Queries",
+        "description": "Permission bundle owned by search for recent_queries",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_recommendation_strategies",
+        "name": "Recommendation Strategies",
+        "description": "Permission bundle owned by search for recommendation_strategies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_recommendations",
+        "name": "Recommendations",
+        "description": "Permission bundle owned by search for recommendations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_semantic_queries",
+        "name": "Semantic Queries",
+        "description": "Permission bundle owned by search for semantic_queries",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_suggestions",
+        "name": "Suggestions",
+        "description": "Permission bundle owned by search for suggestions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "search.search_synonyms",
+        "name": "Synonyms",
+        "description": "Permission bundle owned by search for synonyms",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

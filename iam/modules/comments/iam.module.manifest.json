@@ -14,7 +14,8 @@
         "action": "moderate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_comments"
       },
       {
         "code": "comments.comments.read",
@@ -25,7 +26,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_comments"
       },
       {
         "code": "comments.comments.write",
@@ -36,7 +38,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_comments"
       },
       {
         "code": "comments.moderation.read",
@@ -47,7 +50,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_moderation"
       },
       {
         "code": "comments.moderation.write",
@@ -58,7 +62,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_moderation"
       },
       {
         "code": "comments.reactions.write",
@@ -69,7 +74,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_reactions"
       },
       {
         "code": "comments.threads.read",
@@ -80,10 +86,49 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "comments.comments_threads"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "comments.comments_comments",
+        "name": "Comments",
+        "description": "Permission bundle owned by comments for comments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "comments.comments_moderation",
+        "name": "Moderation",
+        "description": "Permission bundle owned by comments for moderation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "comments.comments_reactions",
+        "name": "Reactions",
+        "description": "Permission bundle owned by comments for reactions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "comments.comments_threads",
+        "name": "Threads",
+        "description": "Permission bundle owned by comments for threads",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

@@ -9,6 +9,7 @@ pub const ORG_ASSISTANT_ROLE_CODE: &str = "org_assistant";
 pub const ORG_AUDITOR_ROLE_CODE: &str = "org_auditor";
 pub const ORG_FINANCE_ROLE_CODE: &str = "org_finance";
 pub const ORG_OPERATIONS_ROLE_CODE: &str = "org_operations";
+pub const ORG_SEAT_ADMIN_ROLE_CODE: &str = "org_seat_admin";
 pub const PLATFORM_SYSTEM_ADMIN_ROLE_CODE: &str = "platform_system_admin";
 pub const PLATFORM_SUPER_ADMIN_ROLE_CODE: &str = "platform_super_admin";
 
@@ -22,6 +23,7 @@ pub const IAM_STANDARD_ROLE_CODES: &[&str] = &[
     ORG_AUDITOR_ROLE_CODE,
     ORG_FINANCE_ROLE_CODE,
     ORG_OPERATIONS_ROLE_CODE,
+    ORG_SEAT_ADMIN_ROLE_CODE,
     PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
     PLATFORM_SUPER_ADMIN_ROLE_CODE,
 ];
@@ -69,6 +71,11 @@ pub const IAM_STANDARD_ROLE_DEFINITIONS: &[IamStandardRoleDefinition] = &[
     IamStandardRoleDefinition {
         code: ORG_OPERATIONS_ROLE_CODE,
         name: "Organization Operations",
+        surface: IamRoleSurface::Organization,
+    },
+    IamStandardRoleDefinition {
+        code: ORG_SEAT_ADMIN_ROLE_CODE,
+        name: "Seat Administrator",
         surface: IamRoleSurface::Organization,
     },
     IamStandardRoleDefinition {
@@ -198,6 +205,17 @@ mod tests {
     #[test]
     fn global_wildcard_matches_everything() {
         assert!(permission_matches("*", "system.settings.manage"));
+    }
+
+    #[test]
+    fn seat_administrator_is_a_standard_organization_role() {
+        assert!(is_standard_role_code(ORG_SEAT_ADMIN_ROLE_CODE));
+        let definition = IAM_STANDARD_ROLE_DEFINITIONS
+            .iter()
+            .find(|definition| definition.code == ORG_SEAT_ADMIN_ROLE_CODE)
+            .expect("seat administrator standard role definition");
+        assert_eq!(definition.surface, IamRoleSurface::Organization);
+        assert_eq!(definition.name, "Seat Administrator");
     }
 
     #[test]

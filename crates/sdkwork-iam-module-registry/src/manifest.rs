@@ -26,9 +26,27 @@ pub struct IamModuleManifest {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct PermissionsSection {
+    #[serde(default)]
+    pub groups: Vec<PermissionGroup>,
     pub catalog: Vec<PermissionEntry>,
     #[serde(rename = "openapiAuthorities", default)]
     pub openapi_authorities: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PermissionGroup {
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub kind: String,
+    pub status: String,
+    #[serde(default = "default_since")]
+    pub since: String,
+    #[serde(rename = "replacementGroup", default)]
+    pub replacement_group: Option<String>,
+    #[serde(rename = "sortOrder", default)]
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -42,6 +60,8 @@ pub struct PermissionEntry {
     pub since: String,
     #[serde(rename = "replacementCode", default)]
     pub replacement_code: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -66,13 +86,18 @@ pub struct DomainStandardRole {
     pub binding_principal_kind: String,
     #[serde(rename = "permissionPatterns")]
     pub permission_patterns: Vec<String>,
+    #[serde(rename = "permissionGroups", default)]
+    pub permission_groups: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RoleGrantExtension {
     #[serde(rename = "roleCode")]
     pub role_code: String,
+    #[serde(default)]
     pub patterns: Vec<String>,
+    #[serde(rename = "permissionGroups", default)]
+    pub permission_groups: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

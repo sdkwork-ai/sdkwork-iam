@@ -14,7 +14,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_admin"
       },
       {
         "code": "documents.admin.read",
@@ -25,7 +26,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_admin"
       },
       {
         "code": "documents.admin.write",
@@ -36,7 +38,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_admin"
       },
       {
         "code": "documents.capabilities.read",
@@ -47,7 +50,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_capabilities"
       },
       {
         "code": "documents.read",
@@ -58,7 +62,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_documents"
       },
       {
         "code": "documents.write",
@@ -69,10 +74,40 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "documents.documents_documents"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "documents.documents_admin",
+        "name": "Admin",
+        "description": "Permission bundle owned by documents for admin",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "documents.documents_capabilities",
+        "name": "Capabilities",
+        "description": "Permission bundle owned by documents for capabilities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "documents.documents_documents",
+        "name": "Documents",
+        "description": "Permission bundle owned by documents for documents",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

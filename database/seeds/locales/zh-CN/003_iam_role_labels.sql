@@ -28,6 +28,7 @@ FROM (VALUES
   ('org_auditor', '组织审计员', '查阅与核对组织操作及安全记录'),
   ('org_finance', '组织财务', '管理组织账单、发票与结算'),
   ('org_operations', '组织运营', '负责组织内容、活动与运营数据'),
+  ('org_seat_admin', '席位管理员', '在部门管理范围内分配与释放企业席位'),
   ('platform_system_admin', '平台系统管理员', '维护平台配置、模块与运行状态'),
   ('platform_super_admin', '平台超级管理员', '拥有平台全部权限的最高管理者'),
   ('course_learner', '课程学员', '学习课程内容并完成练习'),

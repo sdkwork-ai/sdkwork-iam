@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_announcements"
       },
       {
         "code": "system.announcements.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_announcements"
       },
       {
         "code": "system.audit.read",
@@ -33,7 +35,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_audit"
       },
       {
         "code": "system.settings.manage",
@@ -42,7 +45,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_settings"
       },
       {
         "code": "system.settings.read",
@@ -51,7 +55,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_settings"
       },
       {
         "code": "system.site.manage",
@@ -60,7 +65,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_site"
       },
       {
         "code": "system.site.read",
@@ -69,10 +75,49 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "system.system_site"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "system.system_announcements",
+        "name": "Announcements",
+        "description": "Permission bundle owned by system for announcements",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "system.system_audit",
+        "name": "Audit",
+        "description": "Permission bundle owned by system for audit",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "system.system_settings",
+        "name": "Settings",
+        "description": "Permission bundle owned by system for settings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "system.system_site",
+        "name": "Site",
+        "description": "Permission bundle owned by system for site",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

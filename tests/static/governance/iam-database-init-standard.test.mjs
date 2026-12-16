@@ -529,6 +529,13 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0070_iam_role_organization_scope.up.sql",
   "migrations/postgres/0071_iam_oauth_scan_login_server_ips_repair.up.sql",
   "migrations/postgres/0072_iam_membership_lifecycle_tenant_user_bindings.up.sql",
+  "migrations/postgres/0076_iam_login_binding_requirement.up.sql",
+  "migrations/postgres/0025_iam_session_device_id.up.sql",
+  "migrations/postgres/0027_iam_organization_tenant_scoped_identity.up.sql",
+  "migrations/postgres/0038_retire_official_account_migration_orphan.up.sql",
+  "migrations/postgres/0077_iam_role_bilingual_name_uniqueness.up.sql",
+  "migrations/postgres/0078_iam_industry_directory_role_templates.up.sql",
+  "migrations/postgres/0079_iam_permission_groups.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
@@ -620,6 +627,23 @@ test("role principal integrity is forward-folded without rewriting 0057", () => 
   assert.match(down, /DROP TRIGGER IF EXISTS trg_iam_role_binding_principal_integrity/u);
   assert.match(down, /DROP CONSTRAINT IF EXISTS fk_iam_role_exclusion_role/u);
   assert.match(down, /DROP CONSTRAINT IF EXISTS fk_iam_role_exclusion_excludes_role/u);
+});
+
+test("role bilingual name uniqueness is forward-folded from 0077", () => {
+  const migration = readText(
+    "database/migrations/postgres/0077_iam_role_bilingual_name_uniqueness.up.sql",
+  ).replace(/\r+\n/g, "\n");
+  const marker = "-- folded migration: migrations/postgres/0077_iam_role_bilingual_name_uniqueness.up.sql";
+  const foldedBody = foldedBlocks().find((block) => block.path === marker.slice("-- folded migration: ".length));
+  const body = migration
+    .slice(migration.indexOf("BEGIN;") + "BEGIN;".length, migration.lastIndexOf("COMMIT;"))
+    .trim();
+  assert.ok(foldedBody, "0077 must have exactly one folded block");
+  assert.equal(foldedBody.body.trim(), body);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_role_tenant_org_name/u);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS uk_iam_role_translation_tenant_org_locale_label/u);
+  assert.match(migration, /CREATE TRIGGER trg_iam_role_translation_sync_scope/u);
+  assert.match(migration, /RAISE EXCEPTION/u);
 });
 
 test("baseline carries no legacy application residue", () => {

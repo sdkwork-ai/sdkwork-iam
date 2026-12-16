@@ -53,7 +53,13 @@ function collectAuthoritativeTableNames(engine = 'postgres') {
   const present = new Set();
   const tableNames = [];
   for (const sourcePath of orderedSources) {
-    const sql = fs.readFileSync(sourcePath, 'utf8');
+    // Comments are prose, not schema: migration headers legitimately mention
+    // "CREATE TABLE on a new table" and must not materialize table names such
+    // as `on` or `only`.
+    const sql = fs
+      .readFileSync(sourcePath, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//gu, ' ')
+      .replace(/--[^\n]*/gu, ' ');
     const statements =
       /CREATE TABLE(?: IF NOT EXISTS)?\s+([a-z0-9_]+)|ALTER TABLE(?: IF EXISTS)?\s+([a-z0-9_]+)\s+RENAME TO\s+([a-z0-9_]+)|DROP TABLE(?: IF EXISTS)?\s+([a-z0-9_]+)/gi;
     for (const match of sql.matchAll(statements)) {
@@ -95,7 +101,7 @@ function readIamTablesFromRustCatalog() {
     'crates/sdkwork-iam-directory-repository-sqlx/src/lib.rs',
   );
   const source = fs.readFileSync(libPath, 'utf8');
-  return [...source.matchAll(/pub const [A-Z0-9_]+: &'static str = "(iam_[a-z0-9_]+)";/g)]
+  return [...source.matchAll(/pub const [A-Z0-9_]+: &'static str =\s*"(iam_[a-z0-9_]+)";/g)]
     .map((match) => match[1])
     .sort((left, right) => left.localeCompare(right));
 }

@@ -14,7 +14,8 @@
         "action": "enforce",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "manager.manager_entitlements"
       },
       {
         "code": "manager.entitlements.manage",
@@ -25,7 +26,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "manager.manager_entitlements"
       },
       {
         "code": "manager.entitlements.read",
@@ -36,10 +38,22 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "manager.manager_entitlements"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "manager.manager_entitlements",
+        "name": "Entitlements",
+        "description": "Permission bundle owned by manager for entitlements",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

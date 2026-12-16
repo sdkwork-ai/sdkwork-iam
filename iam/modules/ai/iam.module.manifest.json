@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_agents"
       },
       {
         "code": "ai.agents.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_agents"
       },
       {
         "code": "ai.agents.use",
@@ -33,7 +35,8 @@
         "action": "use",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_agents"
       },
       {
         "code": "ai.analytics.read",
@@ -42,7 +45,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_analytics"
       },
       {
         "code": "ai.channels.manage",
@@ -51,7 +55,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_channels"
       },
       {
         "code": "ai.channels.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_channels"
       },
       {
         "code": "ai.groups.manage",
@@ -69,7 +75,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_groups"
       },
       {
         "code": "ai.groups.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_groups"
       },
       {
         "code": "ai.mcp.manage",
@@ -87,7 +95,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_mcp"
       },
       {
         "code": "ai.mcp.read",
@@ -96,7 +105,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_mcp"
       },
       {
         "code": "ai.models.manage",
@@ -105,7 +115,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_models"
       },
       {
         "code": "ai.models.read",
@@ -114,7 +125,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_models"
       },
       {
         "code": "ai.prompts.manage",
@@ -123,7 +135,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_prompts"
       },
       {
         "code": "ai.prompts.read",
@@ -132,7 +145,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_prompts"
       },
       {
         "code": "ai.records.manage",
@@ -141,7 +155,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_records"
       },
       {
         "code": "ai.records.read",
@@ -150,7 +165,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_records"
       },
       {
         "code": "ai.resources.manage",
@@ -159,7 +175,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_resources"
       },
       {
         "code": "ai.resources.read",
@@ -168,7 +185,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_resources"
       },
       {
         "code": "ai.routing.manage",
@@ -177,7 +195,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_routing"
       },
       {
         "code": "ai.routing.read",
@@ -186,7 +205,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_routing"
       },
       {
         "code": "ai.skills.manage",
@@ -195,7 +215,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_skills"
       },
       {
         "code": "ai.skills.read",
@@ -204,10 +225,112 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ai.ai_skills"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "ai.ai_agents",
+        "name": "Agents",
+        "description": "Permission bundle owned by ai for agents",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_analytics",
+        "name": "Analytics",
+        "description": "Permission bundle owned by ai for analytics",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_channels",
+        "name": "Channels",
+        "description": "Permission bundle owned by ai for channels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_groups",
+        "name": "Groups",
+        "description": "Permission bundle owned by ai for groups",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_mcp",
+        "name": "Mcp",
+        "description": "Permission bundle owned by ai for mcp",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_models",
+        "name": "Models",
+        "description": "Permission bundle owned by ai for models",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_prompts",
+        "name": "Prompts",
+        "description": "Permission bundle owned by ai for prompts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_records",
+        "name": "Records",
+        "description": "Permission bundle owned by ai for records",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_resources",
+        "name": "Resources",
+        "description": "Permission bundle owned by ai for resources",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_routing",
+        "name": "Routing",
+        "description": "Permission bundle owned by ai for routing",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ai.ai_skills",
+        "name": "Skills",
+        "description": "Permission bundle owned by ai for skills",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

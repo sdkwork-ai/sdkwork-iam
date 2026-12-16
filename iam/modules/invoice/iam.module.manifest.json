@@ -12,7 +12,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.invoice_invoices"
       },
       {
         "code": "commerce.invoices.read",
@@ -21,10 +22,22 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.invoice_invoices"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "commerce.invoice_invoices",
+        "name": "Invoices",
+        "description": "Permission bundle owned by invoice for invoices",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

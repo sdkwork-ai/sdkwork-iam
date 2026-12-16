@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_cache"
       },
       {
         "code": "ops.cache.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_cache"
       },
       {
         "code": "ops.monitor.read",
@@ -33,7 +35,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_monitor"
       },
       {
         "code": "ops.rate_limits.manage",
@@ -42,7 +45,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_rate_limits"
       },
       {
         "code": "ops.rate_limits.read",
@@ -51,7 +55,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_rate_limits"
       },
       {
         "code": "ops.runtime_regions.manage",
@@ -60,7 +65,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_runtime_regions"
       },
       {
         "code": "ops.runtime_regions.read",
@@ -69,7 +75,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_runtime_regions"
       },
       {
         "code": "ops.service_nodes.manage",
@@ -78,7 +85,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_service_nodes"
       },
       {
         "code": "ops.service_nodes.read",
@@ -87,10 +95,58 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "ops.ops_service_nodes"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "ops.ops_cache",
+        "name": "Cache",
+        "description": "Permission bundle owned by ops for cache",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ops.ops_monitor",
+        "name": "Monitor",
+        "description": "Permission bundle owned by ops for monitor",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ops.ops_rate_limits",
+        "name": "Rate Limits",
+        "description": "Permission bundle owned by ops for rate_limits",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ops.ops_runtime_regions",
+        "name": "Runtime Regions",
+        "description": "Permission bundle owned by ops for runtime_regions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "ops.ops_service_nodes",
+        "name": "Service Nodes",
+        "description": "Permission bundle owned by ops for service_nodes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [

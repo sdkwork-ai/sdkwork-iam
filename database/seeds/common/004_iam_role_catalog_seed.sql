@@ -58,6 +58,7 @@ VALUES
   ('iam-role-100001-org-auditor', '100001', 'org_auditor', 'Organization Auditor', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-org-finance', '100001', 'org_finance', 'Organization Finance', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-org-operations', '100001', 'org_operations', 'Organization Operations', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-seat-admin', '100001', 'org_seat_admin', 'Seat Administrator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-platform-system-admin', '100001', 'platform_system_admin', 'Platform System Admin', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-platform-super-admin', '100001', 'platform_super_admin', 'Platform Super Admin', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-course-learner', '100001', 'course_learner', 'Course Learner', 'active', 'domain_standard', 'courses', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),

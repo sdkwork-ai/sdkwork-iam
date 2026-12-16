@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "intelligence.intelligence_catalog_models"
       },
       {
         "code": "intelligence.models.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "intelligence.intelligence_catalog_models"
       },
       {
         "code": "intelligence.resources.manage",
@@ -33,7 +35,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "intelligence.intelligence_catalog_resources"
       },
       {
         "code": "intelligence.resources.read",
@@ -42,10 +45,31 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "intelligence.intelligence_catalog_resources"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "intelligence.intelligence_catalog_models",
+        "name": "Models",
+        "description": "Permission bundle owned by intelligence-catalog for models",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "intelligence.intelligence_catalog_resources",
+        "name": "Resources",
+        "description": "Permission bundle owned by intelligence-catalog for resources",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

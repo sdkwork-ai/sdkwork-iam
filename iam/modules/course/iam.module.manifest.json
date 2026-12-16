@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_applications"
       },
       {
         "code": "course.applications.review",
@@ -25,7 +26,8 @@
         "action": "review",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_applications"
       },
       {
         "code": "course.applications.write",
@@ -36,7 +38,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_applications"
       },
       {
         "code": "course.audit_logs.read",
@@ -47,7 +50,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_audit_logs"
       },
       {
         "code": "course.categories.read",
@@ -58,7 +62,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_categories"
       },
       {
         "code": "course.categories.write",
@@ -69,7 +74,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_categories"
       },
       {
         "code": "course.comments.moderate",
@@ -80,7 +86,8 @@
         "action": "moderate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_comments"
       },
       {
         "code": "course.comments.read",
@@ -91,7 +98,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_comments"
       },
       {
         "code": "course.comments.write",
@@ -102,7 +110,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_comments"
       },
       {
         "code": "course.courses.publish",
@@ -113,7 +122,8 @@
         "action": "publish",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_courses"
       },
       {
         "code": "course.courses.read",
@@ -124,7 +134,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_courses"
       },
       {
         "code": "course.courses.write",
@@ -135,7 +146,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_courses"
       },
       {
         "code": "course.enrollments.read",
@@ -146,7 +158,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_enrollments"
       },
       {
         "code": "course.enrollments.write",
@@ -157,7 +170,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_enrollments"
       },
       {
         "code": "course.instructors.read",
@@ -168,7 +182,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_instructors"
       },
       {
         "code": "course.instructors.write",
@@ -179,7 +194,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_instructors"
       },
       {
         "code": "course.lessons.read",
@@ -190,7 +206,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_lessons"
       },
       {
         "code": "course.lessons.write",
@@ -201,7 +218,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_lessons"
       },
       {
         "code": "course.live_sessions.join",
@@ -212,7 +230,8 @@
         "action": "join",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_live_sessions"
       },
       {
         "code": "course.live_sessions.operate",
@@ -223,7 +242,8 @@
         "action": "operate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_live_sessions"
       },
       {
         "code": "course.live_sessions.read",
@@ -234,7 +254,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_live_sessions"
       },
       {
         "code": "course.live_sessions.write",
@@ -245,7 +266,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_live_sessions"
       },
       {
         "code": "course.offerings.read",
@@ -256,7 +278,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_offerings"
       },
       {
         "code": "course.offerings.write",
@@ -267,7 +290,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_offerings"
       },
       {
         "code": "course.progress.read",
@@ -278,7 +302,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_progress"
       },
       {
         "code": "course.progress.repair",
@@ -289,7 +314,8 @@
         "action": "repair",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_progress"
       },
       {
         "code": "course.progress.write",
@@ -300,7 +326,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_progress"
       },
       {
         "code": "course.reactions.read",
@@ -311,7 +338,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_reactions"
       },
       {
         "code": "course.reactions.write",
@@ -322,7 +350,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_reactions"
       },
       {
         "code": "course.reports.read",
@@ -333,7 +362,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_reports"
       },
       {
         "code": "course.resources.read",
@@ -344,7 +374,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_resources"
       },
       {
         "code": "course.resources.write",
@@ -355,7 +386,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_resources"
       },
       {
         "code": "course.reviews.read",
@@ -366,7 +398,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_reviews"
       },
       {
         "code": "course.reviews.review",
@@ -377,10 +410,148 @@
         "action": "review",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "course.course_reviews"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "course.course_applications",
+        "name": "Applications",
+        "description": "Permission bundle owned by course for applications",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_audit_logs",
+        "name": "Audit Logs",
+        "description": "Permission bundle owned by course for audit_logs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_categories",
+        "name": "Categories",
+        "description": "Permission bundle owned by course for categories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_comments",
+        "name": "Comments",
+        "description": "Permission bundle owned by course for comments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_courses",
+        "name": "Courses",
+        "description": "Permission bundle owned by course for courses",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_enrollments",
+        "name": "Enrollments",
+        "description": "Permission bundle owned by course for enrollments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_instructors",
+        "name": "Instructors",
+        "description": "Permission bundle owned by course for instructors",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_lessons",
+        "name": "Lessons",
+        "description": "Permission bundle owned by course for lessons",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_live_sessions",
+        "name": "Live Sessions",
+        "description": "Permission bundle owned by course for live_sessions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_offerings",
+        "name": "Offerings",
+        "description": "Permission bundle owned by course for offerings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_progress",
+        "name": "Progress",
+        "description": "Permission bundle owned by course for progress",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_reactions",
+        "name": "Reactions",
+        "description": "Permission bundle owned by course for reactions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_reports",
+        "name": "Reports",
+        "description": "Permission bundle owned by course for reports",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_resources",
+        "name": "Resources",
+        "description": "Permission bundle owned by course for resources",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "course.course_reviews",
+        "name": "Reviews",
+        "description": "Permission bundle owned by course for reviews",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

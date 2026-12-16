@@ -40,6 +40,9 @@ impl IamTables {
     pub const PERMISSION_RESOURCE: &'static str = "iam_permission_resource";
     pub const PERMISSION_RESOURCE_TRANSLATION: &'static str =
         "iam_permission_resource_translation";
+    pub const PERMISSION_GROUP: &'static str = "iam_permission_group";
+    pub const PERMISSION_GROUP_TRANSLATION: &'static str =
+        "iam_permission_group_translation";
     pub const POLICY: &'static str = "iam_policy";
     pub const LOGIN_BINDING_REQUIREMENT: &'static str = "iam_login_binding_requirement";
     pub const ROLE_PERMISSION: &'static str = "iam_role_permission";
@@ -108,6 +111,11 @@ impl IamTables {
     pub const INVITE_REWARD_GRANT: &'static str = "iam_invite_reward_grant";
     pub const OFFICIAL_ACCOUNT_MESSAGE: &'static str = "iam_official_account_message";
     pub const APPLICATION_LOGIN_POLICY: &'static str = "iam_application_login_policy";
+    pub const INDUSTRY: &'static str = "iam_industry";
+    pub const DEPARTMENT_TEMPLATE: &'static str = "iam_department_template";
+    pub const DEPARTMENT_TEMPLATE_NODE: &'static str = "iam_department_template_node";
+    pub const ROLE_TEMPLATE: &'static str = "iam_role_template";
+    pub const ROLE_TEMPLATE_ITEM: &'static str = "iam_role_template_item";
 }
 
 pub fn iam_database_tables() -> Vec<&'static str> {
@@ -138,6 +146,8 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::PERMISSION_TRANSLATION,
         IamTables::PERMISSION_RESOURCE,
         IamTables::PERMISSION_RESOURCE_TRANSLATION,
+        IamTables::PERMISSION_GROUP,
+        IamTables::PERMISSION_GROUP_TRANSLATION,
         IamTables::POLICY,
         IamTables::LOGIN_BINDING_REQUIREMENT,
         IamTables::ROLE_PERMISSION,
@@ -202,6 +212,11 @@ pub fn iam_database_tables() -> Vec<&'static str> {
         IamTables::INVITE_REWARD_GRANT,
         IamTables::OFFICIAL_ACCOUNT_MESSAGE,
         IamTables::APPLICATION_LOGIN_POLICY,
+        IamTables::INDUSTRY,
+        IamTables::DEPARTMENT_TEMPLATE,
+        IamTables::DEPARTMENT_TEMPLATE_NODE,
+        IamTables::ROLE_TEMPLATE,
+        IamTables::ROLE_TEMPLATE_ITEM,
     ]
 }
 

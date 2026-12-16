@@ -38,7 +38,7 @@
     "test:iam-standard-governance": "node scripts/run-iam-standard-governance.mjs",
     "test:watch": "vitest",
     "test:user-center-standard-contracts": "node scripts/run-user-center-standard-contracts.mjs",
-    "test:contract:database": "node --test tests/contract/database-framework.contract.test.mjs tests/contract/iam-database-contract-alignment.test.mjs",
+    "test:contract:database": "node --test tests/contract/database-framework.contract.test.mjs tests/contract/iam-database-contract-alignment.test.mjs tests/contract/iam-permission-group-database.test.mjs",
     "db:validate": "node scripts/run-database-contract-check.mjs",
     "db:materialize:contract": "node ../sdkwork-specs/tools/materialize-database-contract-from-baseline.mjs --root . --baseline database/ddl/baseline/postgres/0001_iam_baseline.sql --module-id iam --owner sdkwork-iam --prefixes iam_ --engines postgres",
     "db:plan": "cargo run -p sdkwork-iam-database-host --bin sdkwork-iam-db -- --app-root . plan",

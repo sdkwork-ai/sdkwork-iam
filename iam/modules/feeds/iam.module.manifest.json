@@ -15,7 +15,8 @@
         "action": "read",
         "status": "active",
         "since": "0.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "feeds.feeds_items"
       },
       {
         "code": "feeds.items.write",
@@ -24,7 +25,8 @@
         "action": "write",
         "status": "active",
         "since": "0.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "feeds.feeds_items"
       },
       {
         "code": "feeds.streams.read",
@@ -33,7 +35,8 @@
         "action": "read",
         "status": "active",
         "since": "0.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "feeds.feeds_streams"
       },
       {
         "code": "feeds.streams.write",
@@ -42,7 +45,8 @@
         "action": "write",
         "status": "active",
         "since": "0.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "feeds.feeds_streams"
       },
       {
         "code": "feeds.sync.run",
@@ -51,10 +55,40 @@
         "action": "run",
         "status": "active",
         "since": "0.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "feeds.feeds_sync"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "feeds.feeds_items",
+        "name": "Items",
+        "description": "Permission bundle owned by feeds for items",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "feeds.feeds_streams",
+        "name": "Streams",
+        "description": "Permission bundle owned by feeds for streams",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "feeds.feeds_sync",
+        "name": "Sync",
+        "description": "Permission bundle owned by feeds for sync",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [

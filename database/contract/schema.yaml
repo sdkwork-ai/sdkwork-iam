@@ -12,6 +12,24 @@ tables:
   - name: iam_api_key
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_application_enterprise_order
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_enterprise_order_event
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_enterprise_order_link
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_enterprise_seat
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_enterprise_seat_blacklist
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_enterprise_seat_policy
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_application_installation
     lifecycle_status: active
     owner: sdkwork-iam
@@ -19,6 +37,9 @@ tables:
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_application_installation_environment
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_application_login_policy
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_audit_event
@@ -42,7 +63,19 @@ tables:
   - name: iam_department_closure
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_department_template
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_department_template_node
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_device
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_enterprise_certification
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_enterprise_certification_evidence
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_ephemeral_artifact
@@ -52,6 +85,30 @@ tables:
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_group_member
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_industry
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_binding
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_campaign
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_code
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_policy
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_reward_grant
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_invite_reward_rule
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_login_binding_requirement
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_mfa_factor
@@ -69,7 +126,13 @@ tables:
   - name: iam_oauth_authorization_state
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_oauth_authorizer_inbox
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_oauth_callback_event
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_oauth_channel_callback_event
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_oauth_claim_mapping
@@ -126,6 +189,9 @@ tables:
   - name: iam_oauth_webhook_config
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_official_account_message
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_organization
     lifecycle_status: active
     owner: sdkwork-iam
@@ -135,10 +201,28 @@ tables:
   - name: iam_organization_membership
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_organization_representative
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_password_history
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_permission
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_group
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_group_translation
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_resource
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_resource_translation
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_permission_translation
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_persona_interest
@@ -171,7 +255,19 @@ tables:
   - name: iam_role_exclusion
     lifecycle_status: active
     owner: sdkwork-iam
+  - name: iam_role_menu_policy
+    lifecycle_status: active
+    owner: sdkwork-iam
   - name: iam_role_permission
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_role_template
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_role_template_item
+    lifecycle_status: active
+    owner: sdkwork-iam
+  - name: iam_role_translation
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_security_event
@@ -202,80 +298,5 @@ tables:
     lifecycle_status: active
     owner: sdkwork-iam
   - name: iam_user_persona
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_oauth_channel_callback_event
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_oauth_authorizer_inbox
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_order
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_order_link
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_seat
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_order_event
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_seat_policy
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_enterprise_seat_blacklist
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_enterprise_certification
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_enterprise_certification_evidence
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_organization_representative
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_policy
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_campaign
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_code
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_binding
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_reward_rule
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_invite_reward_grant
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_official_account_message
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_application_login_policy
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_role_menu_policy
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_role_translation
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_permission_resource
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_permission_resource_translation
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_permission_translation
-    lifecycle_status: active
-    owner: sdkwork-iam
-  - name: iam_login_binding_requirement
     lifecycle_status: active
     owner: sdkwork-iam

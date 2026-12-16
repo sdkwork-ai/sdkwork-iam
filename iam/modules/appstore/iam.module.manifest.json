@@ -15,7 +15,8 @@
         "action": "operator",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_analytics"
       },
       {
         "code": "appstore.analytics.publisher",
@@ -24,7 +25,8 @@
         "action": "publisher",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_analytics"
       },
       {
         "code": "appstore.catalog.admin",
@@ -33,7 +35,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_catalog"
       },
       {
         "code": "appstore.listings.admin",
@@ -42,7 +45,8 @@
         "action": "admin",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_listings"
       },
       {
         "code": "appstore.listings.admin.read",
@@ -51,7 +55,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_listings_admin"
       },
       {
         "code": "appstore.listings.write",
@@ -60,7 +65,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_listings"
       },
       {
         "code": "appstore.market_channels.read",
@@ -69,7 +75,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_market_channels"
       },
       {
         "code": "appstore.market_channels.write",
@@ -78,7 +85,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_market_channels"
       },
       {
         "code": "appstore.market_releases.read",
@@ -87,7 +95,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_market_releases"
       },
       {
         "code": "appstore.market_releases.sync",
@@ -96,7 +105,8 @@
         "action": "sync",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_market_releases"
       },
       {
         "code": "appstore.moderation.appeal",
@@ -105,7 +115,8 @@
         "action": "appeal",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_moderation"
       },
       {
         "code": "appstore.moderation.assign",
@@ -114,7 +125,8 @@
         "action": "assign",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_moderation"
       },
       {
         "code": "appstore.moderation.decide",
@@ -123,7 +135,8 @@
         "action": "decide",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_moderation"
       },
       {
         "code": "appstore.moderation.read",
@@ -132,7 +145,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_moderation"
       },
       {
         "code": "appstore.publishers.admin",
@@ -141,10 +155,85 @@
         "action": "admin",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "appstore.appstore_publishers"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "appstore.appstore_analytics",
+        "name": "Analytics",
+        "description": "Permission bundle owned by appstore for analytics",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_catalog",
+        "name": "Catalog",
+        "description": "Permission bundle owned by appstore for catalog",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_listings",
+        "name": "Listings",
+        "description": "Permission bundle owned by appstore for listings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_listings_admin",
+        "name": "Listings Admin",
+        "description": "Permission bundle owned by appstore for listings.admin",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_market_channels",
+        "name": "Market Channels",
+        "description": "Permission bundle owned by appstore for market_channels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_market_releases",
+        "name": "Market Releases",
+        "description": "Permission bundle owned by appstore for market_releases",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_moderation",
+        "name": "Moderation",
+        "description": "Permission bundle owned by appstore for moderation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "appstore.appstore_publishers",
+        "name": "Publishers",
+        "description": "Permission bundle owned by appstore for publishers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [

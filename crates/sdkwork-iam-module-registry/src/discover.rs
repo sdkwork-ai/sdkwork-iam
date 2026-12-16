@@ -197,7 +197,10 @@ pub fn topological_sort(modules: &[DiscoveredModule]) -> Result<(), String> {
 
 pub fn merge_discovered(modules: &[DiscoveredModule]) -> MergedIamCatalog {
     let mut permissions: BTreeMap<String, (PermissionEntry, String)> = BTreeMap::new();
+    let mut permission_groups: BTreeMap<String, (crate::manifest::PermissionGroup, String)> =
+        BTreeMap::new();
     let mut role_patterns: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut role_group_refs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut domain_roles = Vec::new();
     let mut registry_entries = Vec::new();
 
@@ -215,11 +218,21 @@ pub fn merge_discovered(modules: &[DiscoveredModule]) -> MergedIamCatalog {
                 (permission.clone(), module.module_id.clone()),
             );
         }
+        for group in &module.manifest.permissions.groups {
+            permission_groups.insert(
+                group.code.clone(),
+                (group.clone(), module.module_id.clone()),
+            );
+        }
         for grant in &module.manifest.roles.role_grant_extensions {
             role_patterns
                 .entry(grant.role_code.clone())
                 .or_default()
                 .extend(grant.patterns.iter().cloned());
+            role_group_refs
+                .entry(grant.role_code.clone())
+                .or_default()
+                .extend(grant.permission_groups.iter().cloned());
         }
         for role in &module.manifest.roles.domain_standard_roles {
             domain_roles.push((role.clone(), module.module_id.clone()));
@@ -227,12 +240,37 @@ pub fn merge_discovered(modules: &[DiscoveredModule]) -> MergedIamCatalog {
                 .entry(role.code.clone())
                 .or_default()
                 .extend(role.permission_patterns.iter().cloned());
+            role_group_refs
+                .entry(role.code.clone())
+                .or_default()
+                .extend(role.permission_groups.iter().cloned());
+        }
+    }
+
+    // A role permission group reference is a live binding to the group's current
+    // members. Expand it after every module is merged so a group can only
+    // contribute permissions owned by its module and a group declared by a
+    // later module resolves deterministically.
+    for (role_code, group_codes) in &role_group_refs {
+        for group_code in group_codes {
+            for (permission, _) in permissions.values() {
+                if permission.group.as_deref() == Some(group_code.as_str())
+                    && permission.status != "retired"
+                {
+                    role_patterns
+                        .entry(role_code.clone())
+                        .or_default()
+                        .insert(permission.code.clone());
+                }
+            }
         }
     }
 
     MergedIamCatalog {
         permissions,
+        permission_groups,
         role_patterns,
+        role_group_refs,
         domain_roles,
         registry_entries,
         modules: modules.to_vec(),

@@ -43,7 +43,9 @@ pub use validate::validate_catalog;
 mod federation_tests {
     use std::path::PathBuf;
 
-    use crate::discover::{discover_registry_modules, load_registry_config, merge_discovered};
+    use crate::discover::{
+        discover_registry_modules, load_registry_config, merge_discovered, DiscoveredModule,
+    };
     use crate::validate::validate_catalog;
 
     fn app_root() -> PathBuf {
@@ -106,5 +108,144 @@ mod federation_tests {
         assert!(ids.contains(&"gamma".to_string()), "explicit opt-in wins");
 
         std::fs::remove_dir_all(&root).expect("remove temp registry root");
+    }
+
+    fn manifest_with_groups(value: serde_json::Value) -> DiscoveredModule {
+        let manifest =
+            crate::manifest::IamModuleManifest::from_json(&value.to_string()).expect("manifest");
+        DiscoveredModule {
+            module_id: manifest.module_id.clone(),
+            manifest_path: PathBuf::from("iam/modules/iot/iam.module.manifest.json"),
+            manifest,
+            manifest_sha256: "test-manifest".to_string(),
+        }
+    }
+
+    fn grouped_manifest() -> serde_json::Value {
+        use sdkwork_iam_context_service::IAM_STANDARD_ROLE_DEFINITIONS;
+
+        let mut grants: Vec<serde_json::Value> = IAM_STANDARD_ROLE_DEFINITIONS
+            .iter()
+            .map(|role| serde_json::json!({ "roleCode": role.code, "patterns": ["*"] }))
+            .collect();
+        grants.push(serde_json::json!({
+            "roleCode": "iot_operator",
+            "patterns": [],
+            "permissionGroups": ["iot.devices"]
+        }));
+        serde_json::json!({
+            "schemaVersion": 1,
+            "kind": "sdkwork.iam.module",
+            "moduleId": "iot",
+            "catalogVersion": "1.0.0",
+            "domain": "iot",
+            "owner": "test-iot",
+            "displayName": "IoT",
+            "permissions": {
+                "groups": [{
+                    "code": "iot.devices",
+                    "name": "IoT devices",
+                    "kind": "feature",
+                    "status": "active",
+                    "since": "1.0.0"
+                }],
+                "catalog": [{
+                    "code": "iot.devices.read",
+                    "name": "Read devices",
+                    "resource": "iot.devices",
+                    "action": "read",
+                    "status": "active",
+                    "since": "1.0.0",
+                    "group": "iot.devices"
+                }]
+            },
+            "roles": {
+                "domainStandardRoles": [{
+                    "code": "iot_operator",
+                    "name": "IoT Operator",
+                    "surface": "organization",
+                    "scope": "organization",
+                    "standard": true,
+                    "assignable": true,
+                    "bindingPrincipalKind": "organization_membership",
+                    "permissionPatterns": [],
+                    "permissionGroups": ["iot.devices"]
+                }],
+                "roleGrantExtensions": grants
+            },
+            "directory": {
+                "organizationTemplates": [],
+                "departmentTemplates": [],
+                "positionTemplates": [],
+                "membershipTemplates": []
+            },
+            "dependencies": { "requiresModules": [] }
+        })
+    }
+
+    #[test]
+    fn permission_group_roles_expand_to_current_members() {
+        let module = manifest_with_groups(grouped_manifest());
+        validate_catalog(&[module]).expect("grouped catalog validates");
+        let merged = merge_discovered(&[manifest_with_groups(grouped_manifest())]);
+        assert!(merged.permission_groups.contains_key("iot.devices"));
+        assert!(merged
+            .role_patterns
+            .get("iot_operator")
+            .is_some_and(|patterns| patterns.contains("iot.devices.read")));
+        assert_eq!(
+            merged
+                .permissions
+                .get("iot.devices.read")
+                .and_then(|(permission, _)| permission.group.as_deref()),
+            Some("iot.devices")
+        );
+    }
+
+    #[test]
+    fn permission_group_validation_rejects_incomplete_and_platform_misuse() {
+        let mut missing_group = grouped_manifest();
+        missing_group["permissions"]["catalog"][0]
+            .as_object_mut()
+            .expect("permission object")
+            .remove("group");
+        let error = validate_catalog(&[manifest_with_groups(missing_group)])
+            .expect_err("active permission must declare its group");
+        assert!(error.contains("must declare group"), "{error}");
+
+        let mut platform = grouped_manifest();
+        platform["permissions"]["groups"]
+            .as_array_mut()
+            .expect("groups array")
+            .push(serde_json::json!({
+                "code": "iot.platform_ops",
+                "name": "Platform operations",
+                "kind": "platform",
+                "status": "active",
+                "since": "1.0.0"
+            }));
+        platform["permissions"]["catalog"]
+            .as_array_mut()
+            .expect("catalog array")
+            .push(serde_json::json!({
+                "code": "iot.platform_ops.manage",
+                "name": "Manage platform operations",
+                "resource": "iot.platform_ops",
+                "action": "manage",
+                "status": "active",
+                "since": "1.0.0",
+                "group": "iot.platform_ops"
+            }));
+        platform["roles"]["roleGrantExtensions"]
+            .as_array_mut()
+            .expect("grants array")
+            .push(serde_json::json!({
+                "roleCode": "org_operations",
+                "patterns": [],
+                "permissionGroups": ["iot.platform_ops"]
+            }));
+        let error = validate_catalog(&[manifest_with_groups(platform)])
+            .expect_err("organization role must not reference a platform group");
+        assert!(error.contains("platform-only permission group"), "{error}");
     }
 }

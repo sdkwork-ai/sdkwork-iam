@@ -15,7 +15,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_attempts"
       },
       {
         "code": "commerce.payments.certificates.create",
@@ -24,7 +25,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_certificates"
       },
       {
         "code": "commerce.payments.certificates.delete",
@@ -33,7 +35,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_certificates"
       },
       {
         "code": "commerce.payments.certificates.read",
@@ -42,7 +45,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_certificates"
       },
       {
         "code": "commerce.payments.channels.create",
@@ -51,7 +55,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_channels"
       },
       {
         "code": "commerce.payments.channels.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_channels"
       },
       {
         "code": "commerce.payments.dev.sandbox_trigger",
@@ -69,7 +75,8 @@
         "action": "sandbox_trigger",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_dev"
       },
       {
         "code": "commerce.payments.dev.webhook_signature_test",
@@ -78,7 +85,8 @@
         "action": "webhook_signature_test",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_dev"
       },
       {
         "code": "commerce.payments.domain_settings.read",
@@ -87,7 +95,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_domain_settings"
       },
       {
         "code": "commerce.payments.domain_settings.update",
@@ -96,7 +105,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_domain_settings"
       },
       {
         "code": "commerce.payments.intents.read",
@@ -105,7 +115,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_intents"
       },
       {
         "code": "commerce.payments.methods.create",
@@ -114,7 +125,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_methods"
       },
       {
         "code": "commerce.payments.methods.read",
@@ -123,7 +135,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_methods"
       },
       {
         "code": "commerce.payments.methods.update",
@@ -132,7 +145,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_methods"
       },
       {
         "code": "commerce.payments.provider_accounts.create",
@@ -141,7 +155,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.credentials.rotate",
@@ -150,7 +165,8 @@
         "action": "rotate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts_credentials"
       },
       {
         "code": "commerce.payments.provider_accounts.read",
@@ -159,7 +175,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.test",
@@ -168,7 +185,8 @@
         "action": "test",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts"
       },
       {
         "code": "commerce.payments.provider_accounts.update",
@@ -177,7 +195,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts"
       },
       {
         "code": "commerce.payments.providers.update",
@@ -186,7 +205,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_providers"
       },
       {
         "code": "commerce.payments.reconciliation_runs.create",
@@ -195,7 +215,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_reconciliation_runs"
       },
       {
         "code": "commerce.payments.reconciliation_runs.read",
@@ -204,7 +225,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_reconciliation_runs"
       },
       {
         "code": "commerce.payments.refunds.create",
@@ -213,7 +235,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_refunds"
       },
       {
         "code": "commerce.payments.refunds.read",
@@ -222,7 +245,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_refunds"
       },
       {
         "code": "commerce.payments.refunds.retry",
@@ -231,7 +255,8 @@
         "action": "retry",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_refunds"
       },
       {
         "code": "commerce.payments.route_rules.create",
@@ -240,7 +265,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.delete",
@@ -249,7 +275,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.read",
@@ -258,7 +285,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_route_rules"
       },
       {
         "code": "commerce.payments.route_rules.update",
@@ -267,7 +295,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_route_rules"
       },
       {
         "code": "commerce.payments.sub_merchants.create",
@@ -276,7 +305,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.delete",
@@ -285,7 +315,8 @@
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.read",
@@ -294,7 +325,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_sub_merchants"
       },
       {
         "code": "commerce.payments.sub_merchants.update",
@@ -303,7 +335,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_sub_merchants"
       },
       {
         "code": "commerce.payments.webhook_events.read",
@@ -312,7 +345,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_webhook_events"
       },
       {
         "code": "commerce.payments.webhook_events.replay",
@@ -321,10 +355,148 @@
         "action": "replay",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "commerce.payment_webhook_events"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "commerce.payment_attempts",
+        "name": "Attempts",
+        "description": "Permission bundle owned by payment for attempts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_certificates",
+        "name": "Certificates",
+        "description": "Permission bundle owned by payment for certificates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_channels",
+        "name": "Channels",
+        "description": "Permission bundle owned by payment for channels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_dev",
+        "name": "Dev",
+        "description": "Permission bundle owned by payment for dev",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_domain_settings",
+        "name": "Domain Settings",
+        "description": "Permission bundle owned by payment for domain_settings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_intents",
+        "name": "Intents",
+        "description": "Permission bundle owned by payment for intents",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_methods",
+        "name": "Methods",
+        "description": "Permission bundle owned by payment for methods",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_provider_accounts",
+        "name": "Provider Accounts",
+        "description": "Permission bundle owned by payment for provider_accounts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_provider_accounts_credentials",
+        "name": "Provider Accounts Credentials",
+        "description": "Permission bundle owned by payment for provider_accounts.credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_providers",
+        "name": "Providers",
+        "description": "Permission bundle owned by payment for providers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_reconciliation_runs",
+        "name": "Reconciliation Runs",
+        "description": "Permission bundle owned by payment for reconciliation_runs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_refunds",
+        "name": "Refunds",
+        "description": "Permission bundle owned by payment for refunds",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_route_rules",
+        "name": "Route Rules",
+        "description": "Permission bundle owned by payment for route_rules",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_sub_merchants",
+        "name": "Sub Merchants",
+        "description": "Permission bundle owned by payment for sub_merchants",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_webhook_events",
+        "name": "Webhook Events",
+        "description": "Permission bundle owned by payment for webhook_events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "dependencies": {
     "requiresModules": [

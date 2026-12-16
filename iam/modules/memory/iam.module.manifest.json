@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_app_entities"
       },
       {
         "code": "memory.app.entities.write",
@@ -25,7 +26,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_app_entities"
       },
       {
         "code": "memory.app.policies.write",
@@ -36,7 +38,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_app_policies"
       },
       {
         "code": "memory.backend.auditLogs.read",
@@ -47,7 +50,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_audit_logs"
       },
       {
         "code": "memory.backend.bindings.read",
@@ -58,7 +62,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_bindings"
       },
       {
         "code": "memory.backend.bindings.write",
@@ -69,7 +74,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_bindings"
       },
       {
         "code": "memory.backend.candidates.read",
@@ -80,7 +86,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_candidates"
       },
       {
         "code": "memory.backend.candidates.write",
@@ -91,7 +98,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_candidates"
       },
       {
         "code": "memory.backend.capabilityBindings.read",
@@ -102,7 +110,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_capability_bindings"
       },
       {
         "code": "memory.backend.capabilityBindings.write",
@@ -113,7 +122,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_capability_bindings"
       },
       {
         "code": "memory.backend.commercialReadiness.read",
@@ -124,7 +134,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_commercial_readiness"
       },
       {
         "code": "memory.backend.commercialReadiness.write",
@@ -135,7 +146,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_commercial_readiness"
       },
       {
         "code": "memory.backend.edges.write",
@@ -146,7 +158,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_edges"
       },
       {
         "code": "memory.backend.entities.read",
@@ -157,7 +170,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_entities"
       },
       {
         "code": "memory.backend.entities.write",
@@ -168,7 +182,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_entities"
       },
       {
         "code": "memory.backend.evalRuns.read",
@@ -179,7 +194,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_eval_runs"
       },
       {
         "code": "memory.backend.evalRuns.write",
@@ -190,7 +206,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_eval_runs"
       },
       {
         "code": "memory.backend.events.read",
@@ -201,7 +218,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_events"
       },
       {
         "code": "memory.backend.implementationProfiles.read",
@@ -212,7 +230,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_implementation_profiles"
       },
       {
         "code": "memory.backend.implementationProfiles.write",
@@ -223,7 +242,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_implementation_profiles"
       },
       {
         "code": "memory.backend.indexes.read",
@@ -234,7 +254,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_indexes"
       },
       {
         "code": "memory.backend.indexes.write",
@@ -245,7 +266,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_indexes"
       },
       {
         "code": "memory.backend.learning.read",
@@ -256,7 +278,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_learning"
       },
       {
         "code": "memory.backend.learning.write",
@@ -267,7 +290,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_learning"
       },
       {
         "code": "memory.backend.migrations.read",
@@ -278,7 +302,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_migrations"
       },
       {
         "code": "memory.backend.migrations.write",
@@ -289,7 +314,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_migrations"
       },
       {
         "code": "memory.backend.policies.write",
@@ -300,7 +326,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_policies"
       },
       {
         "code": "memory.backend.providerBindings.read",
@@ -311,7 +338,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_provider_bindings"
       },
       {
         "code": "memory.backend.providerBindings.write",
@@ -322,7 +350,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_provider_bindings"
       },
       {
         "code": "memory.backend.providerHealth.read",
@@ -333,7 +362,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_provider_health"
       },
       {
         "code": "memory.backend.records.read",
@@ -344,7 +374,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_records"
       },
       {
         "code": "memory.backend.records.write",
@@ -355,7 +386,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_records"
       },
       {
         "code": "memory.backend.retention.write",
@@ -366,7 +398,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_retention"
       },
       {
         "code": "memory.backend.retrievalProfiles.read",
@@ -377,7 +410,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_retrieval_profiles"
       },
       {
         "code": "memory.backend.retrievalProfiles.write",
@@ -388,7 +422,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_retrieval_profiles"
       },
       {
         "code": "memory.backend.retrievalTraces.read",
@@ -399,7 +434,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_retrieval_traces"
       },
       {
         "code": "memory.backend.spaces.read",
@@ -410,7 +446,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_spaces"
       },
       {
         "code": "memory.backend.spaces.write",
@@ -421,7 +458,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_spaces"
       },
       {
         "code": "memory.backend.subjects.read",
@@ -432,7 +470,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_subjects"
       },
       {
         "code": "memory.backend.subjects.write",
@@ -443,7 +482,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_backend_subjects"
       },
       {
         "code": "memory.backend.usage.read",
@@ -452,7 +492,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_usage"
       },
       {
         "code": "memory.candidates.read",
@@ -463,7 +504,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_candidates"
       },
       {
         "code": "memory.candidates.write",
@@ -474,7 +516,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_candidates"
       },
       {
         "code": "memory.contextPacks.read",
@@ -485,7 +528,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_context_packs"
       },
       {
         "code": "memory.contextPacks.write",
@@ -496,7 +540,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_context_packs"
       },
       {
         "code": "memory.events.read",
@@ -507,7 +552,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_events"
       },
       {
         "code": "memory.events.write",
@@ -518,7 +564,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_events"
       },
       {
         "code": "memory.exports.read",
@@ -529,7 +576,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_exports"
       },
       {
         "code": "memory.exports.write",
@@ -540,7 +588,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_exports"
       },
       {
         "code": "memory.feedback.write",
@@ -551,7 +600,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_feedback"
       },
       {
         "code": "memory.forget.read",
@@ -562,7 +612,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_forget"
       },
       {
         "code": "memory.forget.write",
@@ -573,7 +624,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_forget"
       },
       {
         "code": "memory.habits.read",
@@ -584,7 +636,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_habits"
       },
       {
         "code": "memory.habits.write",
@@ -595,7 +648,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_habits"
       },
       {
         "code": "memory.learning.write",
@@ -606,7 +660,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_learning"
       },
       {
         "code": "memory.learningSettings.read",
@@ -617,7 +672,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_learning_settings"
       },
       {
         "code": "memory.learningSettings.write",
@@ -628,7 +684,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_learning_settings"
       },
       {
         "code": "memory.open.candidates.read",
@@ -639,7 +696,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_candidates"
       },
       {
         "code": "memory.open.capabilities.read",
@@ -650,7 +708,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_capabilities"
       },
       {
         "code": "memory.open.contextPacks.read",
@@ -661,7 +720,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_context_packs"
       },
       {
         "code": "memory.open.contextPacks.write",
@@ -672,7 +732,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_context_packs"
       },
       {
         "code": "memory.open.entities.read",
@@ -683,7 +744,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_entities"
       },
       {
         "code": "memory.open.entities.write",
@@ -694,7 +756,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_entities"
       },
       {
         "code": "memory.open.events.read",
@@ -705,7 +768,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_events"
       },
       {
         "code": "memory.open.events.write",
@@ -716,7 +780,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_events"
       },
       {
         "code": "memory.open.feedback.write",
@@ -727,7 +792,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_feedback"
       },
       {
         "code": "memory.open.learning.write",
@@ -738,7 +804,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_learning"
       },
       {
         "code": "memory.open.providerHealth.read",
@@ -749,7 +816,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_provider_health"
       },
       {
         "code": "memory.open.records.read",
@@ -760,7 +828,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_records"
       },
       {
         "code": "memory.open.records.write",
@@ -771,7 +840,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_records"
       },
       {
         "code": "memory.open.retrievals.read",
@@ -782,7 +852,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_retrievals"
       },
       {
         "code": "memory.open.retrievals.write",
@@ -793,7 +864,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_open_retrievals"
       },
       {
         "code": "memory.records.read",
@@ -804,7 +876,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_records"
       },
       {
         "code": "memory.records.write",
@@ -815,7 +888,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_records"
       },
       {
         "code": "memory.retrievals.read",
@@ -826,7 +900,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_retrievals"
       },
       {
         "code": "memory.retrievals.write",
@@ -837,7 +912,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_retrievals"
       },
       {
         "code": "memory.spaces.read",
@@ -848,7 +924,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_spaces"
       },
       {
         "code": "memory.spaces.write",
@@ -859,10 +936,436 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "memory.memory_spaces"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "memory.memory_app_entities",
+        "name": "App Entities",
+        "description": "Permission bundle owned by memory for app.entities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_app_policies",
+        "name": "App Policies",
+        "description": "Permission bundle owned by memory for app.policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_audit_logs",
+        "name": "Backend AuditLogs",
+        "description": "Permission bundle owned by memory for backend.auditLogs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_bindings",
+        "name": "Backend Bindings",
+        "description": "Permission bundle owned by memory for backend.bindings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_candidates",
+        "name": "Backend Candidates",
+        "description": "Permission bundle owned by memory for backend.candidates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_capability_bindings",
+        "name": "Backend CapabilityBindings",
+        "description": "Permission bundle owned by memory for backend.capabilityBindings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_commercial_readiness",
+        "name": "Backend CommercialReadiness",
+        "description": "Permission bundle owned by memory for backend.commercialReadiness",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_edges",
+        "name": "Backend Edges",
+        "description": "Permission bundle owned by memory for backend.edges",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_entities",
+        "name": "Backend Entities",
+        "description": "Permission bundle owned by memory for backend.entities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_eval_runs",
+        "name": "Backend EvalRuns",
+        "description": "Permission bundle owned by memory for backend.evalRuns",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_events",
+        "name": "Backend Events",
+        "description": "Permission bundle owned by memory for backend.events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_implementation_profiles",
+        "name": "Backend ImplementationProfiles",
+        "description": "Permission bundle owned by memory for backend.implementationProfiles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_indexes",
+        "name": "Backend Indexes",
+        "description": "Permission bundle owned by memory for backend.indexes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_learning",
+        "name": "Backend Learning",
+        "description": "Permission bundle owned by memory for backend.learning",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_migrations",
+        "name": "Backend Migrations",
+        "description": "Permission bundle owned by memory for backend.migrations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_policies",
+        "name": "Backend Policies",
+        "description": "Permission bundle owned by memory for backend.policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_provider_bindings",
+        "name": "Backend ProviderBindings",
+        "description": "Permission bundle owned by memory for backend.providerBindings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_provider_health",
+        "name": "Backend ProviderHealth",
+        "description": "Permission bundle owned by memory for backend.providerHealth",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_records",
+        "name": "Backend Records",
+        "description": "Permission bundle owned by memory for backend.records",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_retention",
+        "name": "Backend Retention",
+        "description": "Permission bundle owned by memory for backend.retention",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_retrieval_profiles",
+        "name": "Backend RetrievalProfiles",
+        "description": "Permission bundle owned by memory for backend.retrievalProfiles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_retrieval_traces",
+        "name": "Backend RetrievalTraces",
+        "description": "Permission bundle owned by memory for backend.retrievalTraces",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_spaces",
+        "name": "Backend Spaces",
+        "description": "Permission bundle owned by memory for backend.spaces",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_backend_subjects",
+        "name": "Backend Subjects",
+        "description": "Permission bundle owned by memory for backend.subjects",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_candidates",
+        "name": "Candidates",
+        "description": "Permission bundle owned by memory for candidates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_context_packs",
+        "name": "ContextPacks",
+        "description": "Permission bundle owned by memory for contextPacks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_events",
+        "name": "Events",
+        "description": "Permission bundle owned by memory for events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_exports",
+        "name": "Exports",
+        "description": "Permission bundle owned by memory for exports",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_feedback",
+        "name": "Feedback",
+        "description": "Permission bundle owned by memory for feedback",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_forget",
+        "name": "Forget",
+        "description": "Permission bundle owned by memory for forget",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_habits",
+        "name": "Habits",
+        "description": "Permission bundle owned by memory for habits",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_learning",
+        "name": "Learning",
+        "description": "Permission bundle owned by memory for learning",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_learning_settings",
+        "name": "LearningSettings",
+        "description": "Permission bundle owned by memory for learningSettings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_candidates",
+        "name": "Open Candidates",
+        "description": "Permission bundle owned by memory for open.candidates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_capabilities",
+        "name": "Open Capabilities",
+        "description": "Permission bundle owned by memory for open.capabilities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_context_packs",
+        "name": "Open ContextPacks",
+        "description": "Permission bundle owned by memory for open.contextPacks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_entities",
+        "name": "Open Entities",
+        "description": "Permission bundle owned by memory for open.entities",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_events",
+        "name": "Open Events",
+        "description": "Permission bundle owned by memory for open.events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_feedback",
+        "name": "Open Feedback",
+        "description": "Permission bundle owned by memory for open.feedback",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_learning",
+        "name": "Open Learning",
+        "description": "Permission bundle owned by memory for open.learning",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_provider_health",
+        "name": "Open ProviderHealth",
+        "description": "Permission bundle owned by memory for open.providerHealth",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_records",
+        "name": "Open Records",
+        "description": "Permission bundle owned by memory for open.records",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_open_retrievals",
+        "name": "Open Retrievals",
+        "description": "Permission bundle owned by memory for open.retrievals",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_records",
+        "name": "Records",
+        "description": "Permission bundle owned by memory for records",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_retrievals",
+        "name": "Retrievals",
+        "description": "Permission bundle owned by memory for retrievals",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_spaces",
+        "name": "Spaces",
+        "description": "Permission bundle owned by memory for spaces",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "memory.memory_usage",
+        "name": "Usage",
+        "description": "Permission bundle owned by memory for usage",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

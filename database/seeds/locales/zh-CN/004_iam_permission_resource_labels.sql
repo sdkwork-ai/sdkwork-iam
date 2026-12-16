@@ -208,6 +208,7 @@ FROM (VALUES
   ('iam.installations', 'IAM · 安装'),
   ('iam.memberships', 'IAM · 成员关系'),
   ('iam.oauth', 'IAM · OAuth'),
+  ('iam.organization_enterprise_console', 'IAM · 组织 · 企业 · 控制台'),
   ('iam.organizations', '组织'),
   ('iam.permissions', '权限'),
   ('iam.policies', 'IAM · 策略'),

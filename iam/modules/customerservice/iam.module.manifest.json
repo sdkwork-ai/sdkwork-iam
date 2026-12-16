@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_channels_admin"
       },
       {
         "code": "customerservice.channels.admin.write",
@@ -25,7 +26,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_channels_admin"
       },
       {
         "code": "customerservice.plugins.admin.read",
@@ -36,7 +38,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_plugins_admin"
       },
       {
         "code": "customerservice.plugins.admin.write",
@@ -47,7 +50,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_plugins_admin"
       },
       {
         "code": "customerservice.tickets.admin.read",
@@ -58,7 +62,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_tickets_admin"
       },
       {
         "code": "customerservice.tickets.admin.write",
@@ -69,7 +74,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_tickets_admin"
       },
       {
         "code": "customerservice.tickets.read",
@@ -80,7 +86,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_tickets"
       },
       {
         "code": "customerservice.tickets.write",
@@ -91,10 +98,49 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "customerservice.customerservice_tickets"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "customerservice.customerservice_channels_admin",
+        "name": "Channels Admin",
+        "description": "Permission bundle owned by customerservice for channels.admin",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "customerservice.customerservice_plugins_admin",
+        "name": "Plugins Admin",
+        "description": "Permission bundle owned by customerservice for plugins.admin",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "customerservice.customerservice_tickets",
+        "name": "Tickets",
+        "description": "Permission bundle owned by customerservice for tickets",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "customerservice.customerservice_tickets_admin",
+        "name": "Tickets Admin",
+        "description": "Permission bundle owned by customerservice for tickets.admin",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

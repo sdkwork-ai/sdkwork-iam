@@ -14,7 +14,8 @@
         "action": "albums",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.albums.management",
@@ -25,7 +26,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_albums"
       },
       {
         "code": "music.artists",
@@ -36,7 +38,8 @@
         "action": "artists",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.artists.management",
@@ -47,7 +50,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_artists"
       },
       {
         "code": "music.audio.assets",
@@ -58,7 +62,8 @@
         "action": "assets",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_audio"
       },
       {
         "code": "music.audio.assets.management",
@@ -69,7 +74,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_audio_assets"
       },
       {
         "code": "music.charts",
@@ -80,7 +86,8 @@
         "action": "charts",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.charts.entries",
@@ -91,7 +98,8 @@
         "action": "entries",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_charts"
       },
       {
         "code": "music.charts.management",
@@ -102,7 +110,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_charts"
       },
       {
         "code": "music.comments.read",
@@ -113,7 +122,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_comments"
       },
       {
         "code": "music.comments.write",
@@ -124,7 +134,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_comments"
       },
       {
         "code": "music.contentReports",
@@ -135,7 +146,8 @@
         "action": "contentReports",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.contentReports.create",
@@ -146,7 +158,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_content_reports"
       },
       {
         "code": "music.contentReports.management",
@@ -157,7 +170,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_content_reports"
       },
       {
         "code": "music.downloads.read",
@@ -168,7 +182,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_downloads"
       },
       {
         "code": "music.generations",
@@ -179,7 +194,8 @@
         "action": "generations",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.generations.attempts",
@@ -190,7 +206,8 @@
         "action": "attempts",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.create",
@@ -201,7 +218,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.creditLedger",
@@ -212,7 +230,8 @@
         "action": "creditLedger",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.events.management",
@@ -223,7 +242,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_events"
       },
       {
         "code": "music.generations.management",
@@ -234,7 +254,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.notifications.read",
@@ -245,7 +266,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_notifications"
       },
       {
         "code": "music.generations.notifications.write",
@@ -256,7 +278,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_notifications"
       },
       {
         "code": "music.generations.promptTemplates",
@@ -267,7 +290,8 @@
         "action": "promptTemplates",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.promptTemplates.management",
@@ -278,7 +302,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_prompt_templates"
       },
       {
         "code": "music.generations.providerModels",
@@ -289,7 +314,8 @@
         "action": "providerModels",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.providerModels.management",
@@ -300,7 +326,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_provider_models"
       },
       {
         "code": "music.generations.providers",
@@ -311,7 +338,8 @@
         "action": "providers",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.providers.management",
@@ -322,7 +350,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_providers"
       },
       {
         "code": "music.generations.read",
@@ -333,7 +362,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.stylePresets",
@@ -344,7 +374,8 @@
         "action": "stylePresets",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.generations.stylePresets.management",
@@ -355,7 +386,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations_style_presets"
       },
       {
         "code": "music.generations.webhook",
@@ -366,7 +398,8 @@
         "action": "webhook",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_generations"
       },
       {
         "code": "music.history.read",
@@ -377,7 +410,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_history"
       },
       {
         "code": "music.home.read",
@@ -388,7 +422,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_home"
       },
       {
         "code": "music.library.read",
@@ -399,7 +434,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_library"
       },
       {
         "code": "music.library.write",
@@ -410,7 +446,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_library"
       },
       {
         "code": "music.moderation.signals",
@@ -421,7 +458,8 @@
         "action": "signals",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_moderation"
       },
       {
         "code": "music.playback.read",
@@ -432,7 +470,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_playback"
       },
       {
         "code": "music.playback.write",
@@ -443,7 +482,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_playback"
       },
       {
         "code": "music.playlists",
@@ -454,7 +494,8 @@
         "action": "playlists",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.playlists.follow",
@@ -465,7 +506,8 @@
         "action": "follow",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_playlists"
       },
       {
         "code": "music.playlists.management",
@@ -476,7 +518,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_playlists"
       },
       {
         "code": "music.playlists.write",
@@ -487,7 +530,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_playlists"
       },
       {
         "code": "music.recommendation.feedback.management",
@@ -498,7 +542,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_recommendation_feedback"
       },
       {
         "code": "music.recommendation.shelves",
@@ -509,7 +554,8 @@
         "action": "shelves",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_recommendation"
       },
       {
         "code": "music.recommendation.shelves.management",
@@ -520,7 +566,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_recommendation_shelves"
       },
       {
         "code": "music.recommendationFeedback.create",
@@ -531,7 +578,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_recommendation_feedback"
       },
       {
         "code": "music.releases",
@@ -542,7 +590,8 @@
         "action": "releases",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.releases.channels",
@@ -553,7 +602,8 @@
         "action": "channels",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_releases"
       },
       {
         "code": "music.rights.policies",
@@ -564,7 +614,8 @@
         "action": "policies",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_rights"
       },
       {
         "code": "music.rights.policies.management",
@@ -575,7 +626,8 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_rights_policies"
       },
       {
         "code": "music.rights.policies.territories",
@@ -586,7 +638,8 @@
         "action": "territories",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_rights_policies"
       },
       {
         "code": "music.search.read",
@@ -597,7 +650,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_search"
       },
       {
         "code": "music.tracks",
@@ -608,7 +662,8 @@
         "action": "tracks",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_music"
       },
       {
         "code": "music.tracks.management",
@@ -619,10 +674,283 @@
         "action": "management",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "music.music_tracks"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "music.music_albums",
+        "name": "Albums",
+        "description": "Permission bundle owned by music for albums",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_artists",
+        "name": "Artists",
+        "description": "Permission bundle owned by music for artists",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_audio",
+        "name": "Audio",
+        "description": "Permission bundle owned by music for audio",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_audio_assets",
+        "name": "Audio Assets",
+        "description": "Permission bundle owned by music for audio.assets",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_charts",
+        "name": "Charts",
+        "description": "Permission bundle owned by music for charts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_comments",
+        "name": "Comments",
+        "description": "Permission bundle owned by music for comments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_content_reports",
+        "name": "ContentReports",
+        "description": "Permission bundle owned by music for contentReports",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_downloads",
+        "name": "Downloads",
+        "description": "Permission bundle owned by music for downloads",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations",
+        "name": "Generations",
+        "description": "Permission bundle owned by music for generations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_events",
+        "name": "Generations Events",
+        "description": "Permission bundle owned by music for generations.events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_notifications",
+        "name": "Generations Notifications",
+        "description": "Permission bundle owned by music for generations.notifications",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_prompt_templates",
+        "name": "Generations PromptTemplates",
+        "description": "Permission bundle owned by music for generations.promptTemplates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_provider_models",
+        "name": "Generations ProviderModels",
+        "description": "Permission bundle owned by music for generations.providerModels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_providers",
+        "name": "Generations Providers",
+        "description": "Permission bundle owned by music for generations.providers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_generations_style_presets",
+        "name": "Generations StylePresets",
+        "description": "Permission bundle owned by music for generations.stylePresets",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_history",
+        "name": "History",
+        "description": "Permission bundle owned by music for history",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_home",
+        "name": "Home",
+        "description": "Permission bundle owned by music for home",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_library",
+        "name": "Library",
+        "description": "Permission bundle owned by music for library",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_moderation",
+        "name": "Moderation",
+        "description": "Permission bundle owned by music for moderation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_music",
+        "name": "Music",
+        "description": "Permission bundle owned by music for music",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_playback",
+        "name": "Playback",
+        "description": "Permission bundle owned by music for playback",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_playlists",
+        "name": "Playlists",
+        "description": "Permission bundle owned by music for playlists",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_recommendation",
+        "name": "Recommendation",
+        "description": "Permission bundle owned by music for recommendation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_recommendation_feedback",
+        "name": "Recommendation Feedback",
+        "description": "Permission bundle owned by music for recommendation.feedback",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_recommendation_shelves",
+        "name": "Recommendation Shelves",
+        "description": "Permission bundle owned by music for recommendation.shelves",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_releases",
+        "name": "Releases",
+        "description": "Permission bundle owned by music for releases",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_rights",
+        "name": "Rights",
+        "description": "Permission bundle owned by music for rights",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_rights_policies",
+        "name": "Rights Policies",
+        "description": "Permission bundle owned by music for rights.policies",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_search",
+        "name": "Search",
+        "description": "Permission bundle owned by music for search",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "music.music_tracks",
+        "name": "Tracks",
+        "description": "Permission bundle owned by music for tracks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

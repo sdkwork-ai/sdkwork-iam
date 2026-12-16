@@ -477,6 +477,7 @@ FROM (VALUES
   ('iam.memberships.update', 'IAM · 成员关系 · 更新'),
   ('iam.oauth.manage', 'IAM · OAuth · 管理'),
   ('iam.oauth.read', 'IAM · OAuth · 查看'),
+  ('iam.organization_enterprise_console.manage', 'IAM · 组织 · 企业 · 控制台 · 管理'),
   ('iam.organizations.create', '组织 · 创建'),
   ('iam.organizations.delete', '组织 · 删除'),
   ('iam.organizations.read', '组织 · 查看'),

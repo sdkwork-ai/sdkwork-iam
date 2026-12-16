@@ -15,7 +15,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_categories"
       },
       {
         "code": "community.categories.read",
@@ -24,7 +25,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_categories"
       },
       {
         "code": "community.categories.write",
@@ -33,7 +35,8 @@
         "action": "write",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_categories"
       },
       {
         "code": "community.comments.read",
@@ -42,7 +45,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_comments"
       },
       {
         "code": "community.comments.write",
@@ -51,7 +55,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_comments"
       },
       {
         "code": "community.entries.read",
@@ -60,7 +65,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_entries"
       },
       {
         "code": "community.entries.write",
@@ -69,7 +75,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_entries"
       },
       {
         "code": "community.groups.read",
@@ -78,7 +85,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_groups"
       },
       {
         "code": "community.groups.write",
@@ -87,7 +95,8 @@
         "action": "write",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_groups"
       },
       {
         "code": "community.members.read",
@@ -96,7 +105,8 @@
         "action": "read",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_members"
       },
       {
         "code": "community.members.write",
@@ -105,7 +115,8 @@
         "action": "write",
         "status": "active",
         "since": "1.1.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_members"
       },
       {
         "code": "community.memberships.write",
@@ -114,7 +125,8 @@
         "action": "write",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_memberships"
       },
       {
         "code": "community.moderation.manage",
@@ -123,7 +135,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_moderation"
       },
       {
         "code": "community.moderation.read",
@@ -132,7 +145,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_moderation"
       },
       {
         "code": "community.reactions.write",
@@ -141,7 +155,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_reactions"
       },
       {
         "code": "community.recommendations.manage",
@@ -150,7 +165,8 @@
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_recommendations"
       },
       {
         "code": "community.recommendations.read",
@@ -159,7 +175,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_recommendations"
       },
       {
         "code": "community.tiers.read",
@@ -168,7 +185,8 @@
         "action": "read",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_tiers"
       },
       {
         "code": "community.tiers.write",
@@ -177,10 +195,103 @@
         "action": "write",
         "status": "active",
         "since": "1.2.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "community.community_tiers"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "community.community_categories",
+        "name": "Categories",
+        "description": "Permission bundle owned by community for categories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_comments",
+        "name": "Comments",
+        "description": "Permission bundle owned by community for comments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_entries",
+        "name": "Entries",
+        "description": "Permission bundle owned by community for entries",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_groups",
+        "name": "Groups",
+        "description": "Permission bundle owned by community for groups",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_members",
+        "name": "Members",
+        "description": "Permission bundle owned by community for members",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_memberships",
+        "name": "Memberships",
+        "description": "Permission bundle owned by community for memberships",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_moderation",
+        "name": "Moderation",
+        "description": "Permission bundle owned by community for moderation",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_reactions",
+        "name": "Reactions",
+        "description": "Permission bundle owned by community for reactions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_recommendations",
+        "name": "Recommendations",
+        "description": "Permission bundle owned by community for recommendations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "community.community_tiers",
+        "name": "Tiers",
+        "description": "Permission bundle owned by community for tiers",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

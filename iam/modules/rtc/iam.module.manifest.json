@@ -14,7 +14,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_media_artifacts"
       },
       {
         "code": "rtc.media_sessions.close",
@@ -25,7 +26,8 @@
         "action": "close",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_media_sessions"
       },
       {
         "code": "rtc.media_sessions.credentials.issue",
@@ -36,7 +38,8 @@
         "action": "issue",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_media_sessions_credentials"
       },
       {
         "code": "rtc.media_sessions.read",
@@ -47,7 +50,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_media_sessions"
       },
       {
         "code": "rtc.media_sessions.write",
@@ -58,7 +62,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_media_sessions"
       },
       {
         "code": "rtc.provider_accounts.read",
@@ -69,7 +74,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_accounts"
       },
       {
         "code": "rtc.provider_accounts.write",
@@ -80,7 +86,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_accounts"
       },
       {
         "code": "rtc.provider_applications.read",
@@ -91,7 +98,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_applications"
       },
       {
         "code": "rtc.provider_applications.write",
@@ -102,7 +110,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_applications"
       },
       {
         "code": "rtc.provider_credentials.read",
@@ -113,7 +122,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_credentials"
       },
       {
         "code": "rtc.provider_credentials.write",
@@ -124,7 +134,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_credentials"
       },
       {
         "code": "rtc.provider_plugins.read",
@@ -135,7 +146,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_plugins"
       },
       {
         "code": "rtc.provider_profiles.read",
@@ -146,7 +158,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_profiles"
       },
       {
         "code": "rtc.provider_profiles.verify",
@@ -157,7 +170,8 @@
         "action": "verify",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_profiles"
       },
       {
         "code": "rtc.provider_profiles.write",
@@ -168,7 +182,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_profiles"
       },
       {
         "code": "rtc.provider_query_jobs.read",
@@ -179,7 +194,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_query_jobs"
       },
       {
         "code": "rtc.provider_query_jobs.write",
@@ -190,7 +206,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_query_jobs"
       },
       {
         "code": "rtc.provider_routes.read",
@@ -201,7 +218,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_routes"
       },
       {
         "code": "rtc.provider_routes.write",
@@ -212,7 +230,8 @@
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_routes"
       },
       {
         "code": "rtc.provider_schemas.read",
@@ -223,7 +242,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_schemas"
       },
       {
         "code": "rtc.provider_webhooks.read",
@@ -234,7 +254,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_webhooks"
       },
       {
         "code": "rtc.provider_webhooks.receive",
@@ -245,7 +266,8 @@
         "action": "receive",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_provider_webhooks"
       },
       {
         "code": "rtc.quality.read",
@@ -256,7 +278,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_quality"
       },
       {
         "code": "rtc.rooms.read",
@@ -267,10 +290,139 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "rtc.rtc_rooms"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "rtc.rtc_media_artifacts",
+        "name": "Media Artifacts",
+        "description": "Permission bundle owned by rtc for media_artifacts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_media_sessions",
+        "name": "Media Sessions",
+        "description": "Permission bundle owned by rtc for media_sessions",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_media_sessions_credentials",
+        "name": "Media Sessions Credentials",
+        "description": "Permission bundle owned by rtc for media_sessions.credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_accounts",
+        "name": "Provider Accounts",
+        "description": "Permission bundle owned by rtc for provider_accounts",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_applications",
+        "name": "Provider Applications",
+        "description": "Permission bundle owned by rtc for provider_applications",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_credentials",
+        "name": "Provider Credentials",
+        "description": "Permission bundle owned by rtc for provider_credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_plugins",
+        "name": "Provider Plugins",
+        "description": "Permission bundle owned by rtc for provider_plugins",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_profiles",
+        "name": "Provider Profiles",
+        "description": "Permission bundle owned by rtc for provider_profiles",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_query_jobs",
+        "name": "Provider Query Jobs",
+        "description": "Permission bundle owned by rtc for provider_query_jobs",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_routes",
+        "name": "Provider Routes",
+        "description": "Permission bundle owned by rtc for provider_routes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_schemas",
+        "name": "Provider Schemas",
+        "description": "Permission bundle owned by rtc for provider_schemas",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_webhooks",
+        "name": "Provider Webhooks",
+        "description": "Permission bundle owned by rtc for provider_webhooks",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_quality",
+        "name": "Quality",
+        "description": "Permission bundle owned by rtc for quality",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_rooms",
+        "name": "Rooms",
+        "description": "Permission bundle owned by rtc for rooms",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],

@@ -14,7 +14,8 @@
         "action": "bootstrap",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_catalog"
       },
       {
         "code": "github.catalog.sync",
@@ -25,7 +26,8 @@
         "action": "sync",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_catalog"
       },
       {
         "code": "github.integration.link",
@@ -36,7 +38,8 @@
         "action": "link",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integration"
       },
       {
         "code": "github.integration.oauth.begin",
@@ -47,7 +50,8 @@
         "action": "begin",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integration_oauth"
       },
       {
         "code": "github.integration.oauth.callback",
@@ -58,7 +62,8 @@
         "action": "callback",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integration_oauth"
       },
       {
         "code": "github.integration.read",
@@ -69,7 +74,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integration"
       },
       {
         "code": "github.integration.unlink",
@@ -80,7 +86,8 @@
         "action": "unlink",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integration"
       },
       {
         "code": "github.integrations.read",
@@ -91,7 +98,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integrations"
       },
       {
         "code": "github.integrations.sync",
@@ -102,7 +110,8 @@
         "action": "sync",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_integrations"
       },
       {
         "code": "github.issues.read",
@@ -113,7 +122,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_issues"
       },
       {
         "code": "github.issues.sync",
@@ -124,7 +134,8 @@
         "action": "sync",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_issues"
       },
       {
         "code": "github.plans.read",
@@ -135,7 +146,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_plans"
       },
       {
         "code": "github.repositories.read",
@@ -146,7 +158,8 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_repositories"
       },
       {
         "code": "github.repositories.sync",
@@ -157,7 +170,8 @@
         "action": "sync",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_repositories"
       },
       {
         "code": "github.tracker.issues.comments.create",
@@ -168,7 +182,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues_comments"
       },
       {
         "code": "github.tracker.issues.comments.list",
@@ -179,7 +194,8 @@
         "action": "list",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues_comments"
       },
       {
         "code": "github.tracker.issues.create",
@@ -190,7 +206,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues"
       },
       {
         "code": "github.tracker.issues.detail",
@@ -201,7 +218,8 @@
         "action": "detail",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues"
       },
       {
         "code": "github.tracker.issues.list",
@@ -212,7 +230,8 @@
         "action": "list",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues"
       },
       {
         "code": "github.tracker.issues.update",
@@ -223,7 +242,8 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues"
       },
       {
         "code": "github.tracker.issues.votes.status",
@@ -234,7 +254,8 @@
         "action": "status",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues_votes"
       },
       {
         "code": "github.tracker.issues.votes.toggle",
@@ -245,7 +266,8 @@
         "action": "toggle",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_issues_votes"
       },
       {
         "code": "github.tracker.labels.create",
@@ -256,7 +278,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_labels"
       },
       {
         "code": "github.tracker.labels.list",
@@ -267,7 +290,8 @@
         "action": "list",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_labels"
       },
       {
         "code": "github.tracker.milestones.create",
@@ -278,7 +302,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_milestones"
       },
       {
         "code": "github.tracker.milestones.issues",
@@ -289,7 +314,8 @@
         "action": "issues",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_milestones"
       },
       {
         "code": "github.tracker.milestones.list",
@@ -300,7 +326,8 @@
         "action": "list",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_milestones"
       },
       {
         "code": "github.tracker.roadmaps.create",
@@ -311,7 +338,8 @@
         "action": "create",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps"
       },
       {
         "code": "github.tracker.roadmaps.detail",
@@ -322,7 +350,8 @@
         "action": "detail",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps"
       },
       {
         "code": "github.tracker.roadmaps.items.add",
@@ -333,7 +362,8 @@
         "action": "add",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps_items"
       },
       {
         "code": "github.tracker.roadmaps.items.remove",
@@ -344,7 +374,8 @@
         "action": "remove",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps_items"
       },
       {
         "code": "github.tracker.roadmaps.list",
@@ -355,7 +386,8 @@
         "action": "list",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps"
       },
       {
         "code": "github.tracker.roadmaps.update",
@@ -366,10 +398,139 @@
         "action": "update",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
+        "replacementCode": null,
+        "group": "github.github_tracker_roadmaps"
       }
     ],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "github.github_catalog",
+        "name": "Catalog",
+        "description": "Permission bundle owned by github for catalog",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_integration",
+        "name": "Integration",
+        "description": "Permission bundle owned by github for integration",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_integration_oauth",
+        "name": "Integration Oauth",
+        "description": "Permission bundle owned by github for integration.oauth",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_integrations",
+        "name": "Integrations",
+        "description": "Permission bundle owned by github for integrations",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_issues",
+        "name": "Issues",
+        "description": "Permission bundle owned by github for issues",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_plans",
+        "name": "Plans",
+        "description": "Permission bundle owned by github for plans",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_repositories",
+        "name": "Repositories",
+        "description": "Permission bundle owned by github for repositories",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_issues",
+        "name": "Tracker Issues",
+        "description": "Permission bundle owned by github for tracker.issues",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_issues_comments",
+        "name": "Tracker Issues Comments",
+        "description": "Permission bundle owned by github for tracker.issues.comments",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_issues_votes",
+        "name": "Tracker Issues Votes",
+        "description": "Permission bundle owned by github for tracker.issues.votes",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_labels",
+        "name": "Tracker Labels",
+        "description": "Permission bundle owned by github for tracker.labels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_milestones",
+        "name": "Tracker Milestones",
+        "description": "Permission bundle owned by github for tracker.milestones",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_roadmaps",
+        "name": "Tracker Roadmaps",
+        "description": "Permission bundle owned by github for tracker.roadmaps",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "github.github_tracker_roadmaps_items",
+        "name": "Tracker Roadmaps Items",
+        "description": "Permission bundle owned by github for tracker.roadmaps.items",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
   },
   "roles": {
     "domainStandardRoles": [],
