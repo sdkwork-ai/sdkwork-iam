@@ -127,6 +127,7 @@ pub async fn materialize_postgres_catalog_with_manifests(
     upsert_postgres_permission_groups(&mut tx, &merged).await?;
     upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
     retire_depleted_postgres_permission_groups(&mut tx).await?;
+    retire_depleted_postgres_permission_resources(&mut tx).await?;
     upsert_postgres_roles(&mut tx, DEFAULT_IAM_TENANT_ID, &merged).await?;
     upsert_postgres_role_exclusions(&mut tx, DEFAULT_IAM_TENANT_ID, &modules).await?;
     let directory_node_count = materialize_directory_postgres(&mut tx, profile, &modules).await?;
@@ -441,6 +442,28 @@ async fn retire_depleted_postgres_permission_groups(
     .execute(&mut **tx)
     .await
     .map_err(|error| format!("retire depleted permission groups failed: {error}"))?;
+    Ok(())
+}
+
+/// Keep the permission-resource display catalog aligned with the active
+/// permission set: a resource whose last permission disappeared (for example a
+/// deduplicated legacy module) must not remain active and offered as a filter.
+async fn retire_depleted_postgres_permission_resources(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE iam_permission_resource r \
+         SET status = 'retired', updated_at = CURRENT_TIMESTAMP \
+         WHERE r.status = 'active' \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM iam_permission p \
+             WHERE p.resource = r.resource_code \
+               AND COALESCE(p.status, 'active') <> 'retired' \
+           )",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("retire depleted permission resources failed: {error}"))?;
     Ok(())
 }
 

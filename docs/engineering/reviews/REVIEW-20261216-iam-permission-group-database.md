@@ -16,7 +16,7 @@
 | Contract | Contract materializer now strips SQL comments and accepts multiline Rust table constants; 97 IAM tables materialized into `schema.yaml` / `table-registry.json`; Rust `IamTables` and TS `SDKWORK_IAM_TABLES` complete; SQL scope classifies the seven added/global tables. |
 | Epoch and referential guards | 0080 adds authorization-epoch triggers for permission-group catalog changes and installation `access_permission_groups_json` changes; 0081 adds a deferrable FK for `replacement_group`. Both are folded into the baseline and applied to the isolated verification database. |
 | Materializer | `PermissionsSection.groups`, `PermissionEntry.group`, role `permissionGroups` parsed; validation enforces group naming/ownership/completeness/lifecycle/platform rules; Postgres materialization upserts groups before permissions and writes `group_code`; role group references expand into effective role patterns; lock file records `permissionGroupCount`. |
-| Initialization | Isolated database (`sdkwork_ai_test_iampermverify`) initialized from baseline + migrations and seeded from the full 63-module federation: 100 tables, 1015 permissions, 500 active groups, 23 retired stale/depleted groups, 0 ungrouped permissions, 0 active groups without a member. |
+| Initialization | Isolated database (`sdkwork_ai_test_iampermverify`) initialized from baseline + migrations and seeded from the full 63-module federation: 100 tables, 1015 permissions, 500 active groups, 23 retired stale/depleted groups, 494 active resources (1 retired), 0 ungrouped permissions, 0 active groups without a member, 0 duplicate permission declarations. |
 | Regression repairs | Locale seed checksum refreshed; missing zh-CN segment `console` added; 0079 folded-block ledger pinned; new permission-group database contract test added. |
 | Workspace | `align-permission-groups.mjs` deterministic migration applied to the workspace manifests; `iam/modules` bundle and sibling `specs/iam.module.manifest.json` sources aligned; 5 legacy modules normalized to their real permission domain; sync tool resolves a consumer's stale duplicate module copy through its declared inherited catalog; `sync-app-module-manifests --check`, locale-seed check, and workspace group checker pass. |
 | Runtime API | `TenantApplication` and provision/update/read commands carry `accessPermissionGroups`; manifest `backend.accessPermissionGroups` maps through Rust embedded bootstrap and TS application bootstrap; provisioning/update validate active non-platform groups; enable/readiness accept group-derived access; token issuance (delegated, bootstrap, service-account) uses explicit permissions ∪ group expansion; generated backend SDK and OpenAPI snapshots refreshed. |
@@ -65,8 +65,6 @@ forward migrations on the already-initialized database.
    group names currently use the canonical English manifest `name`.
 3. Existing uncommitted changes in `sdkwork-iam` that predate this review (enterprise console,
    OpenAPI, AGENTS sync, etc.) were not staged except for files in this change set.
-4. **Duplicate permission declarations across modules.** The federated bundle still contains 39
-   permission codes declared by more than one module (for example `commerce` and `shop` both
-   declare `commerce.catalog.read`). Materialization is deterministic (later module wins) and
-   depleted groups are retired, so the database stays consistent, but the duplicate declarations
-   remain catalog-ownership debt to reconcile at the module-manifest layer.
+4. **Duplicate permission declarations resolved.** The 39 duplicate declarations in the legacy
+   `commerce` aggregate module were removed in favour of the owning domain modules (`payment`,
+   `shop`, `inventory`, `promotion`); the merged bundle now has zero duplicate permission codes.
