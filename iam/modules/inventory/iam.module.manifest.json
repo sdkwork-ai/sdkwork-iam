@@ -26,7 +26,6 @@
         "group": "commerce.inventory_inventory"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "commerce.inventory_inventory",
@@ -37,7 +36,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

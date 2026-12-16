@@ -5,7 +5,8 @@
   "domain": "match",
   "permissions": {
     "catalog": [],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": []
   },
   "roles": {
     "domainStandardRoles": [],

@@ -39,7 +39,6 @@
         "group": "promotion.promotion_app"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "promotion.promotion_app",
@@ -59,7 +58,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

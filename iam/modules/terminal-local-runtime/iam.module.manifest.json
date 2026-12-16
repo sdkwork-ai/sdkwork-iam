@@ -5,7 +5,8 @@
   "domain": "terminal-local-runtime",
   "permissions": {
     "catalog": [],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": []
   },
   "roles": {
     "domainStandardRoles": [],

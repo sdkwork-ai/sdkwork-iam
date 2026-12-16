@@ -19,6 +19,16 @@
         "group": "commerce.payment_attempts"
       },
       {
+        "code": "commerce.payments.audit_events.read",
+        "name": "Read the payment admin audit trail",
+        "resource": "audit_events",
+        "action": "read",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "commerce.payment_audit_events"
+      },
+      {
         "code": "commerce.payments.certificates.create",
         "name": "Create certificates",
         "resource": "certificates",
@@ -67,6 +77,26 @@
         "since": "1.0.0",
         "replacementCode": null,
         "group": "commerce.payment_channels"
+      },
+      {
+        "code": "commerce.payments.checkout_scene_policy.read",
+        "name": "Read the checkout scene policy",
+        "resource": "checkout_scene_policy",
+        "action": "read",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "commerce.payment_checkout_scene_policy"
+      },
+      {
+        "code": "commerce.payments.checkout_scene_policy.write",
+        "name": "Manage the checkout scene policy",
+        "resource": "checkout_scene_policy",
+        "action": "update",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "commerce.payment_checkout_scene_policy"
       },
       {
         "code": "commerce.payments.dev.sandbox_trigger",
@@ -169,6 +199,16 @@
         "group": "commerce.payment_provider_accounts_credentials"
       },
       {
+        "code": "commerce.payments.provider_accounts.delete",
+        "name": "Delete provider accounts",
+        "resource": "provider_accounts",
+        "action": "delete",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "commerce.payment_provider_accounts"
+      },
+      {
         "code": "commerce.payments.provider_accounts.read",
         "name": "Read provider accounts",
         "resource": "provider_accounts",
@@ -213,6 +253,16 @@
         "name": "Create reconciliation runs",
         "resource": "reconciliation_runs",
         "action": "create",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "commerce.payment_reconciliation_runs"
+      },
+      {
+        "code": "commerce.payments.reconciliation_runs.execute",
+        "name": "Execute reconciliation runs",
+        "resource": "reconciliation_runs",
+        "action": "execute",
         "status": "active",
         "since": "1.0.0",
         "replacementCode": null,
@@ -371,6 +421,15 @@
         "replacementGroup": null
       },
       {
+        "code": "commerce.payment_audit_events",
+        "name": "Audit Events",
+        "description": "Permission bundle owned by payment for audit_events",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
         "code": "commerce.payment_certificates",
         "name": "Certificates",
         "description": "Permission bundle owned by payment for certificates",
@@ -383,6 +442,15 @@
         "code": "commerce.payment_channels",
         "name": "Channels",
         "description": "Permission bundle owned by payment for channels",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.payment_checkout_scene_policy",
+        "name": "Checkout Scene Policy",
+        "description": "Permission bundle owned by payment for checkout_scene_policy",
         "kind": "feature",
         "status": "active",
         "since": "1.0.0",

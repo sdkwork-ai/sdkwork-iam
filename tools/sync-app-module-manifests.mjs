@@ -56,13 +56,63 @@ for (const entry of fs.readdirSync(workspace, { withFileTypes: true })) {
     process.stderr.write(`skip (no moduleId): ${manifestPath}\n`);
     continue;
   }
-  sources.push({ repo: entry.name, moduleId: parsed.moduleId, manifestPath, parsed });
+  sources.push({
+    repo: entry.name,
+    repoRoot: path.join(workspace, entry.name),
+    moduleId: parsed.moduleId,
+    manifestPath,
+    parsed,
+  });
+}
+
+/**
+ * A repository that references the same module catalog from a sibling
+ * repository (`permissionComposition.moduleCatalogRefs`) is a consumer, not the
+ * owner. A stale local copy in that repository must not compete with the owner's
+ * manifest or block federated catalog assembly.
+ */
+function inheritsCatalogFromAnotherRepository(source) {
+  const componentSpecPath = path.join(source.repoRoot, 'specs/component.spec.json');
+  if (!fs.existsSync(componentSpecPath)) return false;
+  let componentSpec;
+  try {
+    componentSpec = JSON.parse(fs.readFileSync(componentSpecPath, 'utf8'));
+  } catch {
+    return false;
+  }
+  const refs = componentSpec?.contracts?.permissionComposition?.moduleCatalogRefs;
+  if (!Array.isArray(refs)) return false;
+  return refs.some((ref) => {
+    if (!ref || ref.moduleId !== source.moduleId || typeof ref.manifestRef !== 'string') {
+      return false;
+    }
+    const resolved = path.resolve(source.repoRoot, ref.manifestRef);
+    const relative = path.relative(source.repoRoot, resolved);
+    return relative.startsWith('..') && fs.existsSync(resolved);
+  });
 }
 
 const byModule = new Map();
 for (const source of sources) {
   const existing = byModule.get(source.moduleId);
   if (existing) {
+    const existingInherited = inheritsCatalogFromAnotherRepository(existing);
+    const currentInherited = inheritsCatalogFromAnotherRepository(source);
+    if (existingInherited && !currentInherited) {
+      process.stderr.write(
+        `skip stale duplicate moduleId '${source.moduleId}' in ${existing.repo}; ` +
+          `it inherits the catalog from another repository and ${source.repo} is the owner\n`,
+      );
+      byModule.set(source.moduleId, source);
+      continue;
+    }
+    if (currentInherited && !existingInherited) {
+      process.stderr.write(
+        `skip stale duplicate moduleId '${source.moduleId}' in ${source.repo}; ` +
+          `it inherits the catalog from another repository and ${existing.repo} is the owner\n`,
+      );
+      continue;
+    }
     fail(
       `duplicate moduleId '${source.moduleId}' in ${existing.repo} and ${source.repo}; ` +
         'a module id has exactly one owning application',
@@ -83,6 +133,17 @@ function unionPermissions(primary, secondary) {
     }
   }
   return [...byCode.values()];
+}
+
+function unionGroups(primary, secondary) {
+  const byCode = new Map();
+  for (const groups of [primary, secondary]) {
+    for (const group of groups ?? []) {
+      if (!group || typeof group.code !== 'string') continue;
+      if (!byCode.has(group.code)) byCode.set(group.code, group);
+    }
+  }
+  return [...byCode.values()].sort((left, right) => left.code.localeCompare(right.code));
 }
 
 function unionRoleGrants(primary, secondary) {
@@ -239,17 +300,49 @@ function normalizedSource(source, repo) {
  * bundle are never dropped. Removing a code requires an explicit catalog
  * deprecation in the module manifest (IAM_CATALOG_GOVERNANCE_SPEC).
  */
+function rekeyGroupCode(code, domain) {
+  if (typeof code !== 'string') return code;
+  const dot = code.indexOf('.');
+  if (dot < 0) return code;
+  return `${domain}.${code.slice(dot + 1)}`;
+}
+
 function mergedManifest(existing, source) {
   const merged = { ...existing, ...source };
+  const domain = source.domain ?? source.moduleId;
+  const catalog = unionPermissions(
+    (source.permissions?.catalog ?? []).map(normalizePermissionEntry),
+    (existing.permissions?.catalog ?? []).map(normalizePermissionEntry),
+  )
+    .map((entry) => ({
+      ...entry,
+      ...(typeof entry.group === 'string'
+        ? { group: rekeyGroupCode(entry.group, domain) }
+        : {}),
+    }))
+    .sort((left, right) => left.code.localeCompare(right.code));
+  const referencedGroups = new Set(
+    catalog.map((entry) => entry.group).filter((group) => typeof group === 'string'),
+  );
+  const groups = unionGroups(
+    source.permissions?.groups ?? [],
+    // A legacy manifest whose `domain` was normalized to its real code prefix
+    // leaves group codes under the old prefix in an already-bundled copy.
+    // Rekey them into the current domain before the additive merge so a
+    // shipped permission never points at a missing group.
+    (existing.permissions?.groups ?? []).map((group) => ({
+      ...group,
+      code: rekeyGroupCode(group?.code, domain),
+      ...(typeof group?.replacementGroup === 'string'
+        ? { replacementGroup: rekeyGroupCode(group.replacementGroup, domain) }
+        : {}),
+    })),
+  ).filter((group) => referencedGroups.has(group.code) || group.status !== 'active');
   merged.permissions = {
     ...(source.permissions ?? {}),
     ...(existing.permissions ?? {}),
-    catalog: unionPermissions(
-      (source.permissions?.catalog ?? []).map(normalizePermissionEntry),
-      (existing.permissions?.catalog ?? []).map(normalizePermissionEntry),
-    )
-      .map((entry) => ({ ...entry }))
-      .sort((left, right) => left.code.localeCompare(right.code)),
+    catalog,
+    groups,
     openapiAuthorities: [
       ...new Set([
         ...normalizeAuthorities(source.permissions?.openapiAuthorities),

@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.iam.module",
+  "moduleId": "compute",
+  "catalogVersion": "1.0.0",
+  "domain": "compute",
+  "owner": "sdkwork-compute",
+  "displayName": "Compute module",
+  "permissions": {
+    "catalog": [
+      {
+        "code": "compute.provision",
+        "name": "Provision Compute instances",
+        "resource": "compute",
+        "action": "provision",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "compute.compute_compute"
+      },
+      {
+        "code": "compute.runtime.authorize",
+        "name": "Authorize Compute runtime operations",
+        "resource": "compute.runtime",
+        "action": "authorize",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "compute.compute_runtime"
+      },
+      {
+        "code": "compute.runtime.read",
+        "name": "Read Compute runtime operations",
+        "resource": "compute.runtime",
+        "action": "read",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "compute.compute_runtime"
+      },
+      {
+        "code": "compute.workload.authorize",
+        "name": "Authorize VM Guest workload targets",
+        "resource": "compute.workload",
+        "action": "authorize",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "compute.compute_workload"
+      }
+    ],
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "compute.compute_compute",
+        "name": "Compute",
+        "description": "Permission bundle owned by compute for compute",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "compute.compute_runtime",
+        "name": "Runtime",
+        "description": "Permission bundle owned by compute for runtime",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "compute.compute_workload",
+        "name": "Workload",
+        "description": "Permission bundle owned by compute for workload",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
+  },
+  "roles": {
+    "domainStandardRoles": [],
+    "roleGrantExtensions": [],
+    "roleExclusions": []
+  },
+  "directory": {
+    "organizationTemplates": [],
+    "departmentTemplates": [],
+    "positionTemplates": [],
+    "membershipTemplates": []
+  },
+  "policyConditions": {
+    "supportedAttributes": []
+  },
+  "oauthScopeMappings": [],
+  "dependencies": {
+    "requiresModules": [
+      "iam-kernel"
+    ]
+  }
+}

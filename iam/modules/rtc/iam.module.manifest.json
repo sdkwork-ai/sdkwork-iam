@@ -9,292 +9,303 @@
         "code": "rtc.media_artifacts.read",
         "description": "Permission rtc.media_artifacts.read",
         "source": "openapi",
+        "group": "rtc.rtc_media_artifacts",
         "name": "rtc.media_artifacts.read",
         "resource": "rtc.media_artifacts",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_media_artifacts"
+        "replacementCode": null
       },
       {
         "code": "rtc.media_sessions.close",
         "description": "Permission rtc.media_sessions.close",
         "source": "openapi",
+        "group": "rtc.rtc_media_sessions",
         "name": "rtc.media_sessions.close",
         "resource": "rtc.media_sessions",
         "action": "close",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_media_sessions"
+        "replacementCode": null
       },
       {
         "code": "rtc.media_sessions.credentials.issue",
         "description": "Permission rtc.media_sessions.credentials.issue",
         "source": "openapi",
+        "group": "rtc.rtc_media_sessions_credentials",
         "name": "rtc.media_sessions.credentials.issue",
         "resource": "rtc.media_sessions.credentials",
         "action": "issue",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_media_sessions_credentials"
+        "replacementCode": null
       },
       {
         "code": "rtc.media_sessions.read",
         "description": "Permission rtc.media_sessions.read",
         "source": "openapi",
+        "group": "rtc.rtc_media_sessions",
         "name": "rtc.media_sessions.read",
         "resource": "rtc.media_sessions",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_media_sessions"
+        "replacementCode": null
       },
       {
         "code": "rtc.media_sessions.write",
         "description": "Permission rtc.media_sessions.write",
         "source": "openapi",
+        "group": "rtc.rtc_media_sessions",
         "name": "rtc.media_sessions.write",
         "resource": "rtc.media_sessions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_media_sessions"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_accounts.read",
         "description": "Permission rtc.provider_accounts.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_accounts",
         "name": "rtc.provider_accounts.read",
         "resource": "rtc.provider_accounts",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_accounts"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_accounts.write",
         "description": "Permission rtc.provider_accounts.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_accounts",
         "name": "rtc.provider_accounts.write",
         "resource": "rtc.provider_accounts",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_accounts"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_applications.read",
         "description": "Permission rtc.provider_applications.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_applications",
         "name": "rtc.provider_applications.read",
         "resource": "rtc.provider_applications",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_applications"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_applications.write",
         "description": "Permission rtc.provider_applications.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_applications",
         "name": "rtc.provider_applications.write",
         "resource": "rtc.provider_applications",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_applications"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_credentials.read",
         "description": "Permission rtc.provider_credentials.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_credentials",
         "name": "rtc.provider_credentials.read",
         "resource": "rtc.provider_credentials",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_credentials"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_credentials.write",
         "description": "Permission rtc.provider_credentials.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_credentials",
         "name": "rtc.provider_credentials.write",
         "resource": "rtc.provider_credentials",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_credentials"
+        "replacementCode": null
+      },
+      {
+        "code": "rtc.provider_defaults.write",
+        "description": "Permission rtc.provider_defaults.write",
+        "source": "openapi",
+        "group": "rtc.rtc_provider_defaults",
+        "name": "rtc.provider_defaults.write",
+        "resource": "rtc.provider_defaults",
+        "action": "write",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_plugins.read",
         "description": "Permission rtc.provider_plugins.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_plugins",
         "name": "rtc.provider_plugins.read",
         "resource": "rtc.provider_plugins",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_plugins"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_profiles.read",
         "description": "Permission rtc.provider_profiles.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_profiles",
         "name": "rtc.provider_profiles.read",
         "resource": "rtc.provider_profiles",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_profiles"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_profiles.verify",
         "description": "Permission rtc.provider_profiles.verify",
         "source": "openapi",
+        "group": "rtc.rtc_provider_profiles",
         "name": "rtc.provider_profiles.verify",
         "resource": "rtc.provider_profiles",
         "action": "verify",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_profiles"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_profiles.write",
         "description": "Permission rtc.provider_profiles.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_profiles",
         "name": "rtc.provider_profiles.write",
         "resource": "rtc.provider_profiles",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_profiles"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_query_jobs.read",
         "description": "Permission rtc.provider_query_jobs.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_query_jobs",
         "name": "rtc.provider_query_jobs.read",
         "resource": "rtc.provider_query_jobs",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_query_jobs"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_query_jobs.write",
         "description": "Permission rtc.provider_query_jobs.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_query_jobs",
         "name": "rtc.provider_query_jobs.write",
         "resource": "rtc.provider_query_jobs",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_query_jobs"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_routes.read",
         "description": "Permission rtc.provider_routes.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_routes",
         "name": "rtc.provider_routes.read",
         "resource": "rtc.provider_routes",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_routes"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_routes.write",
         "description": "Permission rtc.provider_routes.write",
         "source": "openapi",
+        "group": "rtc.rtc_provider_routes",
         "name": "rtc.provider_routes.write",
         "resource": "rtc.provider_routes",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_routes"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_schemas.read",
         "description": "Permission rtc.provider_schemas.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_schemas",
         "name": "rtc.provider_schemas.read",
         "resource": "rtc.provider_schemas",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_schemas"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_webhooks.read",
         "description": "Permission rtc.provider_webhooks.read",
         "source": "openapi",
+        "group": "rtc.rtc_provider_webhooks",
         "name": "rtc.provider_webhooks.read",
         "resource": "rtc.provider_webhooks",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_webhooks"
+        "replacementCode": null
       },
       {
         "code": "rtc.provider_webhooks.receive",
         "description": "Permission rtc.provider_webhooks.receive",
         "source": "openapi",
+        "group": "rtc.rtc_provider_webhooks",
         "name": "rtc.provider_webhooks.receive",
         "resource": "rtc.provider_webhooks",
         "action": "receive",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_provider_webhooks"
+        "replacementCode": null
       },
       {
         "code": "rtc.quality.read",
         "description": "Permission rtc.quality.read",
         "source": "openapi",
+        "group": "rtc.rtc_quality",
         "name": "rtc.quality.read",
         "resource": "rtc.quality",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_quality"
+        "replacementCode": null
       },
       {
         "code": "rtc.rooms.read",
         "description": "Permission rtc.rooms.read",
         "source": "openapi",
+        "group": "rtc.rtc_rooms",
         "name": "rtc.rooms.read",
         "resource": "rtc.rooms",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "rtc.rtc_rooms"
+        "replacementCode": null
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "rtc.rtc_media_artifacts",
@@ -345,6 +356,15 @@
         "code": "rtc.rtc_provider_credentials",
         "name": "Provider Credentials",
         "description": "Permission bundle owned by rtc for provider_credentials",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "rtc.rtc_provider_defaults",
+        "name": "Provider Defaults",
+        "description": "Permission bundle owned by rtc for provider_defaults",
         "kind": "feature",
         "status": "active",
         "since": "1.0.0",
@@ -422,7 +442,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

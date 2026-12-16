@@ -639,7 +639,6 @@
         "group": "agent.agents_execution_host"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "agent.agents_agent_category",
@@ -785,7 +784,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [

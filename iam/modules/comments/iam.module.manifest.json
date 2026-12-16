@@ -9,88 +9,87 @@
         "code": "comments.comments.moderate",
         "description": "Permission comments.comments.moderate",
         "source": "openapi",
+        "group": "comments.comments_comments",
         "name": "comments.comments.moderate",
         "resource": "comments.comments",
         "action": "moderate",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_comments"
+        "replacementCode": null
       },
       {
         "code": "comments.comments.read",
         "description": "Permission comments.comments.read",
         "source": "openapi",
+        "group": "comments.comments_comments",
         "name": "comments.comments.read",
         "resource": "comments.comments",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_comments"
+        "replacementCode": null
       },
       {
         "code": "comments.comments.write",
         "description": "Permission comments.comments.write",
         "source": "openapi",
+        "group": "comments.comments_comments",
         "name": "comments.comments.write",
         "resource": "comments.comments",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_comments"
+        "replacementCode": null
       },
       {
         "code": "comments.moderation.read",
         "description": "Permission comments.moderation.read",
         "source": "openapi",
+        "group": "comments.comments_moderation",
         "name": "comments.moderation.read",
         "resource": "comments.moderation",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_moderation"
+        "replacementCode": null
       },
       {
         "code": "comments.moderation.write",
         "description": "Permission comments.moderation.write",
         "source": "openapi",
+        "group": "comments.comments_moderation",
         "name": "comments.moderation.write",
         "resource": "comments.moderation",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_moderation"
+        "replacementCode": null
       },
       {
         "code": "comments.reactions.write",
         "description": "Permission comments.reactions.write",
         "source": "openapi",
+        "group": "comments.comments_reactions",
         "name": "comments.reactions.write",
         "resource": "comments.reactions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_reactions"
+        "replacementCode": null
       },
       {
         "code": "comments.threads.read",
         "description": "Permission comments.threads.read",
         "source": "openapi",
+        "group": "comments.comments_threads",
         "name": "comments.threads.read",
         "resource": "comments.threads",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "comments.comments_threads"
+        "replacementCode": null
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "comments.comments_comments",
@@ -128,7 +127,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

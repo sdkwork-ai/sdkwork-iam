@@ -5,7 +5,8 @@
   "domain": "mahjong",
   "permissions": {
     "catalog": [],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": []
   },
   "roles": {
     "domainStandardRoles": [],

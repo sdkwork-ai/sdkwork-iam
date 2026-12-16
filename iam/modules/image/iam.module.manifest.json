@@ -5,7 +5,8 @@
   "domain": "image",
   "permissions": {
     "catalog": [],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": []
   },
   "roles": {
     "domainStandardRoles": [],

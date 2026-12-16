@@ -9,76 +9,75 @@
         "code": "documents.admin.delete",
         "description": "Permission documents.admin.delete",
         "source": "openapi",
+        "group": "documents.documents_admin",
         "name": "documents.admin.delete",
         "resource": "documents.admin",
         "action": "delete",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_admin"
+        "replacementCode": null
       },
       {
         "code": "documents.admin.read",
         "description": "Permission documents.admin.read",
         "source": "openapi",
+        "group": "documents.documents_admin",
         "name": "documents.admin.read",
         "resource": "documents.admin",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_admin"
+        "replacementCode": null
       },
       {
         "code": "documents.admin.write",
         "description": "Permission documents.admin.write",
         "source": "openapi",
+        "group": "documents.documents_admin",
         "name": "documents.admin.write",
         "resource": "documents.admin",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_admin"
+        "replacementCode": null
       },
       {
         "code": "documents.capabilities.read",
         "description": "Permission documents.capabilities.read",
         "source": "openapi",
+        "group": "documents.documents_capabilities",
         "name": "documents.capabilities.read",
         "resource": "documents.capabilities",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_capabilities"
+        "replacementCode": null
       },
       {
         "code": "documents.read",
         "description": "Permission documents.read",
         "source": "openapi",
+        "group": "documents.documents_documents",
         "name": "documents.read",
         "resource": "documents",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_documents"
+        "replacementCode": null
       },
       {
         "code": "documents.write",
         "description": "Permission documents.write",
         "source": "openapi",
+        "group": "documents.documents_documents",
         "name": "documents.write",
         "resource": "documents",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "documents.documents_documents"
+        "replacementCode": null
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "documents.documents_admin",
@@ -107,7 +106,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

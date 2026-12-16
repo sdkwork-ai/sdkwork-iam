@@ -16,7 +16,7 @@
         "status": "active",
         "since": "1.0.0",
         "replacementCode": null,
-        "group": "commerce.partner_partner"
+        "group": "commerce.partner_commerce_partner"
       },
       {
         "code": "commerce.partner.read",
@@ -26,21 +26,21 @@
         "status": "active",
         "since": "1.0.0",
         "replacementCode": null,
-        "group": "commerce.partner_partner"
+        "group": "commerce.partner_commerce_partner"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
-        "code": "commerce.partner_partner",
-        "name": "Partner",
-        "description": "Permission bundle owned by partner for partner",
+        "code": "commerce.partner_commerce_partner",
+        "name": "Commerce Partner",
+        "description": "Permission bundle owned by partner for commerce.partner",
         "kind": "feature",
         "status": "active",
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

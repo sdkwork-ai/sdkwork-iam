@@ -9,40 +9,39 @@
         "code": "manager.entitlements.enforce",
         "description": "Evaluate a commercial entitlement for a trusted server-side consumer.",
         "source": "openapi",
+        "group": "manager.manager_entitlements",
         "name": "manager.entitlements.enforce",
         "resource": "manager.entitlements",
         "action": "enforce",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "manager.manager_entitlements"
+        "replacementCode": null
       },
       {
         "code": "manager.entitlements.manage",
         "description": "Replace the current tenant-application commercial entitlement snapshot.",
         "source": "openapi",
+        "group": "manager.manager_entitlements",
         "name": "manager.entitlements.manage",
         "resource": "manager.entitlements",
         "action": "manage",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "manager.manager_entitlements"
+        "replacementCode": null
       },
       {
         "code": "manager.entitlements.read",
         "description": "Read the current tenant-application commercial entitlement snapshot.",
         "source": "openapi",
+        "group": "manager.manager_entitlements",
         "name": "manager.entitlements.read",
         "resource": "manager.entitlements",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "manager.manager_entitlements"
+        "replacementCode": null
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "manager.manager_entitlements",
@@ -53,7 +52,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

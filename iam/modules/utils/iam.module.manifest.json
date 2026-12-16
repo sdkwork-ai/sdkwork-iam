@@ -5,7 +5,8 @@
   "domain": "utils",
   "permissions": {
     "catalog": [],
-    "openapiAuthorities": []
+    "openapiAuthorities": [],
+    "groups": []
   },
   "roles": {
     "domainStandardRoles": [],

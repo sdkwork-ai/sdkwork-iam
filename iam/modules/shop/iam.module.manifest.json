@@ -46,7 +46,6 @@
         "group": "commerce.shop_shops"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "commerce.shop_catalog",
@@ -66,7 +65,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

@@ -69,7 +69,6 @@
         "group": "plugins.plugins_plugin_marketplace"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "plugins.plugins_plugin",
@@ -107,7 +106,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [

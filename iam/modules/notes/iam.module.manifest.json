@@ -9,412 +9,411 @@
         "code": "notes.ai_jobs.write",
         "description": "Permission notes.ai_jobs.write",
         "source": "openapi",
+        "group": "notes.notes_ai_jobs",
         "name": "notes.ai_jobs.write",
         "resource": "notes.ai_jobs",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_ai_jobs"
+        "replacementCode": null
       },
       {
         "code": "notes.ai_suggestions.feedback.write",
         "description": "Permission notes.ai_suggestions.feedback.write",
         "source": "openapi",
+        "group": "notes.notes_ai_suggestions_feedback",
         "name": "notes.ai_suggestions.feedback.write",
         "resource": "notes.ai_suggestions.feedback",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_ai_suggestions_feedback"
+        "replacementCode": null
       },
       {
         "code": "notes.ai_suggestions.write",
         "description": "Permission notes.ai_suggestions.write",
         "source": "openapi",
+        "group": "notes.notes_ai_suggestions",
         "name": "notes.ai_suggestions.write",
         "resource": "notes.ai_suggestions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_ai_suggestions"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.ai_jobs.read",
         "description": "Permission notes.backend.ai_jobs.read",
         "source": "openapi",
+        "group": "notes.notes_backend_ai_jobs",
         "name": "notes.backend.ai_jobs.read",
         "resource": "notes.backend.ai_jobs",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_ai_jobs"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.ai_jobs.write",
         "description": "Permission notes.backend.ai_jobs.write",
         "source": "openapi",
+        "group": "notes.notes_backend_ai_jobs",
         "name": "notes.backend.ai_jobs.write",
         "resource": "notes.backend.ai_jobs",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_ai_jobs"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.ai_suggestions.feedback.read",
         "description": "Permission notes.backend.ai_suggestions.feedback.read",
         "source": "openapi",
+        "group": "notes.notes_backend_ai_suggestions_feedback",
         "name": "notes.backend.ai_suggestions.feedback.read",
         "resource": "notes.backend.ai_suggestions.feedback",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_ai_suggestions_feedback"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.ai_suggestions.write",
         "description": "Permission notes.backend.ai_suggestions.write",
         "source": "openapi",
+        "group": "notes.notes_backend_ai_suggestions",
         "name": "notes.backend.ai_suggestions.write",
         "resource": "notes.backend.ai_suggestions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_ai_suggestions"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.diagnostics.read",
         "description": "Permission notes.backend.diagnostics.read",
         "source": "openapi",
+        "group": "notes.notes_backend_diagnostics",
         "name": "notes.backend.diagnostics.read",
         "resource": "notes.backend.diagnostics",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_diagnostics"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.diagnostics.write",
         "description": "Permission notes.backend.diagnostics.write",
         "source": "openapi",
+        "group": "notes.notes_backend_diagnostics",
         "name": "notes.backend.diagnostics.write",
         "resource": "notes.backend.diagnostics",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_diagnostics"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.index_jobs.read",
         "description": "Permission notes.backend.index_jobs.read",
         "source": "openapi",
+        "group": "notes.notes_backend_index_jobs",
         "name": "notes.backend.index_jobs.read",
         "resource": "notes.backend.index_jobs",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_index_jobs"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.index_jobs.write",
         "description": "Permission notes.backend.index_jobs.write",
         "source": "openapi",
+        "group": "notes.notes_backend_index_jobs",
         "name": "notes.backend.index_jobs.write",
         "resource": "notes.backend.index_jobs",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_index_jobs"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.projections.rebuild",
         "description": "Permission notes.backend.projections.rebuild",
         "source": "openapi",
+        "group": "notes.notes_backend_projections",
         "name": "notes.backend.projections.rebuild",
         "resource": "notes.backend.projections",
         "action": "rebuild",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_projections"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.workspaces.read",
         "description": "Permission notes.backend.workspaces.read",
         "source": "openapi",
+        "group": "notes.notes_backend_workspaces",
         "name": "notes.backend.workspaces.read",
         "resource": "notes.backend.workspaces",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_workspaces"
+        "replacementCode": null
       },
       {
         "code": "notes.backend.workspaces.write",
         "description": "Permission notes.backend.workspaces.write",
         "source": "openapi",
+        "group": "notes.notes_backend_workspaces",
         "name": "notes.backend.workspaces.write",
         "resource": "notes.backend.workspaces",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_backend_workspaces"
+        "replacementCode": null
       },
       {
         "code": "notes.open.exports.read",
         "description": "Permission notes.open.exports.read",
         "source": "openapi",
+        "group": "notes.notes_open_exports",
         "name": "notes.open.exports.read",
         "resource": "notes.open.exports",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_exports"
+        "replacementCode": null
       },
       {
         "code": "notes.open.exports.write",
         "description": "Permission notes.open.exports.write",
         "source": "openapi",
+        "group": "notes.notes_open_exports",
         "name": "notes.open.exports.write",
         "resource": "notes.open.exports",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_exports"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.content.read",
         "description": "Permission notes.open.pages.content.read",
         "source": "openapi",
+        "group": "notes.notes_open_pages_content",
         "name": "notes.open.pages.content.read",
         "resource": "notes.open.pages.content",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages_content"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.content.write",
         "description": "Permission notes.open.pages.content.write",
         "source": "openapi",
+        "group": "notes.notes_open_pages_content",
         "name": "notes.open.pages.content.write",
         "resource": "notes.open.pages.content",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages_content"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.read",
         "description": "Permission notes.open.pages.read",
         "source": "openapi",
+        "group": "notes.notes_open_pages",
         "name": "notes.open.pages.read",
         "resource": "notes.open.pages",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.versions.read",
         "description": "Permission notes.open.pages.versions.read",
         "source": "openapi",
+        "group": "notes.notes_open_pages_versions",
         "name": "notes.open.pages.versions.read",
         "resource": "notes.open.pages.versions",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages_versions"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.versions.write",
         "description": "Permission notes.open.pages.versions.write",
         "source": "openapi",
+        "group": "notes.notes_open_pages_versions",
         "name": "notes.open.pages.versions.write",
         "resource": "notes.open.pages.versions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages_versions"
+        "replacementCode": null
       },
       {
         "code": "notes.open.pages.write",
         "description": "Permission notes.open.pages.write",
         "source": "openapi",
+        "group": "notes.notes_open_pages",
         "name": "notes.open.pages.write",
         "resource": "notes.open.pages",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_pages"
+        "replacementCode": null
       },
       {
         "code": "notes.open.search.query",
         "description": "Permission notes.open.search.query",
         "source": "openapi",
+        "group": "notes.notes_open_search",
         "name": "notes.open.search.query",
         "resource": "notes.open.search",
         "action": "query",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_search"
+        "replacementCode": null
       },
       {
         "code": "notes.open.workspaces.read",
         "description": "Permission notes.open.workspaces.read",
         "source": "openapi",
+        "group": "notes.notes_open_workspaces",
         "name": "notes.open.workspaces.read",
         "resource": "notes.open.workspaces",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_open_workspaces"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.ai_suggestions.read",
         "description": "Permission notes.pages.ai_suggestions.read",
         "source": "openapi",
+        "group": "notes.notes_pages_ai_suggestions",
         "name": "notes.pages.ai_suggestions.read",
         "resource": "notes.pages.ai_suggestions",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages_ai_suggestions"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.content.read",
         "description": "Permission notes.pages.content.read",
         "source": "openapi",
+        "group": "notes.notes_pages_content",
         "name": "notes.pages.content.read",
         "resource": "notes.pages.content",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages_content"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.content.write",
         "description": "Permission notes.pages.content.write",
         "source": "openapi",
+        "group": "notes.notes_pages_content",
         "name": "notes.pages.content.write",
         "resource": "notes.pages.content",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages_content"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.read",
         "description": "Permission notes.pages.read",
         "source": "openapi",
+        "group": "notes.notes_pages",
         "name": "notes.pages.read",
         "resource": "notes.pages",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.versions.read",
         "description": "Permission notes.pages.versions.read",
         "source": "openapi",
+        "group": "notes.notes_pages_versions",
         "name": "notes.pages.versions.read",
         "resource": "notes.pages.versions",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages_versions"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.versions.write",
         "description": "Permission notes.pages.versions.write",
         "source": "openapi",
+        "group": "notes.notes_pages_versions",
         "name": "notes.pages.versions.write",
         "resource": "notes.pages.versions",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages_versions"
+        "replacementCode": null
       },
       {
         "code": "notes.pages.write",
         "description": "Permission notes.pages.write",
         "source": "openapi",
+        "group": "notes.notes_pages",
         "name": "notes.pages.write",
         "resource": "notes.pages",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_pages"
+        "replacementCode": null
       },
       {
         "code": "notes.search.query",
         "description": "Permission notes.search.query",
         "source": "openapi",
+        "group": "notes.notes_search",
         "name": "notes.search.query",
         "resource": "notes.search",
         "action": "query",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_search"
+        "replacementCode": null
       },
       {
         "code": "notes.workspaces.read",
         "description": "Permission notes.workspaces.read",
         "source": "openapi",
+        "group": "notes.notes_workspaces",
         "name": "notes.workspaces.read",
         "resource": "notes.workspaces",
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_workspaces"
+        "replacementCode": null
       },
       {
         "code": "notes.workspaces.write",
         "description": "Permission notes.workspaces.write",
         "source": "openapi",
+        "group": "notes.notes_workspaces",
         "name": "notes.workspaces.write",
         "resource": "notes.workspaces",
         "action": "write",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null,
-        "group": "notes.notes_workspaces"
+        "replacementCode": null
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "notes.notes_ai_jobs",
@@ -614,7 +613,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

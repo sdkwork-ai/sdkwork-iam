@@ -391,6 +391,8 @@
           "deploy.marketplaceTemplates.read",
           "iam.provider_accounts.read",
           "mcp.marketplace.read",
+          "oauth.phoneBindingSessions.create",
+          "oauth.phoneBindingSessions.verificationCodeRequests.create",
           "skills.marketplace.read",
           "web.certificates.*",
           "web.plugins.*",

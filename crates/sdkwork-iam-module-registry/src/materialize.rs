@@ -126,6 +126,7 @@ pub async fn materialize_postgres_catalog_with_manifests(
     .await?;
     upsert_postgres_permission_groups(&mut tx, &merged).await?;
     upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
+    retire_depleted_postgres_permission_groups(&mut tx).await?;
     upsert_postgres_roles(&mut tx, DEFAULT_IAM_TENANT_ID, &merged).await?;
     upsert_postgres_role_exclusions(&mut tx, DEFAULT_IAM_TENANT_ID, &modules).await?;
     let directory_node_count = materialize_directory_postgres(&mut tx, profile, &modules).await?;
@@ -389,6 +390,25 @@ async fn upsert_postgres_permission_groups(
         .await
         .map_err(|error| format!("upsert permission group {} failed: {error}", group.code))?;
     }
+    // The merged IMF catalog is the complete active group set for this
+    // materialization. A group that was removed from every manifest must not
+    // stay active (and linkable) forever; retire it so new deployments fail
+    // closed rather than silently referencing a capability that no longer has a
+    // declaring module. A later manifest can reactivate it through the upsert.
+    let active_group_codes: Vec<String> = merged
+        .permission_groups
+        .keys()
+        .cloned()
+        .collect();
+    sqlx::query(
+        "UPDATE iam_permission_group \
+         SET status = 'retired', updated_at = CURRENT_TIMESTAMP \
+         WHERE status <> 'retired' AND NOT (code = ANY($1))",
+    )
+    .bind(&active_group_codes)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("retire stale permission groups failed: {error}"))?;
     Ok(())
 }
 
@@ -398,6 +418,30 @@ fn group_code_domain(group: &crate::manifest::PermissionGroup) -> String {
         .split_once('.')
         .map(|(domain, _)| domain.to_string())
         .unwrap_or_default()
+}
+
+/// After permissions are written, retire any active group that has no active or
+/// deprecated member in the merged catalog. This is the global reconciliation
+/// for duplicate permission declarations across modules: one module's group may
+/// lose every member to the canonical owner of the same permission code. A
+/// manifest can reactivate the group on its next declaring write.
+async fn retire_depleted_postgres_permission_groups(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE iam_permission_group g \
+         SET status = 'retired', updated_at = CURRENT_TIMESTAMP \
+         WHERE g.status = 'active' \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM iam_permission p \
+             WHERE p.group_code = g.code \
+               AND COALESCE(p.status, 'active') IN ('active', 'deprecated') \
+           )",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("retire depleted permission groups failed: {error}"))?;
+    Ok(())
 }
 
 /// Canonical English label for a permission resource code.

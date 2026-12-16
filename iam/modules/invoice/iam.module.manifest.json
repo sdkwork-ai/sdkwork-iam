@@ -26,7 +26,6 @@
         "group": "commerce.invoice_invoices"
       }
     ],
-    "openapiAuthorities": [],
     "groups": [
       {
         "code": "commerce.invoice_invoices",
@@ -37,7 +36,8 @@
         "since": "1.0.0",
         "replacementGroup": null
       }
-    ]
+    ],
+    "openapiAuthorities": []
   },
   "roles": {
     "domainStandardRoles": [],

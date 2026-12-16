@@ -69,6 +69,26 @@
         "group": "company.company_bids"
       },
       {
+        "code": "company.classifications.manage",
+        "name": "Manage company classifications",
+        "resource": "classifications",
+        "action": "manage",
+        "status": "active",
+        "since": "1.3.0",
+        "replacementCode": null,
+        "group": "company.company_classifications"
+      },
+      {
+        "code": "company.classifications.read",
+        "name": "Read company classifications",
+        "resource": "classifications",
+        "action": "read",
+        "status": "active",
+        "since": "1.3.0",
+        "replacementCode": null,
+        "group": "company.company_classifications"
+      },
+      {
         "code": "company.demand_categories.manage",
         "name": "Manage company demand categories",
         "resource": "demand_categories",
@@ -137,6 +157,26 @@
         "since": "1.0.0",
         "replacementCode": null,
         "group": "company.company_hotwords"
+      },
+      {
+        "code": "company.industries.manage",
+        "name": "Manage company industries",
+        "resource": "industries",
+        "action": "manage",
+        "status": "active",
+        "since": "1.3.0",
+        "replacementCode": null,
+        "group": "company.company_industries"
+      },
+      {
+        "code": "company.industries.read",
+        "name": "Read company industries",
+        "resource": "industries",
+        "action": "read",
+        "status": "active",
+        "since": "1.3.0",
+        "replacementCode": null,
+        "group": "company.company_industries"
       },
       {
         "code": "company.jobs.manage",
@@ -280,6 +320,15 @@
         "replacementGroup": null
       },
       {
+        "code": "company.company_classifications",
+        "name": "Classifications",
+        "description": "Permission bundle owned by company for classifications",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
         "code": "company.company_demand_categories",
         "name": "Demand Categories",
         "description": "Permission bundle owned by company for demand_categories",
@@ -301,6 +350,15 @@
         "code": "company.company_hotwords",
         "name": "Hotwords",
         "description": "Permission bundle owned by company for hotwords",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "company.company_industries",
+        "name": "Industries",
+        "description": "Permission bundle owned by company for industries",
         "kind": "feature",
         "status": "active",
         "since": "1.0.0",

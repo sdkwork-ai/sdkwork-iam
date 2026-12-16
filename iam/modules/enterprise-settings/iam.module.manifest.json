@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.iam.module",
+  "moduleId": "enterprise-settings",
+  "catalogVersion": "1.1.0",
+  "domain": "enterprise",
+  "owner": "sdkwork-settings",
+  "displayName": "Enterprise Admin Settings Module",
+  "permissions": {
+    "catalog": [
+      {
+        "code": "enterprise.settings.read",
+        "name": "Read enterprise admin settings",
+        "resource": "settings",
+        "action": "read",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "enterprise.enterprise_settings_settings"
+      },
+      {
+        "code": "enterprise.settings.update",
+        "name": "Update enterprise admin settings",
+        "resource": "settings",
+        "action": "update",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "enterprise.enterprise_settings_settings"
+      }
+    ],
+    "openapiAuthorities": [
+      "apis/backend-api/settings/sdkwork-settings-backend-api.openapi.json"
+    ],
+    "groups": [
+      {
+        "code": "enterprise.enterprise_settings_settings",
+        "name": "Settings",
+        "description": "Permission bundle owned by enterprise-settings for settings",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.1.0",
+        "replacementGroup": null
+      }
+    ]
+  },
+  "roles": {
+    "domainStandardRoles": [],
+    "roleGrantExtensions": [],
+    "roleExclusions": [],
+    "assignability": [],
+    "bootstrapDefaults": []
+  },
+  "directory": {
+    "organizationTemplates": [],
+    "departmentTemplates": [],
+    "positionTemplates": [],
+    "membershipTemplates": []
+  },
+  "policyConditions": {
+    "supportedAttributes": []
+  },
+  "oauthScopeMappings": [],
+  "dependencies": {
+    "requiresModules": [
+      "iam-kernel"
+    ]
+  }
+}
