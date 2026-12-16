@@ -537,6 +537,7 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0078_iam_industry_directory_role_templates.up.sql",
   "migrations/postgres/0079_iam_permission_groups.up.sql",
   "migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql",
+  "migrations/postgres/0081_iam_permission_group_replacement_fk.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [

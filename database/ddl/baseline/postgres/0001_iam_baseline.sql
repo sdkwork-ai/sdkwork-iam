@@ -7523,4 +7523,19 @@ DROP TRIGGER IF EXISTS trg_iam_installation_access_groups_authz_epoch
 CREATE TRIGGER trg_iam_installation_access_groups_authz_epoch
   AFTER UPDATE OF access_permission_groups_json ON iam_application_installation
   FOR EACH ROW EXECUTE FUNCTION iam_bump_authz_epoch_on_installation_access_groups();
+
+-- folded migration: migrations/postgres/0081_iam_permission_group_replacement_fk.up.sql
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_iam_permission_group_replacement'
+  ) THEN
+    ALTER TABLE iam_permission_group
+      ADD CONSTRAINT fk_iam_permission_group_replacement
+        FOREIGN KEY (replacement_group)
+        REFERENCES iam_permission_group (code)
+        ON DELETE RESTRICT
+        DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $$;
 -- end folded migrations

@@ -23,6 +23,10 @@ const epochGuards = fs.readFileSync(
   path.join(root, 'database/migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql'),
   'utf8',
 ).replace(/\r\n/g, '\n');
+const replacementFk = fs.readFileSync(
+  path.join(root, 'database/migrations/postgres/0081_iam_permission_group_replacement_fk.up.sql'),
+  'utf8',
+).replace(/\r\n/g, '\n');
 
 test('0079 permission group migration is folded into the baseline', () => {
   const marker =
@@ -83,4 +87,15 @@ test('group metadata and installation group-link changes advance the authorizati
   const marker =
     '-- folded migration: migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql';
   assert.equal(baseline.split(marker).length - 1, 1, '0080 must be folded exactly once');
+});
+
+test('deprecated group replacement references are enforced by the database', () => {
+  for (const source of [baseline, replacementFk]) {
+    assert.match(source, /fk_iam_permission_group_replacement/u);
+    assert.match(source, /FOREIGN KEY \(replacement_group\)/u);
+    assert.match(source, /DEFERRABLE INITIALLY DEFERRED/u);
+  }
+  const marker =
+    '-- folded migration: migrations/postgres/0081_iam_permission_group_replacement_fk.up.sql';
+  assert.equal(baseline.split(marker).length - 1, 1, '0081 must be folded exactly once');
 });
