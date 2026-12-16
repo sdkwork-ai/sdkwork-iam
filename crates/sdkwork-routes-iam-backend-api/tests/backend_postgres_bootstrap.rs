@@ -274,6 +274,7 @@ async fn ensure_integration_organization_and_tenant_application(pg: &PgPool) -> 
                 "iam.users.read".to_owned(),
                 "iam.oauth.read".to_owned(),
             ],
+            access_permission_groups: Vec::new(),
             runtime_config: serde_json::json!({}),
             deploy_application_id: Some(INTEGRATION_DEPLOY_APPLICATION_ID.to_owned()),
             ownership_scope: Some("ORGANIZATION".to_owned()),

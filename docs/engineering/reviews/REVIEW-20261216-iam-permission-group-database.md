@@ -1,7 +1,7 @@
 # REVIEW-20261216 — IAM Permission Group Database And Catalog Alignment
 
 - Owner: sdkwork-iam
-- Status: database/materialization landed; runtime API adoption and one module-ownership conflict remain open
+- Status: database/materialization and runtime API/issuance adoption landed; one module-ownership conflict remains open
 - Follows: `REVIEW-20261216-permission-resource-standards.md` in `sdkwork-specs`
 
 ## 1. Delivered
@@ -18,6 +18,7 @@
 | Initialization | Fresh isolated database (`sdkwork_ai_test_iampermverify`) initialized from baseline + migrations and seeded: 100 tables, 939 permissions, 475 permission groups, all 939 permissions grouped. |
 | Regression repairs | Locale seed checksum refreshed; missing zh-CN segment `console` added; 0079 folded-block ledger pinned; new permission-group database contract test added. |
 | Workspace | `align-permission-groups.mjs` deterministic migration applied to 89 manifests in the workspace (888 groups); `iam/modules` bundle and sibling `specs/iam.module.manifest.json` sources aligned; workspace group checker passes. |
+| Runtime API | `TenantApplication` and provision/update/read commands carry `accessPermissionGroups`; manifest `backend.accessPermissionGroups` maps through Rust embedded bootstrap and TS application bootstrap; provisioning/update validate active non-platform groups; enable/readiness accept group-derived access; token issuance (delegated, bootstrap, service-account) uses explicit permissions ∪ group expansion; generated backend SDK and OpenAPI snapshots refreshed. |
 
 ## 2. Verification
 
@@ -33,6 +34,14 @@ node --test tests/contract/iam-permission-group-database.test.mjs    # 3 pass
 node --test tests/static/governance/iam-database-init-standard.test.mjs  # 24 pass
 node tools/iam-catalog/generate-catalog-locale-seeds.mjs --check      # pass
 pnpm run check:database                                       # pass
+
+# Runtime API / SDK
+cargo test -p sdkwork-iam-web-adapter --lib permission_group    # 2 pass
+cargo test -p sdkwork-iam-web-adapter --lib app_manifest        # 9 pass
+pnpm --dir apps/sdkwork-iam-common/packages/sdkwork-iam-application-bootstrap test  # 52 pass
+SDKWORK_DATABASE_URL=<fresh-seeded-db> cargo test -p sdkwork-iam-web-adapter \
+  --test installation_permission_groups_postgres -- --ignored     # 2 pass
+node ./bin/publish-core.mjs --language typescript --project-dir . --action check/build  # pass
 ```
 
 Fresh init was run against the isolated database with the repository lifecycle CLI
@@ -42,21 +51,14 @@ exist and materialization populated 475 groups for 939 permissions.
 
 ## 3. Open Items
 
-1. **Runtime API/token adoption is not yet wired.** The database column exists and the
-   materializer writes groups, but `TenantApplication`/provisioning/update/read commands do not
-   yet expose `accessPermissionGroups`, and token issuance does not yet union the expanded
-   installation groups with explicit `accessPermissions`. Until that lands, the spec's
-   deploy-application group association is a persisted schema/contract capability, not a live
-   issuance behavior. The next change must update the IAM web adapter, OpenAPI authority, generated
-   SDKs, and token tests together.
-2. **Duplicate module ownership conflict.** Both `sdkwork-enterprise-admin/specs/iam.module.manifest.json`
+1. **Duplicate module ownership conflict.** Both `sdkwork-enterprise-admin/specs/iam.module.manifest.json`
    and `sdkwork-settings/specs/iam.module.manifest.json` declare `moduleId = enterprise-settings`;
    the enterprise-admin repository's own contract test says Settings owns the catalog. Removing the
    duplicate tracked manifest requires explicit human confirmation under the destructive-operation
    standard. `sync-app-module-manifests.mjs --check` therefore still fails with the duplicate
    `moduleId`; the IAM bundle and workspace source manifests were aligned independently and the
    group checker passes.
-3. **Group translations** are created/empty until locale seed tooling generates group-label rows;
+2. **Group translations** are created/empty until locale seed tooling generates group-label rows;
    group names currently use the canonical English manifest `name`.
-4. Existing uncommitted changes in `sdkwork-iam` that predate this review (enterprise console,
+3. Existing uncommitted changes in `sdkwork-iam` that predate this review (enterprise console,
    OpenAPI, AGENTS sync, etc.) were not staged except for files in this change set.

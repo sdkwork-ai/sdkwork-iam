@@ -76,6 +76,8 @@ export interface IamApplicationBootstrapEnvironment {
 export interface IamApplicationBootstrapProvisionInput {
   /** Access permissions granted to the installation; an empty array is a valid explicit choice. */
   accessPermissions?: string[] | null;
+  /** Permission-group references linked to the installation (active non-platform groups). */
+  accessPermissionGroups?: string[] | null;
   /** Product-semantic application type; required by the provisioning API. */
   applicationType: IamApplicationType;
   /** Deploy application this installation serves; the identity every access token carries. */
@@ -107,6 +109,7 @@ export interface IamApplicationBootstrapProvisionInput {
 export interface IamInstallationProvisionCommand {
   [key: string]: unknown;
   accessPermissions?: string[] | null;
+  accessPermissionGroups?: string[] | null;
   applicationType: IamApplicationType;
   deployApplicationId: string;
   displayName: string;
@@ -135,6 +138,7 @@ export interface ProvisionedInstallationResult {
   displayName?: string;
   environment?: string;
   accessPermissions?: string[] | null;
+  accessPermissionGroups?: string[] | null;
   oauthRelyingParty?: Record<string, unknown> | null;
   primaryDomain?: string;
   [key: string]: unknown;
@@ -317,6 +321,7 @@ export interface SdkworkAppManifest {
     /** Operator profile the bootstrap authenticates as; manifest metadata only. */
     profileKey?: string;
     accessTokenPermissionScope?: string[];
+    accessPermissionGroups?: string[];
     domain?: string;
     organizationId?: string;
     permissionScope?: string[];

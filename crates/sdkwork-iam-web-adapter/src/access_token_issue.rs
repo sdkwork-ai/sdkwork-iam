@@ -1,7 +1,8 @@
 //! Admin-scoped delegated access token issuance for backend IAM operators.
 
 use crate::application_registry::{
-    intersect_permission_scopes, resolve_access_token_app_id, resolve_tenant_application,
+    effective_installation_access_permissions, intersect_permission_scopes,
+    resolve_access_token_app_id, resolve_tenant_application,
     resolve_tenant_application_by_deploy_application_id,
 };
 use crate::application_scope::{
@@ -270,10 +271,10 @@ pub async fn issue_delegated_access_credential_for_environment(
         organization_id.as_deref(),
     )
     .await?;
-    let permission_scope = intersect_permission_scopes(
-        &actor_permission_scope,
-        &tenant_application.access_permissions,
-    )?;
+    let installation_access =
+        effective_installation_access_permissions(pg, &tenant_application).await?;
+    let permission_scope =
+        intersect_permission_scopes(&actor_permission_scope, &installation_access)?;
     // The token subject is the deploy application, not the tenant application's
     // IAM runtime id; an installation with no deploy link fails closed here.
     let app_id = resolve_access_token_app_id(&tenant_application)?;
@@ -438,6 +439,8 @@ pub async fn issue_standalone_bootstrap_access_credential(
         now + chrono::Duration::seconds(ttl as i64)
     };
 
+    let installation_access =
+        effective_installation_access_permissions(pg, &tenant_application).await?;
     let context = IamAppContext::new(
         tenant_id.to_owned(),
         Some(organization_id.as_str()),
@@ -448,7 +451,7 @@ pub async fn issue_standalone_bootstrap_access_credential(
         DeploymentMode::Local,
         AuthLevel::System,
         data_scope,
-        tenant_application.access_permissions.clone(),
+        installation_access,
     );
 
     // Step 3 above: ensure (or rotate on request) the tenant signing key
@@ -977,6 +980,7 @@ mod tests {
             status: "enabled".to_owned(),
             primary_domain: Some("cloudrouter.example.com".to_owned()),
             access_permissions: vec!["iam.credential_entry".to_owned()],
+            access_permission_groups: Vec::new(),
             runtime_config: json!({}),
             deploy_application_id: deploy_application_id.map(str::to_owned),
             ownership_scope: ApplicationOwnershipScope::Tenant,

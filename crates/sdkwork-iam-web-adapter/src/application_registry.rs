@@ -75,6 +75,10 @@ pub struct TenantApplicationProvisionCommand {
     /// Access permissions granted to the installation. An empty list is a valid
     /// explicit choice: the installation grants no API scope.
     pub access_permissions: Vec<String>,
+    /// Permission-group references linked to the installation. The effective
+    /// access set is `access_permissions` union the expansion of these groups
+    /// (`PERMISSION_GROUP_SPEC.md` section 7).
+    pub access_permission_groups: Vec<String>,
     /// Explicit runtime config, including `oauth.relyingParty`. Optional; an
     /// absent or empty object registers no OAuth relying party.
     pub runtime_config: Value,
@@ -101,6 +105,7 @@ pub struct TenantApplicationUpdateCommand {
     pub primary_domain: Option<String>,
     pub domain_config: Option<Value>,
     pub access_permissions: Option<Vec<String>>,
+    pub access_permission_groups: Option<Vec<String>>,
     pub runtime_config: Option<Value>,
     /// Deploy application the installation serves, when the caller binds a row
     /// that was provisioned without one.
@@ -131,6 +136,8 @@ pub struct TenantApplication {
     pub status: String,
     pub primary_domain: Option<String>,
     pub access_permissions: Vec<String>,
+    /// Active non-platform permission-group codes linked to this installation.
+    pub access_permission_groups: Vec<String>,
     pub runtime_config: Value,
     /// Deployment application this installation serves (migration 0040).
     ///
@@ -147,6 +154,142 @@ pub struct TenantApplication {
     pub ownership_scope: ApplicationOwnershipScope,
     /// Owner of a `USER`-scoped installation; `None` for the other two levels.
     pub owner_user_id: Option<String>,
+}
+
+/// Rejects duplicate or malformed permission-group references before any lookup.
+pub fn validate_access_permission_group_shape(groups: &[String]) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for group in groups {
+        let value = group.trim();
+        if value.is_empty() {
+            return Err("accessPermissionGroups must not contain an empty group code".to_string());
+        }
+        if value != group {
+            return Err(format!(
+                "accessPermissionGroups entry {group:?} must not carry surrounding whitespace"
+            ));
+        }
+        if !seen.insert(value) {
+            return Err(format!(
+                "accessPermissionGroups repeats permission group {value}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates that every group reference is an active, non-platform group from
+/// the materialized catalog. Missing modules and retired groups fail closed.
+pub async fn ensure_access_permission_groups_resolvable(
+    pg: &PgPool,
+    groups: &[String],
+) -> Result<(), String> {
+    validate_access_permission_group_shape(groups)?;
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let rows = sqlx::query(
+        "SELECT code, kind, status FROM iam_permission_group WHERE code = ANY($1)",
+    )
+    .bind(groups)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| format!("load permission groups failed: {error}"))?;
+    let mut found = BTreeSet::new();
+    for row in &rows {
+        let code: String = row.get(0);
+        let kind: String = row.get(1);
+        let status: String = row.get(2);
+        if status != "active" {
+            return Err(format!(
+                "accessPermissionGroups references permission group {code} with status {status}; only active groups may be newly linked"
+            ));
+        }
+        if kind == "platform" {
+            return Err(format!(
+                "accessPermissionGroups must not reference platform permission group {code}"
+            ));
+        }
+        found.insert(code);
+    }
+    for group in groups {
+        if !found.contains(group) {
+            return Err(format!(
+                "accessPermissionGroups references unknown permission group {group}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Expands installation group references against the current catalog. This is
+/// the server-side expansion used for effective access and token issuance; it
+/// fails closed for a missing, retired, or platform group.
+pub async fn expand_installation_access_permission_groups(
+    pg: &PgPool,
+    groups: &[String],
+) -> Result<Vec<String>, String> {
+    validate_access_permission_group_shape(groups)?;
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(
+        "SELECT g.code, g.kind, g.status, p.code \
+         FROM iam_permission_group g \
+         LEFT JOIN iam_permission p ON p.group_code = g.code \
+           AND COALESCE(p.status, 'active') <> 'retired' \
+         WHERE g.code = ANY($1) \
+         ORDER BY g.code, p.code",
+    )
+    .bind(groups)
+    .fetch_all(pg)
+    .await
+    .map_err(|error| format!("expand permission groups failed: {error}"))?;
+    let mut found = BTreeSet::new();
+    let mut codes = BTreeSet::new();
+    for row in &rows {
+        let code: String = row.get(0);
+        let kind: String = row.get(1);
+        let status: String = row.get(2);
+        if status != "active" && status != "deprecated" {
+            return Err(format!(
+                "installation references permission group {code} with status {status}"
+            ));
+        }
+        if kind == "platform" {
+            return Err(format!(
+                "installation must not reference platform permission group {code}"
+            ));
+        }
+        found.insert(code);
+        if let Ok(permission) = row.try_get::<String, _>(3) {
+            codes.insert(permission);
+        }
+    }
+    for group in groups {
+        if !found.contains(group) {
+            return Err(format!(
+                "installation references unknown permission group {group}"
+            ));
+        }
+    }
+    Ok(codes.into_iter().collect())
+}
+
+/// Effective installation access scope = explicit access permissions union the
+/// current expansion of linked permission groups.
+pub async fn effective_installation_access_permissions(
+    pg: &PgPool,
+    installation: &TenantApplication,
+) -> Result<Vec<String>, String> {
+    let mut effective = BTreeSet::new();
+    for code in &installation.access_permissions {
+        effective.insert(code.clone());
+    }
+    for code in expand_installation_access_permission_groups(pg, &installation.access_permission_groups).await? {
+        effective.insert(code);
+    }
+    Ok(effective.into_iter().collect())
 }
 
 /// Validates that `deploy_application_id` names an enabled installation of `tenant_id`.
@@ -546,6 +689,11 @@ pub fn parse_tenant_application_provision_command(
         ],
     )
     .unwrap_or_default();
+    let access_permission_groups = read_string_array(
+        body,
+        &["accessPermissionGroups", "access_permission_groups"],
+    )
+    .unwrap_or_default();
     let runtime_config = body
         .get("runtimeConfig")
         .or_else(|| body.get("runtime_config"))
@@ -572,6 +720,7 @@ pub fn parse_tenant_application_provision_command(
         application_type,
         primary_domain,
         access_permissions,
+        access_permission_groups,
         runtime_config,
         deploy_application_id,
         ownership_scope,
@@ -597,6 +746,10 @@ pub fn parse_tenant_application_update_command(
                 "accessTokenPermissionScope",
                 "access_token_permission_scope",
             ],
+        ),
+        access_permission_groups: read_string_array(
+            body,
+            &["accessPermissionGroups", "access_permission_groups"],
         ),
         runtime_config: body
             .get("runtimeConfig")
@@ -800,6 +953,7 @@ pub async fn provision_tenant_application(
     // Derive the attributes before any dedupe lookup so an incomplete command
     // fails on its own inputs instead of on a lookup.
     let attributes = resolve_provision_attributes(command)?;
+    ensure_access_permission_groups_resolvable(pg, &command.access_permission_groups).await?;
     // A client credential is a property of the installation, and the
     // installation is one-to-one with its deploy application: registering a
     // relying party on an unlinked row would produce an authorization endpoint
@@ -970,12 +1124,12 @@ pub async fn provision_tenant_application(
         sqlx::query(
             "UPDATE iam_application_installation SET organization_id = $2, display_name = $3, \
              environment = $4, application_type = $5, primary_domain = $6, \
-             access_permissions_json = $7, runtime_config_json = $8, \
-             last_synced_at = $9, updated_at = $10, \
-             deploy_application_id = COALESCE($11, deploy_application_id), \
-             provisioning_idempotency_key = COALESCE($12, provisioning_idempotency_key), \
-             owner_user_id = COALESCE(owner_user_id, $13) \
-             WHERE id = $1 AND tenant_id = $14",
+             access_permissions_json = $7, access_permission_groups_json = $8, \
+             runtime_config_json = $9, last_synced_at = $10, updated_at = $11, \
+             deploy_application_id = COALESCE($12, deploy_application_id), \
+             provisioning_idempotency_key = COALESCE($13, provisioning_idempotency_key), \
+             owner_user_id = COALESCE(owner_user_id, $14) \
+             WHERE id = $1 AND tenant_id = $15",
         )
         .bind(&tenant_application_id)
         .bind(&command.organization_id)
@@ -984,6 +1138,7 @@ pub async fn provision_tenant_application(
         .bind(&attributes.application_type)
         .bind(&command.primary_domain)
         .bind(Json(&attributes.access_permissions))
+        .bind(Json(&command.access_permission_groups))
         .bind(Json(&runtime_config))
         .bind(now)
         .bind(now)
@@ -998,10 +1153,10 @@ pub async fn provision_tenant_application(
         sqlx::query(
             "INSERT INTO iam_application_installation (id, app_id, tenant_id, organization_id, instance_key, \
              display_name, environment, application_type, status, primary_domain, domain_config_json, \
-             access_permissions_json, runtime_config_json, provisioned_at, last_synced_at, created_at, \
+             access_permissions_json, access_permission_groups_json, runtime_config_json, provisioned_at, last_synced_at, created_at, \
              updated_at, deploy_application_id, provisioning_idempotency_key, ownership_scope, owner_user_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_config', $9, '{}'::jsonb, $10, $11, \
-             $12, $13, $14, $15, $16, $17, $18, $19)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_config', $9, '{}'::jsonb, $10, $11, $12, \
+             $13, $14, $15, $16, $17, $18, $19, $20)",
         )
         .bind(&tenant_application_id)
         .bind(&runtime_app_id)
@@ -1013,6 +1168,7 @@ pub async fn provision_tenant_application(
         .bind(&attributes.application_type)
         .bind(&command.primary_domain)
         .bind(Json(&attributes.access_permissions))
+        .bind(Json(&command.access_permission_groups))
         .bind(Json(&runtime_config))
         .bind(now)
         .bind(now)
@@ -1085,6 +1241,11 @@ pub async fn update_tenant_application(
         .access_permissions
         .clone()
         .unwrap_or(existing.access_permissions.clone());
+    let access_permission_groups = command
+        .access_permission_groups
+        .clone()
+        .unwrap_or(existing.access_permission_groups.clone());
+    ensure_access_permission_groups_resolvable(pg, &access_permission_groups).await?;
     let domain_config = command.domain_config.clone().unwrap_or_else(|| json!({}));
     let runtime_config = command.runtime_config.clone().unwrap_or_else(|| json!({}));
     // Merge first so a partial relying-party patch (for example only
@@ -1116,14 +1277,15 @@ pub async fn update_tenant_application(
 
     sqlx::query(
         "UPDATE iam_application_installation SET primary_domain = $2, domain_config_json = $3, \
-         access_permissions_json = $4, runtime_config_json = $5::jsonb, \
-         updated_at = $6 \
-         WHERE id = $1 AND tenant_id = $7",
+         access_permissions_json = $4, access_permission_groups_json = $5, \
+         runtime_config_json = $6::jsonb, updated_at = $7 \
+         WHERE id = $1 AND tenant_id = $8",
     )
     .bind(tenant_application_id)
     .bind(&primary_domain)
     .bind(Json(&domain_config))
     .bind(Json(&access_permissions))
+    .bind(Json(&access_permission_groups))
     .bind(Json(&merged_runtime_config))
     .bind(now)
     .bind(tenant_id)
@@ -1150,6 +1312,7 @@ pub struct EnsureTenantApplicationCommand {
     pub version: String,
     pub channel: String,
     pub default_access_permissions: Vec<String>,
+    pub access_permission_groups: Vec<String>,
     pub tenant_id: String,
     pub organization_id: String,
     pub instance_key: String,
@@ -1350,10 +1513,10 @@ async fn upsert_tenant_application_row(
     sqlx::query(
         "INSERT INTO iam_application_installation (id, app_id, tenant_id, organization_id, instance_key, \
          display_name, environment, application_type, status, primary_domain, domain_config_json, \
-         access_permissions_json, runtime_config_json, provisioned_at, last_synced_at, created_at, \
+         access_permissions_json, access_permission_groups_json, runtime_config_json, provisioned_at, last_synced_at, created_at, \
          updated_at, deploy_application_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_config', $9, '{}'::jsonb, $10, $11, \
-         $12, $13, $14, $15, $16) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_config', $9, '{}'::jsonb, $10, $11, $12, \
+         $13, $14, $15, $16, $17) \
          ON CONFLICT (id) DO UPDATE SET \
            app_id = EXCLUDED.app_id, \
            tenant_id = EXCLUDED.tenant_id, \
@@ -1368,6 +1531,7 @@ async fn upsert_tenant_application_row(
            application_type = EXCLUDED.application_type, \
            primary_domain = EXCLUDED.primary_domain, \
            access_permissions_json = EXCLUDED.access_permissions_json, \
+           access_permission_groups_json = EXCLUDED.access_permission_groups_json, \
            runtime_config_json = EXCLUDED.runtime_config_json, \
            deploy_application_id = COALESCE(EXCLUDED.deploy_application_id, iam_application_installation.deploy_application_id), \
            last_synced_at = EXCLUDED.last_synced_at, \
@@ -1383,6 +1547,7 @@ async fn upsert_tenant_application_row(
     .bind(&application_type)
     .bind(&primary_domain)
     .bind(Json(&command.default_access_permissions))
+    .bind(Json(&command.access_permission_groups))
     .bind(Json(&runtime_config))
     .bind(now)
     .bind(now)
@@ -1449,9 +1614,13 @@ pub async fn ensure_tenant_application_runtime(
     pg: &PgPool,
     command: &EnsureTenantApplicationCommand,
 ) -> Result<TenantApplication, String> {
-    if command.default_access_permissions.is_empty() {
-        return Err("defaultAccessPermissions is required and must not be empty".to_string());
+    if command.default_access_permissions.is_empty() && command.access_permission_groups.is_empty() {
+        return Err(
+            "defaultAccessPermissions or accessPermissionGroups is required and must not be empty"
+                .to_string(),
+        );
     }
+    ensure_access_permission_groups_resolvable(pg, &command.access_permission_groups).await?;
     if crate::is_blank(Some(command.runtime_app_id.as_str())) {
         return Err("runtime appId is required".to_string());
     }
@@ -1505,9 +1674,9 @@ pub async fn enable_tenant_application(
             "primaryDomain must be configured before enabling tenant application".to_string(),
         );
     }
-    if existing.access_permissions.is_empty() {
+    if existing.access_permissions.is_empty() && existing.access_permission_groups.is_empty() {
         return Err(
-            "accessPermissions must be configured before enabling tenant application".to_string(),
+            "accessPermissions or accessPermissionGroups must be configured before enabling tenant application".to_string(),
         );
     }
 
@@ -1659,7 +1828,7 @@ pub async fn resolve_tenant_application(
 ) -> Result<Option<TenantApplication>, String> {
     let row = if let Some(id) = tenant_application_id.filter(|value| !crate::is_blank(Some(value))) {
         sqlx::query(
-            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id \
+            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id, access_permission_groups_json \
              FROM iam_application_installation \
              WHERE tenant_id = $1 AND id = $2 \
              LIMIT 1",
@@ -1670,7 +1839,7 @@ pub async fn resolve_tenant_application(
         .await
     } else if let Some(app_id) = runtime_app_id.filter(|value| !crate::is_blank(Some(value))) {
         sqlx::query(
-            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id \
+            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id, access_permission_groups_json \
              FROM iam_application_installation \
              WHERE tenant_id = $1 AND app_id = $2 \
              LIMIT 1",
@@ -1681,7 +1850,7 @@ pub async fn resolve_tenant_application(
         .await
     } else if let Some(key) = instance_key.filter(|value| !crate::is_blank(Some(value))) {
         sqlx::query(
-            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id \
+            "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id, access_permission_groups_json \
              FROM iam_application_installation \
              WHERE tenant_id = $1 AND instance_key = $2 \
              LIMIT 1",
@@ -1714,7 +1883,7 @@ pub async fn resolve_tenant_application_by_deploy_application_id(
     }
 
     let row = sqlx::query(
-        "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id \
+        "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id, access_permission_groups_json \
          FROM iam_application_installation \
          WHERE tenant_id = $1 AND deploy_application_id = $2 \
          LIMIT 1",
@@ -1993,6 +2162,7 @@ pub fn tenant_application_to_json(app: &TenantApplication) -> Value {
         "status": app.status,
         "primaryDomain": app.primary_domain,
         "accessPermissions": app.access_permissions,
+        "accessPermissionGroups": app.access_permission_groups,
         "deployApplicationId": app.deploy_application_id,
         "ownershipScope": app.ownership_scope.as_str(),
         "ownerUserId": app.owner_user_id,
@@ -2033,7 +2203,7 @@ async fn find_tenant_application_by_runtime_app_id(
     runtime_app_id: &str,
 ) -> Result<Option<TenantApplication>, String> {
     let row = sqlx::query(
-        "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id \
+        "SELECT id, app_id, tenant_id, organization_id, instance_key, display_name, environment, status, primary_domain, access_permissions_json, runtime_config_json, application_type, deploy_application_id, ownership_scope, owner_user_id, access_permission_groups_json \
          FROM iam_application_installation \
          WHERE tenant_id = $1 AND app_id = $2 \
          ORDER BY updated_at DESC NULLS LAST, id ASC \
@@ -2116,6 +2286,7 @@ fn map_tenant_application_row(row: sqlx::postgres::PgRow) -> TenantApplication {
             .and_then(|value| ApplicationOwnershipScope::parse(&value))
             .unwrap_or(ApplicationOwnershipScope::DEFAULT),
         owner_user_id: row.try_get::<Option<String>, _>(14).ok().flatten(),
+        access_permission_groups: json_string_vec_from_row(&row, 15),
     }
 }
 
@@ -2463,6 +2634,7 @@ mod tests {
             status: "enabled".to_owned(),
             primary_domain: Some("cloudrouter.example.com".to_owned()),
             access_permissions: vec!["iam.self".to_owned()],
+            access_permission_groups: Vec::new(),
             runtime_config: json!({}),
             deploy_application_id: deploy_application_id.map(str::to_owned),
             ownership_scope: ApplicationOwnershipScope::Tenant,
@@ -2908,6 +3080,7 @@ mod tests {
             version: "1.0.0".to_owned(),
             channel: "stable".to_owned(),
             default_access_permissions: vec!["iam.self".to_owned()],
+            access_permission_groups: Vec::new(),
             tenant_id: "100001".to_owned(),
             organization_id: "0".to_owned(),
             instance_key: "sdkwork_birdcoder_dev".to_owned(),
@@ -3019,6 +3192,7 @@ mod tests {
             application_type: Some("H5".to_owned()),
             primary_domain: Some("cloudrouter.example.com".to_owned()),
             access_permissions: vec!["iam.self".to_owned()],
+            access_permission_groups: Vec::new(),
             runtime_config: json!({
                 "oauth": {
                     "relyingParty": {
@@ -3188,7 +3362,9 @@ mod relying_party_anchor_tests {
 #[cfg(test)]
 mod deploy_link_bind_tests {
     use super::{
-        deploy_link_bind_action, parse_tenant_application_update_command, DeployLinkBindAction,
+        deploy_link_bind_action, parse_tenant_application_provision_command,
+        parse_tenant_application_update_command, validate_access_permission_group_shape,
+        DeployLinkBindAction,
     };
     use serde_json::json;
 
@@ -3252,5 +3428,50 @@ mod deploy_link_bind_tests {
             "{error}"
         );
         assert!(error.contains("identity migration"), "{error}");
+    }
+
+    #[test]
+    fn parse_commands_read_access_permission_groups() {
+        let provision = parse_tenant_application_provision_command(&json!({
+            "tenantId": "100001",
+            "organizationId": "0",
+            "instanceKey": "grouped-app",
+            "environment": "production",
+            "applicationType": "pc",
+            "accessPermissionGroups": ["iot.devices"]
+        }))
+        .expect("group references parse");
+        assert_eq!(
+            provision.access_permission_groups,
+            vec!["iot.devices".to_owned()]
+        );
+
+        let update =
+            parse_tenant_application_update_command(&json!({
+                "accessPermissionGroups": ["iot.devices"]
+            }))
+            .expect("group references parse on update");
+        assert_eq!(
+            update.access_permission_groups,
+            Some(vec!["iot.devices".to_owned()])
+        );
+        let cleared =
+            parse_tenant_application_update_command(&json!({ "accessPermissionGroups": [] }))
+                .expect("an explicit empty list parses");
+        assert_eq!(cleared.access_permission_groups, Some(Vec::new()));
+    }
+
+    #[test]
+    fn permission_group_shape_rejects_duplicates_and_surrounding_whitespace() {
+        assert!(validate_access_permission_group_shape(&["iot.devices".to_owned()]).is_ok());
+        for invalid in [
+            vec!["iot.devices".to_owned(), "iot.devices".to_owned()],
+            vec![" iot.devices".to_owned()],
+            vec!["".to_owned()],
+        ] {
+            let error =
+                validate_access_permission_group_shape(&invalid).expect_err("invalid group list");
+            assert!(!error.is_empty());
+        }
     }
 }

@@ -13,6 +13,8 @@ export interface AppbaseInstallationUpdateCommand {
   primaryDomain?: string;
   domainConfig?: Record<string, unknown>;
   accessPermissions?: string[];
+  /** Permission-group references linked to the installation; omitted keeps the stored list, an explicit empty array clears it. */
+  accessPermissionGroups?: string[];
   runtimeConfig?: Record<string, unknown>;
   /** Deploy application the installation serves. An update may only fill a MISSING anchor; re-pointing a bound installation is a deploy identity migration and is refused. */
   deployApplicationId?: string;

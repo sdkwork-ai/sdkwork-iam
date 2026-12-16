@@ -305,6 +305,19 @@ function assertProvisionedInstallation(
         + `[${requestedPermissions.join(", ")}]`,
     );
   }
+  const requestedPermissionGroups = normalizePermissions(command.accessPermissionGroups);
+  const storedPermissionGroups = Array.isArray(provisioned.accessPermissionGroups)
+    ? normalizePermissions(provisioned.accessPermissionGroups)
+    : undefined;
+  if (
+    storedPermissionGroups !== undefined
+    && !samePermissions(storedPermissionGroups, requestedPermissionGroups)
+  ) {
+    problems.push(
+      `accessPermissionGroups [${storedPermissionGroups.join(", ")}] is not the requested `
+        + `[${requestedPermissionGroups.join(", ")}]`,
+    );
+  }
   const requestedRelyingParty = relyingPartyClientId(command.runtimeConfig);
   const storedRelyingParty = storedRelyingPartyClientId(provisioned);
   if (

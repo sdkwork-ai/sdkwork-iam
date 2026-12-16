@@ -9,6 +9,8 @@ export interface IamInstallationManagementProvisionCommand {
   primaryDomain?: string;
   /** Access permissions granted to the installation. An empty array or null is a valid explicit choice: the installation grants no API scope. */
   accessPermissions?: string[] | null;
+  /** Permission-group references linked to the installation. Every entry must be an active, non-platform group in the materialized catalog; the effective access set is accessPermissions union the server-side group expansion. */
+  accessPermissionGroups?: string[] | null;
   /** Explicit runtime config, including `oauth.relyingParty`; absent registers no OAuth relying party. */
   runtimeConfig?: Record<string, unknown>;
   /** Deploy application this installation serves. It is the identity every access token carries, and the one-to-one relation is enforced by the database. */

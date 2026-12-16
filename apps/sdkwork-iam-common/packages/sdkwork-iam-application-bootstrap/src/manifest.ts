@@ -438,6 +438,11 @@ function manifestAccessPermissions(manifest: SdkworkAppManifest): string[] {
   return Array.isArray(scope) ? scope : [];
 }
 
+function manifestAccessPermissionGroups(manifest: SdkworkAppManifest): string[] {
+  const groups = manifest.backend?.accessPermissionGroups;
+  return Array.isArray(groups) ? groups : [];
+}
+
 /**
  * Runtime config a manifest declares for its installation.
  *
@@ -525,6 +530,9 @@ export function manifestToProvisionCommand(
   const accessPermissions = provision?.accessPermissions !== undefined
     ? provision.accessPermissions
     : manifestAccessPermissions(manifest);
+  const accessPermissionGroups = provision?.accessPermissionGroups !== undefined
+    ? provision.accessPermissionGroups
+    : manifestAccessPermissionGroups(manifest);
   const runtimeConfig = provision?.runtimeConfig ?? manifestRuntimeConfig(manifest);
   const primaryDomain = trimToUndefined(provision?.primaryDomain)
     ?? trimToUndefined(environment.primaryDomain)
@@ -542,6 +550,7 @@ export function manifestToProvisionCommand(
     displayName,
     environment: lifecycle,
     accessPermissions,
+    accessPermissionGroups,
     provisioningIdempotencyKey: "",
     ...(runtimeConfig !== undefined ? { runtimeConfig } : {}),
     ...(primaryDomain !== undefined ? { primaryDomain } : {}),
@@ -618,8 +627,11 @@ export function validateManifestForBootstrap(manifest: SdkworkAppManifest): void
     );
   }
   const permissions = manifestAccessPermissions(manifest);
-  if (permissions.length === 0) {
-    throw new Error("backend.accessTokenPermissionScope must be configured in agent.app.config.json");
+  const permissionGroups = manifestAccessPermissionGroups(manifest);
+  if (permissions.length === 0 && permissionGroups.length === 0) {
+    throw new Error(
+      "backend.accessTokenPermissionScope or backend.accessPermissionGroups must be configured in agent.app.config.json",
+    );
   }
 }
 

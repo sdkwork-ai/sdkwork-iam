@@ -474,12 +474,12 @@ pub fn assess_installation(
             blocks: planes(&[("issuance", false), ("login", false), ("enable", true)]),
         });
     }
-    if installation.access_permissions.is_empty() {
+    if installation.access_permissions.is_empty() && installation.access_permission_groups.is_empty() {
         defects.push(InstallationDefect {
             code: InstallationDefectCode::AccessPermissionsEmpty,
             message: format!(
-                "installation {} grants no access permission (accessPermissions), so no \
-                 credential can be issued for it",
+                "installation {} grants no access permission (accessPermissions/accessPermissionGroups), \
+                 so no credential can be issued for it",
                 installation.id
             ),
             blocks: planes(&[("issuance", true), ("login", false), ("enable", true)]),
@@ -728,6 +728,7 @@ pub async fn reconcile_installation(
                     primary_domain: None,
                     domain_config: Some(domain_config),
                     access_permissions: None,
+                    access_permission_groups: None,
                     runtime_config: Some(runtime_config.clone()),
                     deploy_application_id: None,
                 },
@@ -940,6 +941,7 @@ mod tests {
             status: "pending".to_string(),
             primary_domain: Some("birdcoder2.sdkwork.com".to_string()),
             access_permissions: vec!["iam.users.read".to_string()],
+            access_permission_groups: Vec::new(),
             runtime_config: json!({}),
             deploy_application_id: None,
             ownership_scope: ApplicationOwnershipScope::Tenant,

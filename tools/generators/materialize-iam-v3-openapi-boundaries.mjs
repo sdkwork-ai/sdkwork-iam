@@ -1062,6 +1062,17 @@ function buildOperation(surface, route) {
     );
   }
 
+  if (route.operationId === 'roles.list') {
+    operation.parameters.push(
+      queryParameter('organization_scope', {
+        type: 'string',
+        enum: ['current_organization', 'system'],
+        description:
+          'Explicit role organization scope (API_SPEC section 10.4): current_organization returns only roles of the caller organization resolved from the verified credential (a tenant-level session is rejected with 40304), system returns only tenant-level roles with organization_id 0. Omitted keeps the legacy combined visibility.',
+      }),
+    );
+  }
+
   if (route.operationId === 'roles.permissions.list') {
     operation.parameters.push(
       queryParameter('resource', {
@@ -3042,6 +3053,12 @@ function buildSchemas() {
             'Access permissions granted to the installation. An empty array or null is a valid explicit choice: the installation grants no API scope.',
           items: { type: 'string', minLength: 1, maxLength: 255 },
         },
+        accessPermissionGroups: {
+          type: ['array', 'null'],
+          description:
+            'Permission-group references linked to the installation. Every entry must be an active, non-platform group in the materialized catalog; the effective access set is accessPermissions union the server-side group expansion.',
+          items: { type: 'string', minLength: 1, maxLength: 255 },
+        },
         runtimeConfig: {
           type: 'object',
           additionalProperties: true,
@@ -3087,6 +3104,12 @@ function buildSchemas() {
           type: 'array',
           items: { type: 'string', minLength: 1, maxLength: 255 },
         },
+        accessPermissionGroups: {
+          type: 'array',
+          description:
+            'Permission-group references linked to the installation; omitted keeps the stored list, an explicit empty array clears it.',
+          items: { type: 'string', minLength: 1, maxLength: 255 },
+        },
         deployApplicationId: {
           type: 'string',
           minLength: 1,
@@ -3128,6 +3151,12 @@ function buildSchemas() {
             'Access permissions granted to the installation. An empty array or null is a valid explicit choice: the installation grants no API scope.',
           items: { type: 'string' },
         },
+        accessPermissionGroups: {
+          type: ['array', 'null'],
+          description:
+            'Permission-group references linked to the installation. Every entry must be an active, non-platform group in the materialized catalog.',
+          items: { type: 'string' },
+        },
         runtimeConfig: { type: 'object', additionalProperties: true },
         deployApplicationId: {
           type: 'string',
@@ -3162,6 +3191,12 @@ function buildSchemas() {
         domainConfig: { type: 'object', additionalProperties: true },
         accessPermissions: {
           type: 'array',
+          items: { type: 'string' },
+        },
+        accessPermissionGroups: {
+          type: 'array',
+          description:
+            'Permission-group references linked to the installation; omitted keeps the stored list, an explicit empty array clears it.',
           items: { type: 'string' },
         },
         runtimeConfig: { type: 'object', additionalProperties: true },

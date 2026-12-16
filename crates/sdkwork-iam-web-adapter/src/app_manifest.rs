@@ -127,6 +127,8 @@ pub struct ManifestBackendSection {
     pub access_token_permission_scope: Option<Vec<String>>,
     #[serde(default)]
     pub permission_scope: Option<Vec<String>>,
+    #[serde(default)]
+    pub access_permission_groups: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -292,9 +294,10 @@ pub fn validate_manifest_for_embedded_bootstrap(
         return Err("app.appType must be configured in agent.app.config.json".to_string());
     }
     let permissions = default_access_permissions(manifest);
-    if permissions.is_empty() {
+    let permission_groups = default_access_permission_groups(manifest);
+    if permissions.is_empty() && permission_groups.is_empty() {
         return Err(
-            "backend.accessTokenPermissionScope must be configured in agent.app.config.json"
+            "backend.accessTokenPermissionScope or backend.accessPermissionGroups must be configured in agent.app.config.json"
                 .to_string(),
         );
     }
@@ -434,6 +437,7 @@ pub fn manifest_to_ensure_command(
         version,
         channel,
         default_access_permissions: default_access_permissions(manifest),
+        access_permission_groups: default_access_permission_groups(manifest),
         tenant_id: manifest
             .backend
             .tenant_id
@@ -512,6 +516,18 @@ fn default_access_permissions(manifest: &SdkworkAppManifest) -> Vec<String> {
         .into_iter()
         .map(|permission| permission.trim().to_owned())
         .filter(|permission| !permission.is_empty())
+        .collect()
+}
+
+fn default_access_permission_groups(manifest: &SdkworkAppManifest) -> Vec<String> {
+    manifest
+        .backend
+        .access_permission_groups
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|group| group.trim().to_owned())
+        .filter(|group| !group.is_empty())
         .collect()
 }
 

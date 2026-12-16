@@ -13,7 +13,8 @@ use crate::access_token_issue::{
     sign_local_session_token_with_ttl,
 };
 use crate::application_registry::{
-    intersect_permission_scopes, resolve_access_token_app_id, resolve_tenant_application,
+    effective_installation_access_permissions, intersect_permission_scopes,
+    resolve_access_token_app_id, resolve_tenant_application,
 };
 use crate::installation_lifecycle::ensure_installation_environment_active;
 
@@ -334,10 +335,10 @@ pub async fn exchange_service_account_credential(
     data_scope.push(format!("service_account:{}", credential.service_account_id));
     data_scope.sort();
     data_scope.dedup();
-    let permission_scope = intersect_permission_scopes(
-        &service_permission_scope,
-        &tenant_application.access_permissions,
-    )?;
+    let installation_access =
+        effective_installation_access_permissions(pg, &tenant_application).await?;
+    let permission_scope =
+        intersect_permission_scopes(&service_permission_scope, &installation_access)?;
 
     let environment = environment_from_string(&credential.environment);
     let session_id = generate_opaque_token("session");

@@ -128,6 +128,7 @@ fn command(
         application_type: Some("pc".to_owned()),
         primary_domain: Some(format!("{}.example.test", unique_id("domain"))),
         access_permissions: vec!["iam.self".to_owned()],
+        access_permission_groups: Vec::new(),
         runtime_config: serde_json::json!({}),
         deploy_application_id: Some(unique_id("deploy")),
         ownership_scope: scope.map(str::to_owned),

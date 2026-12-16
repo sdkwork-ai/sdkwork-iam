@@ -744,6 +744,7 @@ mod tests {
             status: "enabled".to_owned(),
             primary_domain: None,
             access_permissions: vec!["iam:self".to_owned()],
+            access_permission_groups: Vec::new(),
             runtime_config: json!({}),
             deploy_application_id: Some("381".to_owned()),
             ownership_scope,
