@@ -14,6 +14,7 @@
 | Membership | `iam_permission.group_code` nullable FK to `iam_permission_group(code)`; legacy ungrouped permissions stay valid. |
 | Deploy association | `iam_application_installation.access_permission_groups_json JSONB NOT NULL DEFAULT '[]'` with an array check; explicitly separate from `access_permissions_json`. |
 | Contract | Contract materializer now strips SQL comments and accepts multiline Rust table constants; 97 IAM tables materialized into `schema.yaml` / `table-registry.json`; Rust `IamTables` and TS `SDKWORK_IAM_TABLES` complete; SQL scope classifies the seven added/global tables. |
+| Epoch and referential guards | 0080 adds authorization-epoch triggers for permission-group catalog changes and installation `access_permission_groups_json` changes; 0081 adds a deferrable FK for `replacement_group`. Both are folded into the baseline and applied to the isolated verification database. |
 | Materializer | `PermissionsSection.groups`, `PermissionEntry.group`, role `permissionGroups` parsed; validation enforces group naming/ownership/completeness/lifecycle/platform rules; Postgres materialization upserts groups before permissions and writes `group_code`; role group references expand into effective role patterns; lock file records `permissionGroupCount`. |
 | Initialization | Fresh isolated database (`sdkwork_ai_test_iampermverify`) initialized from baseline + migrations and seeded: 100 tables, 939 permissions, 475 permission groups, all 939 permissions grouped. |
 | Regression repairs | Locale seed checksum refreshed; missing zh-CN segment `console` added; 0079 folded-block ledger pinned; new permission-group database contract test added. |
@@ -30,7 +31,7 @@ node tools/check-permission-groups.mjs --workspace D:/sdkwork-space   # passed
 # sdkwork-iam
 cargo test -p sdkwork-iam-module-registry --lib               # 6 pass
 node --test tests/contract/iam-database-contract-alignment.test.mjs   # pass (97 tables)
-node --test tests/contract/iam-permission-group-database.test.mjs    # 3 pass
+node --test tests/contract/iam-permission-group-database.test.mjs    # 5 pass (with epoch/FK checks)
 node --test tests/static/governance/iam-database-init-standard.test.mjs  # 24 pass
 node tools/iam-catalog/generate-catalog-locale-seeds.mjs --check      # pass
 pnpm run check:database                                       # pass
