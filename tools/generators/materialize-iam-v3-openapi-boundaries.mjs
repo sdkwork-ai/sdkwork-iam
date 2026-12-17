@@ -1861,8 +1861,9 @@ function buildSchemas() {
         'orderStatus',
       ],
       description:
-        'One enterprise authorization order. tenantId is the publisher; enterpriseTenantId is the '
-        + 'grantee enterprise.',
+        'One enterprise authorization order. tenantId is the publisher (the operator tenant); '
+        + 'enterpriseTenantId is the same operator tenant and enterpriseOrganizationId names the '
+        + 'grantee enterprise organization.',
       properties: {
         id: { type: 'string' },
         orderNo: { type: 'string' },
@@ -2255,7 +2256,10 @@ function buildSchemas() {
         'durationMonths',
       ],
       properties: {
-        publisherTenantId: { type: 'string', minLength: 1, maxLength: 200 },
+        publisherTenantId: {
+          type: 'string', minLength: 1, maxLength: 200,
+          description: 'Operator tenant that owns the application; must equal the path tenant.',
+        },
         applicationId: { type: 'string', minLength: 1, maxLength: 200 },
         enterpriseOrganizationId: { type: 'string', maxLength: 200 },
         seatName: { type: ['string', 'null'], maxLength: 200 },
@@ -2265,6 +2269,9 @@ function buildSchemas() {
     },
     IamEnterpriseApplicationOption: {
       type: 'object', additionalProperties: false,
+      description:
+        'An application the operator tenant publishes for enterprise subscription. '
+        + 'publisherTenantId is the operator tenant.',
       required: ['publisherTenantId', 'applicationId', 'displayName'],
       properties: {
         publisherTenantId: { type: 'string' },

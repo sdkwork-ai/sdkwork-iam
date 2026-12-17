@@ -46,7 +46,8 @@ use serde_json::{json, Value};
 
 use crate::backend_sql::{list_page_params_or_error, ListPageParams};
 use crate::handlers::{
-    appbase_error, appbase_ok, ensure_target_tenant_access, postgres_pool_or_error, BackendIamState,
+    appbase_error, appbase_ok, ensure_target_tenant_access, organization_id_from_context,
+    postgres_pool_or_error, BackendIamState,
 };
 
 const PUBLISHER_ORDERS: &str =
@@ -199,6 +200,34 @@ fn actor_id(context: &WebRequestContext) -> String {
         .unwrap_or_else(|| "0".to_owned())
 }
 
+/// Publisher-side organization scope resolved from the verified session.
+///
+/// A TENANT login binds the tenant-level sentinel `"0"`; an ORGANIZATION login
+/// binds its own organization id. The scope is never taken from the path, the
+/// query, or the body.
+fn publisher_organization_scope(context: &WebRequestContext) -> String {
+    organization_id_from_context(context)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty() && value != "0")
+        .unwrap_or_else(|| "0".to_owned())
+}
+
+/// Rejects a publisher order that lies outside the caller's resolved
+/// organization scope. A foreign order is reported as not found so its
+/// existence never leaks across organizations.
+fn ensure_publisher_order_scope(
+    context: &WebRequestContext,
+    order: &EnterpriseOrder,
+) -> Result<(), Response> {
+    if order.organization_id != publisher_organization_scope(context) {
+        return Err(order_error(
+            "enterprise order not found".to_owned(),
+            "iam_enterprise_order_not_found",
+        ));
+    }
+    Ok(())
+}
+
 async fn enterprise_order_access(
     pg: &sqlx::PgPool,
     context: &WebRequestContext,
@@ -238,9 +267,11 @@ async fn list_publisher_orders_handler(
         Err(response) => return response,
     };
     let status = query.get("status").map(String::as_str);
+    let organization_id = publisher_organization_scope(&context);
     match list_enterprise_orders(
         pg,
         &tenant_id,
+        &organization_id,
         Some(application_id.as_str()),
         status,
         i64::from(params.page_size),
@@ -285,9 +316,11 @@ async fn list_tenant_publisher_orders_handler(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let status = query.get("status").map(String::as_str);
+    let organization_id = publisher_organization_scope(&context);
     match list_enterprise_orders(
         pg,
         &tenant_id,
+        &organization_id,
         application_id,
         status,
         i64::from(params.page_size),
@@ -326,15 +359,32 @@ async fn create_order_handler(
     // The path names the application; a body that disagrees is a client bug, not
     // a second source of truth.
     command.application_id = application_id.clone();
-    let organization_id = body
+    // An ORGANIZATION session can only create orders inside its own
+    // organization; a TENANT session keeps the explicit target semantics and
+    // falls back to the tenant-wide sentinel `"0"`.
+    let session_organization = publisher_organization_scope(&context);
+    let requested_organization = body
         .get("organizationId")
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
         .unwrap_or("0");
+    let organization_id = if session_organization == "0" {
+        requested_organization.to_owned()
+    } else {
+        if requested_organization != "0" && requested_organization != session_organization {
+            return order_error(
+                "organization does not match the session organization".to_owned(),
+                "iam_enterprise_order_organization_denied",
+            );
+        }
+        session_organization
+    };
     let actor_id = context
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
-    match create_enterprise_order(pg, &tenant_id, organization_id, &actor_id, &command).await {
+    match create_enterprise_order(pg, &tenant_id, &organization_id, &actor_id, &command).await {
         Ok(issued) => created(enterprise_order_with_link_to_json(&issued)),
         Err(message) => order_error(message, "iam_enterprise_order_create_failed"),
     }
@@ -353,7 +403,10 @@ async fn retrieve_order_handler(
         return response;
     }
     match retrieve_enterprise_order(pg, &tenant_id, &order_id).await {
-        Ok(order) => appbase_ok(sdkwork_resource_json(enterprise_order_to_json(&order))),
+        Ok(order) => match ensure_publisher_order_scope(&context, &order) {
+            Ok(()) => appbase_ok(sdkwork_resource_json(enterprise_order_to_json(&order))),
+            Err(response) => response,
+        },
         Err(message) => order_error(message, "iam_enterprise_order_retrieve_failed"),
     }
 }
@@ -381,6 +434,14 @@ async fn cancel_order_handler(
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
+    match retrieve_enterprise_order(&pg, &tenant_id, &order_id).await {
+        Ok(order) => {
+            if let Err(response) = ensure_publisher_order_scope(&context, &order) {
+                return response;
+            }
+        }
+        Err(message) => return order_error(message, "iam_enterprise_order_cancel_failed"),
+    }
     match cancel_enterprise_order_with_command(pg, &tenant_id, &actor_id, &order_id, &command).await
     {
         Ok(order) => appbase_ok(sdkwork_resource_json(enterprise_order_to_json(&order))),
@@ -409,6 +470,14 @@ async fn request_termination_handler(
         .principal()
         .map(|principal| principal.user_id().to_owned())
         .unwrap_or_else(|| "0".to_owned());
+    match retrieve_enterprise_order(&pg, &tenant_id, &order_id).await {
+        Ok(order) => {
+            if let Err(response) = ensure_publisher_order_scope(&context, &order) {
+                return response;
+            }
+        }
+        Err(message) => return order_error(message, "iam_enterprise_order_terminate_failed"),
+    }
     match request_enterprise_order_termination(pg, &tenant_id, &actor_id, &order_id, &command).await
     {
         Ok(issued) => appbase_ok(sdkwork_resource_json(enterprise_order_with_link_to_json(
@@ -429,6 +498,14 @@ async fn list_events_handler(
     };
     if let Err(response) = ensure_target_tenant_access(&context, &tenant_id) {
         return response;
+    }
+    match retrieve_enterprise_order(&pg, &tenant_id, &order_id).await {
+        Ok(order) => {
+            if let Err(response) = ensure_publisher_order_scope(&context, &order) {
+                return response;
+            }
+        }
+        Err(message) => return order_error(message, "iam_enterprise_order_events_failed"),
     }
     match list_enterprise_order_events(pg, &tenant_id, &order_id).await {
         Ok(events) => {

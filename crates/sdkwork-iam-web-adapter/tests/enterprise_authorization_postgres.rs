@@ -72,7 +72,7 @@ async fn seed_order(
 ) {
     sqlx::query(
         "INSERT INTO iam_application_enterprise_order \
-         VALUES ($1, 'publisher', 'deploy_app', 'enterprise', $2, $3, $4, $5::TIMESTAMPTZ, NULL)",
+         VALUES ($1, 'enterprise', 'deploy_app', 'enterprise', $2, $3, $4, $5::TIMESTAMPTZ, NULL)",
     )
     .bind(id)
     .bind(organization_id)

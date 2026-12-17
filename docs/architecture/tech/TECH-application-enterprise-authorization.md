@@ -5,7 +5,7 @@
 
 ## 1. 解决什么
 
-一个已发布的应用要交付给**另一个企业**使用，需要的不只是一个安装记录，而是一份可审计的授权：
+一个已发布的应用要交付给运营租户内的**一个企业组织**使用，需要的不只是一个安装记录，而是一份可审计的授权。租户是运营主体（提供服务的一方），订阅方是该租户下的企业组织，不存在跨租户订阅：
 
 - 授权给哪家企业、由谁发布、有效期多长；
 - 企业管理员如何确认（不能由发布方单方面生效）；
@@ -15,23 +15,25 @@
 这些事实属于**授权**，不属于应用本身，因此落在 IAM，而不是 `sdkwork-deployments`。应用侧只声明
 `distribution_scope = enterprise`（意图），真正可用的依据是本域的一张 `active` 订单。
 
-订单的 `application_id` 使用部署应用锚点（安装记录的 `deploy_application_id`），不是各租户独立的
-IAM runtime `app_id`。运行时通过受让企业的安装记录关联订单，避免把发布方租户误当成授权对象。
+订单的 `application_id` 使用部署应用锚点（安装记录的 `deploy_application_id`），不是组织各自的
+IAM runtime `app_id`。运行时通过运营租户的安装记录关联订单。
 
-## 2. 两个租户平面
+## 2. 一个租户、两个平面
 
 | 列 | 含义 |
 | --- | --- |
-| `tenant_id` | **发布方**（拥有应用的租户），订单的写属主 |
-| `enterprise_tenant_id` | **被授权企业**（受让方） |
+| `tenant_id` | **发布方**（运营租户，拥有应用），订单的写属主 |
+| `enterprise_tenant_id` | 同一个运营租户 |
 | `organization_id` | 发布方侧的组织收窄（`0` = 租户级） |
-| `enterprise_organization_id` | 受让方侧的组织收窄（`0` = 整个企业） |
+| `enterprise_organization_id` | **被授权企业组织**（`0` 仅发布方创建的租户级授权；自助席位订阅必须指名一个企业组织） |
 
-发布方查询按 `tenant_id` 过滤，企业侧查询按 `enterprise_tenant_id` 过滤。两条索引
-（`ix_..._publisher` / `ix_..._enterprise`）就是这两个问题的答案，不需要关联表。
+发布方查询按 `tenant_id` 过滤，企业侧查询按 `enterprise_tenant_id` + 组织范围过滤。两条索引
+（`ix_..._publisher` / `ix_..._enterprise`）就是这两个问题的答案，不需要关联表。存活订单唯一键
+`ux_..._live` 自 0083 起包含 `enterprise_organization_id`：同一运营租户下，两个企业组织可以各自
+订阅同一应用。
 
-席位行的 `tenant_id` 是**受让企业**，因为席位是企业管理员对自己成员分配的；服务在写席位时校验
-`seat.tenant_id = order.enterprise_tenant_id`。`database/contract/sql-scope.json` 为企业平面的
+席位行的 `tenant_id` 是运营租户、`organization_id` 是受让企业组织，因为席位是企业管理员对自己成员分配的；服务在写席位时校验
+租户与组织均与订单的企业侧一致。`database/contract/sql-scope.json` 为企业平面的
 三条语句登记了具名例外（`contains: "enterprise_tenant_id = $1"`），理由写在例外里：在这些语句上绑定
 `tenant_id` 会取到合同错误的一侧。
 

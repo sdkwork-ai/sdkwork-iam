@@ -143,7 +143,7 @@ async fn the_publisher_order_list_works_without_a_required_application_id() {
     seed_order(&pg, "deleted", "publisher", "app_a", "active", true).await;
 
     // No application id at all: the tenant-wide publisher collection.
-    let (orders, total) = list_enterprise_orders(&pg, "publisher", None, None, 20, 0)
+    let (orders, total) = list_enterprise_orders(&pg, "publisher", "0", None, None, 20, 0)
         .await
         .expect("list every published order");
     assert_eq!(total, 2, "only the publisher's live orders are listed");
@@ -153,7 +153,7 @@ async fn the_publisher_order_list_works_without_a_required_application_id() {
 
     // The application id is an optional filter, not a required selector.
     let (filtered, filtered_total) =
-        list_enterprise_orders(&pg, "publisher", Some("app_a"), None, 20, 0)
+        list_enterprise_orders(&pg, "publisher", "0", Some("app_a"), None, 20, 0)
             .await
             .expect("list one application's orders");
     assert_eq!(filtered_total, 1);
@@ -161,11 +161,54 @@ async fn the_publisher_order_list_works_without_a_required_application_id() {
 
     // The status filter still narrows the tenant-wide list.
     let (active, active_total) =
-        list_enterprise_orders(&pg, "publisher", None, Some("active"), 20, 0)
+        list_enterprise_orders(&pg, "publisher", "0", None, Some("active"), 20, 0)
             .await
             .expect("list active published orders");
     assert_eq!(active_total, 1);
     assert_eq!(active[0].id, "app-b-active");
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL (SDKWORK_DATABASE_URL)"]
+async fn the_publisher_order_list_binds_the_resolved_organization_scope() {
+    let Some(pg) = connect().await else {
+        eprintln!("skipping: SDKWORK_DATABASE_URL is not configured");
+        return;
+    };
+    seed_order(&pg, "org-a", "publisher", "app_a", "active", false).await;
+    seed_order(&pg, "org-b", "publisher", "app_a", "active", false).await;
+    seed_order(&pg, "tenant-wide", "publisher", "app_a", "active", false).await;
+    for (id, organization) in [("org-a", "org_a"), ("org-b", "org_b")] {
+        sqlx::query(
+            "UPDATE iam_application_enterprise_order SET organization_id = $2 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(organization)
+        .execute(&pg)
+        .await
+        .expect("assign the publisher organization");
+    }
+
+    let (org_a, org_a_total) =
+        list_enterprise_orders(&pg, "publisher", "org_a", None, None, 20, 0)
+            .await
+            .expect("list one organization's published orders");
+    assert_eq!(org_a_total, 1);
+    assert_eq!(org_a[0].id, "org-a");
+
+    let (tenant_wide, tenant_total) =
+        list_enterprise_orders(&pg, "publisher", "0", None, None, 20, 0)
+            .await
+            .expect("list the tenant-level published orders");
+    assert_eq!(tenant_total, 1);
+    assert_eq!(tenant_wide[0].id, "tenant-wide");
+
+    let (org_c, org_c_total) =
+        list_enterprise_orders(&pg, "publisher", "org_c", None, None, 20, 0)
+            .await
+            .expect("list another organization's published orders");
+    assert_eq!(org_c_total, 0);
+    assert!(org_c.is_empty());
 }
 
 #[tokio::test]

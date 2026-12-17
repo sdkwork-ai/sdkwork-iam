@@ -1471,14 +1471,15 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "enterpriseGrants.list",
     ),
     // Self-service subscription: the enterprise administrator orders a seat
-    // pool for their own tenant; the order is authorized in the same call.
+    // pool for their own enterprise organization in the operator tenant;
+    // the order is authorized in the same call.
     HttpRoute::dual_token(
         HttpMethod::Post,
         "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders",
         "iam",
         "enterpriseOrders.subscribe",
     ),
-    // Buyer-side catalog of applications other tenants publish for
+    // Buyer-side catalog of applications the operator tenant publishes for
     // enterprise subscription (enabled installations with a deploy anchor).
     HttpRoute::dual_token(
         HttpMethod::Get,

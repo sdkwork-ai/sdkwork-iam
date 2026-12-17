@@ -42626,7 +42626,7 @@
           "durationMonths",
           "orderStatus"
         ],
-        "description": "One enterprise authorization order. tenantId is the publisher; enterpriseTenantId is the grantee enterprise.",
+        "description": "One enterprise authorization order. tenantId is the publisher (the operator tenant); enterpriseTenantId is the same operator tenant and enterpriseOrganizationId names the grantee enterprise organization.",
         "properties": {
           "id": {
             "type": "string"
@@ -43754,7 +43754,8 @@
           "publisherTenantId": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "Operator tenant that owns the application; must equal the path tenant."
           },
           "applicationId": {
             "type": "string",
@@ -43790,6 +43791,7 @@
       "IamEnterpriseApplicationOption": {
         "type": "object",
         "additionalProperties": false,
+        "description": "An application the operator tenant publishes for enterprise subscription. publisherTenantId is the operator tenant.",
         "required": [
           "publisherTenantId",
           "applicationId",

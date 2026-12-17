@@ -1014,6 +1014,7 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
     sqlx::raw_sql(
         r#"
         INSERT INTO iam_organization VALUES ('org-1', 'enterprise', 'active');
+        INSERT INTO iam_organization VALUES ('org-2', 'enterprise', 'active');
         INSERT INTO iam_role VALUES ('admin-role', 'enterprise', 'active');
         INSERT INTO iam_permission VALUES
             ('read', 'iam.enterprise_orders.read'), ('manage', 'iam.enterprise_orders.manage'),
@@ -1025,8 +1026,8 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
             ('enterprise', 'admin-role', 'user', 'admin', 'tenant', '0', 'allow', 'tenant', 'active', NULL, NULL);
         INSERT INTO iam_tenant_member VALUES ('enterprise', 'admin', 'active', '', '');
         INSERT INTO iam_user VALUES ('admin', 'enterprise', 'Admin', 'active', '13800000000');
-        INSERT INTO iam_tenant VALUES ('enterprise', 'Enterprise'), ('publisher', 'Publisher');
-        INSERT INTO iam_application_installation VALUES ('publisher', 'app-1', 'enabled', 'App One');
+        INSERT INTO iam_tenant VALUES ('enterprise', 'Enterprise');
+        INSERT INTO iam_application_installation VALUES ('enterprise', 'app-1', 'enabled', 'App One');
         "#,
     )
     .execute(&pg)
@@ -1037,14 +1038,14 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
         .await
         .expect("list subscribable applications");
     assert_eq!(total, 1);
-    assert_eq!(options[0].publisher_tenant_id, "publisher");
+    assert_eq!(options[0].publisher_tenant_id, TENANT);
     assert_eq!(options[0].application_id, APPLICATION);
     assert_eq!(options[0].display_name, "App One");
 
     let command = EnterpriseOrderSubscribeCommand {
-        publisher_tenant_id: "publisher".to_owned(),
+        publisher_tenant_id: TENANT.to_owned(),
         application_id: APPLICATION.to_owned(),
-        enterprise_organization_id: None,
+        enterprise_organization_id: Some("org-1".to_owned()),
         seat_name: Some("Professional".to_owned()),
         seat_count: 5,
         duration_months: 12,
@@ -1056,6 +1057,7 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
     assert_eq!(order.authorization_mode, "seat");
     assert_eq!(order.seat_count, Some(5));
     assert_eq!(order.enterprise_name, "Enterprise");
+    assert_eq!(order.enterprise_organization_id, "org-1");
     assert!(order.authorized_at.is_some());
     assert!(order.expires_at.is_some());
 
@@ -1066,6 +1068,17 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
         conflict.contains("already has a live enterprise order"),
         "{conflict}"
     );
+
+    // A second enterprise organization in the same operator tenant holds
+    // its own live order for the same application.
+    let other_enterprise = EnterpriseOrderSubscribeCommand {
+        enterprise_organization_id: Some("org-2".to_owned()),
+        ..command.clone()
+    };
+    let other_order = subscribe_enterprise_order(&pg, TENANT, "admin", &other_enterprise)
+        .await
+        .expect("second enterprise organization subscribes to the same application");
+    assert_eq!(other_order.enterprise_organization_id, "org-2");
 
     seed_department_user(&pg, "alice", "dept-1", "Product").await;
     let scope = resolve_enterprise_management_scope(&pg, TENANT, "admin", "iam.enterprise_orders.manage")

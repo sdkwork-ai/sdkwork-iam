@@ -1,4 +1,4 @@
-/** One enterprise authorization order. tenantId is the publisher; enterpriseTenantId is the grantee enterprise. */
+/** One enterprise authorization order. tenantId is the publisher (the operator tenant); enterpriseTenantId is the same operator tenant and enterpriseOrganizationId names the grantee enterprise organization. */
 export interface IamEnterpriseOrder {
   id: string;
   orderNo: string;

@@ -1,27 +1,35 @@
 //! Enterprise authorization orders: licensing one published application to one
-//! enterprise tenant, with a one-time confirmation link, a seat pool and an
-//! append-only lifecycle ledger.
+//! enterprise organization, with a one-time confirmation link, a seat pool
+//! and an append-only lifecycle ledger.
 //!
 //! # Why this lives in IAM and not in the application module
 //!
-//! The order grants *access to an application* to an *enterprise* — a tenant
-//! other than the publisher's. That is an authorization fact: it names a
-//! grantee tenant, it must be confirmed by that tenant's administrator, it
-//! expires, and it is what a token exchange later consults. The application
-//! module owns what the application *is*; IAM owns who may open it.
+//! The order grants *access to an application* to an *enterprise
+//! organization* inside the operator tenant. A tenant is the operating
+//! subject that provides the service; the subscribing enterprise is an
+//! organization within that tenant, never a second tenant. That is an
+//! authorization fact: it names a grantee enterprise organization, it must
+//! be confirmed by that enterprise's administrator, it expires, and it is
+//! what a token exchange later consults. The application module owns what
+//! the application *is*; IAM owns who may open it.
 //!
 //! # Tenant planes
 //!
-//! Two tenant planes share one row:
+//! One tenant (the operator) spans both planes of a row:
 //!
-//! * `tenant_id` — the **publisher** (the tenant that owns the application).
-//! * `enterprise_tenant_id` — the **grantee** enterprise.
+//! * `tenant_id` — the **publisher** (the operator tenant that owns the application).
+//! * `enterprise_tenant_id` — the same operator tenant.
+//! * `organization_id` — publisher-side organization narrowing (`0` = tenant-wide).
+//! * `enterprise_organization_id` — the **grantee enterprise organization**
+//!   (`0` only on publisher-created tenant-wide grants; a self-service seat
+//!   subscription always names one enterprise organization).
 //!
 //! Publisher-scoped functions filter by `tenant_id`; enterprise-scoped ones
-//! filter by `enterprise_tenant_id` and by the seat's own `tenant_id`, which is
-//! the grantee (a seat is assigned by the enterprise against its own members).
-//! `assign_enterprise_seat` refuses a seat whose tenant differs from the order's
-//! enterprise, so the two planes can never drift.
+//! filter by `enterprise_tenant_id` plus the organization scope, and by the
+//! seat's own `tenant_id`/`organization_id`, which is the grantee enterprise
+//! (a seat is assigned by the enterprise against its own members).
+//! `assign_enterprise_seat` refuses a seat whose tenant or organization
+//! differs from the order's enterprise, so the two planes can never drift.
 //!
 //! # One-time links
 //!
@@ -1049,12 +1057,14 @@ pub async fn create_enterprise_order(
     let claimed: Option<String> = sqlx::query_scalar(
         "SELECT id FROM iam_application_enterprise_order \
          WHERE tenant_id = $1 AND application_id = $2 AND enterprise_tenant_id = $3 \
+           AND (enterprise_organization_id = $4 OR enterprise_organization_id = '0') \
            AND order_status IN ('pending_authorization', 'active', 'pending_termination') \
            AND deleted_at IS NULL LIMIT 1",
     )
     .bind(tenant_id)
     .bind(command.application_id.trim())
     .bind(command.enterprise_tenant_id.trim())
+    .bind(&enterprise_organization_id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| internal("check live enterprise order failed", error))?;
@@ -1169,9 +1179,9 @@ fn validate_subscribe(
             return Err(invalid(format!("{field} must be 1..=200 characters")));
         }
     }
-    if command.publisher_tenant_id.trim() == enterprise_tenant_id.trim() {
+    if command.publisher_tenant_id.trim() != enterprise_tenant_id.trim() {
         return Err(invalid(
-            "publisherTenantId must differ from the subscribing enterprise tenant",
+            "publisherTenantId must be the operator tenant of the subscribing enterprise",
         ));
     }
     if !(1..=1_000_000).contains(&command.seat_count) {
@@ -1227,18 +1237,26 @@ pub async fn subscribe_enterprise_order(
             "only tenant and organization administrators can subscribe to enterprise seats",
         ));
     }
-    // A tenant-wide ('0') order is an enterprise-wide commitment: only a
-    // tenant-scope administrator may create one. Organization administrators
-    // default to their single organization and must name it explicitly when
-    // they administer several.
+    // The subscribing enterprise is an organization of the operator tenant:
+    // organization administrators default to their single organization and
+    // must name it explicitly when they administer several. A tenant-wide
+    // ('0') subscription would name no enterprise at all — the operator
+    // tenant providing the service cannot subscribe to itself — so after
+    // scope derivation an unnamed enterprise is rejected; a tenant-scope
+    // administrator acting for an enterprise must name its organization.
     if enterprise_organization_id == "0" && scope.kind == "organization" {
         if scope.organization_ids.len() == 1 {
             enterprise_organization_id = scope.organization_ids[0].clone();
         } else {
             return Err(forbidden(
-                "specify enterpriseOrganizationId: a tenant-wide subscription requires a tenant administrator",
+                "specify enterpriseOrganizationId: name the subscribing enterprise organization",
             ));
         }
+    }
+    if enterprise_organization_id == "0" {
+        return Err(invalid(
+            "enterpriseOrganizationId must name the subscribing enterprise organization",
+        ));
     }
     if enterprise_organization_id != "0"
         && scope.kind == "organization"
@@ -1326,12 +1344,14 @@ pub async fn subscribe_enterprise_order(
     let claimed: Option<String> = sqlx::query_scalar(
         "SELECT id FROM iam_application_enterprise_order \
          WHERE tenant_id = $1 AND application_id = $2 AND enterprise_tenant_id = $3 \
+           AND (enterprise_organization_id = $4 OR enterprise_organization_id = '0') \
            AND order_status IN ('pending_authorization', 'active', 'pending_termination') \
            AND deleted_at IS NULL LIMIT 1",
     )
     .bind(publisher_tenant_id)
     .bind(application_id)
     .bind(enterprise_tenant_id)
+    .bind(&enterprise_organization_id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| internal("check live enterprise order failed", error))?;
@@ -1429,9 +1449,12 @@ pub async fn subscribe_enterprise_order(
     Ok(order_from_row(&row))
 }
 
-/// Lists applications other tenants publish for enterprise subscription:
-/// enabled installations carrying a deploy anchor, deduplicated per
-/// (publisher tenant, application).
+/// Lists the applications the operator tenant publishes for enterprise
+/// subscription: enabled installations of this tenant carrying a deploy
+/// anchor, deduplicated per application. Applications the caller's
+/// enterprise organization(s) already hold a live order for — or that a
+/// tenant-wide (`'0'`) order already covers — are excluded; another
+/// enterprise organization's subscription never hides an application here.
 pub async fn list_enterprise_application_options(
     pg: &PgPool,
     enterprise_tenant_id: &str,
@@ -1440,7 +1463,7 @@ pub async fn list_enterprise_application_options(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<EnterpriseApplicationOption>, i64), String> {
-    resolve_enterprise_management_scope(
+    let scope = resolve_enterprise_management_scope(
         pg,
         enterprise_tenant_id,
         actor_id,
@@ -1457,13 +1480,15 @@ pub async fn list_enterprise_application_options(
            SELECT 1 FROM iam_application_installation i \
             WHERE i.deploy_application_id IS NOT NULL \
               AND TRIM(i.deploy_application_id) <> '' \
-              AND i.tenant_id <> $1 AND i.status = 'enabled' \
+              AND i.tenant_id = $1 AND i.status = 'enabled' \
               AND ($2 = '' OR LOWER(i.display_name) LIKE $2 \
                    OR LOWER(i.deploy_application_id) LIKE $2) \
               AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_order o \
                                WHERE o.tenant_id = i.tenant_id \
                                  AND o.application_id = i.deploy_application_id \
                                  AND o.enterprise_tenant_id = $1 \
+                                 AND (o.enterprise_organization_id = '0' \
+                                      OR o.enterprise_organization_id = ANY($3::text[])) \
                                  AND o.order_status IN ('pending_authorization', 'active', 'pending_termination') \
                                  AND o.deleted_at IS NULL) \
             GROUP BY i.tenant_id, i.deploy_application_id \
@@ -1471,6 +1496,7 @@ pub async fn list_enterprise_application_options(
     )
     .bind(enterprise_tenant_id)
     .bind(&pattern)
+    .bind(&scope.organization_ids)
     .fetch_one(pg)
     .await
     .map_err(|error| internal("count enterprise application options failed", error))?;
@@ -1481,13 +1507,15 @@ pub async fn list_enterprise_application_options(
            FROM iam_application_installation i \
           WHERE i.deploy_application_id IS NOT NULL \
             AND TRIM(i.deploy_application_id) <> '' \
-            AND i.tenant_id <> $1 AND i.status = 'enabled' \
+            AND i.tenant_id = $1 AND i.status = 'enabled' \
             AND ($2 = '' OR LOWER(i.display_name) LIKE $2 \
                  OR LOWER(i.deploy_application_id) LIKE $2) \
             AND NOT EXISTS (SELECT 1 FROM iam_application_enterprise_order o \
                              WHERE o.tenant_id = i.tenant_id \
                                AND o.application_id = i.deploy_application_id \
                                AND o.enterprise_tenant_id = $1 \
+                               AND (o.enterprise_organization_id = '0' \
+                                    OR o.enterprise_organization_id = ANY($5::text[])) \
                                AND o.order_status IN ('pending_authorization', 'active', 'pending_termination') \
                                AND o.deleted_at IS NULL) \
           GROUP BY i.tenant_id, i.deploy_application_id \
@@ -1498,6 +1526,7 @@ pub async fn list_enterprise_application_options(
     .bind(&pattern)
     .bind(limit)
     .bind(offset)
+    .bind(&scope.organization_ids)
     .fetch_all(pg)
     .await
     .map_err(|error| internal("list enterprise application options failed", error))?;
@@ -1514,9 +1543,15 @@ pub async fn list_enterprise_application_options(
 }
 
 /// Lists the publisher's orders for one application, newest first.
+///
+/// `organization_id` is the server-resolved login scope: `"0"` for a TENANT
+/// login (tenant-wide publisher rows) and the positive organization id for an
+/// ORGANIZATION login. The predicate is always bound, so an organization
+/// session never sees another organization's or a tenant-wide order.
 pub async fn list_enterprise_orders(
     pg: &PgPool,
     tenant_id: &str,
+    organization_id: &str,
     application_id: Option<&str>,
     status: Option<&str>,
     limit: i64,
@@ -1527,26 +1562,28 @@ pub async fn list_enterprise_orders(
     let status = status.unwrap_or_default();
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM iam_application_enterprise_order \
-         WHERE tenant_id = $1 AND deleted_at IS NULL \
+         WHERE tenant_id = $1 AND organization_id = $4 AND deleted_at IS NULL \
            AND ($2 = '' OR application_id = $2) \
            AND ($3 = '' OR order_status = $3)",
     )
     .bind(tenant_id)
     .bind(application_id)
     .bind(status)
+    .bind(organization_id)
     .fetch_one(pg)
     .await
     .map_err(|error| internal("count enterprise orders failed", error))?;
     let rows = sqlx::query(AssertSqlSafe(format!(
         "SELECT {ORDER_COLUMNS} FROM iam_application_enterprise_order o \
-         WHERE tenant_id = $1 AND deleted_at IS NULL \
+         WHERE tenant_id = $1 AND organization_id = $4 AND deleted_at IS NULL \
            AND ($2 = '' OR application_id = $2) \
            AND ($3 = '' OR order_status = $3) \
-         ORDER BY created_at DESC, id DESC LIMIT $4 OFFSET $5"
+         ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
     )))
     .bind(tenant_id)
     .bind(application_id)
     .bind(status)
+    .bind(organization_id)
     .bind(limit)
     .bind(offset)
     .fetch_all(pg)
@@ -3024,27 +3061,29 @@ mod tests {
 
     #[test]
     fn a_subscribe_command_validates_seat_bounds_duration_and_planes() {
+        // The publisher is the operator tenant itself (100001); the
+        // subscribing enterprise is an organization within that tenant.
         assert_eq!(
-            validate_subscribe(&subscribe_command(), "100002").expect("valid"),
+            validate_subscribe(&subscribe_command(), "100001").expect("valid"),
             "0"
         );
         let mut command = subscribe_command();
         command.publisher_tenant_id = "100002".to_owned();
-        assert!(validate_subscribe(&command, "100002")
-            .expect_err("same-tenant subscribe")
+        assert!(validate_subscribe(&command, "100001")
+            .expect_err("cross-tenant subscribe")
             .starts_with(INVALID_PREFIX));
         let mut command = subscribe_command();
         command.seat_count = 0;
-        assert!(validate_subscribe(&command, "100002").is_err());
+        assert!(validate_subscribe(&command, "100001").is_err());
         command.seat_count = 1_000_001;
-        assert!(validate_subscribe(&command, "100002").is_err());
+        assert!(validate_subscribe(&command, "100001").is_err());
         let mut command = subscribe_command();
         command.duration_months = 9;
-        assert!(validate_subscribe(&command, "100002").is_err());
+        assert!(validate_subscribe(&command, "100001").is_err());
         let mut command = subscribe_command();
         command.enterprise_organization_id = Some("  org-9  ".to_owned());
         assert_eq!(
-            validate_subscribe(&command, "100002").expect("org scoped"),
+            validate_subscribe(&command, "100001").expect("org scoped"),
             "org-9"
         );
     }
