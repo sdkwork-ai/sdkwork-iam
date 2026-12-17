@@ -500,13 +500,6 @@ function buildOperation(surface, route) {
     };
   }
 
-  // Subscribing creates the order (already authorized), so it answers 201
-  // like the publisher create even though the action is not named `create`.
-  if (route.operationId === 'enterpriseOrders.subscribe') {
-    delete operation.responses[200];
-    operation.responses[201] = jsonResponse('Created', successSchemaRef);
-  }
-
   if (route.operationId === 'enterpriseGrants.list') {
     operation.parameters.push(queryParameter('status', {
       type: 'string',

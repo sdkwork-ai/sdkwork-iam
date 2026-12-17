@@ -1475,7 +1475,7 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
     // the order is authorized in the same call.
     HttpRoute::dual_token(
         HttpMethod::Post,
-        "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders",
+        "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/subscribe",
         "iam",
         "enterpriseOrders.subscribe",
     ),

@@ -64,6 +64,8 @@ const PUBLISHER_ORDER_CANCEL: &str = "/backend/v3/api/iam/tenants/{tenantId}/app
 const PUBLISHER_ORDER_TERMINATE: &str = "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/terminate";
 const PUBLISHER_ORDER_EVENTS: &str = "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/events";
 const ENTERPRISE_ORDERS: &str = "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders";
+const ENTERPRISE_ORDER_SUBSCRIBE: &str =
+    "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/subscribe";
 const ENTERPRISE_APPLICATIONS: &str =
     "/backend/v3/api/iam/tenants/{tenantId}/enterprise_applications";
 const ENTERPRISE_ORDER_SEATS: &str =
@@ -106,7 +108,11 @@ pub(crate) fn apply_application_enterprise_order_routes(
         .route(PUBLISHER_ORDER_EVENTS, get(list_events_handler))
         .route(
             ENTERPRISE_ORDERS,
-            get(list_enterprise_orders_handler).post(subscribe_order_handler),
+            get(list_enterprise_orders_handler),
+        )
+        .route(
+            ENTERPRISE_ORDER_SUBSCRIBE,
+            post(subscribe_order_handler),
         )
         .route(
             ENTERPRISE_APPLICATIONS,
@@ -609,7 +615,7 @@ async fn subscribe_order_handler(
             {
                 order.management_scope = Some(scope.kind);
             }
-            created(sdkwork_resource_json(enterprise_order_to_json(&order)))
+            appbase_ok(sdkwork_resource_json(enterprise_order_to_json(&order)))
         }
         Err(message) => order_error(message, "iam_enterprise_order_subscribe_failed"),
     }
