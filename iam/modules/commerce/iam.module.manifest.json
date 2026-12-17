@@ -89,6 +89,26 @@
         "group": "commerce.commerce_after_sales"
       },
       {
+        "code": "commerce.marketing.read",
+        "name": "Read marketing campaigns and member benefits",
+        "resource": "commerce.marketing",
+        "action": "read",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null,
+        "group": "commerce.commerce_marketing"
+      },
+      {
+        "code": "commerce.marketing.manage",
+        "name": "Manage marketing campaigns and member benefits",
+        "resource": "commerce.marketing",
+        "action": "manage",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementCode": null,
+        "group": "commerce.commerce_marketing"
+      },
+      {
         "code": "commerce.orders.fulfill",
         "name": "Confirm and fulfill order payments",
         "resource": "commerce.orders",
@@ -418,6 +438,15 @@
         "code": "commerce.commerce_finance_revenue",
         "name": "Finance Revenue",
         "description": "Permission bundle owned by commerce for finance.revenue",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.2.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "commerce.commerce_marketing",
+        "name": "Marketing",
+        "description": "Permission bundle owned by commerce for marketing",
         "kind": "feature",
         "status": "active",
         "since": "1.2.0",

@@ -534,26 +534,55 @@ pub async fn refresh_session_authorization(
     let Some(epoch) = sqlx::query_scalar::<_, i64>("SELECT epoch FROM iam_authz_epoch WHERE id = 1").fetch_optional(pg).await.ok().flatten() else {
         return false;
     };
+    // The session row's current epoch is the compare-and-set token. A
+    // concurrent refresh that already advanced it must never be overwritten
+    // with a snapshot computed from an older epoch.
+    let expected_session_epoch = match sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT authz_epoch FROM iam_session \
+          WHERE id = $1 AND revoked_at IS NULL",
+    )
+    .bind(&context.session_id)
+    .fetch_optional(pg)
+    .await
+    {
+        Ok(Some(value)) => value,
+        _ => return false,
+    };
+    // `None`/`0` is the TENANT login scope: its authorization is rebuilt at
+    // the tenant level. Only a positive organization scope is checked against
+    // the fixed organization console owner.
+    let scope_organization = context
+        .organization_id
+        .as_deref()
+        .filter(|id| !id.is_empty() && *id != "0");
     let Ok((data_scope, mut permission_scope)) = sdkwork_iam_bootstrap::resolve_session_scopes(
-        pg, &context.tenant_id, &context.user_id, context.organization_id.as_deref(),
+        pg, &context.tenant_id, &context.user_id, scope_organization,
     ).await else {
         return false;
     };
-    let Some(org) = context.organization_id.as_deref().filter(|id| !id.is_empty() && *id != "0") else {
-        return false;
-    };
-    if !has_fixed_organization_console_owner(pg, &context.tenant_id, Some(org), &context.user_id, verified_organization).await {
-        permission_scope.retain(|code| code != "iam.organization_enterprise_console.manage");
+    if let Some(org) = scope_organization {
+        if !has_fixed_organization_console_owner(pg, &context.tenant_id, Some(org), &context.user_id, verified_organization).await {
+            permission_scope.retain(|code| code != "iam.organization_enterprise_console.manage");
+        }
     }
+    let organization_scope = context.organization_id.as_deref().unwrap_or("0");
     let persisted = sqlx::query(
         "UPDATE iam_session SET data_scope_json = $2, permission_scope_json = $3, \
            authz_epoch = $4, updated_at = CURRENT_TIMESTAMP \
          WHERE id = $1 AND tenant_id = $5 AND organization_id = $6 AND user_id = $7 \
-           AND principal_kind = 'user' AND revoked_at IS NULL",
+           AND principal_kind = 'user' AND revoked_at IS NULL \
+           AND authz_epoch IS NOT DISTINCT FROM $8",
     ).bind(&context.session_id).bind(Json(&data_scope)).bind(Json(&permission_scope))
-     .bind(epoch).bind(&context.tenant_id).bind(org).bind(&context.user_id).execute(pg).await;
-    if !matches!(persisted, Ok(ref result) if result.rows_affected() == 1) {
+     .bind(epoch).bind(&context.tenant_id).bind(organization_scope).bind(&context.user_id)
+     .bind(expected_session_epoch).execute(pg).await;
+    let Ok(persisted) = persisted else {
         return false;
+    };
+    if persisted.rows_affected() != 1 {
+        // The compare-and-set lost to a concurrent refresh of the same
+        // session. Adopt the winner's snapshot only when it carries the live
+        // epoch; a revoked session or a still-stale snapshot fails closed.
+        return adopt_concurrent_session_refresh(pg, context).await;
     }
     context.data_scope = data_scope.clone();
     context.permission_scope = permission_scope.clone();
@@ -1626,14 +1655,14 @@ mod tests {
     fn session_refresh_does_not_overwrite_a_newer_authorization_epoch() {
         let source = include_str!("iam_session.rs");
         let function = source
-            .split_once("async fn refresh_session_authorization_if_stale")
+            .split_once("pub async fn refresh_session_authorization(")
             .expect("session refresh")
             .1
-            .split_once("async fn find_iam_context_from_auth_token")
+            .split_once("fn session_snapshot_is_adoptable")
             .expect("next resolver")
             .0;
-        assert!(function.contains("authz_epoch IS NOT DISTINCT FROM $5"));
-        assert!(function.contains(".bind(session_epoch)"));
+        assert!(function.contains("AND authz_epoch IS NOT DISTINCT FROM $8"));
+        assert!(function.contains(".bind(expected_session_epoch)"));
         assert!(function.contains("rows_affected() != 1"));
         assert!(function.contains("adopt_concurrent_session_refresh(pg, context)"));
     }
