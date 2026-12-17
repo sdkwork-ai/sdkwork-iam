@@ -495,11 +495,11 @@ async fn list_roles(
     let search_pattern = list_search_pattern(&query);
     // Explicit organization scope (the enterprise console's role tabs): the
     // caller organization is resolved from the verified credential, never
-    // from the request, and a scoped request only ever returns rows of that
-    // one scope (API_SPEC section 10.4). Without the parameter the legacy
-    // visibility applies: organization sessions see tenant-level roles plus
-    // their own organization's roles; tenant sessions see everything and may
-    // narrow with the `organization_id` query filter.
+    // from the request, and every request returns rows of exactly one scope
+    // (API_SPEC section 10.4). An ORGANIZATION session always binds its own
+    // organization, even when the parameter is omitted, so it never merges
+    // tenant-level rows. A TENANT session binds the tenant-level sentinel by
+    // default and may narrow to one explicit `organization_id` target.
     let caller_organization_id = role_binding_organization_id(&ctx);
     let requested_organization_scope =
         optional_query_value_any(&query, &["organization_scope", "organizationScope"]);
@@ -523,13 +523,21 @@ async fn list_roles(
             );
         }
     };
-    let organization_filter = if scoped_organization_id.is_some() {
-        None
-    } else if caller_organization_id.is_none() {
-        optional_query_value(&query, "organization_id")
-            .or_else(|| optional_query_value(&query, "organizationId"))
-    } else {
-        None
+    let scoped_organization_id = match scoped_organization_id {
+        Some(organization_id) => Some(organization_id),
+        None => {
+            // Only a TENANT session reaches this branch (no caller
+            // organization). It reads tenant-level roles by default and may
+            // target one organization explicitly as an administrator.
+            let target = optional_query_value(&query, "organization_id")
+                .or_else(|| optional_query_value(&query, "organizationId"));
+            Some(
+                target
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| "0".to_owned()),
+            )
+        }
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT r.id, r.tenant_id, r.code, r.name, r.status, \
@@ -548,9 +556,7 @@ async fn list_roles(
            AND ($4::text IS NULL OR LOWER(r.code) LIKE $4 OR LOWER(r.name) LIKE $4 \
                 OR EXISTS (SELECT 1 FROM iam_role_translation q \
                            WHERE q.role_id = r.id AND LOWER(q.label) LIKE $4)) \
-           AND ($5::text IS NULL OR r.organization_id = $5) \
-           AND ($6::text IS NULL OR r.organization_id = '0' OR r.organization_id = $6) \
-           AND ($7::text IS NULL OR r.organization_id = $7) \
+           AND r.organization_id = $5 \
          ORDER BY r.organization_id, r.code, r.id \
          LIMIT $2 OFFSET $3"
     )))
@@ -558,8 +564,6 @@ async fn list_roles(
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
-    .bind(&organization_filter)
-    .bind(&caller_organization_id)
     .bind(&scoped_organization_id)
     .fetch_all(pg)
     .await;
@@ -629,6 +633,31 @@ async fn list_role_permissions(
     };
     let search_pattern = list_search_pattern(&query);
     let resource = optional_query_value(&query, "resource");
+    // A role's permission grants are readable only when the role itself is
+    // visible to the caller: an ORGANIZATION session never reads the grants
+    // of another organization's role through a guessed role id.
+    let role_row = match fetch_role_row(pg, &tenant_id, &role_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_role_not_found",
+                "role not found",
+            )
+        }
+        Err(error) => return internal_handler_error("iam_role_permissions_list_failed", error),
+    };
+    if !role_organization_visible(
+        &role_row_organization_id(&role_row),
+        role_binding_organization_id(&ctx).as_deref(),
+    ) {
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_role_not_found",
+            "role not found",
+        );
+    }
+    let resolved_role_id: String = role_row.get(0);
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.code, p.name, p.resource, p.action, \
                 COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
@@ -662,7 +691,7 @@ async fn list_role_permissions(
          LIMIT $3 OFFSET $4"
     )))
     .bind(&tenant_id)
-    .bind(&role_id)
+    .bind(&resolved_role_id)
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
@@ -2134,12 +2163,12 @@ fn role_binding_organization_id(ctx: &WebRequestContext) -> Option<String> {
 
 fn role_binding_visibility_sql() -> &'static str {
     "AND (($2::text IS NULL AND b.scope_kind = 'tenant') \
-          OR ($2::text IS NOT NULL AND (b.scope_kind = 'tenant' \
-              OR (b.scope_kind = 'organization' AND b.scope_id = $2) \
-              OR (b.scope_kind = 'department' AND EXISTS ( \
-                  SELECT 1 FROM iam_department d \
-                  WHERE d.tenant_id = b.tenant_id AND d.id = b.scope_id \
-                    AND d.status = 'active' AND d.organization_id = $2)))))"
+          OR ($2::text IS NOT NULL AND b.organization_id = $2 \
+              AND ((b.scope_kind = 'organization' AND b.scope_id = $2) \
+                   OR (b.scope_kind = 'department' AND EXISTS ( \
+                       SELECT 1 FROM iam_department d \
+                       WHERE d.tenant_id = b.tenant_id AND d.id = b.scope_id \
+                         AND d.status = 'active' AND d.organization_id = $2)))))"
 }
 
 fn role_binding_mutation_scope_sql() -> &'static str {
@@ -3531,19 +3560,21 @@ enum RoleListOrganizationScopeError {
 }
 
 /// Resolves the explicit `organization_scope` filter of `roles.list` to the
-/// single `organization_id` an additionally bound SQL predicate must match:
-/// `system` pins the tenant-level sentinel `'0'`, `current_organization`
-/// pins the caller organization resolved from the verified credential, and
-/// an omitted scope keeps the legacy combined visibility (`Ok(None)`).
-/// The client never supplies the organization id itself (API_SPEC section
-/// 10.4); a tenant-level session asking for its "current organization" is
-/// rejected instead of silently widening to every organization's roles.
+/// single `organization_id` the SQL predicate must match: `system` pins the
+/// tenant-level sentinel `'0'`, `current_organization` pins the caller
+/// organization resolved from the verified credential, and an omitted scope
+/// binds the caller organization for an ORGANIZATION session (`Ok(Some)`).
+/// A TENANT session has no caller organization and returns `Ok(None)`; the
+/// handler then binds the tenant-level sentinel unless it names one explicit
+/// organization target. The client never supplies the caller's organization
+/// id itself (API_SPEC section 10.4); a tenant-level session asking for its
+/// "current organization" is rejected instead of silently widening.
 fn resolve_role_list_organization_filter(
     requested_scope: Option<&str>,
     caller_organization_id: Option<&str>,
 ) -> Result<Option<String>, RoleListOrganizationScopeError> {
     match requested_scope {
-        None => Ok(None),
+        None => Ok(caller_organization_id.map(str::to_owned)),
         Some("system") => Ok(Some("0".to_string())),
         Some("current_organization") => match caller_organization_id {
             Some(organization_id) => Ok(Some(organization_id.to_string())),
@@ -3564,15 +3595,16 @@ fn role_organization_visible(role_organization_id: &str, caller_organization_id:
         || caller_organization_id == Some(role_organization_id)
 }
 
-/// A role is manageable when it is visible to the caller: tenant-level
-/// (`'0'`) roles stay manageable by organization sessions exactly as before
-/// (standard-role protection still applies on top), organization roles only
-/// inside their own organization, and tenant sessions manage everything.
-/// The enterprise console presents system roles read-only in its own UI; the
-/// scoped `organization_scope` list filter keeps the two scopes apart
-/// without changing this established mutation authority.
+/// A role is manageable only inside its own organization. An ORGANIZATION
+/// session may create, update, delete, re-permission, or re-policy roles of
+/// its own organization; tenant-level (`'0'`) system roles stay read-only
+/// for it and are never mutated across organizations. A TENANT session keeps
+/// platform administration of every role in its tenant.
 fn role_organization_manageable(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
-    role_organization_visible(role_organization_id, caller_organization_id)
+    match caller_organization_id {
+        None => true,
+        Some(caller) => role_organization_id == caller,
+    }
 }
 
 fn role_row_organization_id(row: &sqlx::postgres::PgRow) -> String {
@@ -3860,7 +3892,8 @@ mod tests {
         retry_role_binding_transaction, role_binding_assignment_key,
         role_binding_assignment_keys, role_binding_list_filter_sql,
         role_binding_mutation_scope_sql, role_binding_visibility_sql, role_patch_disables_role,
-        role_permission_mutation_denial, tenant_patch_fields, validate_locked_role_permission,
+        role_organization_manageable, role_organization_visible, role_permission_mutation_denial,
+        tenant_patch_fields, validate_locked_role_permission,
         RoleListOrganizationScopeError,
         validate_role_binding_data_scope, validate_role_binding_effective_window,
         validate_role_binding_principal_organization, validate_tenant_role_binding_scope,
@@ -3883,10 +3916,12 @@ mod tests {
 
     #[test]
     fn role_list_organization_scope_resolves_server_side() {
-        // Omitted scope keeps the legacy combined visibility.
+        // Omitted scope binds the caller organization for an ORGANIZATION
+        // session, so the default never merges tenant-level rows. A TENANT
+        // session has no caller organization; the handler binds the sentinel.
         assert_eq!(
             resolve_role_list_organization_filter(None, Some("org-1")),
-            Ok(None)
+            Ok(Some("org-1".to_string()))
         );
         assert_eq!(resolve_role_list_organization_filter(None, None), Ok(None));
         // System roles pin the tenant-level sentinel for either session.
@@ -3918,6 +3953,22 @@ mod tests {
             resolve_role_list_organization_filter(Some("org-1"), Some("org-1")),
             Err(RoleListOrganizationScopeError::InvalidScope)
         );
+    }
+
+    #[test]
+    fn organization_session_reads_system_roles_but_only_manages_its_own() {
+        // Tenant-level system roles stay readable for the system-role tab.
+        assert!(role_organization_visible("0", Some("org-1")));
+        assert!(role_organization_visible("org-1", Some("org-1")));
+        // Another organization's role is neither visible nor manageable.
+        assert!(!role_organization_visible("org-2", Some("org-1")));
+        // A tenant-level role is never writable from an ORGANIZATION session.
+        assert!(!role_organization_manageable("0", Some("org-1")));
+        assert!(role_organization_manageable("org-1", Some("org-1")));
+        assert!(!role_organization_manageable("org-2", Some("org-1")));
+        // A TENANT session keeps platform administration of every role.
+        assert!(role_organization_manageable("0", None));
+        assert!(role_organization_manageable("org-2", None));
     }
 
     #[test]
@@ -4260,10 +4311,15 @@ mod tests {
     }
 
     #[test]
-    fn role_binding_mutation_scope_is_narrower_than_list_visibility() {
+    fn role_binding_visibility_and_mutation_scope_are_organization_bound() {
         let read = role_binding_visibility_sql();
         let write = role_binding_mutation_scope_sql();
-        assert!(read.contains("($2::text IS NOT NULL AND (b.scope_kind = 'tenant'"));
+        assert!(read.contains("($2::text IS NOT NULL AND b.organization_id = $2"));
+        let organization_branch = read
+            .split("$2::text IS NOT NULL")
+            .nth(1)
+            .expect("organization branch");
+        assert!(!organization_branch.contains("b.scope_kind = 'tenant'"));
         assert!(!write.contains("b.scope_kind = 'tenant' OR"));
         assert!(write.contains("b.organization_id = $2"));
         assert!(write.contains("b.scope_kind = 'organization' AND b.scope_id = $2"));

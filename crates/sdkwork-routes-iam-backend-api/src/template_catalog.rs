@@ -1485,7 +1485,12 @@ async fn apply_role_template(
     // organization session always writes inside its own organization; a tenant
     // session may name an organization target or fall back to the tenant-level
     // sentinel `0`.
-    let caller_org = organization_id_from_context(&ctx);
+    // `organization_id_from_context` returns the tenant-level sentinel `"0"`
+    // for a TENANT session; normalize it away so TENANT keeps its explicit
+    // organization target semantics while an ORGANIZATION session stays
+    // pinned to its own organization.
+    let caller_org = organization_id_from_context(&ctx)
+        .filter(|value| !value.is_empty() && value != "0");
     let requested_org = read_string_field(&body, &["organizationId", "organization_id"]);
     let organization_id = match (caller_org.as_deref(), requested_org.as_deref()) {
         (Some(caller), Some(requested)) if requested != "0" && requested != caller => {

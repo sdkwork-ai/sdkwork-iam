@@ -7375,11 +7375,15 @@ async fn list_groups(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    // Groups are organization-owned: an ORGANIZATION session lists only its
+    // own organization's groups, a TENANT session the tenant-level sentinel.
+    let organization_id = role_binding_organization_id(&ctx).unwrap_or_else(|| "0".to_owned());
     match sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id, tenant_id, organization_id, code, name, group_kind, status, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_group \
          WHERE tenant_id = $1 AND status <> 'disabled' \
+           AND organization_id = $5 \
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4) \
          ORDER BY code, id \
          LIMIT $2 OFFSET $3"
@@ -7388,6 +7392,7 @@ async fn list_groups(
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(&organization_id)
     .fetch_all(pg)
     .await
     {
@@ -7797,11 +7802,15 @@ async fn list_service_accounts(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
+    // Service accounts are organization-owned: an ORGANIZATION session lists
+    // only its own organization's accounts, a TENANT session the sentinel.
+    let organization_id = role_binding_organization_id(&ctx).unwrap_or_else(|| "0".to_owned());
     match sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id, tenant_id, organization_id, code, name, status, credential_kind, \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_service_account \
          WHERE tenant_id = $1 AND status <> 'disabled' \
+           AND organization_id = $5 \
            AND ($4::text IS NULL OR LOWER(code) LIKE $4 OR LOWER(name) LIKE $4) \
          ORDER BY code, id \
          LIMIT $2 OFFSET $3"
@@ -7810,6 +7819,7 @@ async fn list_service_accounts(
     .bind(params.page_size)
     .bind(params.offset)
     .bind(&search_pattern)
+    .bind(&organization_id)
     .fetch_all(pg)
     .await
     {

@@ -1061,7 +1061,7 @@ function buildOperation(surface, route) {
         type: 'string',
         enum: ['current_organization', 'system'],
         description:
-          'Explicit role organization scope (API_SPEC section 10.4): current_organization returns only roles of the caller organization resolved from the verified credential (a tenant-level session is rejected with 40304), system returns only tenant-level roles with organization_id 0. Omitted keeps the legacy combined visibility.',
+          'Explicit role organization scope (API_SPEC section 10.4): current_organization returns only roles of the caller organization resolved from the verified credential (a tenant-level session is rejected with 40304); system returns only tenant-level roles with organization_id 0. Omitted binds the caller organization for an ORGANIZATION session and the tenant-level sentinel for a TENANT session; a TENANT session may target one explicit organization_id.',
       }),
     );
   }
