@@ -1125,7 +1125,7 @@ async fn ensure_organization_closure_postgres(
     Ok(())
 }
 
-async fn ensure_department_closure_postgres_tx(
+pub async fn ensure_department_closure_postgres_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant_id: &str,
     organization_id: &str,

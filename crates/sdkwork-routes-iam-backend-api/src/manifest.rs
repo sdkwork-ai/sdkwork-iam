@@ -250,6 +250,12 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         "departmentTemplates.create",
     ),
     HttpRoute::dual_token(
+        HttpMethod::Post,
+        "/backend/v3/api/iam/department_templates/{templateId}/apply",
+        "iam",
+        "departmentTemplates.apply",
+    ),
+    HttpRoute::dual_token(
         HttpMethod::Get,
         "/backend/v3/api/iam/department_templates/{templateId}",
         "iam",

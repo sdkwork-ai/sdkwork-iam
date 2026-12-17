@@ -31,6 +31,7 @@ function templatePermissionForOperation(operationId) {
     case 'departmentTemplates.retrieve':
       return 'iam.departments.read';
     case 'departmentTemplates.create':
+    case 'departmentTemplates.apply':
       return 'iam.departments.create';
     case 'departmentTemplates.update':
       return 'iam.departments.update';

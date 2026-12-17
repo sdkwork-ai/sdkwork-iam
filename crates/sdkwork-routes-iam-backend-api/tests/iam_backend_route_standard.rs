@@ -560,6 +560,7 @@ fn backend_route_manifest_matches_the_standard_management_operation_surface() {
             "departmentAssignments.create",
             "departmentAssignments.list",
             "departmentAssignments.update",
+            "departmentTemplates.apply",
             "departmentTemplates.create",
             "departmentTemplates.delete",
             "departmentTemplates.list",

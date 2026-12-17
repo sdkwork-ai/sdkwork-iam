@@ -106,7 +106,9 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         "departmentTemplates.list" | "departmentTemplates.retrieve" => {
             Some("iam.departments.read")
         }
-        "departmentTemplates.create" => Some("iam.departments.create"),
+        "departmentTemplates.create" | "departmentTemplates.apply" => {
+            Some("iam.departments.create")
+        }
         "departmentTemplates.update" => Some("iam.departments.update"),
         "departmentTemplates.delete" => Some("iam.departments.delete"),
         "roleTemplates.list" | "roleTemplates.retrieve" => Some("iam.roles.read"),

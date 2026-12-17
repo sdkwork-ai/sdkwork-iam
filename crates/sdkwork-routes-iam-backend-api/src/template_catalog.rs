@@ -19,7 +19,7 @@
 //! `iam_permission_resource`: reads are tenant-neutral, writes require platform
 //! catalog access (`ensure_platform_catalog_access`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use axum::{
     extract::{Path, Query, State},
@@ -41,7 +41,8 @@ use crate::backend_sql::{
 };
 use crate::handlers::{
     appbase_created, appbase_error, appbase_ok, ensure_platform_catalog_access,
-    organization_id_from_context, postgres_pool_or_error, tenant_id_from_context, BackendIamState,
+    ensure_session_organization_matches, organization_id_from_context, postgres_pool_or_error,
+    tenant_id_from_context, BackendIamState,
 };
 
 const DEPARTMENT_TEMPLATE_SELECT: &str = "\
@@ -71,6 +72,10 @@ pub(crate) fn apply_template_catalog_routes(
             get(retrieve_department_template)
                 .patch(update_department_template)
                 .delete(delete_department_template),
+        )
+        .route(
+            "/backend/v3/api/iam/department_templates/{templateId}/apply",
+            post(apply_department_template),
         )
         .route(
             "/backend/v3/api/iam/role_templates",
@@ -225,6 +230,424 @@ fn department_template_json(row: &sqlx::postgres::PgRow, nodes: &[sqlx::postgres
     let roots = department_node_json(nodes, &template_id, None);
     map.insert("root".into(), roots.into_iter().next().unwrap_or(Value::Null));
     Value::Object(map)
+}
+
+#[derive(Clone, Debug)]
+struct DepartmentTemplateNodeData {
+    name: String,
+    name_en: Option<String>,
+    children: Vec<DepartmentTemplateNodeData>,
+}
+
+fn department_template_node_data(
+    nodes: &[sqlx::postgres::PgRow],
+    template_id: &str,
+    parent_id: Option<&str>,
+) -> Vec<DepartmentTemplateNodeData> {
+    nodes
+        .iter()
+        .filter(|row| row_text(row, "template_id") == template_id)
+        .filter(|row| match parent_id {
+            Some(parent) => row_optional_text(row, "parent_id").as_deref() == Some(parent),
+            None => row_optional_text(row, "parent_id").is_none(),
+        })
+        .map(|row| {
+            let id = row_text(row, "id");
+            DepartmentTemplateNodeData {
+                name: row_text(row, "name"),
+                name_en: row_optional_text(row, "name_en"),
+                children: department_template_node_data(nodes, template_id, Some(&id)),
+            }
+        })
+        .collect()
+}
+
+fn uses_chinese_locale(locale: &str) -> bool {
+    locale.trim().to_ascii_lowercase().starts_with("zh")
+}
+
+fn localized_department_name(node: &DepartmentTemplateNodeData, locale: &str) -> String {
+    let name = node.name.trim();
+    if uses_chinese_locale(locale) {
+        return name.to_owned();
+    }
+    node.name_en
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(name)
+        .to_owned()
+}
+
+fn excluded_top_level_indexes(body: &Value) -> Result<BTreeSet<usize>, String> {
+    let Some(value) = body
+        .get("excludedTopLevelIndexes")
+        .or_else(|| body.get("excluded_top_level_indexes"))
+    else {
+        return Ok(BTreeSet::new());
+    };
+    if value.is_null() {
+        return Ok(BTreeSet::new());
+    }
+    let Some(items) = value.as_array() else {
+        return Err("excludedTopLevelIndexes must be an array".to_owned());
+    };
+    let mut indexes = BTreeSet::new();
+    for item in items {
+        let Some(index) = item.as_u64().and_then(|value| usize::try_from(value).ok()) else {
+            return Err("excludedTopLevelIndexes must contain non-negative integers".to_owned());
+        };
+        indexes.insert(index);
+    }
+    Ok(indexes)
+}
+
+#[derive(Clone)]
+struct ExistingDepartmentNode {
+    id: String,
+    parent_id: Option<String>,
+    name: String,
+    path: String,
+    status: String,
+}
+
+struct PendingDepartmentNode {
+    name: String,
+    children: Vec<DepartmentTemplateNodeData>,
+    parent_id: Option<String>,
+    parent_path: Option<String>,
+    sort_order: i32,
+    is_template_root: bool,
+}
+
+async fn fetch_existing_department_nodes(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+) -> Result<Vec<ExistingDepartmentNode>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, parent_department_id, name, path, status \
+         FROM iam_department WHERE tenant_id = $1 AND organization_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_all(pg)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ExistingDepartmentNode {
+            id: row_text(&row, "id"),
+            parent_id: row_optional_text(&row, "parent_department_id"),
+            name: row_text(&row, "name"),
+            path: row_optional_text(&row, "path").unwrap_or_default(),
+            status: row_text(&row, "status"),
+        })
+        .collect())
+}
+
+/// Applies one industry department template in a single server-side pass.
+///
+/// This is the managed counterpart of the old per-node console loop: the
+/// template tree, duplicate-root / mount-conflict validation, generated
+/// department codes, paths, sort order, closure rows and audit record are all
+/// resolved inside the owning IAM backend, so any client can initialize the
+/// same organization structure without reimplementing those rules.
+async fn apply_department_template(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(template_id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
+    };
+    let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
+        return tenant_id_from_context(&ctx).err().expect("error response");
+    };
+    let caller_org = organization_id_from_context(&ctx)
+        .filter(|value| !value.is_empty() && value != "0");
+    let requested_org = read_string_field(&body, &["organizationId", "organization_id"]);
+    let organization_id = match (caller_org.as_deref(), requested_org.as_deref()) {
+        (Some(caller), Some(requested)) if requested != "0" && requested != caller => {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_department_template_cross_organization_forbidden",
+                "organization sessions may only apply department templates to their own organization",
+            );
+        }
+        (Some(caller), _) => caller.to_string(),
+        (None, Some(requested)) if requested != "0" => requested.to_string(),
+        _ => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_department_template_invalid_organization",
+                "organizationId is required for department template initialization",
+            );
+        }
+    };
+    if let Err(response) = ensure_session_organization_matches(&ctx, &organization_id) {
+        return response;
+    }
+    match sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM iam_organization \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'active')",
+    )
+    .bind(&tenant_id)
+    .bind(&organization_id)
+    .fetch_one(pg)
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_department_template_invalid_organization",
+                "organizationId does not identify an active organization in this tenant",
+            );
+        }
+        Err(error) => return internal_handler_error("iam_department_template_apply_failed", error),
+    }
+
+    let template = match fetch_department_template_row(pg, &template_id).await {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return appbase_error(
+                StatusCode::NOT_FOUND,
+                "iam_department_template_not_found",
+                "department template not found",
+            );
+        }
+        Err(error) => return internal_handler_error("iam_department_template_apply_failed", error),
+    };
+    let resolved_template_id = row_text(&template, "id");
+    if row_text(&template, "status") != "active" {
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_department_template_disabled",
+            "department template is disabled and cannot be applied",
+        );
+    }
+    let node_rows = match fetch_department_nodes(pg, &resolved_template_id).await {
+        Ok(rows) => rows,
+        Err(error) => return internal_handler_error("iam_department_template_apply_failed", error),
+    };
+    let root = department_template_node_data(&node_rows, &resolved_template_id, None)
+        .into_iter()
+        .next();
+    let Some(root) = root else {
+        return appbase_error(
+            StatusCode::CONFLICT,
+            "iam_department_template_empty",
+            "department template has no department nodes",
+        );
+    };
+    let locale = read_string_field(&body, &["locale"]).unwrap_or_else(|| "en-US".to_owned());
+    let root_name = read_string_field(&body, &["rootName", "root_name"])
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| localized_department_name(&root, &locale));
+    if root_name.is_empty() {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_department_template_invalid",
+            "rootName must not be empty",
+        );
+    }
+    let excluded = match excluded_top_level_indexes(&body) {
+        Ok(indexes) => indexes,
+        Err(message) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_department_template_invalid",
+                &message,
+            );
+        }
+    };
+    if excluded.iter().any(|index| *index >= root.children.len()) {
+        return appbase_error(
+            StatusCode::BAD_REQUEST,
+            "iam_department_template_invalid",
+            "excludedTopLevelIndexes contains an index outside the template root children",
+        );
+    }
+    let included_children: Vec<DepartmentTemplateNodeData> = root
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !excluded.contains(index))
+        .map(|(_, child)| child.clone())
+        .collect();
+    let existing = match fetch_existing_department_nodes(pg, &tenant_id, &organization_id).await {
+        Ok(items) => items,
+        Err(error) => return internal_handler_error("iam_department_template_apply_failed", error),
+    };
+    let mount_parent_id = read_string_field(&body, &["mountParentId", "mount_parent_id"]);
+    let mount_parent = match mount_parent_id.as_deref() {
+        Some(parent_id) => {
+            let Some(parent) = existing.iter().find(|department| department.id == parent_id)
+            else {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_department_template_invalid",
+                    "mountParentId does not identify a department in the target organization",
+                );
+            };
+            if parent.status == "disabled" {
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_department_template_invalid",
+                    "mountParentId must identify an active department",
+                );
+            }
+            for child in &included_children {
+                let child_name = localized_department_name(child, &locale);
+                if existing.iter().any(|department| {
+                    department.parent_id.as_deref() == Some(parent_id)
+                        && department.name.trim() == child_name.trim()
+                }) {
+                    return appbase_error(
+                        StatusCode::CONFLICT,
+                        "iam_department_template_mount_conflict",
+                        "a department with this name already exists under the target department",
+                    );
+                }
+            }
+            Some(parent.clone())
+        }
+        None => {
+            if existing.iter().any(|department| {
+                department.parent_id.is_none() && department.name.trim() == root_name.trim()
+            }) {
+                return appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_department_template_root_exists",
+                    "a root department with this name already exists",
+                );
+            }
+            None
+        }
+    };
+
+    let mut stack: Vec<PendingDepartmentNode> = Vec::new();
+    let mut root_department_id: Option<String> = None;
+    if let Some(parent) = &mount_parent {
+        root_department_id = Some(parent.id.clone());
+        for (index, child) in included_children.iter().enumerate().rev() {
+            stack.push(PendingDepartmentNode {
+                name: localized_department_name(child, &locale),
+                children: child.children.clone(),
+                parent_id: Some(parent.id.clone()),
+                parent_path: Some(parent.path.clone()),
+                sort_order: i32::try_from(index).unwrap_or(i32::MAX),
+                is_template_root: false,
+            });
+        }
+    } else {
+        stack.push(PendingDepartmentNode {
+            name: root_name.clone(),
+            children: included_children,
+            parent_id: None,
+            parent_path: None,
+            sort_order: 0,
+            is_template_root: true,
+        });
+    }
+
+    let now = Utc::now();
+    let mut tx = match pg.begin().await {
+        Ok(tx) => tx,
+        Err(error) => return internal_handler_error("iam_department_template_apply_failed", error),
+    };
+    let mut created: Vec<Value> = Vec::new();
+    while let Some(pending) = stack.pop() {
+        let department_id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
+        let code = format!("dept-{}", Uuid::new_v4());
+        let path = match &pending.parent_path {
+            Some(parent_path) => format!("{parent_path}/{code}"),
+            None => format!("/{organization_id}/{code}"),
+        };
+        if let Err(error) = sqlx::query(
+            "INSERT INTO iam_department (id, tenant_id, organization_id, parent_department_id, code, name, department_kind, path, sort_order, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'standard', $7, $8, 'active', $9, $9)",
+        )
+        .bind(&department_id)
+        .bind(&tenant_id)
+        .bind(&organization_id)
+        .bind(&pending.parent_id)
+        .bind(&code)
+        .bind(&pending.name)
+        .bind(&path)
+        .bind(pending.sort_order)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        {
+            return internal_handler_error("iam_department_template_apply_failed", error);
+        }
+        if let Err(error) =
+            sdkwork_iam_module_registry::ensure_department_closure_postgres_tx(
+                &mut tx,
+                &tenant_id,
+                &organization_id,
+                &department_id,
+                pending.parent_id.as_deref(),
+                now,
+            )
+            .await
+        {
+            return internal_handler_error("iam_department_template_apply_failed", error);
+        }
+        if pending.is_template_root {
+            root_department_id = Some(department_id.clone());
+        }
+        created.push(json!({
+            "departmentId": department_id.clone(),
+            "name": pending.name.clone(),
+            "parentDepartmentId": pending.parent_id.clone(),
+            "sortOrder": pending.sort_order,
+        }));
+        for (index, child) in pending.children.iter().enumerate().rev() {
+            stack.push(PendingDepartmentNode {
+                name: localized_department_name(child, &locale),
+                children: child.children.clone(),
+                parent_id: Some(department_id.clone()),
+                parent_path: Some(path.clone()),
+                sort_order: i32::try_from(index).unwrap_or(i32::MAX),
+                is_template_root: false,
+            });
+        }
+    }
+    let created_count = created.len();
+    if let Err(error) = record_backend_mutation_audit_tx(
+        &mut *tx,
+        &ctx,
+        "iam_department_template.apply",
+        "iam_department_template",
+        &resolved_template_id,
+        json!({
+            "templateCode": row_text(&template, "code"),
+            "organizationId": organization_id,
+            "rootDepartmentId": root_department_id.clone(),
+            "createdCount": created_count,
+        }),
+    )
+    .await
+    {
+        return internal_handler_error("iam_department_template_apply_failed", error);
+    }
+    if let Err(error) = tx.commit().await {
+        return internal_handler_error("iam_department_template_apply_failed", error);
+    }
+    appbase_created(json!({
+        "templateId": resolved_template_id,
+        "templateCode": row_text(&template, "code"),
+        "organizationId": organization_id,
+        "rootDepartmentId": root_department_id,
+        "createdCount": created_count,
+        "created": created,
+    }))
 }
 
 async fn fetch_role_template_row(
