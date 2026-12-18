@@ -42,6 +42,9 @@ WHERE tenant_id = '100001' AND code = 'org_operations';
 UPDATE iam_role SET name = '席位管理员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'org_seat_admin';
 
+UPDATE iam_role SET name = '团队席位管理员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_team_seat_admin';
+
 UPDATE iam_role SET name = '平台系统管理员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'platform_system_admin';
 

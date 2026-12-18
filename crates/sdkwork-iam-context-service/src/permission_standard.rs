@@ -10,6 +10,7 @@ pub const ORG_AUDITOR_ROLE_CODE: &str = "org_auditor";
 pub const ORG_FINANCE_ROLE_CODE: &str = "org_finance";
 pub const ORG_OPERATIONS_ROLE_CODE: &str = "org_operations";
 pub const ORG_SEAT_ADMIN_ROLE_CODE: &str = "org_seat_admin";
+pub const ORG_TEAM_SEAT_ADMIN_ROLE_CODE: &str = "org_team_seat_admin";
 pub const PLATFORM_SYSTEM_ADMIN_ROLE_CODE: &str = "platform_system_admin";
 pub const PLATFORM_SUPER_ADMIN_ROLE_CODE: &str = "platform_super_admin";
 
@@ -24,6 +25,7 @@ pub const IAM_STANDARD_ROLE_CODES: &[&str] = &[
     ORG_FINANCE_ROLE_CODE,
     ORG_OPERATIONS_ROLE_CODE,
     ORG_SEAT_ADMIN_ROLE_CODE,
+    ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
     PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
     PLATFORM_SUPER_ADMIN_ROLE_CODE,
 ];
@@ -76,6 +78,11 @@ pub const IAM_STANDARD_ROLE_DEFINITIONS: &[IamStandardRoleDefinition] = &[
     IamStandardRoleDefinition {
         code: ORG_SEAT_ADMIN_ROLE_CODE,
         name: "Seat Administrator",
+        surface: IamRoleSurface::Organization,
+    },
+    IamStandardRoleDefinition {
+        code: ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
+        name: "Team Seat Administrator",
         surface: IamRoleSurface::Organization,
     },
     IamStandardRoleDefinition {

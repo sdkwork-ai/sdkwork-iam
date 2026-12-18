@@ -5,7 +5,8 @@
 use sdkwork_iam_context_service::{
     expand_permission_patterns, APP_USER_ROLE_CODE, IAM_STANDARD_ROLE_DEFINITIONS,
     ORG_ADMIN_ROLE_CODE, ORG_ASSISTANT_ROLE_CODE, ORG_AUDITOR_ROLE_CODE, ORG_FINANCE_ROLE_CODE,
-    ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE,
+    ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
+    PLATFORM_SUPER_ADMIN_ROLE_CODE,
     PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
 };
 
@@ -167,6 +168,20 @@ pub const IAM_STANDARD_ROLE_GRANTS: &[StandardRoleGrant] = &[
             "iam.enterprise_orders.read",
             "iam.enterprise_orders.manage",
             "iam.enterprise_seats.export",
+            "iam.organizations.read",
+            "iam.memberships.read",
+            "iam.departments.read",
+        ],
+    },
+    StandardRoleGrant {
+        role_code: ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
+        // Commercial membership team-seat administration only. This role is
+        // deliberately separate from the IAM application order-seat role.
+        patterns: &[
+            "iam:self",
+            "commerce.memberships.seats.read",
+            "commerce.memberships.seats.manage",
+            "commerce.memberships.seats.export",
             "iam.organizations.read",
             "iam.memberships.read",
             "iam.departments.read",

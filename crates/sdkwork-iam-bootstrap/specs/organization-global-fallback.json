@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.organization-global-fallback",
+  "authority": {
+    "spec": "../../../../sdkwork-specs/API_SPEC.md",
+    "section": "10.4.2"
+  },
+  "declarations": [
+    {
+      "domain": "system-role-catalog",
+      "readOnly": true,
+      "operations": [
+        "infrastructure.sql.rbac.load_active_role_codes_for_principal",
+        "infrastructure.sql.rbac.ensure_role_assignment_allowed",
+        "infrastructure.sql.rbac.ensure_role_assignment_allowed_tx",
+        "infrastructure.sql.rbac.load_binding_permission_rows",
+        "infrastructure.sql.rbac.resolve_standard_role_codes",
+        "infrastructure.sql.rbac.resolve_session_menu_visibility"
+      ],
+      "resources": [
+        "iam_role",
+        "iam_role_permission",
+        "iam_role_menu_policy"
+      ],
+      "sources": [
+        "src/rbac_scope.rs"
+      ],
+      "fallbackRule": "Read-only platform-defined system role catalog resolution while an organization-scoped role binding is evaluated. The role binding itself stays bound to the verified tenant and the resolved organization (binding.organization_id = the binding's organization and binding.scope_kind/scope_id unchanged). A binding may reference a platform-defined system role whose definition row lives at organization_id = 0; resolving that binding's role code, permission codes and menu policy admits the referenced system role definition at organization_id = 0 alongside a role owned by the binding's own organization, and then reads only that role's own iam_role_permission / iam_role_menu_policy rows. The organization_id = 0 branch is strictly limited to roles with standard = 1 and role_class IN ('platform_standard', 'domain_standard'); tenant_custom and every other custom or non-standard role definition at organization_id = 0 is excluded. Role bindings and grants stay bound to the verified tenant and the binding's own organization, no other organization's role is admitted, and this read never grants write, ownership or a role assignment. Principals, membership, audit and all other organization data never use this fallback."
+    }
+  ]
+}

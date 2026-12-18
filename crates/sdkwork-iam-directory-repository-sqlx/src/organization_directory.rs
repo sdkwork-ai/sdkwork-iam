@@ -32,7 +32,13 @@ use std::fmt::{self, Display, Formatter};
 use std::future::Future;
 use std::pin::Pin;
 
+use sdkwork_iam_context_service::{ManagementScope, ManagementScopeDecision};
 use sqlx::{PgPool, Row};
+
+use crate::organization_management_scope::{
+    IamScopedOrganizationMember, filter_organization_member_ids_in_management_scope,
+    project_organization_members_in_management_scope, resolve_organization_management_scope,
+};
 
 /// Boxed, `Send` future returned by every [`IamOrganizationDirectory`] method.
 ///
@@ -52,6 +58,28 @@ pub mod organization_capability {
     /// Consumed by the membership module through
     /// [`super::IamOrganizationDirectory::authorize_organization_action`].
     pub const TEAM_SEAT_MANAGE: &str = "membership.team.seat.manage";
+    pub const TEAM_SEAT_READ: &str = "membership.team.seat.read";
+    pub const TEAM_SEAT_EXPORT: &str = "membership.team.seat.export";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IamOrganizationDepartmentRecord {
+    pub department_id: String,
+    pub parent_department_id: Option<String>,
+    pub name: String,
+    pub status: String,
+    pub depth: i64,
+    pub ancestor_department_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IamDepartmentMemberRecord {
+    pub user_id: String,
+    pub membership_id: Option<String>,
+    pub display_name: Option<String>,
+    pub department_id: String,
+    pub depth: i64,
+    pub joined_at: Option<String>,
 }
 
 /// Organization-role privilege rank: a lower rank is more privileged.
@@ -259,6 +287,54 @@ pub trait IamOrganizationDirectory: Send + Sync {
         user_id: &'a str,
         capability: &'a str,
     ) -> IamDirectoryFuture<'a, bool>;
+
+    fn resolve_organization_management_scope<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _organization_id: &'a str,
+        _actor_user_id: &'a str,
+        _capability: &'a str,
+    ) -> IamDirectoryFuture<'a, ManagementScopeDecision> {
+        Box::pin(async { Ok(ManagementScopeDecision::Denied) })
+    }
+
+    fn filter_organization_member_ids_in_management_scope<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _organization_id: &'a str,
+        _scope: &'a ManagementScope,
+        _candidate_user_ids: &'a [String],
+    ) -> IamDirectoryFuture<'a, Vec<String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn project_organization_members_in_management_scope<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _organization_id: &'a str,
+        _scope: &'a ManagementScope,
+        _user_ids: &'a [String],
+    ) -> IamDirectoryFuture<'a, Vec<IamScopedOrganizationMember>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn list_organization_departments<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _organization_id: &'a str,
+    ) -> IamDirectoryFuture<'a, Vec<IamOrganizationDepartmentRecord>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn list_active_department_members<'a>(
+        &'a self,
+        _tenant_id: &'a str,
+        _organization_id: &'a str,
+        _department_id: &'a str,
+        _include_descendants: bool,
+    ) -> IamDirectoryFuture<'a, Vec<IamDepartmentMemberRecord>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// `sqlx`-PostgreSQL implementation of [`IamOrganizationDirectory`].
@@ -588,6 +664,221 @@ impl IamOrganizationDirectory for SqlxIamOrganizationDirectory {
                 }
             }
             Ok(granted)
+        })
+    }
+
+    fn resolve_organization_management_scope<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+        actor_user_id: &'a str,
+        capability: &'a str,
+    ) -> IamDirectoryFuture<'a, ManagementScopeDecision> {
+        Box::pin(async move {
+            resolve_organization_management_scope(
+                &self.pool,
+                tenant_id,
+                organization_id,
+                actor_user_id,
+                capability,
+            )
+            .await
+        })
+    }
+
+    fn filter_organization_member_ids_in_management_scope<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+        scope: &'a ManagementScope,
+        candidate_user_ids: &'a [String],
+    ) -> IamDirectoryFuture<'a, Vec<String>> {
+        Box::pin(async move {
+            filter_organization_member_ids_in_management_scope(
+                &self.pool,
+                tenant_id,
+                organization_id,
+                scope,
+                candidate_user_ids,
+            )
+            .await
+        })
+    }
+
+    fn project_organization_members_in_management_scope<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+        scope: &'a ManagementScope,
+        user_ids: &'a [String],
+    ) -> IamDirectoryFuture<'a, Vec<IamScopedOrganizationMember>> {
+        Box::pin(async move {
+            project_organization_members_in_management_scope(
+                &self.pool,
+                tenant_id,
+                organization_id,
+                scope,
+                user_ids,
+            )
+            .await
+        })
+    }
+
+    fn list_organization_departments<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+    ) -> IamDirectoryFuture<'a, Vec<IamOrganizationDepartmentRecord>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                r#"
+                SELECT id, parent_department_id, name, status
+                FROM iam_department
+                WHERE tenant_id = CAST($1 AS TEXT)
+                  AND organization_id = CAST($2 AS TEXT)
+                  AND status = 'active'
+                ORDER BY id ASC
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| {
+                directory_error("failed to list active organization departments", error)
+            })?;
+            let closures = sqlx::query(
+                r#"
+                SELECT ancestor_department_id, descendant_department_id,
+                       CAST(depth AS BIGINT) AS depth
+                FROM iam_department_closure
+                WHERE tenant_id = CAST($1 AS TEXT)
+                  AND organization_id = CAST($2 AS TEXT)
+                ORDER BY depth ASC, ancestor_department_id ASC
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| directory_error("failed to load department closure", error))?;
+            let mut ancestors: std::collections::HashMap<String, Vec<(String, i64)>> =
+                std::collections::HashMap::new();
+            for closure in &closures {
+                let ancestor: String =
+                    closure.try_get("ancestor_department_id").map_err(|error| {
+                        directory_error("failed to decode department ancestor id", error)
+                    })?;
+                let descendant: String =
+                    closure
+                        .try_get("descendant_department_id")
+                        .map_err(|error| {
+                            directory_error("failed to decode department descendant id", error)
+                        })?;
+                let depth: i64 = closure.try_get("depth").map_err(|error| {
+                    directory_error("failed to decode department closure depth", error)
+                })?;
+                ancestors
+                    .entry(descendant)
+                    .or_default()
+                    .push((ancestor, depth));
+            }
+            Ok(rows
+                .iter()
+                .map(|row| {
+                    let department_id = text_cell(row, "id")?;
+                    let mut chain = ancestors
+                        .get(&department_id)
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|(ancestor, _)| ancestor != &department_id)
+                        .collect::<Vec<_>>();
+                    chain.sort_by(|left, right| {
+                        left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0))
+                    });
+                    let depth = chain.iter().map(|(_, depth)| *depth).max().unwrap_or(0);
+                    Ok(IamOrganizationDepartmentRecord {
+                        department_id,
+                        parent_department_id: optional_text_cell(row, "parent_department_id")?,
+                        name: text_cell(row, "name")?,
+                        status: text_cell(row, "status")?,
+                        depth,
+                        ancestor_department_ids: chain.into_iter().map(|(id, _)| id).collect(),
+                    })
+                })
+                .collect::<Result<Vec<_>, IamDirectoryError>>()?)
+        })
+    }
+
+    fn list_active_department_members<'a>(
+        &'a self,
+        tenant_id: &'a str,
+        organization_id: &'a str,
+        department_id: &'a str,
+        include_descendants: bool,
+    ) -> IamDirectoryFuture<'a, Vec<IamDepartmentMemberRecord>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                r#"
+                SELECT DISTINCT ON (m.user_id)
+                    m.user_id AS user_id,
+                    m.id AS membership_id,
+                    COALESCE(NULLIF(m.display_name, ''), NULLIF(u.display_name, ''), u.username)
+                        AS display_name,
+                    d.id AS department_id,
+                    CAST(c.depth AS BIGINT) AS depth,
+                    CAST(m.joined_at AS TEXT) AS joined_at
+                FROM iam_department_assignment da
+                JOIN iam_department d
+                  ON d.tenant_id = da.tenant_id
+                 AND d.organization_id = da.organization_id
+                 AND d.id = da.department_id
+                 AND d.status = 'active'
+                JOIN iam_department_closure c
+                  ON c.tenant_id = da.tenant_id
+                 AND c.organization_id = da.organization_id
+                 AND c.descendant_department_id = da.department_id
+                 AND c.ancestor_department_id = CAST($3 AS TEXT)
+                JOIN iam_organization_membership m
+                  ON m.tenant_id = da.tenant_id
+                 AND m.organization_id = da.organization_id
+                 AND m.id = da.organization_membership_id
+                 AND m.status = 'active'
+                JOIN iam_user u
+                  ON u.tenant_id = m.tenant_id
+                 AND u.id = m.user_id
+                 AND u.status = 'active'
+                 AND COALESCE(u.is_deleted, 0) = 0
+                WHERE da.tenant_id = CAST($1 AS TEXT)
+                  AND da.organization_id = CAST($2 AS TEXT)
+                  AND da.status = 'active'
+                  AND ($4::boolean OR c.depth = 0)
+                ORDER BY m.user_id ASC, c.depth ASC, d.id ASC
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(organization_id)
+            .bind(department_id)
+            .bind(include_descendants)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| directory_error("failed to list active department members", error))?;
+            Ok(rows
+                .iter()
+                .map(|row| {
+                    Ok(IamDepartmentMemberRecord {
+                        user_id: text_cell(row, "user_id")?,
+                        membership_id: optional_text_cell(row, "membership_id")?,
+                        display_name: optional_text_cell(row, "display_name")?,
+                        department_id: text_cell(row, "department_id")?,
+                        depth: row.try_get::<i64, _>("depth").map_err(|error| {
+                            directory_error("failed to decode department member depth", error)
+                        })?,
+                        joined_at: optional_text_cell(row, "joined_at")?,
+                    })
+                })
+                .collect::<Result<Vec<_>, IamDirectoryError>>()?)
         })
     }
 }

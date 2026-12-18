@@ -2514,6 +2514,7 @@ dependencies = [
 name = "sdkwork-iam-directory-repository-sqlx"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "sdkwork-database-config",
  "sdkwork-iam-context-service",
  "sqlx",

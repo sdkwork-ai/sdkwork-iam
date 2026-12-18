@@ -227,6 +227,26 @@ test("locale set checksums and versions track the seed content they declare", ()
   }
 });
 
+test("catalog locale seed manifest versions follow the authored locale catalog version", () => {
+  const seedManifest = JSON.parse(readText("database/seeds/seed.manifest.json"));
+  const localeData = JSON.parse(
+    readText("tools/iam-catalog/data/catalog-labels.zh-CN.json"),
+  );
+
+  assert.equal(
+    seedManifest.i18nVersion,
+    localeData.version,
+    "i18nVersion must match the locale catalog version authored in the generator data",
+  );
+  for (const [locale, localeSet] of Object.entries(seedManifest.localeSets)) {
+    assert.equal(
+      localeSet.version,
+      localeData.version,
+      `localeSets.${locale}.version must match the locale catalog version`,
+    );
+  }
+});
+
 test("role localization columns are declared by the baseline and the forward migration", () => {
   const baseline = readText("database/ddl/baseline/postgres/0001_iam_baseline.sql");
   const migration = readText(

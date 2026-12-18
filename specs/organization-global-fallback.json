@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.organization-global-fallback",
+  "authority": {
+    "spec": "../../sdkwork-specs/API_SPEC.md",
+    "section": "10.4.2"
+  },
+  "declarations": [
+    {
+      "domain": "base-data",
+      "readOnly": true,
+      "operations": [
+        "infrastructure.sql.oauth_application_login.load_official_account_login_config_for_runtime_app",
+        "infrastructure.sql.oauth_integration_exchange.load_deploy_bound_official_account_context",
+        "infrastructure.sql.oauth_wechat_payment.load_cashier_wechat_context_for_app_id"
+      ],
+      "resources": [
+        "deploy_application_resource_link",
+        "iam_oauth_resource_account"
+      ],
+      "sources": [
+        "crates/sdkwork-iam-web-adapter/src/oauth_application_login.rs",
+        "crates/sdkwork-iam-web-adapter/src/oauth_integration_exchange.rs",
+        "crates/sdkwork-routes-iam-app-api/src/oauth_wechat_payment.rs"
+      ],
+      "fallbackRule": "Read-only platform-global deployment/reference catalog fallback. deploy_application_resource_link is the Deploy-owned application-to-resource binding catalog: a platform-owned application has tenant_id = 0 (organization_id = 0) and serves every tenant, and the lookup selects one binding for the runtime application's deploy application id by environment preference. The verified tenant's own binding (tenant_id = $2) is ordered first; the platform-global tenant_id = 0 tier is consulted only when no tenant-owned binding applies, and a single-row lookup returns one binding. iam_oauth_resource_account at the platform tenant '0' is the platform-owned WeChat official-account OAuth reference configuration used by the payment cashier: the verified tenant's own account for the same AppID is preferred and the platform tier is consulted only when no tenant-owned account matches, returning one account. tenant_id stays bound to the verified tenant for every tenant-owned row. These are deployment/provider reference catalog rows only: no tenant business record, membership, authorization, quota, audit, role assignment, payment order, wallet, ledger, or payment attempt uses this fallback, and no write target is widened."
+    },
+    {
+      "domain": "system-role-catalog",
+      "readOnly": true,
+      "operations": [
+        "infrastructure.sql.organization_management_scope.resolve_organization_management_scope",
+        "infrastructure.sql.organization_management_scope.load_management_grants"
+      ],
+      "resources": [
+        "iam_role",
+        "iam_role_permission"
+      ],
+      "sources": [
+        "crates/sdkwork-iam-directory-repository-sqlx/src/organization_management_scope.rs"
+      ],
+      "fallbackRule": "Read-only platform-defined system role catalog resolution while an organization-scoped role binding is evaluated for a commercial team-seat management-scope decision. The role binding itself stays bound to the verified tenant and the resolved organization: WHERE binds b.tenant_id to the verified tenant, b.status = 'active', and requires either a tenant-scope binding or an organization/department binding whose b.organization_id equals the resolved organization; the principal's iam_organization_membership must belong to that same organization when the binding is not tenant-scoped. A binding may reference a platform-defined system role definition whose iam_role row lives at organization_id = 0; resolving that binding's permission codes admits the referenced system role definition at organization_id = 0 alongside a role owned by the binding's own organization, and joins only that same role_id/tenant_id's own iam_role_permission rows. The organization_id = 0 branch is strictly limited to roles with standard = 1 and role_class IN ('platform_standard', 'domain_standard'); tenant_custom and every other custom or non-standard role definition at organization_id = 0 is excluded. Role bindings, grants, membership assignments and principals stay organization-scoped, no other organization's role is admitted, and this read never grants write, ownership or a role assignment."
+    }
+  ]
+}

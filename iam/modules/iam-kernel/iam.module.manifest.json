@@ -1562,6 +1562,15 @@
         ]
       },
       {
+        "roleCode": "org_team_seat_admin",
+        "patterns": [
+          "iam:self",
+          "iam.organizations.read",
+          "iam.memberships.read",
+          "iam.departments.read"
+        ]
+      },
+      {
         "roleCode": "platform_system_admin",
         "patterns": [
           "iam.*",

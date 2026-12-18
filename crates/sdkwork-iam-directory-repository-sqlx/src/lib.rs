@@ -1,10 +1,16 @@
 pub mod organization_directory;
+mod organization_management_scope;
 
 pub use organization_directory::{
-    organization_capability, organization_role_allows, IamDirectoryError, IamDirectoryFuture,
-    IamOrganizationDirectory, IamOrganizationMemberQuery, IamOrganizationMemberRecord,
-    IamOrganizationRecord, SqlxIamOrganizationDirectory,
+    IamDepartmentMemberRecord, IamDirectoryError, IamDirectoryFuture,
+    IamOrganizationDepartmentRecord, IamOrganizationDirectory, IamOrganizationMemberQuery,
+    IamOrganizationMemberRecord, IamOrganizationRecord, SqlxIamOrganizationDirectory,
+    organization_capability, organization_role_allows,
 };
+pub use organization_management_scope::{
+    IamScopedOrganizationDepartment, IamScopedOrganizationMember,
+};
+pub use sdkwork_iam_context_service::{ManagementScope, ManagementScopeDecision};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IamTables;
@@ -38,11 +44,9 @@ impl IamTables {
     pub const PERMISSION: &'static str = "iam_permission";
     pub const PERMISSION_TRANSLATION: &'static str = "iam_permission_translation";
     pub const PERMISSION_RESOURCE: &'static str = "iam_permission_resource";
-    pub const PERMISSION_RESOURCE_TRANSLATION: &'static str =
-        "iam_permission_resource_translation";
+    pub const PERMISSION_RESOURCE_TRANSLATION: &'static str = "iam_permission_resource_translation";
     pub const PERMISSION_GROUP: &'static str = "iam_permission_group";
-    pub const PERMISSION_GROUP_TRANSLATION: &'static str =
-        "iam_permission_group_translation";
+    pub const PERMISSION_GROUP_TRANSLATION: &'static str = "iam_permission_group_translation";
     pub const POLICY: &'static str = "iam_policy";
     pub const LOGIN_BINDING_REQUIREMENT: &'static str = "iam_login_binding_requirement";
     pub const ROLE_PERMISSION: &'static str = "iam_role_permission";
@@ -111,8 +115,7 @@ impl IamTables {
     pub const INVITE_REWARD_GRANT: &'static str = "iam_invite_reward_grant";
     pub const OFFICIAL_ACCOUNT_MESSAGE: &'static str = "iam_official_account_message";
     pub const APPLICATION_LOGIN_POLICY: &'static str = "iam_application_login_policy";
-    pub const APPLICATION_SSO_LOGIN_POLICY: &'static str =
-        "iam_application_sso_login_policy";
+    pub const APPLICATION_SSO_LOGIN_POLICY: &'static str = "iam_application_sso_login_policy";
     pub const INDUSTRY: &'static str = "iam_industry";
     pub const DEPARTMENT_TEMPLATE: &'static str = "iam_department_template";
     pub const DEPARTMENT_TEMPLATE_NODE: &'static str = "iam_department_template_node";

@@ -14,6 +14,7 @@ name = "sdkwork_iam_directory_repository_sqlx"
 path = "src/lib.rs"
 
 [dependencies]
+chrono = { workspace = true }
 sdkwork-database-config = { workspace = true }
 sdkwork_iam_context_service.workspace = true
 sqlx = { workspace = true }

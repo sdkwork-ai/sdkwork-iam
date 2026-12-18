@@ -19,6 +19,7 @@ target-alt*/
 node_modules.__stale__donor/
 **/node_modules.__stale__donor*/
 **/node_modules.__stale_sdkcommon*/
+**/node_modules.bak*/
 
 *.log
 *.tsbuildinfo

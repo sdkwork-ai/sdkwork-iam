@@ -6,7 +6,7 @@
 -- hand-edit. Every row targets a materialized resource code and merges only
 -- this locale, so re-running replaces the same key and activating a further
 -- locale needs no schema change.
--- version: 1.3.0
+-- version: 1.4.0
 
 INSERT INTO iam_permission_resource_translation
   (resource_code, locale, label, description, version, created_at, updated_at)
@@ -95,6 +95,7 @@ FROM (VALUES
   ('commerce.invoices', '电商 · 发票'),
   ('commerce.marketing', '电商 · 营销'),
   ('commerce.memberships', '电商 · 成员关系'),
+  ('commerce.memberships.seats', '电商 · 成员关系 · 席位'),
   ('commerce.orders', '电商 · 订单'),
   ('commerce.partner', '电商 · 合作伙伴'),
   ('commerce.payments', '电商 · 支付'),
@@ -279,6 +280,7 @@ FROM (VALUES
   ('knowledge.imports', '知识库 · 导入'),
   ('knowledge.ingests', '知识库 · 接入'),
   ('knowledge.market', '知识库 · 市场'),
+  ('knowledge.mcp', '知识库 · MCP'),
   ('knowledge.media', '知识库 · 媒体'),
   ('knowledge.okf', '知识库 · OKF'),
   ('knowledge.platform', '知识库 · 平台'),

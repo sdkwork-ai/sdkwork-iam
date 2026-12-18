@@ -6,7 +6,7 @@
 -- hand-edit. `iam_permission.name` stays the canonical English label and the
 -- fallback for a locale this file does not cover, so en-US needs no duplicate
 -- seed: the canonical name already *is* the English copy.
--- version: 1.3.0
+-- version: 1.4.0
 
 INSERT INTO iam_permission_translation
   (permission_id, locale, label, version, created_at, updated_at)
@@ -186,6 +186,9 @@ FROM (VALUES
   ('commerce.marketing.read', '电商 · 营销 · 查看'),
   ('commerce.memberships.manage', '电商 · 成员关系 · 管理'),
   ('commerce.memberships.read', '电商 · 成员关系 · 查看'),
+  ('commerce.memberships.seats.export', '电商 · 成员关系 · 席位 · 导出'),
+  ('commerce.memberships.seats.manage', '电商 · 成员关系 · 席位 · 管理'),
+  ('commerce.memberships.seats.read', '电商 · 成员关系 · 席位 · 查看'),
   ('commerce.memberships.write', '电商 · 成员关系 · 写入'),
   ('commerce.orders.approve', '电商 · 订单 · 批准'),
   ('commerce.orders.fulfill', '电商 · 订单 · 履约'),
@@ -663,6 +666,7 @@ FROM (VALUES
   ('knowledge.ingests.write', '知识库 · 接入 · 写入'),
   ('knowledge.market.read', '知识库 · 市场 · 查看'),
   ('knowledge.market.write', '知识库 · 市场 · 写入'),
+  ('knowledge.mcp.use', '知识库 · MCP · 使用'),
   ('knowledge.media.write', '知识库 · 媒体 · 写入'),
   ('knowledge.okf.read', '知识库 · OKF · 查看'),
   ('knowledge.okf.write', '知识库 · OKF · 写入'),

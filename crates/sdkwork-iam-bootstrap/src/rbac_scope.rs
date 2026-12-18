@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sdkwork_iam_context_service::{
     has_permission_in_scope, permission_matches, IAM_STANDARD_ROLE_CODES,
+    ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL,
 };
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
@@ -400,26 +401,27 @@ pub async fn load_active_allow_role_codes_for_principal(
     scope_kind: &str,
     scope_id: &str,
 ) -> Result<Vec<String>, String> {
-    let rows = sqlx::query(
+    let sql = format!(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
-            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+            AND {ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL} \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND b.principal_kind = $2 AND b.principal_id = $3 \
            AND b.scope_kind = $4 AND b.scope_id = $5 \
          ORDER BY r.code \
-         LIMIT $6",
-    )
-    .bind(tenant_id)
-    .bind(principal_kind)
-    .bind(principal_id)
-    .bind(scope_kind)
-    .bind(scope_id)
-    .bind(crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT + 1)
-    .fetch_all(pg)
-    .await
-    .map_err(|error| format!("load active role codes failed: {error}"))?;
+         LIMIT $6"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(principal_kind)
+        .bind(principal_id)
+        .bind(scope_kind)
+        .bind(scope_id)
+        .bind(crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT + 1)
+        .fetch_all(pg)
+        .await
+        .map_err(|error| format!("load active role codes failed: {error}"))?;
 
     if rows.len() > crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT as usize {
         return Err(format!(
@@ -478,26 +480,27 @@ pub async fn ensure_role_assignment_allowed_tx(
             "role code is required for assignment validation",
         ));
     }
-    let rows = sqlx::query(
+    let sql = format!(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
-            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+            AND {ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL} \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND b.principal_kind = $2 AND b.principal_id = $3 \
            AND b.scope_kind = $4 AND b.scope_id = $5 \
          ORDER BY r.code \
-         LIMIT $6",
-    )
-    .bind(tenant_id)
-    .bind(principal_kind)
-    .bind(principal_id)
-    .bind(scope_kind)
-    .bind(scope_id)
-    .bind(crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT + 1)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(RoleAssignmentValidationError::database)?;
+         LIMIT $6"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(principal_kind)
+        .bind(principal_id)
+        .bind(scope_kind)
+        .bind(scope_id)
+        .bind(crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT + 1)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(RoleAssignmentValidationError::database)?;
     let active_role_count = rows.len();
     if active_role_count > crate::limits::IAM_RBAC_ROLE_CODE_ROW_LIMIT as usize {
         return Err(RoleAssignmentValidationError::validation(format!(
@@ -723,7 +726,7 @@ pub async fn load_binding_permission_rows(
         "SELECT r.code, b.effect, p.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
-            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+            AND {ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL} \
          JOIN iam_role_permission rp ON rp.role_id = r.id AND rp.tenant_id = b.tenant_id \
          JOIN iam_permission p ON p.id = rp.permission_id \
          WHERE b.tenant_id = $1 AND b.status = 'active' \
@@ -928,7 +931,7 @@ pub async fn resolve_standard_role_codes(
         "SELECT DISTINCT r.code \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
-            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+            AND {ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL} \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND r.code = ANY($4) \
            AND {PRINCIPAL_MATCH_SQL} \
@@ -1027,7 +1030,7 @@ pub async fn resolve_session_menu_visibility(
         "SELECT mp.target_kind, mp.target_id, mp.visibility \
          FROM iam_role_binding b \
          JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
-            AND (r.organization_id = '0' OR r.organization_id = b.organization_id) \
+            AND {ORGANIZATION_ROLE_DEFINITION_IN_SCOPE_SQL} \
          JOIN iam_role_menu_policy mp ON mp.role_id = r.id AND mp.tenant_id = b.tenant_id \
          WHERE b.tenant_id = $1 AND b.status = 'active' AND b.effect = 'allow' \
            AND {PRINCIPAL_MATCH_SQL} \

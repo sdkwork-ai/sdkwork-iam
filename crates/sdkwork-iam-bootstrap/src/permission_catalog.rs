@@ -3,9 +3,6 @@
 //! This module retains iam-kernel permissions for backward-compatible tests only.
 use crate::PermissionSeed;
 
-pub const ORGANIZATION_ENTERPRISE_CONSOLE_PERMISSION: &str =
-    "iam.organization_enterprise_console.manage";
-
 pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
     PermissionSeed {
         code: "*",
@@ -24,6 +21,18 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         name: "Create delegated access credentials",
         resource: "iam.access_credentials",
         action: "create",
+    },
+    PermissionSeed {
+        code: "iam.app_tokens.create",
+        name: "Create application access tokens",
+        resource: "iam.app_tokens",
+        action: "create",
+    },
+    PermissionSeed {
+        code: "iam.app_tokens.admin",
+        name: "Initialize application access tokens administratively",
+        resource: "iam.app_tokens",
+        action: "admin",
     },
     PermissionSeed {
         code: "iam.account_binding_policy.read",
@@ -222,6 +231,12 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         name: "Update organizations",
         resource: "iam.organizations",
         action: "update",
+    },
+    PermissionSeed {
+        code: "iam.organization_enterprise_console.manage",
+        name: "Configure the organization enterprise console",
+        resource: "iam.organization_enterprise_console",
+        action: "manage",
     },
     PermissionSeed {
         code: "iam.permissions.create",
@@ -434,6 +449,12 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         action: "read",
     },
     PermissionSeed {
+        code: "iam.role_menu_policies.manage",
+        name: "Manage role menu policies",
+        resource: "iam.role_menu_policies",
+        action: "manage",
+    },
+    PermissionSeed {
         code: "iam.role_menu_policies.read",
         name: "Read role menu policies",
         resource: "iam.role_menu_policies",
@@ -444,12 +465,6 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         name: "Update role menu policies",
         resource: "iam.role_menu_policies",
         action: "update",
-    },
-    PermissionSeed {
-        code: "iam.role_menu_policies.manage",
-        name: "Manage role menu policies",
-        resource: "iam.role_menu_policies",
-        action: "manage",
     },
     PermissionSeed {
         code: "iam.roles.create",
@@ -566,16 +581,16 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         action: "read",
     },
     PermissionSeed {
-        code: "iam.enterprise_orders.manage",
-        name: "Manage application enterprise-authorization orders, links and seats",
-        resource: "iam.enterprise_orders",
-        action: "manage",
-    },
-    PermissionSeed {
         code: "iam.enterprise_seats.export",
         name: "Export application enterprise seat assignments",
         resource: "iam.enterprise_seats",
         action: "export",
+    },
+    PermissionSeed {
+        code: "iam.enterprise_orders.manage",
+        name: "Manage application enterprise-authorization orders, links and seats",
+        resource: "iam.enterprise_orders",
+        action: "manage",
     },
     PermissionSeed {
         code: "iam.tenant_members.create",
@@ -648,11 +663,5 @@ pub const IAM_STANDARD_PERMISSION_SEEDS: &[PermissionSeed] = &[
         name: "Update IAM users",
         resource: "iam.users",
         action: "update",
-    },
-    PermissionSeed {
-        code: ORGANIZATION_ENTERPRISE_CONSOLE_PERMISSION,
-        name: "Configure the organization enterprise console",
-        resource: "iam.organization_enterprise_console",
-        action: "manage",
     },
 ];

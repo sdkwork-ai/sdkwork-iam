@@ -29,6 +29,7 @@ FROM (VALUES
   ('org_finance', 'Organization Finance', 'Manages organization billing, invoices, and settlement'),
   ('org_operations', 'Organization Operations', 'Runs organization content, campaigns, and operational data'),
   ('org_seat_admin', 'Seat Administrator', 'Assigns and releases enterprise seats inside the department management scope'),
+  ('org_team_seat_admin', 'Team Seat Administrator', 'Manages commercial membership team seats inside the management scope'),
   ('platform_system_admin', 'Platform System Admin', 'Maintains platform configuration, modules, and runtime state'),
   ('platform_super_admin', 'Platform Super Admin', 'Holds every platform permission'),
   ('course_learner', 'Course Learner', 'Studies course content and completes exercises'),

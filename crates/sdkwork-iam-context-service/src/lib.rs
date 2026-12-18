@@ -1,4 +1,5 @@
 mod enterprise_seat;
+pub mod management_scope;
 pub mod permission_standard;
 
 use sdkwork_utils_rust::is_blank;
@@ -6,14 +7,15 @@ use sdkwork_utils_rust::is_blank;
 pub use enterprise_seat::{
     ActiveEnterpriseSeat, ActiveEnterpriseSeatError, ActiveEnterpriseSeatResolver,
 };
+pub use management_scope::*;
 
 pub use permission_standard::{
     expand_permission_patterns, has_permission_in_scope, is_standard_role_code, permission_matches,
     IamRoleSurface, IamStandardRoleDefinition, IamUserSurface, APP_USER_ROLE_CODE,
     IAM_STANDARD_ROLE_CODES, IAM_STANDARD_ROLE_DEFINITIONS, LEGACY_OWNER_ROLE_CODE,
     ORG_ADMIN_ROLE_CODE, ORG_ASSISTANT_ROLE_CODE, ORG_AUDITOR_ROLE_CODE, ORG_FINANCE_ROLE_CODE,
-    ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE,
-    PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
+    ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
+    PLATFORM_SUPER_ADMIN_ROLE_CODE, PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
 };
 
 /// Sentinel organization id for platform (personal) login — not a selectable organization.

@@ -22,7 +22,11 @@
  * The generator also keeps its locale files, profile lists, and the locale set
  * version/checksum in `database/seeds/seed.manifest.json` in sync, because
  * DATABASE_FRAMEWORK_SPEC.md section 8.1 requires the checksum to change with the
- * content it declares.
+ * content it declares. The catalog `version` authored in the locale data file
+ * is the single version for `i18nVersion` and every declared locale set: an
+ * author bumps it with the content, and this generator propagates it and
+ * recomputes the checksums. A checksum drift under an unchanged version is
+ * rejected instead of silently rewriting the same version over changed bytes.
  *
  * Usage:
  *   node tools/iam-catalog/generate-catalog-locale-seeds.mjs [--check]
@@ -213,18 +217,25 @@ function updateSeedManifest(version, written) {
   // DATABASE_FRAMEWORK_SPEC.md section 8.1: a locale set's version and checksum
   // must change when its declared content changes. Recompute every locale so a
   // hand-edited role seed in another locale (this generator owns the role label
-  // conversion, not its copy) is still covered, and bump only the sets whose
-  // bytes actually changed.
-  let contentChanged = false;
+  // conversion, not its copy) is still covered. `version` is the authored
+  // catalog version, so propagate it to i18nVersion and every locale set and
+  // reject checksum drift when the author did not bump that version.
   for (const [locale, set] of Object.entries(manifest.localeSets ?? {})) {
     const checksum = localeSetChecksum(set.files ?? []);
     if (checksum !== set.checksum) {
-      set.checksum = checksum;
+      if (set.version === version) {
+        throw new Error(
+          `localeSets.${locale} content changed but its version is still ${version}; ` +
+            `bump the version in ${path.relative(IAM_ROOT, DATA_PATH)} and rerun the generator`,
+        );
+      }
+    }
+    set.checksum = checksum;
+    if (set.version !== version) {
       set.version = version;
-      contentChanged = true;
     }
   }
-  if (contentChanged) {
+  if (manifest.i18nVersion !== version) {
     manifest.i18nVersion = version;
   }
   const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
