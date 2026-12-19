@@ -734,7 +734,7 @@ async fn upsert_sqlite_roles(
     for definition in IAM_STANDARD_ROLE_DEFINITIONS {
         let role_id = standard_role_id(tenant_id, definition.code);
         sqlx::query(
-            "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, created_at, updated_at) VALUES (?, ?, '0', ?, ?, 'active', ?, ?) ON CONFLICT(tenant_id, organization_id, code) DO UPDATE SET name = excluded.name, status = excluded.status, updated_at = excluded.updated_at",
+            "INSERT INTO iam_role (id, tenant_id, organization_id, code, name, status, role_class, standard, created_at, updated_at) VALUES (?, ?, '0', ?, ?, 'active', 'platform_standard', 1, ?, ?) ON CONFLICT(tenant_id, organization_id, code) DO UPDATE SET name = excluded.name, status = excluded.status, role_class = excluded.role_class, standard = excluded.standard, updated_at = excluded.updated_at",
         )
         .bind(&role_id)
         .bind(tenant_id)
@@ -1450,5 +1450,86 @@ mod directory_template_tests {
         let sorted = sort_department_templates(&planned).expect("sort");
         assert_eq!(sorted[0].template.r#ref, "dept.commerce");
         assert_eq!(sorted[1].template.r#ref, "dept.finance");
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod sqlite_role_materialization_tests {
+    use super::upsert_sqlite_roles;
+    use crate::merge::MergedIamCatalog;
+    use sdkwork_iam_context_service::IAM_STANDARD_ROLE_DEFINITIONS;
+    use sqlx::sqlite::SqlitePoolOptions;
+    use std::collections::BTreeMap;
+
+    fn empty_catalog() -> MergedIamCatalog {
+        MergedIamCatalog {
+            permissions: BTreeMap::new(),
+            permission_groups: BTreeMap::new(),
+            role_patterns: BTreeMap::new(),
+            role_group_refs: BTreeMap::new(),
+            domain_roles: Vec::new(),
+            registry_entries: Vec::new(),
+            modules: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn sqlite_standard_roles_materialize_as_system_role_definitions() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("open in-memory sqlite");
+        sqlx::query(
+            "CREATE TABLE iam_role (\
+               id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, organization_id TEXT NOT NULL, \
+               code TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, \
+               role_class TEXT NOT NULL DEFAULT 'tenant_custom', \
+               standard INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, \
+               updated_at TEXT NOT NULL, UNIQUE (tenant_id, organization_id, code))",
+        )
+        .execute(&pool)
+        .await
+        .expect("create sqlite iam_role");
+        let merged = empty_catalog();
+
+        upsert_sqlite_roles(&pool, "tenant-sqlite", &merged)
+            .await
+            .expect("materialize sqlite standard roles");
+        let roles: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT role_class, standard FROM iam_role \
+             WHERE tenant_id = ? AND organization_id = '0'",
+        )
+        .bind("tenant-sqlite")
+        .fetch_all(&pool)
+        .await
+        .expect("load sqlite standard roles");
+        assert_eq!(roles.len(), IAM_STANDARD_ROLE_DEFINITIONS.len());
+        assert!(roles
+            .iter()
+            .all(|(class, standard)| class == "platform_standard" && *standard == 1));
+
+        sqlx::query(
+            "UPDATE iam_role SET role_class = 'tenant_custom', standard = 0 \
+             WHERE tenant_id = ? AND organization_id = '0'",
+        )
+        .bind("tenant-sqlite")
+        .execute(&pool)
+        .await
+        .expect("simulate legacy sqlite role classification");
+        upsert_sqlite_roles(&pool, "tenant-sqlite", &merged)
+            .await
+            .expect("reconcile sqlite standard roles");
+        let reconciled: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT role_class, standard FROM iam_role \
+             WHERE tenant_id = ? AND organization_id = '0'",
+        )
+        .bind("tenant-sqlite")
+        .fetch_all(&pool)
+        .await
+        .expect("load reconciled sqlite standard roles");
+        assert!(reconciled
+            .iter()
+            .all(|(class, standard)| class == "platform_standard" && *standard == 1));
     }
 }

@@ -167,11 +167,12 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
         .map_err(|error| format!("organization console savepoint failed: {error}"))?;
     sqlx::query(
         "INSERT INTO iam_role \
-          (id, tenant_id, organization_id, code, name, description, status, standard, source, version, created_at, updated_at) \
+          (id, tenant_id, organization_id, code, name, description, status, standard, role_class, source, version, created_at, updated_at) \
          VALUES ($1, $2, '0', $3, 'Enterprise Console Administrator', \
-                 'Full entitlement to the organization enterprise console', 'active', 1, 'organization', 1, $4, $4) \
+                 'Full entitlement to the organization enterprise console', 'active', 1, 'platform_standard', 'organization', 1, $4, $4) \
          ON CONFLICT (tenant_id, organization_id, code) DO UPDATE SET \
-           status = 'active', updated_at = EXCLUDED.updated_at",
+           status = 'active', standard = 1, role_class = 'platform_standard', \
+           updated_at = EXCLUDED.updated_at",
     )
     .bind(&role_id)
     .bind(tenant_id)
@@ -218,7 +219,8 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
     .await
     .map_err(|error| format!("organization console role binding could not be stored: {error}"))?;
     let role_is_active: Option<bool> = sqlx::query_scalar(
-        "SELECT r.status = 'active' AND r.organization_id = '0' AND EXISTS (\
+        "SELECT r.status = 'active' AND r.organization_id = '0' \
+           AND r.role_class = 'platform_standard' AND r.standard = 1 AND EXISTS (\
            SELECT 1 FROM iam_role_binding b WHERE b.tenant_id = r.tenant_id \
              AND b.role_id = r.id AND b.organization_id = $3 AND b.scope_kind = 'organization' \
              AND b.scope_id = $3 AND b.status = 'active' AND b.effect = 'allow' \
@@ -238,4 +240,285 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
     sqlx::query("RELEASE SAVEPOINT org_console").execute(&mut **tx).await
         .map_err(|error| format!("organization console transaction could not commit: {error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::postgres::PgConnectOptions;
+    use sqlx::PgPool;
+    use std::str::FromStr;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SCHEMA_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    const TENANT: &str = "tenant-console";
+    const ORGANIZATION: &str = "org-console";
+    const MEMBERSHIP: &str = "membership-owner";
+    const OWNER: &str = "owner";
+    const EXPECTED_GRANTS: &[&str] = &[
+        "iam.organizations.read",
+        "iam.roles.manage",
+        "iam.self",
+        "iam.users.read",
+        "knowledge.spaces.read",
+        "providerAccounts.list",
+        "system.site.read",
+    ];
+    const CONSOLE_ROLE_MIGRATION: &str = include_str!(
+        "../../../database/migrations/postgres/0084_iam_organization_console_role_class_reconcile.up.sql"
+    );
+
+    fn database_url() -> String {
+        std::env::var("SDKWORK_DATABASE_TEST_POSTGRES_URL")
+            .or_else(|_| std::env::var("SDKWORK_DATABASE_URL"))
+            .unwrap_or_else(|_| {
+                "postgresql://sdkwork_ai_dev:sdkworkdev123@127.0.0.1:5432/sdkwork_ai_dev".to_owned()
+            })
+    }
+
+    async fn isolated_database() -> PgPool {
+        let url = database_url();
+        let sequence = SCHEMA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let schema = format!(
+            "iam_console_role_fallback_{}_{}",
+            std::process::id(),
+            sequence
+        );
+        let admin = PgPool::connect(url.trim())
+            .await
+            .expect("connect test database");
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+            .execute(&admin)
+            .await
+            .expect("create isolated schema");
+        let options = PgConnectOptions::from_str(url.trim())
+            .expect("parse database URL")
+            .options([("search_path", schema.as_str())]);
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect_with(options)
+            .await
+            .expect("connect isolated schema");
+        sqlx::raw_sql(
+            r#"
+            CREATE TABLE iam_user (
+                id TEXT PRIMARY KEY, tenant_id TEXT, status TEXT, is_deleted INTEGER DEFAULT 0
+            );
+            CREATE TABLE iam_organization_membership (
+                id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, user_id TEXT, status TEXT
+            );
+            CREATE TABLE iam_group (
+                id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, status TEXT
+            );
+            CREATE TABLE iam_group_member (
+                tenant_id TEXT, group_id TEXT, principal_kind TEXT, principal_id TEXT, status TEXT
+            );
+            CREATE TABLE iam_department (
+                id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, status TEXT
+            );
+            CREATE TABLE iam_department_assignment (
+                tenant_id TEXT, organization_id TEXT, organization_membership_id TEXT,
+                user_id TEXT, department_id TEXT, status TEXT, effective_from TEXT,
+                effective_to TEXT
+            );
+            CREATE TABLE iam_role (
+                id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, code TEXT, name TEXT,
+                description TEXT, status TEXT, standard INTEGER,
+                role_class TEXT NOT NULL DEFAULT 'tenant_custom', source TEXT, version INTEGER,
+                created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, organization_id, code)
+            );
+            CREATE TABLE iam_permission (id TEXT PRIMARY KEY, code TEXT, status TEXT);
+            CREATE TABLE iam_role_permission (
+                id TEXT, tenant_id TEXT, role_id TEXT, permission_id TEXT, created_at TEXT,
+                UNIQUE (tenant_id, role_id, permission_id)
+            );
+            CREATE TABLE iam_role_binding (
+                id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, role_id TEXT,
+                principal_kind TEXT, principal_id TEXT, scope_kind TEXT, scope_id TEXT,
+                effect TEXT, data_scope_kind TEXT, effective_from TEXT, effective_to TEXT,
+                status TEXT, created_at TEXT, updated_at TEXT,
+                UNIQUE (tenant_id, role_id, principal_kind, principal_id, scope_kind, scope_id)
+            );
+            CREATE TABLE iam_role_exclusion (
+                tenant_id TEXT, role_id TEXT, excludes_role_id TEXT, status TEXT
+            );
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .expect("create IAM console-role schema");
+        sqlx::raw_sql(
+            r#"
+            INSERT INTO iam_user (id, tenant_id, status, is_deleted)
+                VALUES ('owner', 'tenant-console', 'active', 0);
+            INSERT INTO iam_organization_membership
+                (id, tenant_id, organization_id, user_id, status) VALUES
+                ('membership-owner', 'tenant-console', 'org-console', 'owner', 'active');
+            INSERT INTO iam_permission VALUES
+                ('perm-self', 'iam.self', 'active'),
+                ('perm-organizations-read', 'iam.organizations.read', 'active'),
+                ('perm-roles-manage', 'iam.roles.manage', 'active'),
+                ('perm-users-read', 'iam.users.read', 'active'),
+                ('perm-provider-list', 'providerAccounts.list', 'active'),
+                ('perm-knowledge-read', 'knowledge.spaces.read', 'active'),
+                ('perm-system-read', 'system.site.read', 'active'),
+                ('perm-unrelated', 'other.permission', 'active');
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .expect("seed IAM console-role facts");
+        admin.close().await;
+        pool
+    }
+
+    async fn resolve_console_permissions(pool: &PgPool) -> Vec<String> {
+        sdkwork_iam_bootstrap::resolve_user_permission_scope(
+            pool,
+            TENANT,
+            OWNER,
+            Some(ORGANIZATION),
+        )
+        .await
+        .expect("resolve organization console permissions")
+    }
+
+    async fn set_role_class(pool: &PgPool, role_class: &str) {
+        sqlx::query(
+            "UPDATE iam_role SET role_class = $3 \
+             WHERE tenant_id = $1 AND organization_id = '0' AND code = $2",
+        )
+        .bind(TENANT)
+        .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE)
+        .bind(role_class)
+        .execute(pool)
+        .await
+        .expect("set organization console role class");
+    }
+
+    async fn assert_role_is_configured_system_role(pool: &PgPool) {
+        let (role_class, standard, organization_id): (String, i32, String) = sqlx::query_as(
+            "SELECT role_class, standard, organization_id FROM iam_role \
+             WHERE tenant_id = $1 AND organization_id = '0' AND code = $2",
+        )
+        .bind(TENANT)
+        .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE)
+        .fetch_one(pool)
+        .await
+        .expect("load organization console role");
+        assert_eq!(role_class, "platform_standard");
+        assert_eq!(standard, 1);
+        assert_eq!(organization_id, "0");
+    }
+
+    async fn assert_console_grants_are_persisted(pool: &PgPool) {
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT p.code FROM iam_role_permission rp \
+             JOIN iam_permission p ON p.id = rp.permission_id \
+             JOIN iam_role r ON r.id = rp.role_id \
+             WHERE r.tenant_id = $1 AND r.organization_id = '0' AND r.code = $2 \
+             ORDER BY p.code",
+        )
+        .bind(TENANT)
+        .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE)
+        .fetch_all(pool)
+        .await
+        .expect("load stored console grants");
+        let expected: Vec<String> = EXPECTED_GRANTS
+            .iter()
+            .map(|code| (*code).to_string())
+            .collect();
+        assert_eq!(
+            stored, expected,
+            "the console role must retain CONSOLE_GRANTS"
+        );
+    }
+
+    async fn assert_binding_is_organization_scoped(pool: &PgPool) {
+        let (binding_organization_id, scope_kind, scope_id): (String, String, String) =
+            sqlx::query_as(
+                "SELECT b.organization_id, b.scope_kind, b.scope_id \
+                 FROM iam_role_binding b JOIN iam_role r ON r.id = b.role_id \
+                 WHERE b.tenant_id = $1 AND r.tenant_id = $1 \
+                   AND r.organization_id = '0' AND r.code = $2 \
+                   AND b.principal_kind = 'organization_membership' AND b.principal_id = $3",
+            )
+            .bind(TENANT)
+            .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE)
+            .bind(MEMBERSHIP)
+            .fetch_one(pool)
+            .await
+            .expect("load console role binding");
+        assert_eq!(binding_organization_id, ORGANIZATION);
+        assert_eq!(scope_kind, "organization");
+        assert_eq!(scope_id, ORGANIZATION);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a local PostgreSQL database for focused IAM console-role verification"]
+    async fn organization_console_role_resolves_on_an_org_binding_and_retains_grants() {
+        let pool = isolated_database().await;
+        let mut tx = pool.begin().await.expect("begin console role sync");
+        sync_organization_enterprise_console_tx(&mut tx, TENANT, ORGANIZATION, MEMBERSHIP, true)
+            .await
+            .expect("create and bind the organization console role");
+        tx.commit().await.expect("commit console role sync");
+
+        assert_role_is_configured_system_role(&pool).await;
+        assert_binding_is_organization_scoped(&pool).await;
+        assert_console_grants_are_persisted(&pool).await;
+        assert_eq!(
+            resolve_console_permissions(&pool).await,
+            EXPECTED_GRANTS
+                .iter()
+                .map(|code| (*code).to_string())
+                .collect::<Vec<_>>(),
+            "the created console role must resolve for an organization binding"
+        );
+
+        // Simulate the previously deployed row: the insert omitted role_class,
+        // so the column default stored tenant_custom without touching its
+        // standard flag. The strict system-role fallback must exclude it until
+        // the migration or runtime reconciliation restores the class.
+        set_role_class(&pool, "tenant_custom").await;
+        assert!(
+            resolve_console_permissions(&pool).await.is_empty(),
+            "a tenant_custom console role must not resolve through the system-role fallback"
+        );
+
+        sqlx::raw_sql(CONSOLE_ROLE_MIGRATION)
+            .execute(&pool)
+            .await
+            .expect("apply console role role_class migration");
+        assert_role_is_configured_system_role(&pool).await;
+        assert_eq!(
+            resolve_console_permissions(&pool).await,
+            EXPECTED_GRANTS
+                .iter()
+                .map(|code| (*code).to_string())
+                .collect::<Vec<_>>(),
+            "the migration must restore the existing console role to the resolved grant set"
+        );
+
+        set_role_class(&pool, "tenant_custom").await;
+        let mut tx = pool
+            .begin()
+            .await
+            .expect("begin console role reconciliation");
+        sync_organization_enterprise_console_tx(&mut tx, TENANT, ORGANIZATION, MEMBERSHIP, true)
+            .await
+            .expect("reconcile an existing console role");
+        tx.commit()
+            .await
+            .expect("commit console role reconciliation");
+        assert_role_is_configured_system_role(&pool).await;
+        assert_eq!(
+            resolve_console_permissions(&pool).await,
+            EXPECTED_GRANTS
+                .iter()
+                .map(|code| (*code).to_string())
+                .collect::<Vec<_>>(),
+            "the ON CONFLICT upsert must reconcile an existing row to the resolved grant set"
+        );
+    }
 }
