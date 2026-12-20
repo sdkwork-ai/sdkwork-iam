@@ -280,7 +280,7 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
         .expect("create publisher bootstrap");
     assert_eq!(outcome, BootstrapPublisherUserOutcome::Created);
 
-    let user: (String, String, String, String, i64) = sqlx::query_as(
+    let user: (String, String, String, String, i32) = sqlx::query_as(
         "SELECT id, display_name, email, status, is_deleted FROM iam_user \
          WHERE tenant_id = $1 AND username = 'publisher'",
     )
@@ -327,7 +327,7 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
             "active".to_owned(),
         )
     );
-    let organization_membership: (String, String, i64, String) = sqlx::query_as(
+    let organization_membership: (String, String, i32, String) = sqlx::query_as(
         "SELECT organization_id, membership_kind, is_primary, status FROM iam_organization_membership \
          WHERE tenant_id = $1 AND user_id = $2",
     )
@@ -362,7 +362,7 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
     // The materialized role is the domain-standard appstore role with the minimal set.
     let role_id = standard_role_id(TENANT, APP_PUBLISHER_ROLE_CODE);
     assert_eq!(role_id, "iam-role-100001-app-publisher");
-    let role: (String, String, String, String, String, i64, i64) = sqlx::query_as(
+    let role: (String, String, String, String, String, i32, i32) = sqlx::query_as(
         "SELECT id, name, role_class, surface, module_id, standard, assignable \
          FROM iam_role WHERE tenant_id = $1 AND organization_id = '0' AND code = 'app_publisher'",
     )
