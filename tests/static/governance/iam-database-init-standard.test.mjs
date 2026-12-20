@@ -460,6 +460,73 @@ test("IAM database seed hooks provision the operations administrator from its ow
   );
 });
 
+test("IAM database seed hooks provision the application publisher from its own password env", () => {
+  const databaseModule = readText("crates/sdkwork-iam-database-host/src/iam_database_module.rs");
+  const databaseHostLib = readText("crates/sdkwork-iam-database-host/src/lib.rs");
+  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_operator.rs");
+
+  for (const source of [databaseModule, databaseHostLib]) {
+    assert.match(source, /ensure_postgres_bootstrap_publisher_user/u);
+  }
+  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME/u);
+  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL/u);
+  assert.match(bootstrapOperator, /APP_PUBLISHER_ROLE_CODE/u);
+  assert.match(bootstrapOperator, /SDKWORK_IAM_PUBLISHER_PASSWORD_ENV/u);
+  // The publisher must never inherit another subject's bootstrap secret.
+  assert.doesNotMatch(
+    bootstrapOperator,
+    /read_env_trimmed\(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV\)\s*\.or_else/u,
+  );
+  // Passwords stay out of SQL seeds and out of argv; the seed contains only the
+  // deterministic role catalog rows.
+  const commonSeed = readText("database/seeds/common/004_iam_role_catalog_seed.sql");
+  assert.doesNotMatch(commonSeed, /argon2|SDKWORK_IAM_PUBLISHER_PASSWORD|publisher-secret/u);
+});
+
+test("app_publisher role is declared in the manifest and seeded with localized labels", () => {
+  const manifest = JSON.parse(readText("iam/modules/appstore/iam.module.manifest.json"));
+  const role = manifest.roles.domainStandardRoles.find((entry) => entry.code === "app_publisher");
+  assert.ok(role, "appstore manifest must declare the app_publisher role");
+  assert.equal(role.name, "App Publisher");
+  assert.equal(role.surface, "application");
+  assert.equal(role.scope, "tenant");
+  assert.equal(role.standard, true);
+  assert.equal(role.assignable, true);
+  assert.equal(role.bindingPrincipalKind, "user");
+  for (const permission of [
+    "deploy.downloads.read",
+    "deploy.downloads.write",
+    "appstore.listings.write",
+    "appstore.moderation.appeal",
+    "appstore.analytics.publisher",
+  ]) {
+    assert.ok(
+      role.permissionPatterns.includes(permission),
+      `app_publisher must include ${permission}`,
+    );
+  }
+  assert.equal(manifest.catalogVersion, "1.2.0");
+
+  const commonSeed = readText("database/seeds/common/004_iam_role_catalog_seed.sql");
+  assert.match(
+    commonSeed,
+    /\('iam-role-100001-app-publisher', '100001', 'app_publisher', 'App Publisher', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP\)/u,
+  );
+  assert.match(commonSeed, /ON CONFLICT \(tenant_id, organization_id, code\) DO UPDATE SET/u);
+
+  const roleLabels = {
+    "en-US": readText("database/seeds/locales/en-US/002_iam_role_labels.sql"),
+    "zh-CN": readText("database/seeds/locales/zh-CN/003_iam_role_labels.sql"),
+  };
+  assert.match(roleLabels["en-US"], /\('app_publisher', 'App Publisher', '[^']+'\)/u);
+  assert.match(roleLabels["zh-CN"], /\('app_publisher', '应用发布者', '[^']+'\)/u);
+  for (const labels of Object.values(roleLabels)) {
+    assert.match(labels, /INSERT INTO iam_role_translation/u);
+    assert.match(labels, /JOIN iam_role r ON r\.code = v\.code AND r\.standard = 1/u);
+    assert.match(labels, /ON CONFLICT \(role_id, locale\) DO UPDATE SET/u);
+  }
+});
+
 test("IAM component spec declares DATABASE_FRAMEWORK_SPEC and database verification", () => {
   const componentSpec = JSON.parse(readText("specs/component.spec.json"));
   const canonicalFiles = (componentSpec.canonicalSpecs ?? []).map((entry) => entry.file);

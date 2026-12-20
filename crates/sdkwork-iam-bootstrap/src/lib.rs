@@ -15,12 +15,14 @@ pub mod tenant_signing_key;
 
 pub use bootstrap_operator::{
     ensure_postgres_bootstrap_admin_user, ensure_postgres_bootstrap_manager_user,
-    ensure_postgres_bootstrap_operator_user, resolve_bootstrap_admin_password_from_env,
-    resolve_bootstrap_manager_password_from_env, resolve_bootstrap_operator_password_from_env,
+    ensure_postgres_bootstrap_operator_user, ensure_postgres_bootstrap_publisher_user,
+    resolve_bootstrap_admin_password_from_env, resolve_bootstrap_manager_password_from_env,
+    resolve_bootstrap_operator_password_from_env, resolve_bootstrap_publisher_password_from_env,
     BootstrapAdminUserOutcome, BootstrapManagerUserOutcome, BootstrapOperatorUserOutcome,
-    BOOTSTRAP_OPERATOR_ROLE_CODES, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
+    BootstrapPublisherUserOutcome, APP_PUBLISHER_ROLE_CODE, BOOTSTRAP_OPERATOR_ROLE_CODES,
+    BOOTSTRAP_PUBLISHER_ROLE_CODES, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
     SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPERATOR_PASSWORD_ENV,
-    SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
+    SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
 };
 pub use deployment_account::{
     deployment_account_descriptors, describe_postgres_deployment_account,
@@ -32,7 +34,7 @@ pub use deployment_account::{
 #[cfg(feature = "sqlite")]
 pub use bootstrap_operator::{
     ensure_sqlite_bootstrap_admin_user, ensure_sqlite_bootstrap_manager_user,
-    ensure_sqlite_bootstrap_operator_user,
+    ensure_sqlite_bootstrap_operator_user, ensure_sqlite_bootstrap_publisher_user,
 };
 pub use constants::*;
 pub use iam_entity_ids::{

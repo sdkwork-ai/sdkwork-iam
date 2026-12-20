@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "kind": "sdkwork.database.seed",
-  "i18nVersion": "1.4.0",
+  "i18nVersion": "1.5.0",
   "defaultLocale": "zh-CN",
   "fallbackLocale": "zh-CN",
   "supportedLocales": [
@@ -19,9 +19,9 @@
   ],
   "localeSets": {
     "zh-CN": {
-      "version": "1.4.0",
+      "version": "1.5.0",
       "required": true,
-      "checksum": "sha256:83019b38987577e9aea3e66f4b60c3fabb7a68ec6045aa2c9e6b80df4f2c6c7a",
+      "checksum": "sha256:371487772a500f4d601e47a4807eb9a565c182024ddfeb3b0ebfbc9005966af2",
       "files": [
         "locales/zh-CN/001_iam_locale_display.sql",
         "locales/zh-CN/002_iam_persona_labels.sql",
@@ -31,9 +31,9 @@
       ]
     },
     "en-US": {
-      "version": "1.4.0",
+      "version": "1.5.0",
       "required": false,
-      "checksum": "sha256:28ebf5b09509dfea4804cef4ef054f5654a80e511cd582dbeb7e0be53a7db3b2",
+      "checksum": "sha256:3666964c46134424ea56be74f1bf2a917c72e3bfb6e9e602a6a5934c4cba2e7e",
       "files": [
         "locales/en-US/001_iam_persona_labels.sql",
         "locales/en-US/002_iam_role_labels.sql"

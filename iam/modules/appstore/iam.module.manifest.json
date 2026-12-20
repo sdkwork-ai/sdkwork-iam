@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "sdkwork.iam.module",
   "moduleId": "appstore",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "1.2.0",
   "domain": "appstore",
   "owner": "sdkwork-appstore",
   "displayName": "appstore",
@@ -273,6 +273,22 @@
           "appstore.listings.write",
           "appstore.moderation.appeal",
           "appstore.analytics.publisher"
+        ]
+      },
+      {
+        "code": "app_publisher",
+        "name": "App Publisher",
+        "surface": "application",
+        "scope": "tenant",
+        "standard": true,
+        "assignable": true,
+        "bindingPrincipalKind": "user",
+        "permissionPatterns": [
+          "appstore.listings.write",
+          "appstore.moderation.appeal",
+          "appstore.analytics.publisher",
+          "deploy.downloads.read",
+          "deploy.downloads.write"
         ]
       }
     ],

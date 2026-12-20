@@ -6,7 +6,7 @@
 -- hand-edit. Every row targets a materialized resource code and merges only
 -- this locale, so re-running replaces the same key and activating a further
 -- locale needs no schema change.
--- version: 1.4.0
+-- version: 1.5.0
 
 INSERT INTO iam_permission_resource_translation
   (resource_code, locale, label, description, version, created_at, updated_at)

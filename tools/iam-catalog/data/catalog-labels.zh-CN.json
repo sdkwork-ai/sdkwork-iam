@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "locale": "zh-CN",
   "notes": [
     "Locale vocabulary for the IAM authorization catalog (permissions and their resource groups).",

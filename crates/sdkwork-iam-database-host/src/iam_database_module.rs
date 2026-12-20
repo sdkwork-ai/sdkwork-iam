@@ -170,6 +170,14 @@ impl SeedProvider for IamDatabaseModule {
                 )));
             }
         }
+        match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_publisher_user(pg).await {
+            Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap publisher user seed finished"),
+            Err(error) => {
+                return Err(SpiError::Seed(format!(
+                    "ensure bootstrap publisher user failed: {error}"
+                )));
+            }
+        }
         Ok(())
     }
 }

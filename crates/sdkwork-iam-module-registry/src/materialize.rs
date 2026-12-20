@@ -1532,4 +1532,5 @@ mod sqlite_role_materialization_tests {
             .iter()
             .all(|(class, standard)| class == "platform_standard" && *standard == 1));
     }
+
 }

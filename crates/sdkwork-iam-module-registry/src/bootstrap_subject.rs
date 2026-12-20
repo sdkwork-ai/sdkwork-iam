@@ -37,3 +37,10 @@ pub const DEFAULT_BOOTSTRAP_OPERATOR_USER_ID: &str = "3";
 pub const DEFAULT_BOOTSTRAP_OPERATOR_USERNAME: &str = "operator";
 pub const DEFAULT_BOOTSTRAP_OPERATOR_DISPLAY_NAME: &str = "Operations Administrator";
 pub const DEFAULT_BOOTSTRAP_OPERATOR_EMAIL: &str = "operator@sdkwork.com";
+
+/// Application publisher subject: the canonical release-workflow account that publishes
+/// application download-catalog data through the Deployments backend.
+pub const DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID: &str = "4";
+pub const DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME: &str = "publisher";
+pub const DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME: &str = "App Publisher";
+pub const DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL: &str = "publisher@sdkwork.com";

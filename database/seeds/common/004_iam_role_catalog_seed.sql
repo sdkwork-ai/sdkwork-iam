@@ -76,7 +76,8 @@ VALUES
   ('iam-role-100001-mcp-admin-operator', '100001', 'mcp_admin_operator', 'MCP Admin Operator', 'active', 'domain_standard', 'mcp', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-mcp-workspace-user', '100001', 'mcp_workspace_user', 'MCP Workspace User', 'active', 'domain_standard', 'mcp', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-appstore-admin-operator', '100001', 'appstore_admin_operator', 'App Store Admin Operator', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-  ('iam-role-100001-appstore-publisher', '100001', 'appstore_publisher', 'App Store Publisher', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+  ('iam-role-100001-appstore-publisher', '100001', 'appstore_publisher', 'App Store Publisher', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-app-publisher', '100001', 'app_publisher', 'App Publisher', 'active', 'domain_standard', 'appstore', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 ON CONFLICT (tenant_id, organization_id, code) DO UPDATE SET
   name = EXCLUDED.name,
   role_class = EXCLUDED.role_class,

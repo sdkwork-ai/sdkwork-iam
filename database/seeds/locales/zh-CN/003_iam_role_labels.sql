@@ -46,7 +46,8 @@ FROM (VALUES
   ('mcp_admin_operator', 'MCP 管理运营', '维护 MCP 服务与接入配置'),
   ('mcp_workspace_user', 'MCP 工作区用户', '在工作区中使用 MCP 服务'),
   ('appstore_admin_operator', '应用商店管理运营', '审核应用并维护商店运营'),
-  ('appstore_publisher', '应用商店发布者', '发布与维护上架应用')
+  ('appstore_publisher', '应用商店发布者', '发布与维护上架应用'),
+  ('app_publisher', '应用发布者', '发布应用版本与下载目录数据')
 ) AS v(code, label, description)
 JOIN iam_role r ON r.code = v.code AND r.standard = 1
 ON CONFLICT (role_id, locale) DO UPDATE SET

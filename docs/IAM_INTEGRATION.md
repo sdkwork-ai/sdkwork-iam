@@ -110,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 The function executes three steps in order:
 
-1. `bootstrap_iam_database_from_env()` — IAM schema, migrations, module catalog materialization, super-admin/manager/operator credentials
+1. `bootstrap_iam_database_from_env()` — IAM schema, migrations, module catalog materialization, super-admin/manager/operator/publisher credentials
 2. `ensure_tenant_application_from_app_root_with_env_and_fallback()` — provisions the tenant application from `agent.app.config.json` at `SDKWORK_APP_ROOT` so the app-api auth runtime can resolve signing keys, access scopes, and runtime `app_id`
 3. `assemble_owner_api_surfaces_with_host()` — merges the three API surface routers
 
@@ -124,6 +124,7 @@ The function executes three steps in order:
 | `SDKWORK_IAM_BOOTSTRAP_PASSWORD` | Fallback for super-admin password when `SUPER_ADMIN_PASSWORD` is unset | Optional |
 | `SDKWORK_IAM_MANAGER_PASSWORD` | Bootstrap manager (org admin) password credential | Optional |
 | `SDKWORK_IAM_OPERATOR_PASSWORD` | Bootstrap operations administrator (`operator`) password credential | Optional |
+| `SDKWORK_IAM_PUBLISHER_PASSWORD` | Bootstrap application publisher (`publisher`) password credential | Optional |
 | `SDKWORK_IM_ENVIRONMENT` | `dev` / `test` / `prod` — controls production hardening gates | Optional (defaults to production posture) |
 | `SDKWORK_IAM_SIGNING_MASTER_SECRET` | Tenant signing key master secret — required outside explicit development profiles | Required (prod) |
 
@@ -146,6 +147,28 @@ account. The subject receives:
 Re-running `db:bootstrap` / `--bootstrap-databases` is idempotent: it rotates the credential to
 the current environment value and leaves every other row in place. Removing the variable leaves
 the existing account untouched.
+
+### App Publisher
+
+`SDKWORK_IAM_PUBLISHER_PASSWORD` provisions the canonical `publisher` subject
+(`publisher@sdkwork.com`, user id `4`) in the same seed hook that provisions `admin`,
+`manager`, and `operator`. It is created only when that variable is set; it has no fallback to
+`SDKWORK_IAM_BOOTSTRAP_PASSWORD` or to the super-admin, manager, or operator secrets. Each
+deployment (each OEM domain has its own IAM database/server) supplies its own value, so a
+credential is never shared across domains.
+
+The subject receives an active `iam_tenant_member` row and a primary root-organization
+membership (required for backend API access), and exactly the tenant-scoped `app_publisher` role
+(`iam-role-<tenant_id>-app-publisher`). That role carries the minimum permissions for the
+release workflow: `deploy.downloads.read` and `deploy.downloads.write` from the deployments
+module manifest, plus the listings permissions of `appstore_publisher`
+(`appstore.listings.write`, `appstore.moderation.appeal`, `appstore.analytics.publisher`). It
+does not receive `platform_system_admin`, `app_user`, or the super-admin `*` grant.
+
+Re-running `db:bootstrap` / `--bootstrap-databases` with the variable set is idempotent: it leaves
+the existing user and memberships in place and refreshes the publisher credential from the
+current environment value. Removing the variable leaves the existing publisher account untouched.
+No dev password is hard-coded: the credential comes only from the environment.
 
 ### Why 404/401 Occurs Without One-Shot Bootstrap
 

@@ -6,7 +6,7 @@
 -- hand-edit. `iam_permission.name` stays the canonical English label and the
 -- fallback for a locale this file does not cover, so en-US needs no duplicate
 -- seed: the canonical name already *is* the English copy.
--- version: 1.4.0
+-- version: 1.5.0
 
 INSERT INTO iam_permission_translation
   (permission_id, locale, label, version, created_at, updated_at)

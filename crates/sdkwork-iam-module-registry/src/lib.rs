@@ -69,6 +69,61 @@ mod federation_tests {
             .is_some_and(|patterns| patterns.contains("ai.agents.use")));
     }
 
+    /// The `app_publisher` role materializes from the appstore manifest, scoped to
+    /// the tenant and carrying exactly the minimum permissions a release workflow
+    /// needs to publish download-catalog data and maintain listings.
+    #[test]
+    fn app_publisher_role_materializes_with_minimum_publisher_permissions() {
+        use sdkwork_iam_context_service::expand_permission_patterns;
+        use std::collections::BTreeSet;
+
+        let root = app_root();
+        let config = load_registry_config(&root).expect("registry config");
+        let modules = discover_registry_modules(&root, &config).expect("discover");
+        validate_catalog(&modules).expect("validate");
+        let merged = merge_discovered(&modules);
+
+        let (role, module_id) = merged
+            .domain_roles
+            .iter()
+            .find(|(role, _)| role.code == "app_publisher")
+            .expect("app_publisher domain standard role is declared");
+        assert_eq!(module_id, "appstore");
+        assert_eq!(role.name, "App Publisher");
+        assert_eq!(role.surface, "application");
+        assert_eq!(role.scope, "tenant");
+        assert!(role.standard);
+        assert!(role.assignable);
+        assert_eq!(role.binding_principal_kind, "user");
+
+        let patterns = merged
+            .role_patterns
+            .get("app_publisher")
+            .expect("app_publisher has materialized grant patterns");
+        let pattern_refs: Vec<&str> = patterns.iter().map(String::as_str).collect();
+        let catalog_codes = merged.permission_code_refs();
+        let expanded: BTreeSet<String> = expand_permission_patterns(&pattern_refs, &catalog_codes)
+            .into_iter()
+            .collect();
+        let expected: BTreeSet<String> = [
+            "appstore.listings.write",
+            "appstore.moderation.appeal",
+            "appstore.analytics.publisher",
+            "deploy.downloads.read",
+            "deploy.downloads.write",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        assert_eq!(expanded, expected);
+        for code in &expected {
+            assert!(
+                merged.permissions.contains_key(code),
+                "{code} must exist in the merged IAM catalog"
+            );
+        }
+    }
+
     /// AUTHORIZATION_STATE_SPEC 3.8: a shipped module manifest is materialized
     /// without editing a hand-maintained enable list, so a new module reaches
     /// existing sessions through the authorization epoch. Optional modules stay

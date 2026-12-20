@@ -46,7 +46,8 @@ FROM (VALUES
   ('mcp_admin_operator', 'MCP Admin Operator', 'Maintains MCP services and connection configuration'),
   ('mcp_workspace_user', 'MCP Workspace User', 'Uses MCP services inside a workspace'),
   ('appstore_admin_operator', 'App Store Admin Operator', 'Reviews applications and runs the store'),
-  ('appstore_publisher', 'App Store Publisher', 'Publishes and maintains listed applications')
+  ('appstore_publisher', 'App Store Publisher', 'Publishes and maintains listed applications'),
+  ('app_publisher', 'App Publisher', 'Publishes application releases and download-catalog data')
 ) AS v(code, label, description)
 JOIN iam_role r ON r.code = v.code AND r.standard = 1
 ON CONFLICT (role_id, locale) DO UPDATE SET

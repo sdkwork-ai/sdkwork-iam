@@ -1,10 +1,12 @@
 //! Bootstrap operator provisioning for IAM database initialization.
 //!
 //! Creates the canonical default subjects — platform super admin (`admin`), organization
-//! manager (`manager`), and operations administrator (`operator`) — each only when its explicit
-//! bootstrap password is configured. Passwords must never be embedded in SQL seeds; use
+//! manager (`manager`), operations administrator (`operator`), and application publisher
+//! (`publisher`) — each only when its explicit bootstrap password is configured. Passwords
+//! must never be embedded in SQL seeds; use
 //! `SDKWORK_IAM_SUPER_ADMIN_PASSWORD` / `SDKWORK_IAM_BOOTSTRAP_PASSWORD`,
-//! `SDKWORK_IAM_MANAGER_PASSWORD`, or `SDKWORK_IAM_OPERATOR_PASSWORD`.
+//! `SDKWORK_IAM_MANAGER_PASSWORD`, `SDKWORK_IAM_OPERATOR_PASSWORD`, or
+//! `SDKWORK_IAM_PUBLISHER_PASSWORD`.
 
 use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
 use argon2::Argon2;
@@ -27,6 +29,8 @@ use crate::{
     DEFAULT_BOOTSTRAP_MANAGER_USERNAME, DEFAULT_BOOTSTRAP_MANAGER_USER_ID,
     DEFAULT_BOOTSTRAP_OPERATOR_DISPLAY_NAME, DEFAULT_BOOTSTRAP_OPERATOR_EMAIL,
     DEFAULT_BOOTSTRAP_OPERATOR_USERNAME, DEFAULT_BOOTSTRAP_OPERATOR_USER_ID,
+    DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME, DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL,
+    DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME, DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
     DEFAULT_IAM_ORGANIZATION_ID, DEFAULT_IAM_TENANT_ID,
 };
 
@@ -34,6 +38,10 @@ pub const SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV: &str = "SDKWORK_IAM_SUPER_ADMIN_
 pub const SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV: &str = "SDKWORK_IAM_BOOTSTRAP_PASSWORD";
 pub const SDKWORK_IAM_MANAGER_PASSWORD_ENV: &str = "SDKWORK_IAM_MANAGER_PASSWORD";
 pub const SDKWORK_IAM_OPERATOR_PASSWORD_ENV: &str = "SDKWORK_IAM_OPERATOR_PASSWORD";
+pub const SDKWORK_IAM_PUBLISHER_PASSWORD_ENV: &str = "SDKWORK_IAM_PUBLISHER_PASSWORD";
+
+/// Standard role granted to the application publisher account.
+pub const APP_PUBLISHER_ROLE_CODE: &str = "app_publisher";
 
 /// Roles granted to the operations administrator.
 ///
@@ -43,6 +51,13 @@ pub const SDKWORK_IAM_OPERATOR_PASSWORD_ENV: &str = "SDKWORK_IAM_OPERATOR_PASSWO
 /// (commerce, courses, content).
 pub const BOOTSTRAP_OPERATOR_ROLE_CODES: &[&str] =
     &[PLATFORM_SYSTEM_ADMIN_ROLE_CODE, APP_USER_ROLE_CODE];
+
+/// Roles granted to the application publisher account.
+///
+/// Exactly one tenant-scoped role: `app_publisher` carries the minimum permissions for
+/// publishing application download-catalog data (`deploy.downloads.read/write`) plus the
+/// publisher listing permissions. The account gets no platform-administration role.
+pub const BOOTSTRAP_PUBLISHER_ROLE_CODES: &[&str] = &[APP_PUBLISHER_ROLE_CODE];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootstrapAdminUserOutcome {
@@ -83,6 +98,23 @@ pub enum BootstrapOperatorUserOutcome {
 /// administrator must never silently inherit the super-admin bootstrap secret.
 pub fn resolve_bootstrap_operator_password_from_env() -> Option<String> {
     read_env_trimmed(SDKWORK_IAM_OPERATOR_PASSWORD_ENV)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootstrapPublisherUserOutcome {
+    Created,
+    SkippedExistingPublisher,
+    /// The application publisher was left untouched because no bootstrap password is set.
+    SkippedMissingPassword,
+}
+
+/// Resolves the application-publisher bootstrap password.
+///
+/// Deliberately has no fallback to any other subject's secret (`SDKWORK_IAM_BOOTSTRAP_PASSWORD`,
+/// super-admin, manager or operator): each deployment supplies the publisher credential
+/// explicitly through its own environment, and a missing value leaves the account untouched.
+pub fn resolve_bootstrap_publisher_password_from_env() -> Option<String> {
+    read_env_trimmed(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV)
 }
 
 pub async fn ensure_postgres_bootstrap_admin_user(
@@ -614,6 +646,112 @@ pub async fn ensure_postgres_bootstrap_operator_user(
     })
 }
 
+/// Provisions the canonical application publisher account.
+///
+/// The account receives a tenant membership and a root-organization membership so the
+/// Deployments backend accepts it, and exactly the tenant-scoped `app_publisher` role. The
+/// password is read only from `SDKWORK_IAM_PUBLISHER_PASSWORD`; without it (or when trimmed
+/// empty) this function returns [`BootstrapPublisherUserOutcome::SkippedMissingPassword`]
+/// before touching any row, so an existing publisher credential is never rotated.
+pub async fn ensure_postgres_bootstrap_publisher_user(
+    pool: &PgPool,
+) -> Result<BootstrapPublisherUserOutcome, sqlx::Error> {
+    let Some(password) = resolve_bootstrap_publisher_password_from_env() else {
+        return Ok(BootstrapPublisherUserOutcome::SkippedMissingPassword);
+    };
+    let publisher_exists =
+        postgres_tenant_has_bootstrap_publisher(pool, DEFAULT_IAM_TENANT_ID).await?;
+
+    let now = Utc::now();
+    let password_hash = hash_password(&password);
+    let root_membership_id = bootstrap_member_membership_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID);
+
+    upsert_postgres_standard_roles(pool, DEFAULT_IAM_TENANT_ID).await?;
+
+    sqlx::query(
+        "INSERT INTO iam_user (id, tenant_id, username, display_name, email, phone, \
+         email_verified, phone_verified, status, is_deleted, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, NULL, 1, 0, 'active', 0, $6, $6) \
+         ON CONFLICT (tenant_id, username) DO UPDATE SET \
+           display_name = EXCLUDED.display_name, \
+           email = EXCLUDED.email, \
+           status = 'active', \
+           is_deleted = 0, \
+           updated_at = EXCLUDED.updated_at",
+    )
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_credential (id, tenant_id, user_id, credential_type, credential_hash, \
+         failed_attempts, status, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'password', $4, 0, 'active', $5, $5) \
+         ON CONFLICT (tenant_id, user_id, credential_type) DO UPDATE SET \
+           credential_hash = EXCLUDED.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
+           status = 'active', \
+           updated_at = EXCLUDED.updated_at",
+    )
+    .bind(bootstrap_credential_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID))
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&password_hash)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_tenant_member (id, tenant_id, user_id, member_kind, status, joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'member', 'active', $4, $4, $4) \
+         ON CONFLICT (tenant_id, user_id, member_kind) DO UPDATE SET \
+           status = 'active', updated_at = EXCLUDED.updated_at",
+    )
+    .bind(bootstrap_member_tenant_member_id(
+        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+    ))
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership (id, tenant_id, organization_id, user_id, \
+         membership_kind, is_primary, status, joined_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'member', 1, 'active', $5, $5, $5) \
+         ON CONFLICT (tenant_id, organization_id, user_id, membership_kind) DO UPDATE SET \
+           status = 'active', is_primary = 1, updated_at = EXCLUDED.updated_at",
+    )
+    .bind(&root_membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_IAM_ORGANIZATION_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    ensure_postgres_bootstrap_publisher_role_bindings(
+        pool,
+        DEFAULT_IAM_TENANT_ID,
+        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+        &now,
+    )
+    .await
+    .map_err(sqlx::Error::Protocol)?;
+
+    Ok(if publisher_exists {
+        BootstrapPublisherUserOutcome::SkippedExistingPublisher
+    } else {
+        BootstrapPublisherUserOutcome::Created
+    })
+}
+
 #[cfg(feature = "sqlite")]
 pub async fn ensure_sqlite_bootstrap_operator_user(
     pool: &SqlitePool,
@@ -719,6 +857,112 @@ pub async fn ensure_sqlite_bootstrap_operator_user(
     })
 }
 
+#[cfg(feature = "sqlite")]
+pub async fn ensure_sqlite_bootstrap_publisher_user(
+    pool: &SqlitePool,
+) -> Result<BootstrapPublisherUserOutcome, sqlx::Error> {
+    let Some(password) = resolve_bootstrap_publisher_password_from_env() else {
+        return Ok(BootstrapPublisherUserOutcome::SkippedMissingPassword);
+    };
+    let publisher_exists =
+        sqlite_tenant_has_bootstrap_publisher(pool, DEFAULT_IAM_TENANT_ID).await?;
+
+    let now = Utc::now().to_rfc3339();
+    let password_hash = hash_password(&password);
+    let root_membership_id = bootstrap_member_membership_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID);
+
+    upsert_sqlite_standard_roles(pool, DEFAULT_IAM_TENANT_ID).await?;
+
+    sqlx::query(
+        "INSERT INTO iam_user (id, tenant_id, username, display_name, email, phone, \
+         email_verified, phone_verified, status, is_deleted, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, NULL, 1, 0, 'active', 0, ?, ?) \
+         ON CONFLICT(tenant_id, username) DO UPDATE SET \
+           display_name = excluded.display_name, \
+           email = excluded.email, \
+           status = 'active', \
+           is_deleted = 0, \
+           updated_at = excluded.updated_at",
+    )
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_credential (id, tenant_id, user_id, credential_type, credential_hash, \
+         failed_attempts, status, created_at, updated_at) \
+         VALUES (?, ?, ?, 'password', ?, 0, 'active', ?, ?) \
+         ON CONFLICT(tenant_id, user_id, credential_type) DO UPDATE SET \
+           credential_hash = excluded.credential_hash, \
+           failed_attempts = 0, locked_until = NULL, \
+           status = 'active', \
+           updated_at = excluded.updated_at",
+    )
+    .bind(bootstrap_credential_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID))
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&password_hash)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_tenant_member (id, tenant_id, user_id, member_kind, status, joined_at, created_at, updated_at) \
+         VALUES (?, ?, ?, 'member', 'active', ?, ?, ?) \
+         ON CONFLICT(tenant_id, user_id, member_kind) DO UPDATE SET \
+           status = 'active', updated_at = excluded.updated_at",
+    )
+    .bind(bootstrap_member_tenant_member_id(
+        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+    ))
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO iam_organization_membership (id, tenant_id, organization_id, user_id, \
+         membership_kind, is_primary, status, joined_at, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, 'member', 1, 'active', ?, ?, ?) \
+         ON CONFLICT(tenant_id, organization_id, user_id, membership_kind) DO UPDATE SET \
+           status = 'active', is_primary = 1, updated_at = excluded.updated_at",
+    )
+    .bind(&root_membership_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_IAM_ORGANIZATION_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    ensure_sqlite_bootstrap_publisher_role_bindings(
+        pool,
+        DEFAULT_IAM_TENANT_ID,
+        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+        &now,
+    )
+    .await
+    .map_err(sqlx::Error::Protocol)?;
+
+    Ok(if publisher_exists {
+        BootstrapPublisherUserOutcome::SkippedExistingPublisher
+    } else {
+        BootstrapPublisherUserOutcome::Created
+    })
+}
+
 async fn postgres_tenant_has_bootstrap_operator(
     pool: &PgPool,
     tenant_id: &str,
@@ -745,6 +989,37 @@ async fn sqlite_tenant_has_bootstrap_operator(
     )
     .bind(tenant_id)
     .bind(DEFAULT_BOOTSTRAP_OPERATOR_USER_ID)
+    .fetch_one(pool)
+    .await?;
+    Ok(count > 0)
+}
+
+async fn postgres_tenant_has_bootstrap_publisher(
+    pool: &PgPool,
+    tenant_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM iam_organization_membership \
+         WHERE tenant_id = $1 AND user_id = $2 AND membership_kind = 'member' AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .fetch_one(pool)
+    .await?;
+    Ok(count > 0)
+}
+
+#[cfg(feature = "sqlite")]
+async fn sqlite_tenant_has_bootstrap_publisher(
+    pool: &SqlitePool,
+    tenant_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_organization_membership \
+         WHERE tenant_id = ? AND user_id = ? AND membership_kind = 'member' AND status = 'active'",
+    )
+    .bind(tenant_id)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
     .fetch_one(pool)
     .await?;
     Ok(count > 0)
@@ -934,6 +1209,36 @@ async fn ensure_sqlite_bootstrap_operator_role_bindings(
     now: &str,
 ) -> Result<(), String> {
     for &role_code in BOOTSTRAP_OPERATOR_ROLE_CODES {
+        ensure_sqlite_tenant_user_role_binding(pool, tenant_id, user_id, role_code, now).await?;
+    }
+    Ok(())
+}
+
+/// Binds the application publisher to the `app_publisher` role at tenant scope.
+///
+/// The binding is tenant-scoped (`scope_kind = 'tenant'`, `scope_id = tenant_id`), the same
+/// scope used by the operator's platform role, so the release workflow is not tied to a single
+/// organization subtree. No other role is granted.
+pub(crate) async fn ensure_postgres_bootstrap_publisher_role_bindings(
+    pool: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+    now: &chrono::DateTime<chrono::Utc>,
+) -> Result<(), String> {
+    for &role_code in BOOTSTRAP_PUBLISHER_ROLE_CODES {
+        ensure_postgres_tenant_user_role_binding(pool, tenant_id, user_id, role_code, now).await?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+async fn ensure_sqlite_bootstrap_publisher_role_bindings(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    user_id: &str,
+    now: &str,
+) -> Result<(), String> {
+    for &role_code in BOOTSTRAP_PUBLISHER_ROLE_CODES {
         ensure_sqlite_tenant_user_role_binding(pool, tenant_id, user_id, role_code, now).await?;
     }
     Ok(())
@@ -1334,6 +1639,65 @@ mod tests {
         std::env::remove_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV);
         std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV);
         std::env::remove_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV);
+    }
+
+    #[test]
+    fn resolve_bootstrap_publisher_password_requires_its_own_env() {
+        let _lock = crate::test_env_lock::lock();
+        std::env::remove_var(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV);
+        std::env::set_var(SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, "bootstrap-secret");
+        std::env::set_var(SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV, "super-secret");
+        std::env::set_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV, "manager-secret");
+        std::env::set_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV, "operator-secret");
+        // The publisher never inherits another subject's secret.
+        assert_eq!(resolve_bootstrap_publisher_password_from_env(), None);
+
+        std::env::set_var(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, "  publisher-secret  ");
+        assert_eq!(
+            resolve_bootstrap_publisher_password_from_env().as_deref(),
+            Some("publisher-secret")
+        );
+
+        std::env::set_var(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, "   ");
+        assert_eq!(resolve_bootstrap_publisher_password_from_env(), None);
+
+        std::env::remove_var(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV);
+        std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV);
+        std::env::remove_var(SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV);
+        std::env::remove_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV);
+        std::env::remove_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV);
+    }
+
+    #[test]
+    fn bootstrap_publisher_subject_and_role_are_distinct() {
+        assert_eq!(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID, "4");
+        assert_eq!(DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME, "publisher");
+        assert_eq!(DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL, "publisher@sdkwork.com");
+        assert_eq!(
+            bootstrap_credential_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID),
+            "iamc_bootstrap_4"
+        );
+        assert_eq!(
+            bootstrap_member_membership_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID),
+            "iamom_member_4"
+        );
+        assert_eq!(
+            bootstrap_member_tenant_member_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID),
+            "iamtm_member_4"
+        );
+        assert_eq!(BOOTSTRAP_PUBLISHER_ROLE_CODES, &["app_publisher"]);
+        assert_ne!(
+            DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+            DEFAULT_BOOTSTRAP_ADMIN_USER_ID
+        );
+        assert_ne!(
+            DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+            DEFAULT_BOOTSTRAP_MANAGER_USER_ID
+        );
+        assert_ne!(
+            DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+            DEFAULT_BOOTSTRAP_OPERATOR_USER_ID
+        );
     }
 
     #[test]

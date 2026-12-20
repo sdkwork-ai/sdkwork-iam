@@ -262,5 +262,9 @@ async fn run_postgres_bootstrap_hooks(pg: &PgPool) -> Result<(), String> {
         Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap operator user seed finished"),
         Err(error) => return Err(format!("ensure bootstrap operator user failed: {error}")),
     }
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_publisher_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap publisher user seed finished"),
+        Err(error) => return Err(format!("ensure bootstrap publisher user failed: {error}")),
+    }
     Ok(())
 }

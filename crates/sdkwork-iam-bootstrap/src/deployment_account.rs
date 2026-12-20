@@ -15,8 +15,9 @@ use sqlx::PgPool;
 use crate::bootstrap_operator::{
     bootstrap_credential_id, bootstrap_member_membership_id, bootstrap_member_tenant_member_id,
     bootstrap_owner_membership_id, bootstrap_tenant_member_id, ensure_postgres_bootstrap_manager_role_bindings,
-    ensure_postgres_bootstrap_operator_role_bindings, ensure_postgres_bootstrap_role_bindings,
-    hash_password, retire_postgres_legacy_manager_tenant_org_admin_binding,
+    ensure_postgres_bootstrap_operator_role_bindings, ensure_postgres_bootstrap_publisher_role_bindings,
+    ensure_postgres_bootstrap_role_bindings, hash_password,
+    retire_postgres_legacy_manager_tenant_org_admin_binding,
 };
 use crate::{DEFAULT_IAM_ORGANIZATION_ID, DEFAULT_IAM_TENANT_ID};
 
@@ -32,6 +33,7 @@ pub enum DeploymentAccountBinding {
     Administrator,
     Manager,
     Operator,
+    Publisher,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +80,16 @@ pub fn deployment_account_descriptors() -> &'static [DeploymentAccountDescriptor
             tenant_member_kind: "member",
             organization_membership_kind: "member",
             binding: DeploymentAccountBinding::Operator,
+        },
+        DeploymentAccountDescriptor {
+            kind: "publisher",
+            user_id: "4",
+            username: "publisher",
+            display_name: "App Publisher",
+            email: "publisher@sdkwork.com",
+            tenant_member_kind: "member",
+            organization_membership_kind: "member",
+            binding: DeploymentAccountBinding::Publisher,
         },
     ]
 }
@@ -323,6 +335,15 @@ pub async fn ensure_postgres_deployment_account(
             )
             .await
         }
+        DeploymentAccountBinding::Publisher => {
+            ensure_postgres_bootstrap_publisher_role_bindings(
+                pool,
+                DEFAULT_IAM_TENANT_ID,
+                &actual_user_id,
+                &now,
+            )
+            .await
+        }
     }
     .map_err(DeploymentAccountError::RoleBinding)?;
 
@@ -455,7 +476,40 @@ mod tests {
             Some("operator")
         );
         assert!(resolve_deployment_account("super-user").is_none());
-        assert_eq!(deployment_account_descriptors().len(), 3);
+        assert_eq!(deployment_account_descriptors().len(), 4);
+    }
+
+    #[test]
+    fn publisher_descriptor_is_canonical_and_bound_to_app_publisher() {
+        let publisher = resolve_deployment_account("PUBLISHER").expect("publisher descriptor");
+        assert_eq!(publisher.kind, "publisher");
+        assert_eq!(publisher.user_id, "4");
+        assert_eq!(publisher.username, "publisher");
+        assert_eq!(publisher.display_name, "App Publisher");
+        assert_eq!(publisher.email, "publisher@sdkwork.com");
+        assert_eq!(publisher.tenant_member_kind, "member");
+        assert_eq!(publisher.organization_membership_kind, "member");
+        assert_eq!(publisher.binding, DeploymentAccountBinding::Publisher);
+
+        // The publisher's canonical id differs from admin/manager/operator, so its
+        // credential, membership and role binding rows can never collide with theirs.
+        for other in deployment_account_descriptors() {
+            if other.kind == "publisher" {
+                continue;
+            }
+            assert_ne!(other.user_id, publisher.user_id);
+            assert_ne!(other.username, publisher.username);
+            assert_ne!(other.email, publisher.email);
+        }
+
+        assert_eq!(
+            crate::bootstrap_operator::BOOTSTRAP_PUBLISHER_ROLE_CODES,
+            &[crate::bootstrap_operator::APP_PUBLISHER_ROLE_CODE]
+        );
+        assert_eq!(
+            crate::bootstrap_operator::APP_PUBLISHER_ROLE_CODE,
+            "app_publisher"
+        );
     }
 
     #[test]
