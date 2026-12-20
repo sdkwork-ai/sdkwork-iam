@@ -128,10 +128,17 @@ impl IsolatedSchema {
     }
 }
 
-async fn materialize_catalog(root: &TempCatalogRoot) -> sdkwork_iam_module_registry::MaterializeReport {
-    sdkwork_iam_module_registry::materialize_postgres_catalog(Some(root.path()), "operational")
-        .await
-        .expect("materialize IAM module catalog")
+async fn materialize_catalog(
+    pool: &PgPool,
+    root: &TempCatalogRoot,
+) -> sdkwork_iam_module_registry::MaterializeReport {
+    sdkwork_iam_module_registry::materialize_postgres_catalog(
+        pool,
+        Some(root.path()),
+        "operational",
+    )
+    .await
+    .expect("materialize IAM module catalog")
 }
 
 fn clear_publisher_password() {
@@ -233,7 +240,7 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
     let root = TempCatalogRoot::create();
     std::env::set_var("SDKWORK_IAM_APP_ROOT", root.path());
     let schema = IsolatedSchema::create().await;
-    let report = materialize_catalog(&root).await;
+    let report = materialize_catalog(&schema.pool, &root).await;
     assert!(report.role_count >= 34, "app_publisher is part of the catalog");
 
     // Without its dedicated env — even when every other bootstrap secret is set — the
@@ -402,7 +409,7 @@ async fn publisher_deployment_account_creates_tenant_scoped_binding_and_does_not
     let root = TempCatalogRoot::create();
     std::env::set_var("SDKWORK_IAM_APP_ROOT", root.path());
     let schema = IsolatedSchema::create().await;
-    materialize_catalog(&root).await;
+    materialize_catalog(&schema.pool, &root).await;
 
     let outcome = ensure_postgres_deployment_account(
         &schema.pool,
