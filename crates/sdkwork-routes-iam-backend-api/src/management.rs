@@ -3200,12 +3200,17 @@ async fn list_audit_events(
         &tenant_id,
         &organization_id,
         "iam_audit_event",
-        "id, tenant_id, organization_id, actor_user_id, action, resource_type, resource_id, environment, created_at",
+        "id, tenant_id, organization_id, actor_user_id, \
+         (SELECT u.display_name FROM iam_user u \
+          WHERE u.id = iam_audit_event.actor_user_id \
+            AND u.tenant_id = iam_audit_event.tenant_id \
+          LIMIT 1) AS actor_name, \
+         action, resource_type, resource_id, environment, created_at",
         "LOWER(action) LIKE $4 OR LOWER(resource_type) LIKE $4",
         params,
         search_pattern,
         audit_event_row_to_json,
-        |row| encode_timeline_keyset_cursor(&row.get::<String, _>(8), &row.get::<String, _>(0)),
+        |row| encode_timeline_keyset_cursor(&row.get::<String, _>(9), &row.get::<String, _>(0)),
     )
     .await
     {
@@ -3370,9 +3375,12 @@ async fn fetch_audit_event_row<'e>(
     audit_event_id: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
     sqlx::query(
-        "SELECT id, tenant_id, organization_id, actor_user_id, action, resource_type, resource_id, request_id, environment, detail_json, created_at \
-         FROM iam_audit_event \
-         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
+        "SELECT e.id, e.tenant_id, e.organization_id, e.actor_user_id, u.display_name AS actor_name, \
+                e.action, e.resource_type, e.resource_id, e.request_id, e.environment, \
+                e.detail_json, e.created_at \
+         FROM iam_audit_event e \
+         LEFT JOIN iam_user u ON u.id = e.actor_user_id AND u.tenant_id = e.tenant_id \
+         WHERE e.tenant_id = $1 AND e.organization_id = $3 AND e.id = $2 \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -3767,15 +3775,16 @@ fn security_event_detail_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
 fn audit_event_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     let id = row.get::<String, _>(0);
     json!({
-        "action": row.get::<String, _>(4),
+        "action": row.get::<String, _>(5),
+        "actorName": row.get::<Option<String>, _>(4),
         "actorUserId": row.get::<Option<String>, _>(3),
         "auditEventId": id,
-        "createdAt": row.get::<String, _>(8),
-        "environment": row.get::<Option<String>, _>(7),
+        "createdAt": row.get::<String, _>(9),
+        "environment": row.get::<Option<String>, _>(8),
         "id": id,
         "organizationId": row.get::<Option<String>, _>(2),
-        "resourceId": row.get::<Option<String>, _>(6),
-        "resourceType": row.get::<String, _>(5),
+        "resourceId": row.get::<Option<String>, _>(7),
+        "resourceType": row.get::<String, _>(6),
         "tenantId": row.get::<String, _>(1),
     })
 }
@@ -3783,17 +3792,18 @@ fn audit_event_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
 fn audit_event_detail_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
     let id = row.get::<String, _>(0);
     json!({
-        "action": row.get::<String, _>(4),
+        "action": row.get::<String, _>(5),
+        "actorName": row.get::<Option<String>, _>(4),
         "actorUserId": row.get::<Option<String>, _>(3),
         "auditEventId": id,
-        "createdAt": row.get::<String, _>(10),
-        "detailJson": row.get::<String, _>(9),
-        "environment": row.get::<Option<String>, _>(8),
+        "createdAt": row.get::<String, _>(11),
+        "detailJson": row.get::<String, _>(10),
+        "environment": row.get::<Option<String>, _>(9),
         "id": id,
         "organizationId": row.get::<Option<String>, _>(2),
-        "requestId": row.get::<Option<String>, _>(7),
-        "resourceId": row.get::<Option<String>, _>(6),
-        "resourceType": row.get::<String, _>(5),
+        "requestId": row.get::<Option<String>, _>(8),
+        "resourceId": row.get::<Option<String>, _>(7),
+        "resourceType": row.get::<String, _>(6),
         "tenantId": row.get::<String, _>(1),
     })
 }

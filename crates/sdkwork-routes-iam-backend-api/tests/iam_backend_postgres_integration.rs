@@ -4299,6 +4299,130 @@ async fn backend_request_with_context(
 }
 
 #[tokio::test]
+async fn backend_postgres_audit_events_project_actor_name_without_dropping_actor_id() {
+    use backend_postgres_bootstrap::{
+        configure_backend_integration_runtime_env, INTEGRATION_ORGANIZATION_ID,
+    };
+    use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_business_router_with_pool;
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_audit_events_project_actor_name_without_dropping_actor_id: IAM postgres URL not configured"
+        );
+        return;
+    };
+
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pool = sdkwork_database_sqlx::create_pool_from_env("IAM")
+        .await
+        .expect("connect backend integration PostgreSQL pool")
+        .expect("backend integration PostgreSQL pool is configured");
+    let pg = pool
+        .as_postgres()
+        .expect("backend integration PostgreSQL pool")
+        .clone();
+    let router = build_sdkwork_iam_backend_api_business_router_with_pool(pool)
+        .expect("build backend integration business router");
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let actor_id = format!("iamu_audit_actor_{unique}");
+    let actor_name = "审计操作人";
+    let event_id = format!("iamae_audit_name_{unique}");
+    let anonymous_event_id = format!("iamae_audit_anonymous_{unique}");
+    let action = format!("iam.audit.{unique}");
+    let now = chrono::Utc::now().to_rfc3339();
+
+    sqlx::query(
+        "INSERT INTO iam_user \
+            (id, tenant_id, username, display_name, status, is_deleted, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, 'active', 0, $5, $5)",
+    )
+    .bind(&actor_id)
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&actor_id)
+    .bind(actor_name)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert audit actor fixture");
+
+    for (id, actor_user_id) in [
+        (event_id.as_str(), Some(actor_id.as_str())),
+        (anonymous_event_id.as_str(), None),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_audit_event \
+                (id, tenant_id, organization_id, actor_user_id, action, resource_type, \
+                 resource_id, environment, detail_json, created_at) \
+             VALUES ($1, $2, $3, $4, $5, 'iam_user', $1, 'production', '{}', $6)",
+        )
+        .bind(id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(INTEGRATION_ORGANIZATION_ID)
+        .bind(actor_user_id)
+        .bind(&action)
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert audit event fixture");
+    }
+
+    let list_path = format!(
+        "/backend/v3/api/iam/audit_events?page=1&page_size=20&q={}",
+        unique
+    );
+    let (list_status, list_text, list_payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &list_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, list_status, "{list_text}");
+    let items = list_payload["data"]["items"]
+        .as_array()
+        .expect("audit event list items");
+    let listed = items
+        .iter()
+        .find(|item| item["id"] == event_id)
+        .expect("audit event with named actor");
+    assert_eq!(listed["actorUserId"], actor_id);
+    assert_eq!(listed["actorName"], actor_name);
+    let anonymous = items
+        .iter()
+        .find(|item| item["id"] == anonymous_event_id)
+        .expect("audit event without actor");
+    assert!(anonymous["actorUserId"].is_null());
+    assert!(anonymous["actorName"].is_null());
+
+    let detail_path = format!("/backend/v3/api/iam/audit_events/{event_id}");
+    let (detail_status, detail_text, detail_payload, _) = backend_request_with_context(
+        router,
+        Method::GET,
+        &detail_path,
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, detail_status, "{detail_text}");
+    assert_eq!(detail_payload["data"]["item"]["actorUserId"], actor_id);
+    assert_eq!(detail_payload["data"]["item"]["actorName"], actor_name);
+
+    let _ = sqlx::query("DELETE FROM iam_audit_event WHERE id = $1 OR id = $2")
+        .bind(&event_id)
+        .bind(&anonymous_event_id)
+        .execute(&pg)
+        .await;
+    let _ = sqlx::query("DELETE FROM iam_user WHERE id = $1")
+        .bind(&actor_id)
+        .execute(&pg)
+        .await;
+}
+
+#[tokio::test]
 async fn backend_postgres_role_binding_create_and_update_validate_all_principal_kinds() {
     use backend_postgres_bootstrap::{
         configure_backend_integration_runtime_env, integration_access_credential_request_body,

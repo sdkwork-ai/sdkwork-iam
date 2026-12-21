@@ -111,6 +111,13 @@ Seed ownership: `database/seeds/common/004_iam_role_catalog_seed.sql` owns the
 language-neutral columns plus the `name` fallback; `database/seeds/locales/<locale>/*_iam_role_labels.sql`
 own the locale maps, one file per locale (I18N_SPEC.md section 11).
 
+## Audit Event Actor Display
+
+`auditEvents.list` and `auditEvents.retrieve` keep the stable `actorUserId` and add
+`actorName` for display. The IAM backend resolves `actorName` from `iam_user.display_name`
+inside the same verified tenant; an absent or deleted user leaves `actorName` null so
+clients fall back to `actorUserId`. No cross-tenant user lookup is performed.
+
 ## Related Specs
 
 - `../../../sdkwork-specs/API_SPEC.md`
