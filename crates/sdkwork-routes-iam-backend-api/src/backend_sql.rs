@@ -494,6 +494,54 @@ pub(crate) async fn list_tenant_rows(
         .await
 }
 
+/// Lists tenant rows inside one resolved organization scope. The organization
+/// predicate is added only when a scope is supplied, so the existing unscoped
+/// directory helpers keep their contract while organization-owned OAuth admin
+/// tables bind the verified login scope exactly.
+pub(crate) async fn list_tenant_rows_in_organization(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+    table: &str,
+    select: &str,
+    order_by: &str,
+    params: &ListPageParams,
+    search_pattern: Option<String>,
+    search_columns: &[&str],
+    filters: &[(&str, String)],
+) -> Result<Vec<PgRow>, sqlx::Error> {
+    let mut where_sql = String::from("tenant_id = $1 AND organization_id = $2");
+    let mut bind_count = 2usize;
+    for (column, _) in filters {
+        bind_count += 1;
+        where_sql.push_str(&format!(" AND {column} = ${bind_count}"));
+    }
+    if !search_columns.is_empty() {
+        bind_count += 1;
+        let clause = list_search_sql_clause(search_columns, &format!("${bind_count}"));
+        where_sql.push_str(&format!(" {clause}"));
+    }
+    let limit_bind = bind_count + 1;
+    let offset_bind = bind_count + 2;
+    let sql = format!(
+        "SELECT {select}, COUNT(*) OVER() AS {LIST_TOTAL_SQL_COLUMN} \
+         FROM {table} WHERE {where_sql} ORDER BY {order_by} LIMIT ${limit_bind} OFFSET ${offset_bind}"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
+    query = query.bind(tenant_id).bind(organization_id);
+    for (_, value) in filters {
+        query = query.bind(value.as_str());
+    }
+    if !search_columns.is_empty() {
+        query = query.bind(search_pattern);
+    }
+    query
+        .bind(params.page_size)
+        .bind(params.offset)
+        .fetch_all(pg)
+        .await
+}
+
 pub(crate) fn tree_resource_json(nodes: Vec<Value>) -> Value {
     sdkwork_tree_resource_json(nodes)
 }
@@ -508,6 +556,26 @@ pub(crate) async fn retrieve_tenant_row(
     let sql = format!("SELECT {select} FROM {table} WHERE tenant_id = $1 AND id = $2 LIMIT 1");
     sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(tenant_id)
+        .bind(id)
+        .fetch_optional(pg)
+        .await
+}
+
+pub(crate) async fn retrieve_tenant_row_in_organization(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+    table: &str,
+    select: &str,
+    id: &str,
+) -> Result<Option<PgRow>, sqlx::Error> {
+    let sql = format!(
+        "SELECT {select} FROM {table} \
+         WHERE tenant_id = $1 AND organization_id = $2 AND id = $3 LIMIT 1"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(organization_id)
         .bind(id)
         .fetch_optional(pg)
         .await
@@ -564,6 +632,53 @@ where
     }
 
     let result = query.execute(executor).await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Organization-scoped PATCH: the row must belong to the resolved login scope
+/// in addition to the verified tenant.
+pub(crate) async fn patch_tenant_row_in_organization_tx<'e, E>(
+    executor: E,
+    tenant_id: &str,
+    organization_id: &str,
+    table: &str,
+    id: &str,
+    assignments: &[(String, PatchValue)],
+) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    if assignments.is_empty() {
+        return Ok(false);
+    }
+
+    let mut set_clause = String::new();
+    for (index, (column, _)) in assignments.iter().enumerate() {
+        if index > 0 {
+            set_clause.push_str(", ");
+        }
+        set_clause.push_str(column);
+        set_clause.push_str(" = $");
+        set_clause.push_str(&(index + 3).to_string());
+    }
+
+    let organization_parameter = assignments.len() + 3;
+    let sql = format!(
+        "UPDATE {table} SET {set_clause} \
+         WHERE tenant_id = $1 AND id = $2 AND organization_id = ${organization_parameter}"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(id);
+    for (_, value) in assignments {
+        query = match value {
+            PatchValue::Text(text) => query.bind(text),
+            PatchValue::Int(int) => query.bind(*int),
+            PatchValue::NullText => query.bind(Option::<String>::None),
+        };
+    }
+
+    let result = query.bind(organization_id).execute(executor).await?;
     Ok(result.rows_affected() > 0)
 }
 
