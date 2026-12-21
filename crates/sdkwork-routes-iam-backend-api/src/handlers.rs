@@ -229,6 +229,10 @@ fn build_sdkwork_iam_backend_api_business_router_with_state(state: BackendIamSta
             post(disable_tenant_application_by_deploy_application_handler),
         )
         .route(
+            "/backend/v3/api/iam/tenants/{tenantId}/installations",
+            get(list_installations_handler),
+        )
+        .route(
             "/backend/v3/api/iam/tenants/{tenantId}/installations/summary",
             get(retrieve_tenant_application_summary_handler),
         )
@@ -1656,6 +1660,78 @@ mod tests {
         assert!(
             merge_account_binding_policy_patch(merged, &invalid).is_err(),
             "an unknown channel must be rejected instead of saved"
+        );
+    }
+
+    #[tokio::test]
+    async fn installations_list_route_reaches_the_backend_handler() {
+        use axum::body::Body;
+        use http_body_util::BodyExt;
+        use sdkwork_web_core::{
+            ServerRequestId, WebApiSurface, WebAuthMode, WebLoginScope, WebRequestPrincipal,
+            WebTransportFacts,
+        };
+        use tower::ServiceExt;
+
+        let router = build_sdkwork_iam_backend_api_business_router_with_state(BackendIamState {
+            pool: None,
+        });
+        let path = "/backend/v3/api/iam/tenants/tenant-1/installations";
+        let mut request = Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .body(Body::empty())
+            .expect("valid installations list request");
+        request.extensions_mut().insert(WebRequestContext {
+            request_id: ServerRequestId("req-installations-list".to_owned()),
+            api_surface: WebApiSurface::BackendApi,
+            auth_mode: WebAuthMode::DualToken,
+            transport: WebTransportFacts {
+                path: path.to_owned(),
+                method: "GET".to_owned(),
+                auth_token_present: true,
+                access_token_present: true,
+                api_key_present: false,
+                ingress_token_present: false,
+                oauth_bearer_present: false,
+                agent_token_present: false,
+            },
+            principal: Some(
+                WebRequestPrincipal::builder()
+                    .tenant_id("tenant-1")
+                    .organization_id(None)
+                    .login_scope(WebLoginScope::Tenant)
+                    .user_id("admin-1")
+                    .app_id("app-1")
+                    .build(),
+            ),
+            locale: None,
+            client_kind: None,
+            operation: None,
+            trace_id: None,
+            idempotency_key: None,
+        });
+        let response = router
+            .oneshot(request)
+            .await
+            .expect("installations list route response");
+
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("installations list response body")
+            .to_bytes();
+        let body = String::from_utf8_lossy(&body);
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unexpected installations list response: {body}"
+        );
+        assert!(
+            body.contains("A required dependency is temporarily unavailable"),
+            "the installations list route must reach its handler instead of falling through to 404"
         );
     }
 }
