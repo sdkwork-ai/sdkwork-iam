@@ -23,6 +23,7 @@ Page({
     accountScopeConfigured: false,
     accountScopeUnavailable: false,
     accountType: "personal",
+    accountTypeLocked: false,
     accountTypeEnterprise: "",
     accountTypeLabel: "",
     accountTypePersonal: "",
@@ -52,12 +53,19 @@ Page({
     toLoginText: "",
   },
 
-  onLoad() {
+  onLoad(options) {
+    const requestedAccountType = options && (options.accountType || options.account_type);
+    const lockedAccountType = requestedAccountType === "personal" || requestedAccountType === "enterprise"
+      ? requestedAccountType
+      : "";
+    this.lockedAccountType = lockedAccountType;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     wx.setNavigationBarTitle({ title: t("register.title") });
     this.setData({
       accountLabel: t("register.account"),
       accountPlaceholder: t("register.accountPlaceholder"),
+      accountType: lockedAccountType || "personal",
+      accountTypeLocked: Boolean(lockedAccountType),
       accountTypeEnterprise: t("register.accountTypeEnterprise"),
       accountTypeLabel: t("register.accountType"),
       accountTypePersonal: t("register.accountTypePersonal"),
@@ -88,12 +96,20 @@ Page({
     try {
       const policy = await getIamMpRuntime().auth.getAccountScopePolicy();
       if (!policy) {
-        this.setData({ accountScopeConfigured: false, policyReady: true });
+        this.setData({
+          accountScopeConfigured: false,
+          accountType: this.lockedAccountType || this.data.accountType,
+          policyReady: true,
+          showAccountTypeChoices: false,
+        });
         return;
       }
-      const allowed = [];
+      let allowed = [];
       if (policy.personalRegistrationEnabled) allowed.push("personal");
       if (policy.enterpriseRegistrationEnabled) allowed.push("enterprise");
+      if (this.lockedAccountType) {
+        allowed = allowed.filter((accountType) => accountType === this.lockedAccountType);
+      }
       if (allowed.length === 0) {
         this.setData({
           accountScopeConfigured: true,
@@ -107,9 +123,9 @@ Page({
       this.setData({
         accountScopeConfigured: true,
         accountScopeUnavailable: false,
-        accountType: allowed.includes(this.data.accountType) ? this.data.accountType : allowed[0],
+        accountType: this.lockedAccountType || (allowed.includes(this.data.accountType) ? this.data.accountType : allowed[0]),
         policyReady: true,
-        showAccountTypeChoices: allowed.length > 1,
+        showAccountTypeChoices: !this.lockedAccountType && allowed.length > 1,
       });
     } catch {
       this.setData({
@@ -138,6 +154,7 @@ Page({
     this.setData({ organizationName: event.detail.value });
   },
   onSelectAccountType(event) {
+    if (this.lockedAccountType) return;
     const accountType = event.currentTarget.dataset.accountType;
     if (this.data.pending || (accountType !== "personal" && accountType !== "enterprise")) return;
     this.setData({ accountType, errorText: "" });
