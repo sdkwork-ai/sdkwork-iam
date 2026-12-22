@@ -926,12 +926,19 @@ async fn oauth_authorize_redirects_into_the_configured_hosted_login() {
             .starts_with("https://platform.birdcoder.com/oauth/login?oauthAuthorizationStateId="),
         "authorize must enter the configured OAuth login step: {location}"
     );
+    assert!(
+        location.contains("client_id="),
+        "the login step must keep the relying party so its application login policy is resolved: {location}"
+    );
 
     // The state id in that URL owns a real pending row for the login to finish.
     let state_id = location
         .split("oauthAuthorizationStateId=")
         .nth(1)
         .expect("authorization state id")
+        .split('&')
+        .next()
+        .expect("authorization state id value")
         .to_owned();
     let pg = postgres_pool_for_tests().await;
     let pending: i64 = sqlx::query_scalar(

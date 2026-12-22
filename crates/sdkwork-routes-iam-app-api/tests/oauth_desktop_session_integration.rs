@@ -1150,6 +1150,112 @@ async fn admin_provider_catalog_entries_appear_on_the_login_surface() {
 }
 
 #[tokio::test]
+async fn runtime_metadata_resolves_the_authorizing_applications_login_policy() {
+    let _env_guard = lock_local_iam_env();
+    configure_desktop_e2e_env();
+
+    let app = build_desktop_e2e_app().await;
+    let pg = postgres_pool_for_tests().await;
+    seed_desktop_e2e_fixtures(&pg).await;
+
+    let tenant_id = DESKTOP_E2E_TENANT_ID;
+    let access_token = bootstrap_access_token_jwt(
+        tenant_id,
+        test_deploy_application_id(tenant_id).as_str(),
+    );
+    let runtime_uri = format!(
+        "/app/v3/api/system/iam/runtime?client_id={DESKTOP_E2E_CLIENT_APP_ID}"
+    );
+
+    sqlx::query(
+        "DELETE FROM iam_application_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(DESKTOP_E2E_DEPLOY_APPLICATION_ID)
+    .execute(&pg)
+    .await
+    .expect("clear desktop e2e application login policy");
+
+    sqlx::query(
+        "INSERT INTO iam_application_login_policy (\
+            tenant_id, organization_id, application_id, \
+            personal_login_enabled, enterprise_login_enabled, \
+            personal_registration_enabled, enterprise_registration_enabled\
+         ) VALUES ($1, '0', $2, FALSE, TRUE, FALSE, TRUE)",
+    )
+    .bind(tenant_id)
+    .bind(DESKTOP_E2E_DEPLOY_APPLICATION_ID)
+    .execute(&pg)
+    .await
+    .expect("insert desktop e2e application login policy");
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(runtime_uri.as_str())
+                .header("access-token", access_token.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("runtime metadata request for the authorizing application");
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "runtime metadata failed: {}",
+        serde_json::to_string(&body).unwrap_or_default()
+    );
+    let policy = &body["data"]["accountScopePolicy"];
+    assert_eq!(false, policy["personalLoginEnabled"]);
+    assert_eq!(true, policy["enterpriseLoginEnabled"]);
+    assert_eq!(false, policy["personalRegistrationEnabled"]);
+    assert_eq!(true, policy["enterpriseRegistrationEnabled"]);
+
+    // With no application row, the same read falls back to the global
+    // deployment policy instead of leaking another application's override.
+    sqlx::query(
+        "DELETE FROM iam_application_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(DESKTOP_E2E_DEPLOY_APPLICATION_ID)
+    .execute(&pg)
+    .await
+    .expect("clear desktop e2e application login policy");
+
+    let fallback_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(runtime_uri.as_str())
+                .header("access-token", access_token)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("runtime metadata fallback request");
+    let fallback_status = fallback_response.status();
+    let fallback_body = read_json(fallback_response).await;
+    assert_eq!(
+        fallback_status,
+        StatusCode::OK,
+        "runtime metadata fallback failed: {}",
+        serde_json::to_string(&fallback_body).unwrap_or_default()
+    );
+    let fallback_policy = &fallback_body["data"]["accountScopePolicy"];
+    assert_eq!(true, fallback_policy["personalLoginEnabled"]);
+    assert_eq!(true, fallback_policy["enterpriseLoginEnabled"]);
+    assert_eq!(true, fallback_policy["personalRegistrationEnabled"]);
+    assert_eq!(true, fallback_policy["enterpriseRegistrationEnabled"]);
+}
+
+#[tokio::test]
 async fn concurrent_authorization_completions_approve_only_one_state() {
     let _env_guard = lock_local_iam_env();
     configure_desktop_e2e_env();

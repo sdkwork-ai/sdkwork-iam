@@ -61,7 +61,8 @@ pub(crate) fn apply_application_login_policy_routes(
         .route(
             "/backend/v3/api/iam/application_login_policies/{applicationId}",
             get(retrieve_application_login_policy)
-                .put(update_application_login_policy),
+                .put(update_application_login_policy)
+                .delete(reset_application_login_policy),
         )
 }
 
@@ -285,6 +286,86 @@ async fn update_application_login_policy(
     appbase_ok(json!({ "item": policy_to_json(&saved) }))
 }
 
+async fn reset_application_login_policy(
+    State(state): State<BackendIamState>,
+    ctx: WebRequestContext,
+    Path(application_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let tenant_id = match tenant_id_from_context(&ctx) {
+        Ok(tenant_id) => tenant_id,
+        Err(response) => return response,
+    };
+    let application_id = match validate_application_id(&application_id) {
+        Ok(application_id) => application_id,
+        Err(response) => return response,
+    };
+    let Ok(pg) = postgres_pool_or_error(&state) else {
+        return postgres_pool_or_error(&state).err().expect("error response");
+    };
+    let expected_revision = match parse_expected_revision_query(&query) {
+        Ok(value) => value,
+        Err(message) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_application_login_policy_invalid",
+                message,
+            )
+        }
+    };
+
+    let current = match load_policy(pg, &tenant_id, &application_id).await {
+        Ok(policy) => policy,
+        Err(error) => {
+            return internal_handler_error("iam_application_login_policy_retrieve_failed", error)
+        }
+    };
+    if !current.configured {
+        // Already following the deployment default: clearing is idempotent.
+        return appbase_ok(json!({
+            "item": policy_to_json(&ApplicationLoginPolicy::deployment_default(&application_id))
+        }));
+    }
+    if let Some(expected_revision) = expected_revision {
+        if current.revision != expected_revision {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_application_login_policy_conflict",
+                "the application login policy was changed by another administrator; reload and retry",
+            );
+        }
+    }
+
+    let deleted = sqlx::query(
+        "DELETE FROM iam_application_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2 \
+           AND ($3::bigint IS NULL OR revision = $3)",
+    )
+    .bind(&tenant_id)
+    .bind(&application_id)
+    .bind(expected_revision)
+    .execute(pg)
+    .await;
+    match deleted {
+        Ok(result) => {
+            if result.rows_affected() == 0 && expected_revision.is_some() {
+                return appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_application_login_policy_conflict",
+                    "the application login policy was changed by another administrator; reload and retry",
+                );
+            }
+            if result.rows_affected() > 0 {
+                audit_policy_reset(&ctx, pg, &tenant_id, &current).await;
+            }
+            appbase_ok(json!({
+                "item": policy_to_json(&ApplicationLoginPolicy::deployment_default(&application_id))
+            }))
+        }
+        Err(error) => internal_handler_error("iam_application_login_policy_reset_failed", error),
+    }
+}
+
 // ── Merge / validate ──────────────────────────────────────────────
 
 fn merge_policy(
@@ -360,6 +441,22 @@ fn validate_application_id(raw: &str) -> Result<String, Response> {
             "iam_application_login_policy_invalid",
             "applicationId must be a non-empty id of at most 128 characters",
         ))
+    }
+}
+
+fn parse_expected_revision_query(
+    query: &HashMap<String, String>,
+) -> Result<Option<i64>, &'static str> {
+    match query
+        .get("expectedRevision")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    {
+        None => Ok(None),
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(value) if value >= 0 => Ok(Some(value)),
+            _ => Err("expectedRevision must be a non-negative integer"),
+        },
     }
 }
 
@@ -482,6 +579,36 @@ async fn audit_policy_update(
     }
 }
 
+async fn audit_policy_reset(
+    ctx: &WebRequestContext,
+    pg: &PgPool,
+    tenant_id: &str,
+    policy: &ApplicationLoginPolicy,
+) {
+    if let Err(error) = record_audit_event(
+        pg,
+        tenant_id,
+        None,
+        actor_user_id_from_context(ctx).as_deref(),
+        "iam.application_login_policy.reset",
+        "iam_application_login_policy",
+        Some(&policy.application_id),
+        Some(ctx.request_id.0.as_str()),
+        "prod",
+        json!({
+            "previousRevision": policy.revision,
+            "personalLoginEnabled": policy.personal_login_enabled,
+            "enterpriseLoginEnabled": policy.enterprise_login_enabled,
+            "personalRegistrationEnabled": policy.personal_registration_enabled,
+            "enterpriseRegistrationEnabled": policy.enterprise_registration_enabled,
+        }),
+    )
+    .await
+    {
+        tracing::warn!(error = %error, "application login policy reset audit failed");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,5 +687,19 @@ mod tests {
         assert!(validate_application_id("a/b").is_err());
         assert!(validate_application_id("a b").is_err());
         assert!(validate_application_id(&"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn reset_expected_revision_query_is_optional_and_non_negative() {
+        let mut query = std::collections::HashMap::new();
+        assert_eq!(parse_expected_revision_query(&query), Ok(None));
+        query.insert("expectedRevision".to_owned(), " 0 ".to_owned());
+        assert_eq!(parse_expected_revision_query(&query), Ok(Some(0)));
+        query.insert("expectedRevision".to_owned(), "7".to_owned());
+        assert_eq!(parse_expected_revision_query(&query), Ok(Some(7)));
+        query.insert("expectedRevision".to_owned(), "-1".to_owned());
+        assert!(parse_expected_revision_query(&query).is_err());
+        query.insert("expectedRevision".to_owned(), "not-a-number".to_owned());
+        assert!(parse_expected_revision_query(&query).is_err());
     }
 }

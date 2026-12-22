@@ -550,6 +550,7 @@ fn backend_route_manifest_matches_the_standard_management_operation_surface() {
             "apiKeys.revoke",
             "apiKeys.rotate",
             "applicationLoginPolicies.list",
+            "applicationLoginPolicies.reset",
             "applicationLoginPolicies.retrieve",
             "applicationLoginPolicies.update",
             "applicationSsoLoginPolicies.reaccept",

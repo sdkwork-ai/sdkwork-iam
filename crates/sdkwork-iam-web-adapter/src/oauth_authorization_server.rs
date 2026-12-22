@@ -568,9 +568,10 @@ pub async fn create_pending_authorization_state(
     .map_err(|error| format!("create oauth authorization state failed: {error}"))?;
 
     let login_url = format!(
-        "{}/login?oauthAuthorizationStateId={}",
+        "{}/login?oauthAuthorizationStateId={}&client_id={}",
         oauth_login_base_url(),
-        urlencoding::encode(&state_id)
+        urlencoding::encode(&state_id),
+        urlencoding::encode(&client.client_id)
     );
     Ok((state_id, login_url))
 }

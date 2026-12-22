@@ -6423,7 +6423,11 @@ async fn create_desktop_session(
     appbase_created(json!({ "item": session_to_json(&session) }))
 }
 
-async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestContext) -> Response {
+async fn retrieve_runtime(
+    State(state): State<LocalIamState>,
+    ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
     let defaults = sdkwork_iam_web_adapter::RuntimeAuthMetadataInput {
         environment: state.config.environment.clone(),
         deployment_mode: "saas".to_string(),
@@ -6432,16 +6436,57 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
         sdkwork_oauth_provider_enabled: true,
     };
 
-    let payload = match postgres_pool_or_error(&state) {
+    let pg_result = postgres_pool_or_error(&state);
+    let mut effective_tenant_id = ctx
+        .tenant_id()
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let mut effective_app_id = ctx
+        .app_id()
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    // The hosted OAuth authorization page is rendered by the platform
+    // application, but the account-type and SSO policy it must honour belongs
+    // to the relying party being authorized. Resolve that client's deploy
+    // application anchor here; the caller's own app context would otherwise
+    // apply the platform's policy to every native client.
+    let requested_client_id = query
+        .get("client_id")
+        .or_else(|| query.get("clientId"))
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    if let Some(client_id) = requested_client_id {
+        let pg = match pg_result.as_ref() {
+            Ok(pg) => *pg,
+            Err(_) => return postgres_pool_or_error(&state).err().expect("error response"),
+        };
+        match sdkwork_iam_web_adapter::resolve_relying_party_client(
+            pg,
+            &client_id,
+            effective_tenant_id.as_deref(),
+        )
+        .await
+        {
+            Ok(client) => {
+                effective_tenant_id = Some(client.tenant_id);
+                effective_app_id = client.deploy_application_id;
+            }
+            Err(error) => {
+                return appbase_error(StatusCode::BAD_REQUEST, "iam_oauth_client_invalid", &error);
+            }
+        }
+    }
+
+    let payload = match pg_result.as_ref() {
         Ok(pg) => {
-            let resolved_tenant_id = ctx
-                .tenant_id()
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
+            let pg = *pg;
+            let resolved_tenant_id = effective_tenant_id.clone();
 
             let input = if let (Some(tenant_id), Some(app_id)) = (
                 resolved_tenant_id.as_deref(),
-                ctx.app_id().filter(|value| !value.is_empty()),
+                effective_app_id.as_deref(),
             ) {
                 sdkwork_iam_web_adapter::load_runtime_auth_metadata_input(
                     pg, tenant_id, app_id, &defaults,
@@ -6462,7 +6507,7 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
             let oauth_providers = match crate::oauth_login::list_login_enabled_providers(
                 Some(pg),
                 oauth_tenant_id,
-                ctx.app_id().filter(|value| !value.is_empty()),
+                effective_app_id.as_deref(),
                 &policy,
                 &crate::oauth_login::OAuthLoginContext::new(),
                 None,
@@ -6506,9 +6551,9 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
             sdkwork_iam_web_adapter::canonical_environment_key(&state.config.environment)
         });
     let login_entry = match (
-        postgres_pool_or_error(&state),
-        ctx.tenant_id().filter(|value| !value.is_empty()),
-        ctx.app_id().filter(|value| !value.is_empty()),
+        pg_result.as_ref().map(|pg| *pg),
+        effective_tenant_id.as_deref(),
+        effective_app_id.as_deref(),
     ) {
         (Ok(pg), Some(tenant_id), Some(app_id)) => {
             resolve_runtime_login_entry(pg, tenant_id, app_id, &runtime_environment).await
@@ -6520,10 +6565,11 @@ async fn retrieve_runtime(State(state): State<LocalIamState>, ctx: WebRequestCon
     }
     let scope_policy = state
         .account_scope_policy_for_app(
-            ctx.tenant_id()
+            effective_tenant_id
+                .as_deref()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or(LOCAL_EPHEMERAL_SCOPE),
-            ctx.app_id(),
+            effective_app_id.as_deref(),
         )
         .await;
     let scope_policy_json = json!({

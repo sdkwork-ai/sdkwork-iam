@@ -12252,7 +12252,18 @@
         ],
         "summary": "Iam runtime retrieve.",
         "operationId": "iam.runtime.retrieve",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "description": "OAuth relying-party client id whose deployed application login policy and runtime metadata should be resolved instead of the caller application.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
