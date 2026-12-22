@@ -44,6 +44,20 @@ export { SdkworkIamH5AuthLoginContextSelectionScreen } from "./pages/AuthLoginCo
 export { SdkworkIamH5AuthLoginBindingScreen } from "./pages/AuthLoginBindingScreen";
 export { SdkworkIamH5AuthLoginScreen } from "./pages/AuthLoginScreen";
 export type { SdkworkIamH5AuthLoginScreenProps } from "./pages/AuthLoginScreen";
+export {
+  SdkworkIamH5AuthPersonalLoginScreen,
+  SdkworkIamH5AuthPersonalRegisterScreen,
+  SdkworkIamH5AuthRecoveryScreen,
+  type SdkworkIamH5AuthPersonalLoginScreenProps,
+  type SdkworkIamH5AuthPersonalRegisterScreenProps,
+  type SdkworkIamH5AuthRecoveryScreenProps,
+} from "./channels/personal";
+export {
+  SdkworkIamH5AuthEnterpriseLoginScreen,
+  SdkworkIamH5AuthEnterpriseRegisterScreen,
+  type SdkworkIamH5AuthEnterpriseLoginScreenProps,
+  type SdkworkIamH5AuthEnterpriseRegisterScreenProps,
+} from "./channels/enterprise";
 export { SdkworkIamH5AuthLoginSurface } from "./pages/AuthLoginSurface";
 export type { SdkworkIamH5AuthLoginSurfaceProps } from "./pages/AuthLoginSurface";
 export {

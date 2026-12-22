@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   SDKWORK_IAM_H5_AUTH_I18N_CATALOG,
+  SdkworkIamH5AuthEnterpriseLoginScreen,
+  SdkworkIamH5AuthPersonalLoginScreen,
   SdkworkIamH5AuthLoginScreen,
 } from "../src/index";
 import type {
@@ -302,5 +304,61 @@ describe("@sdkwork/iam-h5-auth login screen (design)", () => {
       expect(screen.queryByRole("radio", { name: "企业" })).toBeNull();
     });
     expect(screen.getByPlaceholderText("手机号或邮箱")).toBeTruthy();
+  });
+
+  it("renders unavailable when a fixed personal channel is disabled by the server policy", () => {
+    const controller = createFakeController();
+    const { container } = render(
+      <SdkworkI18nProvider catalogs={[SDKWORK_IAM_H5_AUTH_I18N_CATALOG]} locale="zh-CN">
+        <SdkworkIamH5AuthPersonalLoginScreen
+          controller={controller}
+          runtimeConfig={{
+            accountScopePolicy: {
+              personalLoginEnabled: false,
+              enterpriseLoginEnabled: true,
+              personalRegistrationEnabled: false,
+              enterpriseRegistrationEnabled: true,
+            },
+          }}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    expect(container.querySelector("[data-sdkwork-h5-auth-policy-unavailable]")).not.toBeNull();
+    expect(screen.queryByPlaceholderText("手机号或邮箱")).toBeNull();
+  });
+
+  it("uses the enterprise channel wrapper to submit the enterprise account type", async () => {
+    const controller = createFakeController();
+    render(
+      <SdkworkI18nProvider catalogs={[SDKWORK_IAM_H5_AUTH_I18N_CATALOG]} locale="zh-CN">
+        <SdkworkIamH5AuthEnterpriseLoginScreen
+          controller={controller}
+          runtimeConfig={{
+            accountScopePolicy: {
+              personalLoginEnabled: true,
+              enterpriseLoginEnabled: true,
+              personalRegistrationEnabled: true,
+              enterpriseRegistrationEnabled: true,
+            },
+          }}
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    expect(screen.queryByRole("radio", { name: "个人" })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("手机号或邮箱"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("请输入密码"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "同意并登录" }));
+
+    await vi.waitFor(() => {
+      expect(controller.login).toHaveBeenCalledWith({
+        accountType: "enterprise",
+        password: "secret",
+        username: "owner@example.com",
+      });
+    });
   });
 });

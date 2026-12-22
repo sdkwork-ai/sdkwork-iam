@@ -30,6 +30,7 @@ class IamFlutterMobileAuthRegisterScreen extends StatefulWidget {
     this.onContextSelectionRequired,
     this.onSignedIn,
     this.runtimeConfig,
+    this.fixedAccountType,
   });
 
   /// Decoded locale fragment of this capability.
@@ -45,6 +46,10 @@ class IamFlutterMobileAuthRegisterScreen extends StatefulWidget {
 
   /// Host auth policy; omitted allows only the quick username method.
   final IamFlutterMobileAuthRuntimeConfig? runtimeConfig;
+
+  /// Channel entrypoint lock used by the personal/enterprise wrappers. The
+  /// server-resolved policy still wins when it disables this channel.
+  final String? fixedAccountType;
 
   static const String titleKey = 'iam.auth.register.title';
 
@@ -111,7 +116,11 @@ class _IamFlutterMobileAuthRegisterScreenState
   bool get _verificationRequired =>
       _config.registerVerificationRequired(_trimmedAccount);
 
-  List<String> get _registerAccountTypes => _config.registerAccountTypes;
+  List<String> get _registerAccountTypes => _config.registerAccountTypes
+      .where((String accountType) =>
+          widget.fixedAccountType == null ||
+          accountType == widget.fixedAccountType)
+      .toList(growable: false);
 
   String get _effectiveAccountType =>
       _registerAccountTypes.contains(_accountType)
@@ -189,6 +198,23 @@ class _IamFlutterMobileAuthRegisterScreenState
     final String? problem = _problemMessage();
     final String? error = problem ?? _validationMessage ?? _state.errorMessage;
     final bool showCode = _verificationRequired && _trimmedAccount.isNotEmpty;
+    if (_registerAccountTypes.isEmpty) {
+      return SdkworkScaffold(
+        titleKey: _message('registerTitle'),
+        fullBleedBody: true,
+        body: IamAuthFormLayout(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(_message('registerSubtitle'),
+                  style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: SdkworkDesignTokens.spaceMd),
+              IamAuthErrorText(message: _message('registerChannelUnavailable')),
+            ],
+          ),
+        ),
+      );
+    }
     return SdkworkScaffold(
       titleKey: _message('registerTitle'),
       fullBleedBody: true,

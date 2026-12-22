@@ -20,6 +20,7 @@ class IamFlutterMobileAuthScreen extends StatefulWidget {
     this.onOpenRegister,
     this.onContextSelectionRequired,
     this.runtimeConfig,
+    this.fixedAccountType,
   });
 
   final Map<String, String> messages;
@@ -34,6 +35,10 @@ class IamFlutterMobileAuthScreen extends StatefulWidget {
 
   /// Host auth policy; omitted keeps the historical password-only screen.
   final IamFlutterMobileAuthRuntimeConfig? runtimeConfig;
+
+  /// Channel entrypoint lock used by the personal/enterprise wrappers. The
+  /// resolved server policy still wins: a disabled fixed channel is unavailable.
+  final String? fixedAccountType;
 
   static const String titleKey = 'iam.auth.login.title';
 
@@ -63,7 +68,15 @@ class _IamFlutterMobileAuthScreenState
 
   bool get _codeEnabled => _config.codeLoginEnabled;
 
-  List<String> get _loginAccountTypes => _config.loginAccountTypes;
+  List<String> get _loginAccountTypes => _config.loginAccountTypes
+      .where((String accountType) =>
+          widget.fixedAccountType == null ||
+          accountType == widget.fixedAccountType)
+      .toList(growable: false);
+
+  bool get _channelUnavailable =>
+      _config.loginUnavailable ||
+      (widget.fixedAccountType != null && _loginAccountTypes.isEmpty);
 
   String get _effectiveAccountType => _loginAccountTypes.contains(_accountType)
       ? _accountType
@@ -71,7 +84,8 @@ class _IamFlutterMobileAuthScreenState
 
   /// Explicit policy: forward the selected channel on every login grant.
   String? get _requestAccountType =>
-      _config.hasLoginAccountScopePolicy && _loginAccountTypes.isNotEmpty
+      (_config.hasLoginAccountScopePolicy || widget.fixedAccountType != null) &&
+              _loginAccountTypes.isNotEmpty
           ? _effectiveAccountType
           : null;
 
@@ -150,7 +164,7 @@ class _IamFlutterMobileAuthScreenState
 
   @override
   Widget build(BuildContext context) {
-    if (_config.loginUnavailable || (!_passwordEnabled && !_codeEnabled)) {
+    if (_channelUnavailable || (!_passwordEnabled && !_codeEnabled)) {
       return SdkworkScaffold(
         titleKey: _message('title'),
         fullBleedBody: true,

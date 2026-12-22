@@ -19,4 +19,5 @@ export 'src/screens/auth_screen.dart';
 export 'src/screens/auth_register_screen.dart';
 export 'src/screens/auth_context_selection_screen.dart';
 export 'src/screens/auth_forgot_password_screen.dart';
+export 'src/channels/auth_channel_screens.dart';
 export 'src/i18n/manifest.dart';

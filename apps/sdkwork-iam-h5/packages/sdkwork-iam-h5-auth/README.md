@@ -51,6 +51,13 @@ verification-code, OAuth, and mini-program login inputs accept `accountType`;
 the controller forwards it on the generated session request when present. See
 `sdkwork-specs/IAM_LOGIN_INTEGRATION_SPEC.md` §5.0.1–§5.0.4.
 
+Fixed-channel entrypoints are available from
+`@sdkwork/iam-h5-auth/channels/personal` and
+`@sdkwork/iam-h5-auth/channels/enterprise` (login and register screens, plus a
+shared recovery screen). They pin `fixedAccountType` at the entrypoint and still
+intersect it with the server-resolved policy, so a disabled channel renders the
+unavailable state rather than being forced.
+
 ## Verification
 
 ```bash

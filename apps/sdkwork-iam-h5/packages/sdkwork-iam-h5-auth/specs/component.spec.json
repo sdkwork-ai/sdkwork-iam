@@ -56,7 +56,9 @@
   ],
   "contracts": {
     "publicExports": [
-      "src/index.ts"
+      "src/index.ts",
+      "src/channels/personal.tsx",
+      "src/channels/enterprise.tsx"
     ],
     "runtimeEntrypoints": [],
     "sdkClients": [],

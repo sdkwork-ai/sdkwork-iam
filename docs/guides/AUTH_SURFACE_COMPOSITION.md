@@ -182,6 +182,28 @@ flow. A host composer must mount the personal or enterprise entrypoint only
 when the resolved policy allows that channel; the wrappers never switch
 channels or decide policy.
 
+H5 and Flutter expose matching fixed-channel entrypoints over their policy-aware
+screen kernels:
+
+- H5 `@sdkwork/iam-h5-auth/channels/personal` —
+  `SdkworkIamH5AuthPersonalLoginScreen`,
+  `SdkworkIamH5AuthPersonalRegisterScreen`, shared
+  `SdkworkIamH5AuthRecoveryScreen`; `.../channels/enterprise` —
+  `SdkworkIamH5AuthEnterpriseLoginScreen`,
+  `SdkworkIamH5AuthEnterpriseRegisterScreen`.
+- Flutter `sdkwork_iam_flutter_mobile_auth` —
+  `IamFlutterMobilePersonalLoginScreen`,
+  `IamFlutterMobileEnterpriseLoginScreen`,
+  `IamFlutterMobilePersonalRegisterScreen`,
+  `IamFlutterMobileEnterpriseRegisterScreen`, and shared
+  `IamFlutterMobileRecoveryScreen`.
+
+The H5/Flutter wrappers pin the channel at the entrypoint, then still intersect
+it with the fetched server policy: a wrapper for a server-disabled channel
+renders the unavailable state instead of forcing the channel. The underlying
+screen remains the host composer; migrating its internal conditionals into
+separate channel packages is the next structural step.
+
 Branding slots are allowed for logo, title, terms copy, and provider list
 presentation. They are not allowed to alter policy, credential semantics,
 verification requirements, or consent recording.

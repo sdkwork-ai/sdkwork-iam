@@ -59,6 +59,7 @@ export function SdkworkIamH5AuthLoginScreen({
   onBack,
   oauthCallbackPath,
   runtimeConfig,
+  fixedAccountType,
 }: SdkworkIamH5AuthLoginScreenProps) {
   const messages = useSdkworkIamH5AuthMessages();
   const resolvedOAuthCallbackPath = oauthCallbackPath?.trim() || IAM_H5_AUTH_ROUTES.callbackPath;
@@ -181,24 +182,41 @@ export function SdkworkIamH5AuthLoginScreen({
     () => (accountScopePolicy ? resolveSdkworkAuthSurfacePolicy(accountScopePolicy) : null),
     [accountScopePolicy],
   );
-  const loginAccountTypes = useMemo(
-    () => (surfacePolicy ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "login") : []),
-    [surfacePolicy],
+  const loginAccountTypes = useMemo<Array<"personal" | "enterprise">>(
+    () => {
+      const allowed: Array<"personal" | "enterprise"> = surfacePolicy
+        ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "login")
+        : fixedAccountType === undefined ? [] : [fixedAccountType];
+      return allowed.filter(
+        (accountType) => fixedAccountType === undefined || accountType === fixedAccountType,
+      );
+    },
+    [fixedAccountType, surfacePolicy],
   );
   const registerAccountTypes = useMemo<Array<"personal" | "enterprise">>(
-    () => (surfacePolicy
-      ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "register")
-      : ["personal", "enterprise"]),
-    [surfacePolicy],
+    () => {
+      const allowed: Array<"personal" | "enterprise"> = surfacePolicy
+        ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "register")
+        : ["personal", "enterprise"];
+      return allowed.filter(
+        (accountType) => fixedAccountType === undefined || accountType === fixedAccountType,
+      );
+    },
+    [fixedAccountType, surfacePolicy],
   );
+  const lockedAccountUnavailable = fixedAccountType !== undefined
+    && surfacePolicy !== null
+    && loginAccountTypes.length === 0;
   const effectiveLoginAccountType = loginAccountTypes.includes(accountType)
     ? accountType
     : (loginAccountTypes[0] ?? "personal");
-  const includeLoginAccountType = surfacePolicy !== null && loginAccountTypes.length > 0;
+  const includeLoginAccountType = (surfacePolicy !== null && loginAccountTypes.length > 0)
+    || fixedAccountType !== undefined;
   const effectiveRegisterAccountType = registerAccountTypes.includes(accountType)
     ? accountType
     : (registerAccountTypes[0] ?? "personal");
   const accountScopeUnavailable = accountScopePolicyStatus === "error"
+    || lockedAccountUnavailable
     || (surfacePolicy !== null && !surfacePolicy.available);
   const registerVerificationRequired = mode === "register"
     && registerChannel !== undefined
@@ -861,6 +879,12 @@ function looksLikeH5Phone(value: string): boolean {
 
 export interface SdkworkIamH5AuthLoginScreenProps {
   controller: SdkworkIamH5AuthController;
+  /**
+   * Channel entrypoint lock used by the personal/enterprise channel wrappers.
+   * The screen still intersects it with the server-resolved policy; a channel
+   * the server disables renders the unavailable state instead of being forced.
+   */
+  fixedAccountType?: "personal" | "enterprise";
   /**
    * Mode the screen opens in.
    *

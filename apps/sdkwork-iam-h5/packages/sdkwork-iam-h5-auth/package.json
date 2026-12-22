@@ -9,6 +9,16 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./channels/personal": {
+      "types": "./src/channels/personal.tsx",
+      "import": "./src/channels/personal.tsx",
+      "default": "./src/channels/personal.tsx"
+    },
+    "./channels/enterprise": {
+      "types": "./src/channels/enterprise.tsx",
+      "import": "./src/channels/enterprise.tsx",
+      "default": "./src/channels/enterprise.tsx"
     }
   },
   "files": [
