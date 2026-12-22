@@ -847,19 +847,32 @@ function SdkworkAuthPageContent({
     [accountScopePolicy],
   );
   const loginAccountTypes = useMemo<SdkworkAuthAccountType[]>(
-    () => (resolvedSurfacePolicy
-      ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "login")
-      : []),
-    [resolvedSurfacePolicy],
+    () => {
+      const types = resolvedSurfacePolicy
+        ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "login")
+        : [];
+      return requiredLoginScope === "ORGANIZATION"
+        ? types.filter((type) => type === "enterprise")
+        : types;
+    },
+    [requiredLoginScope, resolvedSurfacePolicy],
   );
   const registerAccountTypes = useMemo<SdkworkAuthAccountType[]>(
-    () => (resolvedSurfacePolicy
-      ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "register")
-      : []),
-    [resolvedSurfacePolicy],
+    () => {
+      const types = resolvedSurfacePolicy
+        ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "register")
+        : [];
+      return requiredLoginScope === "ORGANIZATION"
+        ? types.filter((type) => type === "enterprise")
+        : types;
+    },
+    [requiredLoginScope, resolvedSurfacePolicy],
   );
-  const accountScopeUnavailable = accountScopePolicyStatus === "error"
-    || (resolvedSurfacePolicy !== null && !resolvedSurfacePolicy.available);
+  const accountScopeUnavailable = (accountScopePolicyStatus === "error"
+      && requiredLoginScope !== "ORGANIZATION")
+    || (resolvedSurfacePolicy !== null
+      && (!resolvedSurfacePolicy.available
+        || (requiredLoginScope === "ORGANIZATION" && loginAccountTypes.length === 0)));
   const [accountType, setAccountType] = useState<SdkworkAuthAccountType>(() => {
     if (requiredLoginScope === "ORGANIZATION") {
       return "enterprise";
@@ -894,9 +907,12 @@ function SdkworkAuthPageContent({
   // - registration: also when enterprise is the only channel, because the
   //   server's default registration is personal.
   const includeLoginAccountType = requiredLoginScope === "ORGANIZATION"
-    || loginAccountTypes.length > 1;
+    || loginAccountTypes.length > 1
+    || accountScopePolicy !== null;
   const includeRegisterAccountType = registerAccountTypes.length > 1
-    || registerAccountTypes[0] === "enterprise";
+    || registerAccountTypes[0] === "enterprise"
+    || requiredLoginScope === "ORGANIZATION"
+    || accountScopePolicy !== null;
   // An explicit account type exists when the deployment configured the
   // policy, or when this surface requires an organization session. A product
   // with neither keeps the historical behavior, including the login-context

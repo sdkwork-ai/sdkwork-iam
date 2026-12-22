@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,16 +12,23 @@ afterEach(() => {
 
 function renderAuthPage(options: {
   readonly remotePolicy?: unknown;
+  readonly remotePolicyError?: boolean;
   readonly runtimeConfig?: SdkworkAuthRuntimeConfig;
 }) {
-  const getAccountScopePolicy = vi.fn().mockResolvedValue(options.remotePolicy);
+  const getAccountScopePolicy = options.remotePolicyError
+    ? vi.fn().mockRejectedValue(new Error("runtime metadata unavailable"))
+    : vi.fn().mockResolvedValue(options.remotePolicy);
+  const signIn = vi.fn().mockResolvedValue({
+    accessToken: "access",
+    authToken: "auth",
+  });
   const controller = createSdkworkAuthController({
     service: {
       confirmLoginQrCode: vi.fn(),
       selectLoginContext: vi.fn(),
       selectOrganization: vi.fn(),
       selectPersonalLogin: vi.fn(),
-      signIn: vi.fn(),
+      signIn,
       signInWithPhoneCode: vi.fn(),
       signInWithEmailCode: vi.fn(),
       signInWithOAuth: vi.fn(),
@@ -67,7 +74,7 @@ function renderAuthPage(options: {
       </Routes>
     </MemoryRouter>,
   );
-  return { ...result, getAccountScopePolicy };
+  return { ...result, getAccountScopePolicy, signIn };
 }
 
 describe("IAM PC auth page account-scope policy", () => {
@@ -144,6 +151,36 @@ describe("IAM PC auth page account-scope policy", () => {
     const enterpriseChoice = await screen.findByRole("radio", { name: /enterprise/i });
     await waitFor(() => {
       expect(enterpriseChoice.getAttribute("aria-checked")).toBe("true");
+    });
+  });
+
+  it("keeps an enterprise-required host on enterprise when the runtime policy read fails", async () => {
+    const { signIn } = renderAuthPage({
+      remotePolicyError: true,
+      runtimeConfig: {
+        defaultAccountType: "enterprise",
+        loginMethods: ["password"],
+        oauthProviders: [],
+        qrLoginEnabled: false,
+        requiredLoginScope: "ORGANIZATION",
+      },
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /welcome back/i });
+    expect(screen.queryByRole("radio", { name: /personal/i })).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^account$/i), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(signIn).toHaveBeenCalledWith(expect.objectContaining({
+        accountType: "enterprise",
+        username: "owner@example.com",
+      }));
     });
   });
 });
