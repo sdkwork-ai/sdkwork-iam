@@ -5196,7 +5196,7 @@ async fn list_department_assignments(
             let rows: Result<Vec<String>, sqlx::Error> = sqlx::query_scalar(
                 "SELECT descendant_department_id FROM iam_department_closure \
                  WHERE tenant_id = $1 AND ancestor_department_id = $2 \
-                   AND ($3::text IS NULL OR organization_id = $3)",
+                   AND organization_id = COALESCE(NULLIF($3::text, ''), organization_id)",
             )
             .bind(&tenant_id)
             .bind(department_id)
@@ -5238,7 +5238,7 @@ async fn list_department_assignments(
                  ORDER BY pa.is_primary DESC, p.name \
                  LIMIT 1) pos ON TRUE \
          WHERE a.tenant_id = $1 AND a.status = 'active' \
-           AND ($5::text IS NULL OR a.organization_id = $5) \
+           AND a.organization_id = COALESCE(NULLIF($5::text, ''), a.organization_id) \
            AND ($6::text[] IS NULL OR a.department_id = ANY($6)) \
            AND ($4::text IS NULL OR LOWER(a.user_id) LIKE $4 OR LOWER(a.organization_id) LIKE $4 \
                 OR LOWER(a.department_id) LIKE $4 \
@@ -6971,7 +6971,7 @@ async fn revoke_api_key(
                 sqlx::query(
                     "UPDATE iam_api_key SET status = 'revoked', revoked_at = $3, updated_at = $3 \
                          WHERE tenant_id = $1 AND id = $2 AND status <> 'revoked' \
-                           AND ($4 = '0' OR organization_id = $4)",
+                           AND organization_id = $4",
                 )
                 .bind(tenant_id_update)
                 .bind(api_key_id_update)

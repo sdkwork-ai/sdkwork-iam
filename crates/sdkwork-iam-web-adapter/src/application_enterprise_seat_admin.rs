@@ -301,7 +301,7 @@ async fn validate_policy_department(
     excluded_policy_id: Option<&str>,
 ) -> Result<(String, String), String> {
     let department: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT d.id, d.name, d.organization_id FROM iam_department d WHERE d.tenant_id = $1 AND ($2 = '0' OR d.organization_id = $2) AND d.id = $3 AND d.status = 'active'",
+        "SELECT d.id, d.name, d.organization_id FROM iam_department d WHERE d.tenant_id = $1 AND (NULLIF($2, '0') IS NULL OR d.organization_id = $2) AND d.id = $3 AND d.status = 'active'",
     ).bind(tenant_id).bind(&order.enterprise_organization_id).bind(department_id).fetch_optional(&mut **tx).await
         .map_err(|e| internal("load policy department failed", e))?;
     let Some((id, name, department_organization_id)) = department else {
@@ -1056,7 +1056,7 @@ pub async fn export_enterprise_seats(
             }
         }
         "self" => {
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.user_id = $3 AND s.seat_status = 'active') AND ($4 = '0' OR EXISTS (SELECT 1 FROM iam_organization_membership om WHERE om.tenant_id = $1 AND om.user_id = $3 AND om.organization_id = $4 AND om.status = 'active'))")
+            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.user_id = $3 AND s.seat_status = 'active') AND (NULLIF($4, '0') IS NULL OR EXISTS (SELECT 1 FROM iam_organization_membership om WHERE om.tenant_id = $1 AND om.user_id = $3 AND om.organization_id = $4 AND om.status = 'active'))")
                 .bind(tenant_id).bind(order_id).bind(actor_id).bind(&order.enterprise_organization_id).fetch_one(pg).await
                 .map_err(|e| internal("check export order self scope failed", e))?;
             if !visible {

@@ -37,18 +37,28 @@ operations to the verified login organization scope.
 - `cargo check -p sdkwork-routes-iam-backend-api` — passed.
 - `cargo test -p sdkwork-routes-iam-backend-api --lib` and the route-standard
   test — passed.
+- `cargo test -p sdkwork-iam-provider-account-service --lib` — 27 passed;
+  `sdkwork-iam-web-adapter --lib` — 448 passed, 4 ignored;
+  `sdkwork-routes-iam-app-api --lib` — 94 passed;
+  `sdkwork-routes-iam-backend-api --lib` — 126 passed, 1 ignored.
 - `cargo test -p sdkwork-routes-iam-backend-api --test iam_backend_postgres_integration backend_postgres_oauth_developer_management_is_bound_to_the_login_organization -- --nocapture`
   against a migrated temporary PostgreSQL 18 database — 1 passed. It covers
   organization A/B and tenant-global list isolation, rejected cross-org
   update/delete, and API-created integration + resource-account rows under both
   an ORGANIZATION login (positive organization) and a TENANT login (sentinel
   `0`).
+- `cargo test ... iam_backend_postgres_integration backend_postgres_api_key_revoke_is_bound_to_the_login_organization -- --nocapture`
+  against the same PostgreSQL database — 1 passed. A TENANT session can revoke
+  only `organization_id = '0'` API keys; an ORGANIZATION session cannot revoke
+  tenant-global or sibling-organization keys.
 - `check-pagination.mjs --workspace .`, Rust naming/manifest gates — passed
   (naming reports existing warnings only).
 - `check-api-operation-patterns.mjs --workspace .` — passed.
-- `check-tenant-isolation-sql.mjs --root .` still reports 20 pre-existing
-  findings in unrelated IAM files; none are in the changed OAuth
-  developer-management files.
+- `check-tenant-isolation-sql.mjs --root .` — passed. Optional query filters
+  now use an explicit COALESCE fallback over a mandatory visibility predicate,
+  API key revocation binds the exact resolved scope, and tenant-wide enterprise
+  grant reads are declared as a read-only `base-data` organization-global
+  fallback in `specs/organization-global-fallback.json`.
 
 ## Residual
 

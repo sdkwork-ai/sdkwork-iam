@@ -7251,7 +7251,7 @@ async fn create_official_account_qr_login(
            -- explicitly promoted it; it is never picked up implicitly.
            AND (ra.access_mode <> 'self_managed_account' OR ra.qr_default_enabled = 1 OR $1::text IS NOT NULL) \
            AND ($1::text IS NULL OR ra.id = $1) \
-           AND ($2::text IS NULL OR ra.tenant_id = $2) \
+           AND ra.tenant_id = COALESCE(NULLIF($2::text, ''), ra.tenant_id) \
          ORDER BY ra.updated_at DESC \
          LIMIT 1",
     )
@@ -7324,7 +7324,7 @@ async fn create_mini_program_scan_login_qr(
            AND ra.resource_account_kind = 'mini_program' \
            AND ra.enabled = 1 AND ra.status = 'active' \
            AND (ra.access_mode <> 'self_managed_account' OR ra.qr_default_enabled = 1 OR $2::text IS NOT NULL) \
-           AND ($1::text IS NULL OR ra.tenant_id = $1) \
+           AND ra.tenant_id = COALESCE(NULLIF($1::text, ''), ra.tenant_id) \
            AND ($2::text IS NULL OR ra.id = $2) \
          ORDER BY ra.updated_at DESC \
          LIMIT 1",
@@ -9650,7 +9650,7 @@ async fn paged_organization_memberships(
          JOIN iam_user u ON u.id = m.user_id \
          WHERE m.tenant_id = $1 AND m.user_id = $2 AND m.status = 'active' \
            AND ($3::text IS NULL OR m.id = $3) \
-           AND ($4::text IS NULL OR m.organization_id = $4) \
+           AND m.organization_id = COALESCE(NULLIF($4::text, ''), m.organization_id) \
            AND ($5::text IS NULL OR m.user_id = $5) \
            AND ($6::text IS NULL OR m.status = $6) \
            AND ($9::text IS NULL OR LOWER(u.username) LIKE $9 OR LOWER(u.display_name) LIKE $9 \
@@ -9774,7 +9774,7 @@ async fn scoped_departments_for_session(
         "SELECT id, tenant_id, organization_id, parent_department_id, name, status \
          FROM iam_department \
          WHERE tenant_id = $1 AND status = 'active' AND organization_id = ANY($2) \
-           AND ($3::text IS NULL OR organization_id = $3) \
+           AND organization_id = COALESCE(NULLIF($3::text, ''), organization_id) \
            AND ($4::text IS NULL OR id = $4) \
            AND ($5::text IS NULL OR parent_department_id = $5) \
          ORDER BY name, id \
@@ -9835,7 +9835,7 @@ async fn paged_departments_for_session(
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_department \
          WHERE tenant_id = $1 AND status = 'active' AND organization_id = ANY($2) \
-           AND ($3::text IS NULL OR organization_id = $3) \
+           AND organization_id = COALESCE(NULLIF($3::text, ''), organization_id) \
            AND ($4::text IS NULL OR id = $4) \
            AND ($5::text IS NULL OR parent_department_id = $5) \
            AND ($6::text IS NULL OR LOWER(name) LIKE $6 OR LOWER(id) LIKE $6) \
@@ -9915,7 +9915,7 @@ async fn paged_department_assignments(
          JOIN iam_user u ON u.id = a.user_id \
          WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.status = 'active' \
            AND ($3::text IS NULL OR a.id = $3) \
-           AND ($4::text IS NULL OR a.organization_id = $4) \
+           AND a.organization_id = COALESCE(NULLIF($4::text, ''), a.organization_id) \
            AND ($5::text IS NULL OR a.department_id = $5) \
            AND ($6::text IS NULL OR a.organization_membership_id = $6) \
            AND ($7::text IS NULL OR a.user_id = $7) \
@@ -9980,7 +9980,7 @@ async fn paged_positions(
         "SELECT id, tenant_id, organization_id, name, status, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
          FROM iam_position \
          WHERE tenant_id = $1 AND status = 'active' AND organization_id = ANY($2) \
-           AND ($3::text IS NULL OR organization_id = $3) \
+           AND organization_id = COALESCE(NULLIF($3::text, ''), organization_id) \
            AND ($4::text IS NULL OR id = $4) \
            AND ($5::text IS NULL OR status = $5) \
            AND ($6::text IS NULL OR LOWER(name) LIKE $6 OR LOWER(id) LIKE $6) \
@@ -10049,7 +10049,7 @@ async fn paged_position_assignments(
          WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.status = 'active' \
            AND ($3::text IS NULL OR a.id = $3) \
            AND ($4::text IS NULL OR a.department_assignment_id = $4) \
-           AND ($5::text IS NULL OR a.organization_id = $5) \
+           AND a.organization_id = COALESCE(NULLIF($5::text, ''), a.organization_id) \
            AND ($6::text IS NULL OR d.department_id = $6) \
            AND ($7::text IS NULL OR a.position_id = $7) \
            AND ($8::text IS NULL OR a.user_id = $8) \

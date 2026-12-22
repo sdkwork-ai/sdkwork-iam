@@ -514,7 +514,9 @@ pub async fn list_accounts(
            AND {CALLER_VISIBILITY_PREDICATE} \
            AND ($7::text IS NULL OR a.scope_type = $7) \
            AND ($8::text IS NULL OR a.owner_user_id = $8) \
-           AND ($9::text IS NULL OR a.organization_id = $9) \
+           -- The visibility predicate above is the mandatory scope; this is only
+           -- an optional narrowing filter, so an absent value keeps the column.
+           AND a.organization_id = COALESCE(NULLIF($9::text, ''), a.organization_id) \
            AND ($10::text IS NULL OR a.vendor_code = $10) \
            AND ($11::text IS NULL OR a.status = $11) \
            AND ($12::text IS NULL OR LOWER(a.display_name) LIKE $12 \
@@ -1448,7 +1450,10 @@ pub async fn resolve_account(
         "SELECT {ACCOUNT_COLUMNS} FROM iam_provider_account a \
          WHERE a.deleted_at IS NULL AND a.status = 'active' \
            AND a.scope_type = $1::text AND a.vendor_code = $2 \
-           AND ($3::text IS NULL OR a.organization_id = $3) \
+           -- Scope-specific branches below still require the organization to be
+           -- present for organization accounts; this is only an optional filter
+           -- for the other scope types.
+           AND a.organization_id = COALESCE(NULLIF($3::text, ''), a.organization_id) \
            AND ($4::text IS NULL OR a.environment = $4) \
            AND ( \
              $1::text = 'platform' \

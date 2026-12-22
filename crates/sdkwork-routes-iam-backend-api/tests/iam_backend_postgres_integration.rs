@@ -7398,3 +7398,151 @@ async fn backend_postgres_application_login_policy_delete_clears_override() {
         "clearing an already unconfigured application must be idempotent"
     );
 }
+
+/// API key revocation must bind the verified login scope: a TENANT session can
+/// revoke only tenant-global (`organization_id = '0'`) keys, and an ORGANIZATION
+/// session only keys in its own organization.
+#[tokio::test]
+async fn backend_postgres_api_key_revoke_is_bound_to_the_login_organization() {
+    use backend_postgres_bootstrap::{
+        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner,
+    };
+    use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_business_router_with_pool;
+
+    const SIBLING_ORGANIZATION_ID: &str = "910002";
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_api_key_revoke_is_bound_to_the_login_organization: IAM postgres URL not configured"
+        );
+        return;
+    };
+
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+    let pool = sdkwork_database_sqlx::create_pool_from_env("IAM")
+        .await
+        .expect("connect backend integration PostgreSQL pool")
+        .expect("backend integration PostgreSQL pool is configured");
+    let pg = pool
+        .as_postgres()
+        .expect("backend integration PostgreSQL pool")
+        .clone();
+    let _ = seed_backend_integration_bootstrap_owner(&pg).await;
+    let router = build_sdkwork_iam_backend_api_business_router_with_pool(pool)
+        .expect("build backend integration business router");
+
+    let unique = Uuid::now_v7().simple().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let org_key = format!("iamak_scope_org_{unique}");
+    let sibling_key = format!("iamak_scope_sibling_{unique}");
+    let tenant_key = format!("iamak_scope_tenant_{unique}");
+    for (key_id, organization_id) in [
+        (org_key.as_str(), INTEGRATION_ORGANIZATION_ID),
+        (sibling_key.as_str(), SIBLING_ORGANIZATION_ID),
+        (tenant_key.as_str(), "0"),
+    ] {
+        sqlx::query(
+            "INSERT INTO iam_api_key \
+                (id, tenant_id, organization_id, user_id, app_id, name, key_hash, \
+                 permission_scope_json, status, created_at, updated_at) \
+             VALUES ($1, $2, $3, '1', $4, $5, $6, '[]', 'active', $7, $7)",
+        )
+        .bind(key_id)
+        .bind(DEFAULT_IAM_TENANT_ID)
+        .bind(organization_id)
+        .bind(backend_postgres_bootstrap::INTEGRATION_DEPLOY_APPLICATION_ID)
+        .bind(key_id)
+        .bind(format!("hash-{key_id}"))
+        .bind(&now)
+        .execute(&pg)
+        .await
+        .expect("insert api key scope fixture");
+    }
+
+    for target in [&sibling_key, &tenant_key] {
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::POST,
+            &format!("/backend/v3/api/iam/api_keys/{target}/revoke"),
+            Some(INTEGRATION_ORGANIZATION_ID),
+            None,
+        )
+        .await;
+        assert_eq!(
+            StatusCode::NOT_FOUND,
+            status,
+            "organization must not revoke {target}: {text}"
+        );
+    }
+    for target in [&org_key, &sibling_key] {
+        let (status, text, _, _) = backend_request_with_context(
+            router.clone(),
+            Method::POST,
+            &format!("/backend/v3/api/iam/api_keys/{target}/revoke"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(
+            StatusCode::NOT_FOUND,
+            status,
+            "tenant must not revoke {target}: {text}"
+        );
+    }
+
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        &format!("/backend/v3/api/iam/api_keys/{org_key}/revoke"),
+        Some(INTEGRATION_ORGANIZATION_ID),
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        status,
+        "organization must revoke its own api key: {text}"
+    );
+    let (status, text, _, _) = backend_request_with_context(
+        router.clone(),
+        Method::POST,
+        &format!("/backend/v3/api/iam/api_keys/{tenant_key}/revoke"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        status,
+        "tenant must revoke its tenant-global api key: {text}"
+    );
+
+    for (key_id, expected_status) in [
+        (&org_key, "revoked"),
+        (&tenant_key, "revoked"),
+        (&sibling_key, "active"),
+    ] {
+        let stored_status: String =
+            sqlx::query_scalar("SELECT status FROM iam_api_key WHERE id = $1")
+                .bind(key_id)
+                .fetch_one(&pg)
+                .await
+                .expect("read api key status");
+        assert_eq!(stored_status, expected_status, "api key {key_id}");
+    }
+
+    let all_keys = vec![org_key.clone(), sibling_key.clone(), tenant_key.clone()];
+    let _ = sqlx::query("DELETE FROM iam_api_key WHERE id = ANY($1)")
+        .bind(&all_keys)
+        .execute(&pg)
+        .await;
+    let _ = sqlx::query(
+        "DELETE FROM iam_audit_event WHERE resource_type = 'iam_api_key' AND resource_id = ANY($1)",
+    )
+    .bind(&all_keys)
+    .execute(&pg)
+    .await;
+}

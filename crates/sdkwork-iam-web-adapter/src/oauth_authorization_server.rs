@@ -376,7 +376,7 @@ async fn resolve_client_from_credential(
          JOIN iam_application_installation i ON i.id = e.installation_id \
          WHERE c.client_id = $1 AND c.credential_status = 'active' \
            AND c.client_status = 'enabled' AND e.deleted_at IS NULL \
-           AND i.status = 'enabled' AND ($2 = '' OR i.tenant_id = $2) \
+           AND i.status = 'enabled' AND i.tenant_id = COALESCE(NULLIF($2, ''), i.tenant_id) \
          LIMIT 1",
     )
     .bind(client_id)
@@ -869,7 +869,7 @@ where
                 OR s.expires_at::timestamptz > $5::timestamptz) \
            AND u.status = 'active' AND u.is_deleted = 0 \
            AND s.app_id = COALESCE($6, s.app_id) AND s.environment = COALESCE($7, s.environment) \
-           AND ($4 = '0' OR EXISTS ( \
+           AND (NULLIF($4, '0') IS NULL OR EXISTS ( \
              SELECT 1 FROM iam_organization o \
              JOIN iam_organization_membership m \
                ON m.tenant_id = o.tenant_id AND m.organization_id = o.id \

@@ -366,7 +366,7 @@ pub async fn ensure_enterprise_order_scope(
             ));
         }
         "department" | "department_and_children" => {
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_department d WHERE d.tenant_id = $1 AND ($2 = '0' OR d.organization_id = $2) AND d.status = 'active' AND d.id = ANY($3::text[]))")
+            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_department d WHERE d.tenant_id = $1 AND (NULLIF($2, '0') IS NULL OR d.organization_id = $2) AND d.status = 'active' AND d.id = ANY($3::text[]))")
                 .bind(tenant_id).bind(&order.enterprise_organization_id).bind(&scope.department_ids).fetch_one(pg).await
                 .map_err(|error| internal("check enterprise order department scope failed", error))?;
             if !visible {
@@ -376,7 +376,7 @@ pub async fn ensure_enterprise_order_scope(
             }
         }
         "self" => {
-            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.user_id = $3 AND s.seat_status = 'active') AND ($4 = '0' OR EXISTS (SELECT 1 FROM iam_organization_membership om WHERE om.tenant_id = $1 AND om.user_id = $3 AND om.organization_id = $4 AND om.status = 'active'))")
+            let visible: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM iam_application_enterprise_seat s WHERE s.tenant_id = $1 AND s.order_id = $2 AND s.user_id = $3 AND s.seat_status = 'active') AND (NULLIF($4, '0') IS NULL OR EXISTS (SELECT 1 FROM iam_organization_membership om WHERE om.tenant_id = $1 AND om.user_id = $3 AND om.organization_id = $4 AND om.status = 'active'))")
                 .bind(tenant_id).bind(order_id).bind(actor_id).bind(&order.enterprise_organization_id).fetch_one(pg).await
                 .map_err(|error| internal("check enterprise order self scope failed", error))?;
             if !visible {
