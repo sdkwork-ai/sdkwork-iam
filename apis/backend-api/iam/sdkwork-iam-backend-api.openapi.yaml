@@ -1499,9 +1499,9 @@
         "tags": [
           "iam"
         ],
-        "summary": "Application Login Policies reset.",
+        "summary": "Application Login Policies delete.",
         "description": "Removes this application's login-verification override so it follows the deployment/global default policy again.",
-        "operationId": "applicationLoginPolicies.reset",
+        "operationId": "applicationLoginPolicies.delete",
         "parameters": [
           {
             "name": "applicationId",
@@ -1512,27 +1512,21 @@
             }
           },
           {
-            "name": "expectedRevision",
+            "name": "expected_revision",
             "in": "query",
             "required": false,
             "description": "Optimistic-concurrency revision the caller read; a stale value returns 409.",
             "schema": {
-              "type": "integer",
+              "type": "string",
               "format": "int64",
-              "minimum": 0
+              "pattern": "^[0-9]+$",
+              "x-sdkwork-int64-string": true
             }
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SdkWorkResourceResponse"
-                }
-              }
-            }
+          "204": {
+            "description": "No content"
           },
           "400": {
             "description": "Bad request",

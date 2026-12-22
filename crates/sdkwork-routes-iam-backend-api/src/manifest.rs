@@ -1720,7 +1720,7 @@ const IAM_BACKEND_API_ROUTES: &[HttpRoute] = &[
         HttpMethod::Delete,
         "/backend/v3/api/iam/application_login_policies/{applicationId}",
         "iam",
-        "applicationLoginPolicies.reset",
+        "applicationLoginPolicies.delete",
     ),
     HttpRoute::dual_token(
         HttpMethod::Get,

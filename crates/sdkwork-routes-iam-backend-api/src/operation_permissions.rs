@@ -237,7 +237,7 @@ fn explicit_bootstrap_permission(operation_id: &str) -> Option<&'static str> {
         "applicationLoginPolicies.list" | "applicationLoginPolicies.retrieve" => {
             Some("iam.application_login_policies.read")
         }
-        "applicationLoginPolicies.update" | "applicationLoginPolicies.reset" => {
+        "applicationLoginPolicies.update" | "applicationLoginPolicies.delete" => {
             Some("iam.application_login_policies.manage")
         }
         "applicationSsoLoginPolicies.retrieve" => {

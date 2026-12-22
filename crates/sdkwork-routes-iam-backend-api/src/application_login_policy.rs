@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::Router;
 use serde::Deserialize;
@@ -322,9 +322,7 @@ async fn reset_application_login_policy(
     };
     if !current.configured {
         // Already following the deployment default: clearing is idempotent.
-        return appbase_ok(json!({
-            "item": policy_to_json(&ApplicationLoginPolicy::deployment_default(&application_id))
-        }));
+        return StatusCode::NO_CONTENT.into_response();
     }
     if let Some(expected_revision) = expected_revision {
         if current.revision != expected_revision {
@@ -358,9 +356,7 @@ async fn reset_application_login_policy(
             if result.rows_affected() > 0 {
                 audit_policy_reset(&ctx, pg, &tenant_id, &current).await;
             }
-            appbase_ok(json!({
-                "item": policy_to_json(&ApplicationLoginPolicy::deployment_default(&application_id))
-            }))
+            StatusCode::NO_CONTENT.into_response()
         }
         Err(error) => internal_handler_error("iam_application_login_policy_reset_failed", error),
     }
@@ -448,14 +444,15 @@ fn parse_expected_revision_query(
     query: &HashMap<String, String>,
 ) -> Result<Option<i64>, &'static str> {
     match query
-        .get("expectedRevision")
+        .get("expected_revision")
+        .or_else(|| query.get("expectedRevision"))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
     {
         None => Ok(None),
         Some(raw) => match raw.parse::<i64>() {
             Ok(value) if value >= 0 => Ok(Some(value)),
-            _ => Err("expectedRevision must be a non-negative integer"),
+            _ => Err("expected_revision must be a non-negative integer"),
         },
     }
 }
@@ -693,13 +690,13 @@ mod tests {
     fn reset_expected_revision_query_is_optional_and_non_negative() {
         let mut query = std::collections::HashMap::new();
         assert_eq!(parse_expected_revision_query(&query), Ok(None));
-        query.insert("expectedRevision".to_owned(), " 0 ".to_owned());
+        query.insert("expected_revision".to_owned(), " 0 ".to_owned());
         assert_eq!(parse_expected_revision_query(&query), Ok(Some(0)));
-        query.insert("expectedRevision".to_owned(), "7".to_owned());
+        query.insert("expected_revision".to_owned(), "7".to_owned());
         assert_eq!(parse_expected_revision_query(&query), Ok(Some(7)));
-        query.insert("expectedRevision".to_owned(), "-1".to_owned());
+        query.insert("expected_revision".to_owned(), "-1".to_owned());
         assert!(parse_expected_revision_query(&query).is_err());
-        query.insert("expectedRevision".to_owned(), "not-a-number".to_owned());
+        query.insert("expected_revision".to_owned(), "not-a-number".to_owned());
         assert!(parse_expected_revision_query(&query).is_err());
     }
 }
