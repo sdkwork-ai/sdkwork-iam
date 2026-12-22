@@ -6868,3 +6868,135 @@ async fn backend_postgres_add_member_journey_creates_login_capable_member_in_dep
         .await
         .expect("clean journey user");
 }
+
+#[tokio::test]
+async fn backend_postgres_application_login_policy_delete_clears_override() {
+    use backend_postgres_bootstrap::{
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner,
+    };
+
+    let _guard = lock_local_iam_env();
+    let Some(_database_url) = iam_postgres_url() else {
+        eprintln!(
+            "SKIP backend_postgres_application_login_policy_delete_clears_override: IAM postgres URL not configured"
+        );
+        return;
+    };
+
+    unified_database_env::apply_workspace_postgres_env();
+    configure_backend_integration_runtime_env();
+
+    let pg = connect_iam_postgres().await;
+    seed_backend_integration_bootstrap_owner(&pg).await;
+    let router = build_sdkwork_iam_backend_api_router_from_env().await;
+    let credential_body = integration_access_credential_request_body();
+    let (credential_status, credential_text, credential_payload) = request_backend_route(
+        router.clone(),
+        Method::POST,
+        "/backend/v3/api/iam/access_credentials",
+        Some(&credential_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        credential_status,
+        "bootstrap access credential issuance must succeed: {credential_text}"
+    );
+    let access_token = credential_payload["data"]["accessToken"]
+        .as_str()
+        .or_else(|| credential_payload["data"]["accessCredential"].as_str())
+        .expect("access credential response must include accessToken");
+    let auth_token = credential_payload["data"]["authToken"]
+        .as_str()
+        .expect("access credential response must include authToken");
+
+    let application_id = format!("deploy_login_policy_{}", Uuid::now_v7());
+    let policy_path =
+        format!("/backend/v3/api/iam/application_login_policies/{application_id}");
+    let put_body = json!({
+        "personalLoginEnabled": false,
+        "enterpriseLoginEnabled": true,
+        "personalRegistrationEnabled": false,
+        "enterpriseRegistrationEnabled": true,
+        "expectedRevision": 0,
+    })
+    .to_string();
+    let (put_status, put_text, put_payload, _) = authenticated_backend_request(
+        router.clone(),
+        Method::PUT,
+        &policy_path,
+        auth_token,
+        access_token,
+        Some(&put_body),
+    )
+    .await;
+    assert_eq!(
+        StatusCode::OK,
+        put_status,
+        "saving the application override must succeed: {put_text}"
+    );
+    assert_eq!(put_payload["data"]["item"]["configured"], json!(true));
+    let revision = put_payload["data"]["item"]["revision"]
+        .as_i64()
+        .expect("saved policy must carry its revision");
+
+    let stale_delete_path = format!("{}?expected_revision={}", policy_path, revision + 100);
+    let (stale_status, stale_text, _, _) = authenticated_backend_request(
+        router.clone(),
+        Method::DELETE,
+        &stale_delete_path,
+        auth_token,
+        access_token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::CONFLICT,
+        stale_status,
+        "stale delete must not clear a newer override: {stale_text}"
+    );
+
+    let delete_path = format!("{}?expected_revision={}", policy_path, revision);
+    let (delete_status, delete_text, _, _) = authenticated_backend_request(
+        router.clone(),
+        Method::DELETE,
+        &delete_path,
+        auth_token,
+        access_token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        delete_status,
+        "delete must succeed without a response body: {delete_text}"
+    );
+    assert!(delete_text.is_empty(), "204 must not carry a JSON body");
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM iam_application_login_policy \
+         WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(&application_id)
+    .fetch_one(&pg)
+    .await
+    .expect("count cleared application login policy");
+    assert_eq!(remaining, 0, "the override row must be gone");
+
+    let (repeat_status, _, _, _) = authenticated_backend_request(
+        router.clone(),
+        Method::DELETE,
+        &delete_path,
+        auth_token,
+        access_token,
+        None,
+    )
+    .await;
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        repeat_status,
+        "clearing an already unconfigured application must be idempotent"
+    );
+}
