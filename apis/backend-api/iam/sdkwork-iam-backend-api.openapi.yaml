@@ -12646,6 +12646,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth integrations list.",
+        "description": "Organization-scoped. The server resolves the verified login scope: an ORGANIZATION session reads only integrations owned by its own organization inside the verified tenant, and a TENANT session reads only tenant-global rows with organization_id '0'. Client-supplied organization context never widens the page.",
         "operationId": "iam.oauth.integrations.list",
         "parameters": [
           {
@@ -12818,6 +12819,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth integrations create.",
+        "description": "Creates the login integration in the server-resolved organization scope of the verified credential. A TENANT session creates the tenant-global row with organization_id '0'; an ORGANIZATION session creates a row for its own organization. The client does not select or submit the ambient organization scope.",
         "operationId": "iam.oauth.integrations.create",
         "parameters": [],
         "responses": {
@@ -12956,6 +12958,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth integrations delete.",
+        "description": "Deletes only an integration in the server-resolved organization scope. Another organization's integration is reported as not found.",
         "operationId": "iam.oauth.integrations.delete",
         "parameters": [
           {
@@ -13085,6 +13088,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth integrations retrieve.",
+        "description": "Retrieves only an integration in the server-resolved organization scope inside the verified tenant. Another organization's integration is reported as not found.",
         "operationId": "iam.oauth.integrations.retrieve",
         "parameters": [
           {
@@ -13220,6 +13224,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth integrations update.",
+        "description": "Updates only an integration in the server-resolved organization scope; any cascaded client, secret, or surface write binds the same scope. Another organization's integration is reported as not found.",
         "operationId": "iam.oauth.integrations.update",
         "parameters": [
           {
@@ -16330,6 +16335,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth resource Accounts list.",
+        "description": "Organization-scoped. The server resolves the verified login scope: an ORGANIZATION session reads only resource accounts owned by its own organization inside the verified tenant, and a TENANT session reads only tenant-global rows with organization_id '0'. Client-supplied organization context never widens the page.",
         "operationId": "iam.oauth.resourceAccounts.list",
         "parameters": [
           {
@@ -16502,6 +16508,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth resource Accounts create.",
+        "description": "Creates the resource account in the server-resolved organization scope. The referenced integration, OAuth client binding, and provider-identity duplicate check must all exist in that same organization scope; the client does not select or submit the ambient organization scope.",
         "operationId": "iam.oauth.resourceAccounts.create",
         "parameters": [],
         "responses": {
@@ -16640,6 +16647,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth resource Accounts delete.",
+        "description": "Deletes only a resource account in the server-resolved organization scope. Another organization's resource account is reported as not found.",
         "operationId": "iam.oauth.resourceAccounts.delete",
         "parameters": [
           {
@@ -16768,6 +16776,7 @@
           "iamOauth"
         ],
         "summary": "Iam oauth resource Accounts update.",
+        "description": "Updates only a resource account in the server-resolved organization scope; any cascaded client, secret, or surface write binds the same scope. Another organization's resource account is reported as not found.",
         "operationId": "iam.oauth.resourceAccounts.update",
         "parameters": [
           {

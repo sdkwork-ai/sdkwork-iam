@@ -3,15 +3,15 @@
 use std::collections::HashMap;
 
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
-    Json, Router,
 };
 use chrono::Utc;
 use sdkwork_web_core::WebRequestContext;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -20,13 +20,14 @@ use crate::backend_audit::{
     record_backend_mutation_audit_tx,
 };
 use crate::backend_sql::{
-    internal_handler_error, list_page_params_or_error, list_search_pattern, list_tenant_rows,
-    page_json_from_rows, patch_tenant_row_tx, read_i32_field, read_string_field,
-    retrieve_tenant_row, row_to_json_with_aliases, PatchValue, LIST_TOTAL_COLUMN,
+    LIST_TOTAL_COLUMN, PatchValue, internal_handler_error, list_page_params_or_error,
+    list_search_pattern, list_tenant_rows, list_tenant_rows_in_organization, page_json_from_rows,
+    patch_tenant_row_in_organization_tx, patch_tenant_row_tx, read_i32_field, read_string_field,
+    retrieve_tenant_row, retrieve_tenant_row_in_organization, row_to_json_with_aliases,
 };
 use crate::handlers::{
-    appbase_error, appbase_ok, organization_id_from_context, postgres_pool_or_error,
-    tenant_id_from_context, BackendIamState,
+    BackendIamState, appbase_error, appbase_ok, organization_id_from_context,
+    postgres_pool_or_error, resolved_organization_scope_from_context, tenant_id_from_context,
 };
 
 struct TenantResourceSpec {
@@ -215,8 +216,7 @@ const CLAIM_MAPPINGS: TenantResourceSpec = TenantResourceSpec {
 
 const OAUTH_POLICIES: TenantResourceSpec = TenantResourceSpec {
     table: "iam_oauth_policy",
-    list_select:
-        "id, tenant_id, integration_id, policy_code, display_name, status, created_at, updated_at",
+    list_select: "id, tenant_id, integration_id, policy_code, display_name, status, created_at, updated_at",
     list_order: "display_name, id",
     list_error: "iam_oauth_policies_list_failed",
     create_error: "iam_oauth_policies_create_failed",

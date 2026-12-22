@@ -1,14 +1,14 @@
 use sdkwork_iam_web_adapter::{
-    begin_authorization, is_supported_capability, now_epoch_seconds, record_audit_event,
-    AuthorizationEntryRequest, ComponentPlatformConfigReader, PgAuthorizerTokenService,
-    PgComponentPlatformConfigReader, PgComponentTokenCache, ReqwestWechatComponentTransport,
-    WechatAuthorizerCapabilityService, WechatCapabilityError, WechatComponentApi,
-    WechatComponentAuthorizationError, WechatComponentAuthorizationScope,
-    WechatComponentAuthorizationSurface, WechatComponentAuthorizerError,
-    WechatComponentTokenService, CAPABILITY_MP_AUDIT_STATUS, CAPABILITY_MP_AUDIT_SUBMIT,
+    AuthorizationEntryRequest, CAPABILITY_MP_AUDIT_STATUS, CAPABILITY_MP_AUDIT_SUBMIT,
     CAPABILITY_MP_CODE_COMMIT, CAPABILITY_MP_DOMAINS_MODIFY, CAPABILITY_MP_GRAY_RELEASE,
     CAPABILITY_MP_PRIVACY_SET, CAPABILITY_MP_RELEASE, CAPABILITY_MP_ROLLBACK,
-    CAPABILITY_OA_MENU_PUBLISH, CAPABILITY_OA_MENU_RETRIEVE,
+    CAPABILITY_OA_MENU_PUBLISH, CAPABILITY_OA_MENU_RETRIEVE, ComponentPlatformConfigReader,
+    PgAuthorizerTokenService, PgComponentPlatformConfigReader, PgComponentTokenCache,
+    ReqwestWechatComponentTransport, WechatAuthorizerCapabilityService, WechatCapabilityError,
+    WechatComponentApi, WechatComponentAuthorizationError, WechatComponentAuthorizationScope,
+    WechatComponentAuthorizationSurface, WechatComponentAuthorizerError,
+    WechatComponentTokenService, begin_authorization, is_supported_capability, now_epoch_seconds,
+    record_audit_event,
 };
 
 const RESOURCE_ACCOUNT_CLIENT_BINDING_CONFLICT: &str =
@@ -17,8 +17,17 @@ const RESOURCE_ACCOUNT_IDENTITY_CONFLICT: &str =
     "oauth resource account provider identity already exists";
 const INTEGRATION_CREDENTIAL_BINDING_CONFLICT: &str =
     "oauth integration credentials require exactly one active client";
+const RESOURCE_ACCOUNT_INTEGRATION_NOT_FOUND: &str =
+    "oauth integration is not available in the resolved organization scope";
 
 fn oauth_mutation_error(default_code: &str, error: String) -> Response {
+    if error.contains(RESOURCE_ACCOUNT_INTEGRATION_NOT_FOUND) {
+        return appbase_error(
+            StatusCode::NOT_FOUND,
+            "iam_oauth_integration_not_found",
+            "integration not found",
+        );
+    }
     if error.contains(RESOURCE_ACCOUNT_CLIENT_BINDING_CONFLICT)
         || error.contains("OAuth resource account client binding")
     {
@@ -70,6 +79,16 @@ fn oauth_list_search_columns(table: &str) -> &'static [&'static str] {
     }
 }
 
+/// The developer-management admin resources that are partitioned by the
+/// verified organization scope. Other OAuth admin tables keep their existing
+/// tenant-level contract until their owning contract declares the same scope.
+fn oauth_table_is_organization_scoped(table: &str) -> bool {
+    matches!(
+        table,
+        "iam_oauth_resource_account" | "iam_oauth_integration"
+    )
+}
+
 async fn tenant_list(
     state: &BackendIamState,
     ctx: &WebRequestContext,
@@ -82,6 +101,10 @@ async fn tenant_list(
     let Ok(tenant_id) = tenant_id_from_context(ctx) else {
         return tenant_id_from_context(ctx).err().expect("error response");
     };
+    let organization_scope = match resolved_organization_scope_from_context(ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
 
     let Ok(params) = list_page_params_or_error(query) else {
         return list_page_params_or_error(query)
@@ -91,25 +114,44 @@ async fn tenant_list(
     let search_pattern = list_search_pattern(query);
     let search_columns = oauth_list_search_columns(spec.table);
     let filters = collect_oauth_list_filters(query, spec.table);
-    match list_tenant_rows(
-        pg,
-        &tenant_id,
-        spec.table,
-        spec.list_select,
-        spec.list_order,
-        &params,
-        search_pattern,
-        search_columns,
-        &filters,
-    )
-    .await
-    {
+    let listed = if oauth_table_is_organization_scoped(spec.table) {
+        list_tenant_rows_in_organization(
+            pg,
+            &tenant_id,
+            &organization_scope,
+            spec.table,
+            spec.list_select,
+            spec.list_order,
+            &params,
+            search_pattern,
+            search_columns,
+            &filters,
+        )
+        .await
+    } else {
+        list_tenant_rows(
+            pg,
+            &tenant_id,
+            spec.table,
+            spec.list_select,
+            spec.list_order,
+            &params,
+            search_pattern,
+            search_columns,
+            &filters,
+        )
+        .await
+    };
+    match listed {
         Ok(rows) => {
             let mut page = page_json_from_rows(rows, &params, |row| {
                 row_to_json_with_aliases(row, spec.columns, spec.id_aliases)
             });
             let enriched = match page.get_mut("items").and_then(Value::as_array_mut) {
-                Some(items) => enrich_oauth_list_items(pg, &tenant_id, spec.table, items).await,
+                Some(items) => {
+                    enrich_oauth_list_items(pg, &tenant_id, &organization_scope, spec.table, items)
+                        .await
+                }
                 None => Ok(()),
             };
             match enriched {
@@ -192,6 +234,7 @@ where
 async fn upsert_oauth_client_secret_tx(
     connection: &mut sqlx::PgConnection,
     tenant_id: &str,
+    organization_id: &str,
     oauth_client_id: &str,
     secret_value: &str,
     now: &str,
@@ -199,21 +242,24 @@ async fn upsert_oauth_client_secret_tx(
     let secret_ref = sdkwork_iam_bootstrap::encode_signing_secret_ref(secret_value.as_bytes());
     let secret_hash = sdkwork_iam_bootstrap::hash_secret_ref(&secret_ref);
     sqlx::query_scalar::<_, String>(
-        "SELECT id FROM iam_oauth_client WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        "SELECT id FROM iam_oauth_client \
+         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 FOR UPDATE",
     )
     .bind(tenant_id)
     .bind(oauth_client_id)
+    .bind(organization_id)
     .fetch_one(&mut *connection)
     .await?;
     let active_secret_ids = sqlx::query_scalar::<_, String>(
         "SELECT id FROM iam_oauth_secret \
-         WHERE tenant_id = $1 AND oauth_client_id = $2 \
+         WHERE tenant_id = $1 AND organization_id = $3 AND oauth_client_id = $2 \
            AND secret_kind = 'client_secret' AND status = 'active' \
          ORDER BY active_from DESC, updated_at DESC, id DESC \
          FOR UPDATE",
     )
     .bind(tenant_id)
     .bind(oauth_client_id)
+    .bind(organization_id)
     .fetch_all(&mut *connection)
     .await?;
 
@@ -221,40 +267,43 @@ async fn upsert_oauth_client_secret_tx(
         sqlx::query(
             "UPDATE iam_oauth_secret SET secret_ref = $1, secret_hash = $2, \
                     version = version + 1, updated_at = $3 \
-             WHERE tenant_id = $4 AND id = $5",
+             WHERE tenant_id = $4 AND organization_id = $6 AND id = $5",
         )
         .bind(&secret_ref)
         .bind(&secret_hash)
         .bind(now)
         .bind(tenant_id)
         .bind(secret_id)
+        .bind(organization_id)
         .execute(&mut *connection)
         .await?;
         sqlx::query(
             "UPDATE iam_oauth_secret \
              SET status = 'rotated', active_until = COALESCE(active_until, $1), \
                  rotated_at = COALESCE(rotated_at, $1), updated_at = $1, version = version + 1 \
-             WHERE tenant_id = $2 AND oauth_client_id = $3 \
+             WHERE tenant_id = $2 AND organization_id = $5 AND oauth_client_id = $3 \
                AND secret_kind = 'client_secret' AND status = 'active' AND id <> $4",
         )
         .bind(now)
         .bind(tenant_id)
         .bind(oauth_client_id)
         .bind(secret_id)
+        .bind(organization_id)
         .execute(&mut *connection)
         .await?;
     } else {
         let secret_id = format!("iamos-{}", Uuid::new_v4());
         sqlx::query(
             "INSERT INTO iam_oauth_secret \
-                (id, uuid, tenant_id, secret_owner_kind, secret_owner_id, oauth_client_id, \
+                (id, uuid, tenant_id, organization_id, secret_owner_kind, secret_owner_id, oauth_client_id, \
                  secret_kind, secret_ref, secret_hash, active_from, status, created_at, updated_at) \
-             VALUES ($1, $2, $3, 'oauth_client', $4, $4, 'client_secret', $5, $6, $7, \
-                     'active', $7, $7)",
+             VALUES ($1, $2, $3, $4, 'oauth_client', $5, $5, 'client_secret', $6, $7, $8, \
+                     'active', $8, $8)",
         )
         .bind(secret_id)
         .bind(Uuid::new_v4().to_string())
         .bind(tenant_id)
+        .bind(organization_id)
         .bind(oauth_client_id)
         .bind(&secret_ref)
         .bind(&secret_hash)
@@ -265,11 +314,12 @@ async fn upsert_oauth_client_secret_tx(
 
     sqlx::query(
         "UPDATE iam_oauth_client SET secret_config_status = 'configured', updated_at = $1 \
-         WHERE tenant_id = $2 AND id = $3",
+         WHERE tenant_id = $2 AND organization_id = $4 AND id = $3",
     )
     .bind(now)
     .bind(tenant_id)
     .bind(oauth_client_id)
+    .bind(organization_id)
     .execute(&mut *connection)
     .await?;
     Ok(())
@@ -284,6 +334,7 @@ enum ResourceAccountClientBinding {
 async fn resolve_resource_account_client_binding_tx(
     connection: &mut sqlx::PgConnection,
     tenant_id: &str,
+    organization_id: &str,
     integration_id: &str,
     provider_code: &str,
     provider_account_id: &str,
@@ -296,13 +347,16 @@ async fn resolve_resource_account_client_binding_tx(
         let matches = sqlx::query_scalar::<_, String>(
             "SELECT c.id FROM iam_oauth_integration i \
              JOIN iam_oauth_client c \
-               ON c.tenant_id = i.tenant_id AND c.integration_id = i.id \
+               ON c.tenant_id = i.tenant_id AND c.organization_id = i.organization_id \
+              AND c.integration_id = i.id \
               AND c.provider_code = i.provider_code \
-             WHERE i.tenant_id = $1 AND i.id = $2 AND i.provider_code = $3 \
-               AND c.id = $4 AND c.provider_client_id = $5 \
+             WHERE i.tenant_id = $1 AND i.organization_id = $2 AND i.id = $3 \
+               AND i.provider_code = $4 \
+               AND c.id = $5 AND c.provider_client_id = $6 \
              FOR SHARE",
         )
         .bind(tenant_id)
+        .bind(organization_id)
         .bind(integration_id)
         .bind(provider_code)
         .bind(stored_oauth_client_id)
@@ -321,14 +375,17 @@ async fn resolve_resource_account_client_binding_tx(
     let matches = sqlx::query_scalar::<_, String>(
         "SELECT c.id FROM iam_oauth_integration i \
          JOIN iam_oauth_client c \
-           ON c.tenant_id = i.tenant_id AND c.integration_id = i.id \
+           ON c.tenant_id = i.tenant_id AND c.organization_id = i.organization_id \
+          AND c.integration_id = i.id \
           AND c.provider_code = i.provider_code \
-         WHERE i.tenant_id = $1 AND i.id = $2 AND i.provider_code = $3 \
-           AND c.provider_client_id = $4 \
+         WHERE i.tenant_id = $1 AND i.organization_id = $2 AND i.id = $3 \
+           AND i.provider_code = $4 \
+           AND c.provider_client_id = $5 \
          ORDER BY CASE WHEN c.enabled = 1 THEN 0 ELSE 1 END, c.id \
          LIMIT 2 FOR SHARE",
     )
     .bind(tenant_id)
+    .bind(organization_id)
     .bind(integration_id)
     .bind(provider_code)
     .bind(provider_account_id)
@@ -353,10 +410,17 @@ async fn load_resource_account_exchange_context(
     provider_account_id: &str,
     stored_oauth_client_id: Option<&str>,
 ) -> Result<Option<sdkwork_iam_web_adapter::OAuthIntegrationExchangeContext>, String> {
+    let organization_scope = match resolved_organization_scope_from_context(ctx) {
+        Ok(scope) => scope,
+        Err(_) => {
+            return Err("verified login organization scope is missing or inconsistent".to_owned());
+        }
+    };
     let mut tx = pg.begin().await.map_err(|error| error.to_string())?;
     let binding = resolve_resource_account_client_binding_tx(
         &mut *tx,
         tenant_id,
+        &organization_scope,
         integration_id,
         provider_code,
         provider_account_id,
@@ -375,7 +439,7 @@ async fn load_resource_account_exchange_context(
         let updated = sqlx::query(
             "UPDATE iam_oauth_resource_account \
              SET oauth_client_id = $1, updated_at = $2, version = version + 1 \
-             WHERE tenant_id = $3 AND id = $4 AND integration_id = $5 \
+             WHERE tenant_id = $3 AND organization_id = $8 AND id = $4 AND integration_id = $5 \
                AND provider_code = $6 AND provider_account_id = $7 AND oauth_client_id IS NULL",
         )
         .bind(&client_id)
@@ -385,6 +449,7 @@ async fn load_resource_account_exchange_context(
         .bind(integration_id)
         .bind(provider_code)
         .bind(provider_account_id)
+        .bind(&organization_scope)
         .execute(&mut *tx)
         .await
         .map_err(|error| error.to_string())?;
@@ -434,13 +499,31 @@ async fn tenant_retrieve(
     let Ok(tenant_id) = tenant_id_from_context(ctx) else {
         return tenant_id_from_context(ctx).err().expect("error response");
     };
+    let organization_scope = match resolved_organization_scope_from_context(ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
 
-    match retrieve_tenant_row(pg, &tenant_id, spec.table, spec.list_select, id).await {
+    let retrieved = if oauth_table_is_organization_scoped(spec.table) {
+        retrieve_tenant_row_in_organization(
+            pg,
+            &tenant_id,
+            &organization_scope,
+            spec.table,
+            spec.list_select,
+            id,
+        )
+        .await
+    } else {
+        retrieve_tenant_row(pg, &tenant_id, spec.table, spec.list_select, id).await
+    };
+    match retrieved {
         Ok(Some(row)) => {
             let mut item = row_to_json_with_aliases(&row, spec.columns, spec.id_aliases);
             let enriched = enrich_oauth_list_items(
                 pg,
                 &tenant_id,
+                &organization_scope,
                 spec.table,
                 std::slice::from_mut(&mut item),
             )
@@ -480,9 +563,15 @@ async fn tenant_delete(
     let Ok(tenant_id) = tenant_id_from_context(ctx) else {
         return tenant_id_from_context(ctx).err().expect("error response");
     };
+    let organization_scope = match resolved_organization_scope_from_context(ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
+    let organization_scoped = oauth_table_is_organization_scoped(table);
 
     let table_owned = table.to_owned();
     let id_owned = id.to_owned();
+    let organization_scope_owned = organization_scope.clone();
     match execute_conditional_mutation_with_audit(
         pg,
         &ctx,
@@ -492,13 +581,27 @@ async fn tenant_delete(
         json!({ "deleted": true }),
         |tx| {
             Box::pin(async move {
-                let sql = format!("DELETE FROM {table_owned} WHERE tenant_id = $1 AND id = $2");
-                sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-                    .bind(&tenant_id)
-                    .bind(&id_owned)
-                    .execute(&mut **tx)
-                    .await
-                    .map(|result| result.rows_affected())
+                if organization_scoped {
+                    let sql = format!(
+                        "DELETE FROM {table_owned} \
+                         WHERE tenant_id = $1 AND organization_id = $3 AND id = $2"
+                    );
+                    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                        .bind(&tenant_id)
+                        .bind(&id_owned)
+                        .bind(&organization_scope_owned)
+                        .execute(&mut **tx)
+                        .await
+                        .map(|result| result.rows_affected())
+                } else {
+                    let sql = format!("DELETE FROM {table_owned} WHERE tenant_id = $1 AND id = $2");
+                    sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                        .bind(&tenant_id)
+                        .bind(&id_owned)
+                        .execute(&mut **tx)
+                        .await
+                        .map(|result| result.rows_affected())
+                }
             })
         },
         |rows_affected| *rows_affected > 0,
@@ -519,6 +622,7 @@ async fn tenant_delete(
 async fn enrich_resource_account_client_secrets(
     pg: &PgPool,
     tenant_id: &str,
+    organization_id: &str,
     items: &mut [Value],
 ) -> Result<(), String> {
     let account_ids: Vec<String> = items
@@ -538,24 +642,28 @@ async fn enrich_resource_account_client_secrets(
         "SELECT ra.id, s.secret_ref \
          FROM iam_oauth_resource_account ra \
          JOIN iam_oauth_client c \
-           ON c.tenant_id = ra.tenant_id AND c.integration_id = ra.integration_id \
+           ON c.tenant_id = ra.tenant_id AND c.organization_id = ra.organization_id \
+          AND c.integration_id = ra.integration_id \
           AND c.id = COALESCE(ra.oauth_client_id, ( \
               SELECT MIN(c2.id) FROM iam_oauth_client c2 \
-              WHERE c2.tenant_id = ra.tenant_id AND c2.integration_id = ra.integration_id \
+              WHERE c2.tenant_id = ra.tenant_id AND c2.organization_id = ra.organization_id \
+                AND c2.integration_id = ra.integration_id \
                 AND c2.provider_code = ra.provider_code \
                 AND c2.provider_client_id = ra.provider_account_id \
               HAVING COUNT(*) = 1 \
           )) \
           AND c.provider_client_id = ra.provider_account_id AND c.provider_code = ra.provider_code \
          JOIN iam_oauth_secret s \
-           ON s.tenant_id = ra.tenant_id AND s.secret_owner_kind = 'oauth_client' \
+           ON s.tenant_id = ra.tenant_id AND s.organization_id = ra.organization_id \
+          AND s.secret_owner_kind = 'oauth_client' \
           AND s.secret_owner_id = c.id AND s.secret_kind = 'client_secret' \
           AND s.status = 'active' \
-         WHERE ra.tenant_id = $1 AND ra.id = ANY($2) \
+         WHERE ra.tenant_id = $1 AND ra.organization_id = $3 AND ra.id = ANY($2) \
          ORDER BY ra.id, s.active_from DESC, s.updated_at DESC, s.id DESC",
     )
     .bind(tenant_id)
     .bind(&account_ids)
+    .bind(organization_id)
     .fetch_all(pg)
     .await
     .map_err(|error| format!("load oauth client secrets failed: {error}"))?;
@@ -590,14 +698,16 @@ async fn enrich_resource_account_client_secrets(
         "SELECT ra.id, s.redirect_uri \
          FROM iam_oauth_resource_account ra \
          JOIN iam_oauth_surface s \
-           ON s.tenant_id = ra.tenant_id AND s.integration_id = ra.integration_id \
+           ON s.tenant_id = ra.tenant_id AND s.organization_id = ra.organization_id \
+          AND s.integration_id = ra.integration_id \
           AND s.surface_kind = 'web' AND s.status = 'active' \
-         WHERE ra.tenant_id = $1 AND ra.id = ANY($2) \
+         WHERE ra.tenant_id = $1 AND ra.organization_id = $3 AND ra.id = ANY($2) \
            AND s.redirect_uri IS NOT NULL AND s.redirect_uri <> '' \
          ORDER BY ra.id, s.updated_at DESC",
     )
     .bind(tenant_id)
     .bind(&account_ids)
+    .bind(organization_id)
     .fetch_all(pg)
     .await
     .map_err(|error| format!("load oauth surface redirect uris failed: {error}"))?;
@@ -727,6 +837,7 @@ async fn enrich_resource_account_owners(
 async fn enrich_integration_client_ids(
     pg: &PgPool,
     tenant_id: &str,
+    organization_id: &str,
     items: &mut [Value],
 ) -> Result<(), String> {
     let integration_ids: Vec<String> = items
@@ -740,14 +851,17 @@ async fn enrich_integration_client_ids(
         "SELECT c.integration_id, c.provider_client_id, s.secret_ref \
          FROM iam_oauth_client c \
          LEFT JOIN iam_oauth_secret s \
-           ON s.tenant_id = c.tenant_id AND s.secret_owner_kind = 'oauth_client' \
+           ON s.tenant_id = c.tenant_id AND s.organization_id = c.organization_id \
+          AND s.secret_owner_kind = 'oauth_client' \
           AND s.secret_owner_id = c.id AND s.secret_kind = 'client_secret' \
           AND s.status = 'active' \
-         WHERE c.tenant_id = $1 AND c.integration_id = ANY($2) AND c.status = 'active' \
+         WHERE c.tenant_id = $1 AND c.organization_id = $3 \
+           AND c.integration_id = ANY($2) AND c.status = 'active' \
          ORDER BY c.integration_id, CASE WHEN c.enabled = 1 THEN 0 ELSE 1 END, s.active_from DESC",
     )
     .bind(tenant_id)
     .bind(&integration_ids)
+    .bind(organization_id)
     .fetch_all(pg)
     .await
     .map_err(|error| format!("load oauth integration client ids failed: {error}"))?;
@@ -780,11 +894,13 @@ async fn enrich_integration_client_ids(
     let surface_rows = sqlx::query(
         "SELECT integration_id, redirect_uri \
          FROM iam_oauth_surface \
-         WHERE tenant_id = $1 AND integration_id = ANY($2) AND surface_kind = 'web' \
+         WHERE tenant_id = $1 AND organization_id = $3 \
+           AND integration_id = ANY($2) AND surface_kind = 'web' \
            AND status = 'active' AND redirect_uri IS NOT NULL",
     )
     .bind(tenant_id)
     .bind(&integration_ids)
+    .bind(organization_id)
     .fetch_all(pg)
     .await
     .map_err(|error| format!("load oauth integration redirect uris failed: {error}"))?;
@@ -822,15 +938,18 @@ async fn enrich_integration_client_ids(
 async fn enrich_oauth_list_items(
     pg: &PgPool,
     tenant_id: &str,
+    organization_id: &str,
     table: &str,
     items: &mut [Value],
 ) -> Result<(), String> {
     match table {
         "iam_oauth_resource_account" => {
-            enrich_resource_account_client_secrets(pg, tenant_id, items).await?;
+            enrich_resource_account_client_secrets(pg, tenant_id, organization_id, items).await?;
             enrich_resource_account_owners(pg, tenant_id, items).await
         }
-        "iam_oauth_integration" => enrich_integration_client_ids(pg, tenant_id, items).await,
+        "iam_oauth_integration" => {
+            enrich_integration_client_ids(pg, tenant_id, organization_id, items).await
+        }
         _ => Ok(()),
     }
 }
@@ -848,6 +967,11 @@ async fn tenant_patch(
     let Ok(tenant_id) = tenant_id_from_context(ctx) else {
         return tenant_id_from_context(ctx).err().expect("error response");
     };
+    let organization_scope = match resolved_organization_scope_from_context(ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
+    let organization_scoped = oauth_table_is_organization_scoped(spec.table);
 
     let now = Utc::now().to_rfc3339();
     let is_resource_account = spec.table == "iam_oauth_resource_account";
@@ -986,6 +1110,7 @@ async fn tenant_patch(
     let action = format!("{table}.update");
     let id_owned = id.to_owned();
     let tenant_id_owned = tenant_id.clone();
+    let organization_scope_owned = organization_scope.clone();
 
     let table_name = table.clone();
     match execute_conditional_mutation_with_audit(
@@ -998,6 +1123,7 @@ async fn tenant_patch(
         |tx| {
             Box::pin(async move {
                 let tenant_id = tenant_id_owned.clone();
+                let organization_scope = organization_scope_owned.clone();
                 let table = table_name.clone();
                 let id = id_owned.clone();
                 let assignments = assignments.clone();
@@ -1012,9 +1138,11 @@ async fn tenant_patch(
                             "SELECT ra.integration_id, ra.provider_code, ra.provider_account_id, \
                                     ra.authorization_status, ra.oauth_client_id \
                              FROM iam_oauth_resource_account ra \
-                             WHERE ra.tenant_id = $1 AND ra.id = $2 LIMIT 1 FOR UPDATE",
+                             WHERE ra.tenant_id = $1 AND ra.organization_id = $2 AND ra.id = $3 \
+                             LIMIT 1 FOR UPDATE",
                     )
                     .bind(&tenant_id)
+                    .bind(&organization_scope)
                     .bind(&id)
                     .fetch_optional(&mut **tx)
                     .await?
@@ -1030,9 +1158,19 @@ async fn tenant_patch(
                 } else {
                     None
                 };
-                let updated =
-                    patch_tenant_row_tx(&mut **tx, &tenant_id, &table, &id, &assignments)
-                        .await?;
+                let updated = if organization_scoped {
+                    patch_tenant_row_in_organization_tx(
+                        &mut **tx,
+                        &tenant_id,
+                        &organization_scope,
+                        &table,
+                        &id,
+                        &assignments,
+                    )
+                    .await?
+                } else {
+                    patch_tenant_row_tx(&mut **tx, &tenant_id, &table, &id, &assignments).await?
+                };
                 if updated {
                     // Scan login picks the enabled account through
                     // `qr_default_enabled = 1`; enabling one official account
@@ -1048,62 +1186,70 @@ async fn tenant_patch(
                     }) {
                         sqlx::query(
                             "UPDATE iam_oauth_resource_account SET qr_default_enabled = 0, updated_at = $1 \
-                             WHERE tenant_id = $2 AND resource_account_kind = 'official_account' \
+                             WHERE tenant_id = $2 AND organization_id = $4 \
+                               AND resource_account_kind = 'official_account' \
                                AND id <> $3 AND qr_default_enabled = 1 \
                                AND access_mode = ( \
                                  SELECT access_mode FROM iam_oauth_resource_account \
-                                 WHERE tenant_id = $2 AND id = $3 \
+                                 WHERE tenant_id = $2 AND organization_id = $4 AND id = $3 \
                                )",
                         )
                         .bind(&now)
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .execute(&mut **tx)
                         .await?;
                     }
                     if let Some(enabled) = cascade_enabled {
                         sqlx::query(
                             "UPDATE iam_oauth_client SET enabled = $1, updated_at = $2 \
-                             WHERE tenant_id = $3 AND integration_id = $4",
+                             WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
                         )
                         .bind(enabled)
                         .bind(&now)
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .execute(&mut **tx)
                         .await?;
                         sqlx::query(
                             "UPDATE iam_oauth_surface SET enabled = $1, updated_at = $2 \
-                             WHERE tenant_id = $3 AND integration_id = $4",
+                             WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
                         )
                         .bind(enabled)
                         .bind(&now)
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .execute(&mut **tx)
                         .await?;
                     }
                     if let Some(redirect_uri) = cascade_redirect_uri {
                         sqlx::query(
                             "UPDATE iam_oauth_surface SET redirect_uri = $1, updated_at = $2 \
-                             WHERE tenant_id = $3 AND integration_id = $4 AND surface_kind = 'web'",
+                             WHERE tenant_id = $3 AND organization_id = $5 \
+                               AND integration_id = $4 AND surface_kind = 'web'",
                         )
                         .bind(&redirect_uri)
                         .bind(&now)
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .execute(&mut **tx)
                         .await?;
                     }
                     if let Some(new_client_id) = cascade_integration_client_id {
                         let updated = sqlx::query(
                             "UPDATE iam_oauth_client SET provider_client_id = $1, updated_at = $2 \
-                             WHERE tenant_id = $3 AND integration_id = $4 AND status = 'active'",
+                             WHERE tenant_id = $3 AND organization_id = $5 \
+                               AND integration_id = $4 AND status = 'active'",
                         )
                         .bind(&new_client_id)
                         .bind(&now)
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .execute(&mut **tx)
                         .await?;
                         if updated.rows_affected() != 1 {
@@ -1115,11 +1261,13 @@ async fn tenant_patch(
                     if let Some(secret_value) = cascade_integration_client_secret {
                         let client_ids = sqlx::query_scalar::<_, String>(
                             "SELECT id FROM iam_oauth_client \
-                             WHERE tenant_id = $1 AND integration_id = $2 AND status = 'active' \
+                             WHERE tenant_id = $1 AND organization_id = $3 \
+                               AND integration_id = $2 AND status = 'active' \
                              ORDER BY id LIMIT 2 FOR SHARE",
                         )
                         .bind(&tenant_id)
                         .bind(&id)
+                        .bind(&organization_scope)
                         .fetch_all(&mut **tx)
                         .await?;
                         let [client_id] = client_ids.as_slice() else {
@@ -1130,6 +1278,7 @@ async fn tenant_patch(
                         upsert_oauth_client_secret_tx(
                             &mut **tx,
                             &tenant_id,
+                            &organization_scope,
                             client_id,
                             &secret_value,
                             &now,
@@ -1147,6 +1296,7 @@ async fn tenant_patch(
                         let client_binding = resolve_resource_account_client_binding_tx(
                             &mut **tx,
                             &tenant_id,
+                            &organization_scope,
                             &integration_id,
                             &provider_code,
                             &previous_app_id,
@@ -1165,11 +1315,13 @@ async fn tenant_patch(
                         if backfill {
                             sqlx::query(
                                 "UPDATE iam_oauth_resource_account SET oauth_client_id = $1 \
-                                 WHERE tenant_id = $2 AND id = $3 AND oauth_client_id IS NULL",
+                                 WHERE tenant_id = $2 AND organization_id = $4 AND id = $3 \
+                                   AND oauth_client_id IS NULL",
                             )
                             .bind(&oauth_client_id)
                             .bind(&tenant_id)
                             .bind(&id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                         }
@@ -1178,14 +1330,14 @@ async fn tenant_patch(
                                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                             )
                             .bind(format!(
-                                "iam_oauth_resource_account:{}:{}:{}",
-                                tenant_id, provider_code, new_app_id
+                                "iam_oauth_resource_account:{}:{}:{}:{}",
+                                tenant_id, organization_scope, provider_code, new_app_id
                             ))
                             .execute(&mut **tx)
                             .await?;
                             let duplicate_account = sqlx::query_scalar::<_, String>(
                                 "SELECT id FROM iam_oauth_resource_account \
-                                 WHERE tenant_id = $1 AND provider_code = $2 \
+                                 WHERE tenant_id = $1 AND organization_id = $5 AND provider_code = $2 \
                                    AND provider_account_id = $3 AND id <> $4 \
                                  LIMIT 1 FOR SHARE",
                             )
@@ -1193,6 +1345,7 @@ async fn tenant_patch(
                             .bind(&provider_code)
                             .bind(&new_app_id)
                             .bind(&id)
+                            .bind(&organization_scope)
                             .fetch_optional(&mut **tx)
                             .await?;
                             if duplicate_account.is_some() {
@@ -1202,7 +1355,8 @@ async fn tenant_patch(
                             }
                             let duplicate_client = sqlx::query_scalar::<_, String>(
                                 "SELECT id FROM iam_oauth_client \
-                                 WHERE tenant_id = $1 AND integration_id = $2 \
+                                 WHERE tenant_id = $1 AND organization_id = $5 \
+                                   AND integration_id = $2 \
                                    AND provider_client_id = $3 AND id <> $4 \
                                  LIMIT 1 FOR SHARE",
                             )
@@ -1210,6 +1364,7 @@ async fn tenant_patch(
                             .bind(&integration_id)
                             .bind(&new_app_id)
                             .bind(&oauth_client_id)
+                            .bind(&organization_scope)
                             .fetch_optional(&mut **tx)
                             .await?;
                             if duplicate_client.is_some() {
@@ -1219,12 +1374,13 @@ async fn tenant_patch(
                             }
                             sqlx::query(
                                 "UPDATE iam_oauth_client SET provider_client_id = $1, updated_at = $2 \
-                                 WHERE tenant_id = $3 AND id = $4",
+                                 WHERE tenant_id = $3 AND organization_id = $5 AND id = $4",
                             )
                             .bind(&new_app_id)
                             .bind(&now)
                             .bind(&tenant_id)
                             .bind(&oauth_client_id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                             // Mirror the rotated AppID onto the mini program
@@ -1232,12 +1388,14 @@ async fn tenant_patch(
                             // identity of the login entry.
                             sqlx::query(
                                 "UPDATE iam_oauth_surface SET mini_program_app_id = $1, updated_at = $2 \
-                                 WHERE tenant_id = $3 AND integration_id = $4 AND surface_kind = 'mini_program'",
+                                 WHERE tenant_id = $3 AND organization_id = $5 \
+                                   AND integration_id = $4 AND surface_kind = 'mini_program'",
                             )
                             .bind(&new_app_id)
                             .bind(&now)
                             .bind(&tenant_id)
                             .bind(&integration_id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                         }
@@ -1245,6 +1403,7 @@ async fn tenant_patch(
                             upsert_oauth_client_secret_tx(
                                 &mut **tx,
                                 &tenant_id,
+                                &organization_scope,
                                 &oauth_client_id,
                                 &secret_value,
                                 &now,
@@ -1256,11 +1415,12 @@ async fn tenant_patch(
                         if cascade_authorize && authorization_status == "pending" {
                             sqlx::query(
                                 "UPDATE iam_oauth_resource_account SET authorization_status = 'authorized', updated_at = $1 \
-                                 WHERE tenant_id = $2 AND id = $3",
+                                 WHERE tenant_id = $2 AND organization_id = $4 AND id = $3",
                             )
                             .bind(&now)
                             .bind(&tenant_id)
                             .bind(&id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                         }
@@ -1274,10 +1434,11 @@ async fn tenant_patch(
                         {
                             sqlx::query_scalar::<_, String>(
                                 "SELECT integration_id FROM iam_oauth_resource_account \
-                                 WHERE tenant_id = $1 AND id = $2",
+                                 WHERE tenant_id = $1 AND organization_id = $3 AND id = $2",
                             )
                             .bind(&tenant_id)
                             .bind(&id)
+                            .bind(&organization_scope)
                             .fetch_optional(&mut **tx)
                             .await?
                         } else {
@@ -1300,13 +1461,15 @@ async fn tenant_patch(
                             sqlx::query(
                                 "UPDATE iam_oauth_surface SET redirect_uri = $1, \
                                         allowed_redirect_hosts_json = $2, updated_at = $3 \
-                                 WHERE tenant_id = $4 AND integration_id = $5 AND surface_kind = 'web'",
+                                 WHERE tenant_id = $4 AND organization_id = $6 \
+                                   AND integration_id = $5 AND surface_kind = 'web'",
                             )
                             .bind(redirect_uri)
                             .bind(&allowed_hosts)
                             .bind(&now)
                             .bind(&tenant_id)
                             .bind(integration_id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                         }
@@ -1315,12 +1478,14 @@ async fn tenant_patch(
                         if let Some(integration_id) = resource_account_integration_id.as_deref() {
                             sqlx::query(
                                 "UPDATE iam_oauth_surface SET web_domain = $1, updated_at = $2 \
-                                 WHERE tenant_id = $3 AND integration_id = $4 AND surface_kind = 'web'",
+                                 WHERE tenant_id = $3 AND organization_id = $5 \
+                                   AND integration_id = $4 AND surface_kind = 'web'",
                             )
                             .bind(&web_domain)
                             .bind(&now)
                             .bind(&tenant_id)
                             .bind(integration_id)
+                            .bind(&organization_scope)
                             .execute(&mut **tx)
                             .await?;
                         }
@@ -2084,7 +2249,10 @@ async fn create_integration(
         );
     }
 
-    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
+    let organization_id = match resolved_organization_scope_from_context(&ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let environment =
         read_string_field(&body, &["environment"]).unwrap_or_else(|| "dev".to_owned());
     let deployment_mode = read_string_field(&body, &["deploymentMode", "deployment_mode"])
@@ -2152,10 +2320,10 @@ async fn create_integration(
                 StatusCode::BAD_REQUEST,
                 "iam_oauth_provider_catalog_not_found",
                 "provider catalog entry is unavailable for this tenant",
-            )
+            );
         }
         Err(error) => {
-            return internal_handler_error("iam_oauth_provider_catalog_retrieve_failed", error)
+            return internal_handler_error("iam_oauth_provider_catalog_retrieve_failed", error);
         }
     };
     let id = format!("iamoi-{}", Uuid::new_v4());
@@ -2597,10 +2765,10 @@ async fn create_pre_authorization(
                 StatusCode::NOT_FOUND,
                 "iam_oauth_operator_platform_not_found",
                 "operator platform not found",
-            )
+            );
         }
         Err(error) => {
-            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string())
+            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string());
         }
     };
     let Some(callback_url) = callback_url
@@ -2616,13 +2784,13 @@ async fn create_pre_authorization(
     let token_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string())
+            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string());
         }
     };
     let api_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string())
+            return internal_handler_error("iam_oauth_pre_authorization_failed", error.to_string());
         }
     };
     let tokens = WechatComponentTokenService::new(
@@ -2735,7 +2903,7 @@ async fn create_operator_platform_component_credentials(
             return internal_handler_error(
                 "iam_oauth_operator_platform_component_failed",
                 error.to_string(),
-            )
+            );
         }
     };
     let updated = match sqlx::query_scalar::<_, String>(
@@ -2767,7 +2935,7 @@ async fn create_operator_platform_component_credentials(
             return internal_handler_error(
                 "iam_oauth_operator_platform_component_failed",
                 error.to_string(),
-            )
+            );
         }
     };
     let Some(callback_public_id) = updated else {
@@ -2912,7 +3080,7 @@ async fn create_resource_authorization_capability_invocation(
     {
         Ok(active) => active,
         Err(error) => {
-            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string())
+            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string());
         }
     };
     if !active {
@@ -2940,19 +3108,19 @@ async fn create_resource_authorization_capability_invocation(
     let token_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string())
+            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string());
         }
     };
     let authorizer_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string())
+            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string());
         }
     };
     let capability_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string())
+            return internal_handler_error("iam_oauth_channel_capability_failed", error.to_string());
         }
     };
     let tokens = WechatComponentTokenService::new(
@@ -3250,10 +3418,10 @@ async fn create_operator_platform_connectivity_check(
                 StatusCode::NOT_FOUND,
                 "iam_oauth_operator_platform_not_found",
                 "operator platform not found",
-            )
+            );
         }
         Err(error) => {
-            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string())
+            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string());
         }
     };
     let component_app_id: Option<String> = row.try_get("component_appid").ok().flatten();
@@ -3301,7 +3469,7 @@ async fn create_operator_platform_connectivity_check(
     {
         Ok(kinds) => kinds,
         Err(error) => {
-            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string())
+            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string());
         }
     };
     let reader = PgComponentPlatformConfigReader::new((*pg).clone());
@@ -3312,20 +3480,20 @@ async fn create_operator_platform_connectivity_check(
                 StatusCode::NOT_FOUND,
                 "iam_oauth_operator_platform_not_found",
                 "operator platform not found",
-            )
+            );
         }
         Err(error) => {
             return appbase_error(
                 StatusCode::CONFLICT,
                 "iam_oauth_operator_platform_secret_missing",
                 &error.to_string(),
-            )
+            );
         }
     };
     let token_transport = match ReqwestWechatComponentTransport::new() {
         Ok(transport) => transport,
         Err(error) => {
-            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string())
+            return internal_handler_error("iam_oauth_connectivity_check_failed", error.to_string());
         }
     };
     let tokens = WechatComponentTokenService::new(
@@ -3536,7 +3704,7 @@ async fn create_follow_qr_for_resource_account(
         Err(_) => {
             return Err(resource_account_binding_error(
                 "iam_oauth_follow_qr_code_unavailable",
-            ))
+            ));
         }
     };
 
@@ -3958,7 +4126,7 @@ async fn retrieve_resource_account_custom_menu(
     {
         Ok(row) => row,
         Err(error) => {
-            return internal_handler_error("iam_oauth_custom_menu_retrieve_failed", error)
+            return internal_handler_error("iam_oauth_custom_menu_retrieve_failed", error);
         }
     };
     let Some(row) = row else {
@@ -4216,7 +4384,7 @@ async fn update_resource_account_custom_menu(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "iam_oauth_custom_menu_invalid",
                 &error,
-            )
+            );
         }
     };
     let base_version = body.get("baseVersion").and_then(Value::as_i64);
@@ -4383,10 +4551,10 @@ async fn publish_resource_account_custom_menu(
                 StatusCode::CONFLICT,
                 "iam_oauth_custom_menu_publish_unavailable",
                 "official account AppSecret is not configured",
-            )
+            );
         }
         Err(_) => {
-            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable")
+            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable");
         }
     };
     let existing_config: String = row.get(4);
@@ -4397,7 +4565,7 @@ async fn publish_resource_account_custom_menu(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "iam_oauth_custom_menu_publish_failed",
                 &error,
-            )
+            );
         }
     };
     let Some(menu) = persisted_custom_menu(&config).cloned() else {
@@ -4424,7 +4592,7 @@ async fn publish_resource_account_custom_menu(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "iam_oauth_custom_menu_invalid",
                 "published custom menu buttons are required",
-            )
+            );
         }
     };
     let normalized_requested = match sdkwork_iam_web_adapter::normalize_wechat_mp_custom_menu_draft(
@@ -4436,7 +4604,7 @@ async fn publish_resource_account_custom_menu(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "iam_oauth_custom_menu_invalid",
                 &error,
-            )
+            );
         }
     };
     if menu.get("buttons") != normalized_requested.get("buttons") {
@@ -4665,7 +4833,7 @@ async fn sync_resource_account_custom_menu(
                 StatusCode::CONFLICT,
                 "iam_oauth_custom_menu_sync_unavailable",
                 "official account AppSecret is not configured",
-            )
+            );
         }
         Err(_) => return resource_account_binding_error("iam_oauth_custom_menu_sync_unavailable"),
     };
@@ -4682,7 +4850,7 @@ async fn sync_resource_account_custom_menu(
                 StatusCode::BAD_GATEWAY,
                 "iam_oauth_custom_menu_sync_failed",
                 &error,
-            )
+            );
         }
     };
     let normalized =
@@ -4693,7 +4861,7 @@ async fn sync_resource_account_custom_menu(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "iam_oauth_custom_menu_invalid",
                     &error,
-                )
+                );
             }
         };
     let buttons = normalized
@@ -4858,10 +5026,10 @@ async fn rollback_resource_account_custom_menu(
                 StatusCode::CONFLICT,
                 "iam_oauth_custom_menu_publish_unavailable",
                 "official account AppSecret is not configured",
-            )
+            );
         }
         Err(_) => {
-            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable")
+            return resource_account_binding_error("iam_oauth_custom_menu_publish_unavailable");
         }
     };
     let existing_config: String = row.get(4);
@@ -4872,7 +5040,7 @@ async fn rollback_resource_account_custom_menu(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "iam_oauth_custom_menu_publish_failed",
                 &error,
-            )
+            );
         }
     };
     let Some(current) = persisted_custom_menu(&config).cloned() else {
@@ -4912,7 +5080,7 @@ async fn rollback_resource_account_custom_menu(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "iam_oauth_custom_menu_invalid",
                 &error,
-            )
+            );
         }
     };
     if let Err(error) = sdkwork_iam_web_adapter::validate_wechat_mp_custom_menu(&normalized, true) {
@@ -6162,7 +6330,10 @@ async fn create_resource_account(
         );
     }
 
-    let organization_id = organization_id_from_context(&ctx).unwrap_or_else(|| "0".to_owned());
+    let organization_id = match resolved_organization_scope_from_context(&ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let id = format!("iamora-{}", Uuid::new_v4());
     let insert_id = id.clone();
     let now = Utc::now().to_rfc3339();
@@ -6214,22 +6385,23 @@ async fn create_resource_account(
 
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
                     .bind(format!(
-                        "iam_oauth_resource_account:{tenant_id}:{provider_code_value}:{provider_account_id_value}"
+                        "iam_oauth_resource_account:{tenant_id}:{organization_id}:{provider_code_value}:{provider_account_id_value}"
                     ))
                     .execute(&mut **tx)
                     .await?;
 
                 let integration = sqlx::query(
                     "SELECT provider_code FROM iam_oauth_integration \
-                     WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+                     WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 FOR SHARE",
                 )
                 .bind(&tenant_id)
                 .bind(&integration_id_value)
+                .bind(&organization_id)
                 .fetch_optional(&mut **tx)
                 .await?;
                 let Some(integration) = integration else {
                     return Err(sqlx::Error::Protocol(
-                        RESOURCE_ACCOUNT_CLIENT_BINDING_CONFLICT.to_string(),
+                        RESOURCE_ACCOUNT_INTEGRATION_NOT_FOUND.to_string(),
                     ));
                 };
                 if integration.get::<String, _>(0) != provider_code_value {
@@ -6240,6 +6412,7 @@ async fn create_resource_account(
                 let client_binding = resolve_resource_account_client_binding_tx(
                     &mut **tx,
                     &tenant_id,
+                    &organization_id,
                     &integration_id_value,
                     &provider_code_value,
                     &provider_account_id_value,
@@ -6257,12 +6430,14 @@ async fn create_resource_account(
                 };
                 let duplicate_exists = sqlx::query_scalar::<_, String>(
                     "SELECT id FROM iam_oauth_resource_account \
-                     WHERE tenant_id = $1 AND provider_code = $2 AND provider_account_id = $3 \
+                     WHERE tenant_id = $1 AND organization_id = $4 \
+                       AND provider_code = $2 AND provider_account_id = $3 \
                      LIMIT 1 FOR SHARE",
                 )
                 .bind(&tenant_id)
                 .bind(&provider_code_value)
                 .bind(&provider_account_id_value)
+                .bind(&organization_id)
                 .fetch_optional(&mut **tx)
                 .await?
                 .is_some();
@@ -7149,26 +7324,25 @@ async fn create_scan_login_preview(
             );
         };
         let resource_account_id: String = row.get(0);
-        let context =
-            match sdkwork_iam_web_adapter::load_oauth_resource_account_exchange_context(
-                pg,
-                &tenant_id,
-                &resource_account_id,
-            )
-            .await
-            {
-                Ok(Some(context)) => context,
-                Ok(None) => {
-                    return appbase_error(
-                        StatusCode::CONFLICT,
-                        "iam_oauth_mini_program_qr_unavailable",
-                        "WeChat mini program integration is not configured",
-                    );
-                }
-                Err(error) => {
-                    return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
-                }
-            };
+        let context = match sdkwork_iam_web_adapter::load_oauth_resource_account_exchange_context(
+            pg,
+            &tenant_id,
+            &resource_account_id,
+        )
+        .await
+        {
+            Ok(Some(context)) => context,
+            Ok(None) => {
+                return appbase_error(
+                    StatusCode::CONFLICT,
+                    "iam_oauth_mini_program_qr_unavailable",
+                    "WeChat mini program integration is not configured",
+                );
+            }
+            Err(error) => {
+                return internal_handler_error("iam_oauth_scan_login_preview_failed", error);
+            }
+        };
         let configured_page = read_string_field(&body, &["pagePath", "page_path"])
             .unwrap_or_else(|| "pages/login/index".to_string());
         let page_path = configured_page
