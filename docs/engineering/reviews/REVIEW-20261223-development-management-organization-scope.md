@@ -39,8 +39,10 @@ operations to the verified login organization scope.
   test — passed.
 - `cargo test -p sdkwork-routes-iam-backend-api --test iam_backend_postgres_integration backend_postgres_oauth_developer_management_is_bound_to_the_login_organization -- --nocapture`
   against a migrated temporary PostgreSQL 18 database — 1 passed. It covers
-  organization A/B and tenant-global list isolation plus rejected cross-org
-  update/delete.
+  organization A/B and tenant-global list isolation, rejected cross-org
+  update/delete, and API-created integration + resource-account rows under both
+  an ORGANIZATION login (positive organization) and a TENANT login (sentinel
+  `0`).
 - `check-pagination.mjs --workspace .`, Rust naming/manifest gates — passed
   (naming reports existing warnings only).
 - `check-api-operation-patterns.mjs --workspace .` — passed.

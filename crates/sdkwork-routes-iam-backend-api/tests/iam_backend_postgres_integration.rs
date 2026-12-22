@@ -2118,19 +2118,153 @@ async fn backend_postgres_oauth_developer_management_is_bound_to_the_login_organ
     .expect("read sibling account after rejected delete");
     assert!(sibling_account_exists);
 
-    for account_id in [&account_own, &account_sibling, &account_tenant].into_iter() {
-        let _ = sqlx::query("DELETE FROM iam_oauth_resource_account WHERE id = $1")
-            .bind(account_id)
-            .execute(&pg)
-            .await;
-    }
-    for integration_id in [&integration_own, &integration_sibling, &integration_tenant].into_iter()
+    // The create path must project the same verified scope: one organization
+    // login creates its own organization's integration/account, while a TENANT
+    // login creates tenant-global rows with organization_id `0`.
+    let catalog_id = format!("c_scope_{unique}");
+    let created_provider_code = format!("wechat_scope_{unique}");
+    sqlx::query(
+        "INSERT INTO iam_oauth_provider_catalog \
+            (id, uuid, owner_tenant_id, provider_code, provider_family, provider_name, \
+             provider_display_name, region_group, protocol_family, status, created_at, updated_at) \
+         VALUES ($1, $2, '0', $3, 'wechat', 'WeChat', 'WeChat', 'cn', \
+                 'web_authorization', 'active', $4, $4)",
+    )
+    .bind(&catalog_id)
+    .bind(Uuid::now_v7().to_string())
+    .bind(&created_provider_code)
+    .bind(&now)
+    .execute(&pg)
+    .await
+    .expect("insert scoped oauth provider catalog fixture");
+
+    let created_id = |payload: &Value| {
+        payload["data"]["id"]
+            .as_str()
+            .or_else(|| payload["data"]["item"]["id"].as_str())
+            .map(str::to_owned)
+            .expect("oauth create response must return the created id")
+    };
+    let mut created_integrations = Vec::new();
+    let mut created_accounts = Vec::new();
+
+    for (organization_context, suffix) in
+        [(Some(INTEGRATION_ORGANIZATION_ID), "org"), (None, "tenant")]
     {
-        let _ = sqlx::query("DELETE FROM iam_oauth_integration WHERE id = $1")
-            .bind(integration_id)
+        let provider_client_id = format!("wx-created-{suffix}-{unique}");
+        let integration_body = serde_json::json!({
+            "providerCode": created_provider_code.clone(),
+            "integrationCode": format!("created-{suffix}-{unique}"),
+            "displayName": format!("Created {suffix} {unique}"),
+            "providerClientId": provider_client_id.clone(),
+            "providerClientSecret": "scoped-test-secret",
+            "surfaceKind": "web",
+            "enabled": 1
+        })
+        .to_string();
+        let (status, text, payload, _) = backend_request_with_context(
+            router.clone(),
+            Method::POST,
+            "/backend/v3/api/iam/oauth/integrations",
+            organization_context,
+            Some(&integration_body),
+        )
+        .await;
+        assert!(
+            status.is_success(),
+            "creating an integration failed for {suffix}: {text}"
+        );
+        let integration_id = created_id(&payload);
+        let stored_organization: String =
+            sqlx::query_scalar("SELECT organization_id FROM iam_oauth_integration WHERE id = $1")
+                .bind(&integration_id)
+                .fetch_one(&pg)
+                .await
+                .expect("read created integration organization");
+        assert_eq!(
+            stored_organization,
+            organization_context.unwrap_or("0"),
+            "integration create must bind the verified login scope"
+        );
+
+        let account_body = serde_json::json!({
+            "integrationId": integration_id.clone(),
+            "providerCode": created_provider_code.clone(),
+            "resourceAccountCode": format!("account-{suffix}-{unique}"),
+            "resourceAccountKind": "official_account",
+            "displayName": format!("Created Account {suffix} {unique}"),
+            "providerAccountId": provider_client_id,
+            "accessMode": "self_managed_account",
+            "enabled": 1,
+            "config": {}
+        })
+        .to_string();
+        let (status, text, payload, _) = backend_request_with_context(
+            router.clone(),
+            Method::POST,
+            "/backend/v3/api/iam/oauth/resource_accounts",
+            organization_context,
+            Some(&account_body),
+        )
+        .await;
+        assert!(
+            status.is_success(),
+            "creating a resource account failed for {suffix}: {text}"
+        );
+        let account_id = created_id(&payload);
+        let stored_account_organization: String = sqlx::query_scalar(
+            "SELECT organization_id FROM iam_oauth_resource_account WHERE id = $1",
+        )
+        .bind(&account_id)
+        .fetch_one(&pg)
+        .await
+        .expect("read created resource-account organization");
+        assert_eq!(
+            stored_account_organization,
+            organization_context.unwrap_or("0"),
+            "resource-account create must bind the verified login scope"
+        );
+        created_accounts.push(account_id);
+        created_integrations.push(integration_id);
+    }
+
+    let mut all_accounts = vec![
+        account_own.clone(),
+        account_sibling.clone(),
+        account_tenant.clone(),
+    ];
+    all_accounts.extend(created_accounts);
+    let mut all_integrations = vec![
+        integration_own.clone(),
+        integration_sibling.clone(),
+        integration_tenant.clone(),
+    ];
+    all_integrations.extend(created_integrations);
+
+    for statement in [
+        "DELETE FROM iam_oauth_secret \
+         WHERE oauth_client_id IN (SELECT id FROM iam_oauth_client WHERE integration_id = ANY($1))",
+        "DELETE FROM iam_oauth_surface WHERE integration_id = ANY($1)",
+        "DELETE FROM iam_oauth_client WHERE integration_id = ANY($1)",
+        "DELETE FROM iam_oauth_resource_account WHERE integration_id = ANY($1)",
+    ] {
+        let _ = sqlx::query(statement)
+            .bind(&all_integrations)
             .execute(&pg)
             .await;
     }
+    let _ = sqlx::query("DELETE FROM iam_oauth_resource_account WHERE id = ANY($1)")
+        .bind(&all_accounts)
+        .execute(&pg)
+        .await;
+    let _ = sqlx::query("DELETE FROM iam_oauth_integration WHERE id = ANY($1)")
+        .bind(&all_integrations)
+        .execute(&pg)
+        .await;
+    let _ = sqlx::query("DELETE FROM iam_oauth_provider_catalog WHERE id = $1")
+        .bind(&catalog_id)
+        .execute(&pg)
+        .await;
 }
 
 #[tokio::test]
