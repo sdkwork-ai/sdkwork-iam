@@ -10,6 +10,7 @@ import {
   buildTenantCurrentSessionUpdateBody,
   normalizeIamLoginContextSelectionChallenge,
   PLATFORM_ORGANIZATION_ID,
+  resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata,
   resolveSessionOrganizationId,
 } from "@sdkwork/iam-contracts";
 import {
@@ -56,6 +57,7 @@ import {
 import {
   DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY,
   normalizeSdkworkAuthOAuthProvider,
+  type SdkworkAuthResolvedAccountScopePolicy,
   type SdkworkAuthResolvedVerificationPolicy,
 } from "./auth-runtime-config.ts";
 import type { SdkworkAuthAppAuthorizeRequest } from "./auth-app-authorize.ts";
@@ -213,6 +215,9 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
     };
     system?: {
       iam?: {
+        runtime?: {
+          retrieve?(): Promise<unknown>;
+        };
         verificationPolicy?: {
           retrieve?(): Promise<unknown>;
         };
@@ -663,6 +668,16 @@ export function createSdkworkIamRuntimeAuthService(
     }
 
     return toVerificationPolicy(await retrieveVerificationPolicy());
+  }
+
+  async function getAccountScopePolicy(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined> {
+    const runtime = await readRuntime();
+    const retrieveRuntime = runtime.service.system?.iam?.runtime?.retrieve;
+    if (!retrieveRuntime) {
+      return undefined;
+    }
+    const metadata = unwrapRuntimeResponse(await retrieveRuntime());
+    return resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata(metadata);
   }
 
   async function listOAuthProviders(): Promise<string[]> {
@@ -1305,6 +1320,7 @@ export function createSdkworkIamRuntimeAuthService(
     getCurrentSession,
     getCurrentUser,
     getLoginFollowQr,
+    getAccountScopePolicy,
     getVerificationPolicy,
     listOAuthProviders,
     listScanLoginModes,

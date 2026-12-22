@@ -31,9 +31,19 @@ class IamFlutterMobileAuthRuntimeConfig {
     this.recoveryMethods,
     this.oauthLoginEnabled,
     this.verificationPolicy,
+    this.personalLoginEnabled,
+    this.enterpriseLoginEnabled,
     this.enterpriseRegistrationEnabled,
     this.personalRegistrationEnabled,
   });
+
+  /// Whether personal (tenant-level) login is offered; null keeps the
+  /// historical behavior of offering it.
+  final bool? personalLoginEnabled;
+
+  /// Whether enterprise (organization) login is offered; null keeps the
+  /// historical behavior of offering it.
+  final bool? enterpriseLoginEnabled;
 
   /// Whether personal (tenant-level) registration is offered; null keeps
   /// the historical behavior of offering it.
@@ -42,6 +52,23 @@ class IamFlutterMobileAuthRuntimeConfig {
   /// Whether enterprise (organization-creating) registration is offered;
   /// null keeps it available like the other surfaces.
   final bool? enterpriseRegistrationEnabled;
+
+  /// True when the host supplied an explicit login account-scope policy.
+  ///
+  /// An absent policy preserves the historical pre-selector screen. When the
+  /// policy is present, the surface shows a choice only if both channels are
+  /// allowed and forwards the chosen account type on every login grant.
+  bool get hasLoginAccountScopePolicy =>
+      personalLoginEnabled != null || enterpriseLoginEnabled != null;
+
+  /// Login account types allowed by the resolved policy, in display order.
+  List<String> get loginAccountTypes => <String>[
+        if (personalLoginEnabled ?? true) 'personal',
+        if (enterpriseLoginEnabled ?? true) 'enterprise',
+      ];
+
+  /// True when an explicit policy disables every login channel.
+  bool get loginUnavailable => loginAccountTypes.isEmpty;
 
   /// Supported sign-in grants: `password`, `emailCode`, `phoneCode`.
   final List<String>? loginMethods;
@@ -76,8 +103,11 @@ class IamFlutterMobileAuthRuntimeConfig {
   /// Registration account types offered by the host policy, in display
   /// order. An absent policy offers both, matching PC/H5.
   List<String> get registerAccountTypes => <String>[
-        if (personalRegistrationEnabled ?? true) 'personal',
-        if (enterpriseRegistrationEnabled ?? true) 'enterprise',
+        if ((personalRegistrationEnabled ?? true) && (personalLoginEnabled ?? true))
+          'personal',
+        if ((enterpriseRegistrationEnabled ?? true) &&
+            (enterpriseLoginEnabled ?? true))
+          'enterprise',
       ];
 
   /// True when the registration entry is offered.

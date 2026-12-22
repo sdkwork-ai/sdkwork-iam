@@ -40,6 +40,7 @@ import {
   type SdkworkAuthVerifyCodeInput,
 } from "./auth-service.ts";
 import type {
+  SdkworkAuthResolvedAccountScopePolicy,
   SdkworkAuthResolvedVerificationPolicy,
 } from "./auth-runtime-config.ts";
 import type { SdkworkAuthAppAuthorizeRequest } from "./auth-app-authorize.ts";
@@ -72,6 +73,7 @@ export interface SdkworkAuthController {
   /** Create the pending state for an app authorization rendered without one. */
   createOAuthAuthorizationState(input: SdkworkAuthAppAuthorizeRequest): Promise<string>;
   getOAuthAuthorizationUrl(input: SdkworkAuthOAuthAuthorizationInput): Promise<string>;
+  getAccountScopePolicy(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined>;
   getVerificationPolicy(): Promise<SdkworkAuthResolvedVerificationPolicy>;
   listOAuthProviders(): Promise<string[]>;
   listScanLoginModes(): Promise<SdkworkAuthScanLoginMode[]>;
@@ -280,6 +282,12 @@ export function createSdkworkAuthController(
     },
     async getVerificationPolicy() {
       return runAction(() => service.getVerificationPolicy());
+    },
+    async getAccountScopePolicy() {
+      if (typeof service.getAccountScopePolicy !== "function") {
+        return undefined;
+      }
+      return runAction(() => service.getAccountScopePolicy());
     },
     async listOAuthProviders() {
       return runAction(() => service.listOAuthProviders());

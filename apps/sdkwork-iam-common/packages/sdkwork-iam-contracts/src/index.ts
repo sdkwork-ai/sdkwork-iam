@@ -1362,6 +1362,7 @@ export {
   isSdkworkAuthRecoveryMethod,
   isSdkworkAuthRegisterMethod,
   resolveSdkworkAuthAccountScopePolicy,
+  resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata,
   resolveSdkworkAuthRuntimeConfigFromMetadata,
   type SdkworkAuthAccountScopePolicyConfig,
   type SdkworkAuthAccountType,
@@ -1376,6 +1377,15 @@ export {
   type SdkworkAuthVerificationPolicyConfig,
   type SdkworkCanonicalAuthMetadataLike,
 } from "./auth-runtime-metadata.ts";
+
+export {
+  resolveSdkworkAuthAccountTypesForAction,
+  resolveSdkworkAuthLoginMode,
+  resolveSdkworkAuthSurfacePolicy,
+  type SdkworkAuthLoginMode,
+  type SdkworkAuthSurfaceAction,
+  type SdkworkAuthSurfacePolicy,
+} from "./auth-surface.ts";
 
 export function createIamShardingContext(input: IamAppContext): IamShardingContext {
   if (

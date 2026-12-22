@@ -36,6 +36,11 @@ import {
   SdkworkToaster,
   sdkToast,
 } from "@sdkwork/ui-pc-react";
+import {
+  resolveSdkworkAuthAccountTypesForAction,
+  resolveSdkworkAuthSurfacePolicy,
+  type SdkworkAuthResolvedAccountScopePolicy,
+} from "@sdkwork/iam-contracts";
 import { defaultIfBlank } from "@sdkwork/utils";
 import { getSdkworkMediaDeliveryUrl } from "@sdkwork/runtime-bootstrap";
 import {
@@ -795,30 +800,66 @@ function SdkworkAuthPageContent({
   // the policy keeps the historical behavior: no selector, and no account-type
   // field on the request (`undefined` here means "not configured", not "all
   // enabled").
-  const accountScopePolicy = useMemo(
+  const configuredAccountScopePolicy = useMemo(
     () => (runtimeConfig?.accountScopePolicy
       ? resolveSdkworkAuthAccountScopePolicy(runtimeConfig.accountScopePolicy)
       : null),
     [runtimeConfig?.accountScopePolicy],
   );
-  const loginAccountTypes = useMemo<SdkworkAuthAccountType[]>(
-    () => (accountScopePolicy
-      ? [
-          ...(accountScopePolicy.personalLoginEnabled ? ["personal" as const] : []),
-          ...(accountScopePolicy.enterpriseLoginEnabled ? ["enterprise" as const] : []),
-        ]
-      : []),
+  const [remoteAccountScopePolicy, setRemoteAccountScopePolicy] = useState<SdkworkAuthResolvedAccountScopePolicy | null>(null);
+  const [accountScopePolicyStatus, setAccountScopePolicyStatus] = useState<
+    "loading" | "resolved" | "fallback" | "error"
+  >("loading");
+  const [accountScopeRetry, setAccountScopeRetry] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    setAccountScopePolicyStatus("loading");
+    const readAccountScopePolicy = controller.getAccountScopePolicy;
+    if (typeof readAccountScopePolicy !== "function") {
+      setRemoteAccountScopePolicy(null);
+      setAccountScopePolicyStatus("fallback");
+      return () => {
+        disposed = true;
+      };
+    }
+    void (async () => {
+      try {
+        const nextPolicy = await readAccountScopePolicy.call(controller);
+        if (disposed) {
+          return;
+        }
+        setRemoteAccountScopePolicy(nextPolicy ?? null);
+        setAccountScopePolicyStatus(nextPolicy ? "resolved" : "fallback");
+      } catch {
+        if (!disposed) {
+          setRemoteAccountScopePolicy(null);
+          setAccountScopePolicyStatus("error");
+        }
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [accountScopeRetry, configuredAccountScopePolicy, controller]);
+  const accountScopePolicy = remoteAccountScopePolicy ?? configuredAccountScopePolicy;
+  const resolvedSurfacePolicy = useMemo(
+    () => (accountScopePolicy ? resolveSdkworkAuthSurfacePolicy(accountScopePolicy) : null),
     [accountScopePolicy],
+  );
+  const loginAccountTypes = useMemo<SdkworkAuthAccountType[]>(
+    () => (resolvedSurfacePolicy
+      ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "login")
+      : []),
+    [resolvedSurfacePolicy],
   );
   const registerAccountTypes = useMemo<SdkworkAuthAccountType[]>(
-    () => (accountScopePolicy
-      ? [
-          ...(accountScopePolicy.personalRegistrationEnabled ? ["personal" as const] : []),
-          ...(accountScopePolicy.enterpriseRegistrationEnabled ? ["enterprise" as const] : []),
-        ]
+    () => (resolvedSurfacePolicy
+      ? resolveSdkworkAuthAccountTypesForAction(resolvedSurfacePolicy, "register")
       : []),
-    [accountScopePolicy],
+    [resolvedSurfacePolicy],
   );
+  const accountScopeUnavailable = accountScopePolicyStatus === "error"
+    || (resolvedSurfacePolicy !== null && !resolvedSurfacePolicy.available);
   const [accountType, setAccountType] = useState<SdkworkAuthAccountType>(() => {
     if (requiredLoginScope === "ORGANIZATION") {
       return "enterprise";
@@ -2293,6 +2334,33 @@ function SdkworkAuthPageContent({
             className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--sdk-color-border-default)] border-t-[var(--sdk-color-accent-primary)]"
           />
         )}
+      </div>
+    );
+  }
+
+  if (accountScopeUnavailable) {
+    return (
+      <div
+        aria-live="polite"
+        className="flex min-h-screen items-center justify-center px-6"
+        data-sdkwork-auth-policy-unavailable="true"
+        role="alert"
+      >
+        <div className="max-w-md space-y-3 text-center">
+          <p className="text-sm font-medium text-[var(--sdk-color-text-primary)]">
+            {copy.service.loginPolicyUnavailable}
+          </p>
+          <p className="text-sm text-[var(--sdk-color-text-secondary)]">
+            {copy.service.loginPolicyUnavailableHint}
+          </p>
+          <button
+            className="rounded-md border border-[var(--sdk-color-border-default)] px-4 py-2 text-sm text-[var(--sdk-color-text-primary)]"
+            onClick={() => setAccountScopeRetry((value) => value + 1)}
+            type="button"
+          >
+            {copy.service.retry}
+          </button>
+        </div>
       </div>
     );
   }

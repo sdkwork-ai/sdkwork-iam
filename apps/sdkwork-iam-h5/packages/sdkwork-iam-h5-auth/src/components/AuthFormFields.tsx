@@ -8,6 +8,8 @@ export interface SdkworkIamH5AuthFormFieldsProps {
   mode: SdkworkIamH5AuthMode;
   account: string;
   accountType?: "personal" | "enterprise";
+  /** Account types the resolved policy allows for the current mode. */
+  accountTypes?: Array<"personal" | "enterprise">;
   code: string;
   confirmPassword: string;
   countdown: number;
@@ -30,6 +32,7 @@ export function SdkworkIamH5AuthFormFields({
   mode,
   account,
   accountType,
+  accountTypes,
   code,
   confirmPassword,
   countdown,
@@ -54,8 +57,9 @@ export function SdkworkIamH5AuthFormFields({
   const confirmPasswordId = `${fieldId}-confirm-password`;
   const codeId = `${fieldId}-code`;
   const organizationNameId = `${fieldId}-organization-name`;
+  const visibleAccountTypes = accountTypes ?? registerAccountTypes ?? [];
   const showAccountTypeSwitch =
-    mode === "register" && (registerAccountTypes?.length ?? 0) > 1 && onAccountTypeChange;
+    mode !== "forgot" && visibleAccountTypes.length > 1 && onAccountTypeChange;
   const showOrganizationName = mode === "register" && accountType === "enterprise";
   const showRegisterCode = mode === "register" && registerCodeRequired;
   const showPasswordRow = mode === "login-pwd" || mode === "register" || mode === "forgot";
@@ -100,7 +104,7 @@ export function SdkworkIamH5AuthFormFields({
           role="radiogroup"
           aria-label={messages.common.accountLabel}
         >
-          {(registerAccountTypes ?? []).map((option) => (
+          {visibleAccountTypes.map((option) => (
             <button
               key={option}
               type="button"

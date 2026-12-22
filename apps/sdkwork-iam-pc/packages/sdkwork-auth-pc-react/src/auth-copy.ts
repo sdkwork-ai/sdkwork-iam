@@ -223,6 +223,8 @@ export interface SdkworkAuthMessages {
     currentUserProfileLoadFailed: string;
     generateQrCodeFailed: string;
     iamRuntimeAuthMethodName: string;
+    loginPolicyUnavailable: string;
+    loginPolicyUnavailableHint: string;
     organizationLoginRequired: string;
     methodUnavailableTemplate: string;
     oauthAuthorizationUrlMissing: string;
@@ -233,6 +235,7 @@ export interface SdkworkAuthMessages {
     sendCodeFailed: string;
     signInFailed: string;
     startOAuthFailed: string;
+    retry: string;
     verifyCodeFailed: string;
   };
   signOut: {
@@ -512,6 +515,8 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     currentUserProfileLoadFailed: "Failed to load current user profile.",
     generateQrCodeFailed: "Failed to generate the login QR code.",
     iamRuntimeAuthMethodName: "Identity service",
+    loginPolicyUnavailable: "Login is unavailable for this application.",
+    loginPolicyUnavailableHint: "The application login policy is disabled or could not be read. Contact your administrator, then retry.",
     organizationLoginRequired: "Signed in with a personal account, but this application requires an organization session. If you belong to an organization, sign in again or contact your administrator. If you do not, ask an administrator to add you to an active organization.",
     methodUnavailableTemplate: "{name} is unavailable on the current app client.",
     oauthAuthorizationUrlMissing: "Third-party login link is unavailable.",
@@ -522,6 +527,7 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     sendCodeFailed: "Failed to send verification code.",
     signInFailed: "Failed to sign in.",
     startOAuthFailed: "Third-party login is temporarily unavailable.",
+    retry: "Retry",
     verifyCodeFailed: "Failed to verify code.",
   },
   signOut: {
@@ -788,6 +794,8 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     currentUserProfileLoadFailed: "\u52a0\u8f7d\u5f53\u524d\u7528\u6237\u4fe1\u606f\u5931\u8d25\u3002",
     generateQrCodeFailed: "\u751f\u6210\u767b\u5f55\u4e8c\u7ef4\u7801\u5931\u8d25\u3002",
     iamRuntimeAuthMethodName: "\u8eab\u4efd\u8ba4\u8bc1\u670d\u52a1",
+    loginPolicyUnavailable: "\u5f53\u524d\u5e94\u7528\u6682\u4e0d\u53ef\u767b\u5f55\u3002",
+    loginPolicyUnavailableHint: "\u5e94\u7528\u7684\u767b\u5f55\u7b56\u7565\u672a\u5f00\u542f\u6216\u65e0\u6cd5\u8bfb\u53d6\u3002\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458\u540e\u91cd\u8bd5\u3002",
     organizationLoginRequired: "\u4f60\u767b\u5f55\u7684\u662f\u4e2a\u4eba\u8d26\u53f7\u4f1a\u8bdd\uff0c\u4f46\u6b64\u5e94\u7528\u9700\u8981\u7ec4\u7ec7\u8d26\u53f7\u4f1a\u8bdd\u3002\u82e5\u4f60\u5df2\u52a0\u5165\u7ec4\u7ec7\uff0c\u8bf7\u91cd\u65b0\u767b\u5f55\u6216\u8054\u7cfb\u7ba1\u7406\u5458\uff1b\u82e5\u5c1a\u672a\u52a0\u5165\uff0c\u8bf7\u8054\u7cfb\u7ba1\u7406\u5458\u5c06\u4f60\u52a0\u5165\u4e00\u4e2a\u5df2\u5f00\u901a\u7684\u7ec4\u7ec7\u3002",
     methodUnavailableTemplate: "\u5f53\u524d\u5e94\u7528\u5ba2\u6237\u7aef\u4e0d\u652f\u6301{name}\u3002",
     oauthAuthorizationUrlMissing: "\u7b2c\u4e09\u65b9\u767b\u5f55\u94fe\u63a5\u6682\u4e0d\u53ef\u7528\u3002",
@@ -798,6 +806,7 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     sendCodeFailed: "\u53d1\u9001\u9a8c\u8bc1\u7801\u5931\u8d25\u3002",
     signInFailed: "\u767b\u5f55\u5931\u8d25\u3002",
     startOAuthFailed: "\u7b2c\u4e09\u65b9\u767b\u5f55\u6682\u65f6\u65e0\u6cd5\u542f\u52a8\u3002",
+    retry: "\u91cd\u8bd5",
     verifyCodeFailed: "\u6821\u9a8c\u9a8c\u8bc1\u7801\u5931\u8d25\u3002",
   },
   signOut: {

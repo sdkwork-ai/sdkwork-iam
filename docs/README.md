@@ -43,6 +43,21 @@ OAuth and SSO are IAM session extensions owned by this repository. Canonical con
 | PC admin UI | `@sdkwork/iam-pc-admin-oauth` — `SdkworkIamOauthAdminWorkspace` |
 | Auth runtime discovery | `apps/sdkwork-iam-common/packages/sdkwork-iam-contracts/src/auth-runtime-metadata.ts` |
 
+## Login Mode And Auth Surface Composition
+
+Account-scope policy (`PERSONAL_ONLY` / `ENTERPRISE_ONLY` / `BOTH` /
+`UNAVAILABLE`), decoupled personal/enterprise auth components, and the complete
+login/registration/recovery/verification journey matrix are documented in
+[`guides/AUTH_SURFACE_COMPOSITION.md`](guides/AUTH_SURFACE_COMPOSITION.md).
+
+Integrators must read the `accountScopePolicy` returned by
+`GET /app/v3/api/system/iam/runtime` through the generated IAM app SDK and use
+the shared mode resolver in `@sdkwork/iam-contracts`. A host-supplied static
+policy is only a fallback and must never widen a server-disabled channel. The
+normative rules are in `IAM_LOGIN_INTEGRATION_SPEC.md` §5.0–§5.0.4 and
+`IAM_SPEC.md` §5.1; the per-client package matrix is in
+`APP_IDENTITY_SETTINGS_COMPOSITION_SPEC.md` §2.
+
 ## Commercial relying party onboarding (SDKWork AS)
 
 Per `IAM_OAUTH_SPEC.md` section 4.2:

@@ -253,6 +253,15 @@ method list (or a policy that closes both registration channels) keeps the page
 as sign-in only and renders no registration route — a direct `/auth/register`
 visit is redirected back to sign-in.
 
+`accountScopePolicy` is resolved from the server's
+`GET /app/v3/api/system/iam/runtime` document by the auth controller before the
+page chooses its channels. A static `runtimeConfig.accountScopePolicy` is only
+a fallback for hosts without that runtime resource; the fetched policy wins. An
+explicitly both-disabled policy renders the unavailable/retry state and never
+re-enables personal login. Registration and recovery entries follow the
+resulting allowed channels. See `sdkwork-specs/IAM_LOGIN_INTEGRATION_SPEC.md`
+§5.0.1–§5.0.3.
+
 The registration surface has two distinct flows, selected by the same
 `SdkworkAuthAccountTypeSwitch` used for login:
 

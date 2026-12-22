@@ -2585,6 +2585,71 @@ describe("sdkwork-auth-pc-react service", () => {
     expect(retrieve).toHaveBeenCalledOnce();
   });
 
+  it("retrieves the server-resolved account-scope policy from IAM runtime metadata", async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      data: {
+        accountScopePolicy: {
+          personalLoginEnabled: false,
+          enterpriseLoginEnabled: true,
+          personalRegistrationEnabled: true,
+          enterpriseRegistrationEnabled: true,
+        },
+      },
+    });
+    const service = createSdkworkAuthService({
+      getClient: () => ({
+        auth: {},
+        system: {
+          iam: {
+            runtime: {
+              retrieve,
+            },
+          },
+        },
+      } as unknown as SdkworkAuthClient),
+    });
+
+    await expect(service.getAccountScopePolicy()).resolves.toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: true,
+    });
+    expect(retrieve).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an explicitly both-disabled account-scope policy fail-closed", async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      data: {
+        auth: {
+          accountScopePolicy: {
+            personalLoginEnabled: false,
+            enterpriseLoginEnabled: false,
+          },
+        },
+      },
+    });
+    const service = createSdkworkAuthService({
+      getClient: () => ({
+        auth: {},
+        system: {
+          iam: {
+            runtime: {
+              retrieve,
+            },
+          },
+        },
+      } as unknown as SdkworkAuthClient),
+    });
+
+    await expect(service.getAccountScopePolicy()).resolves.toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: false,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: false,
+    });
+  });
+
   it("passes optional registration verificationCode through the IAM runtime only when provided", async () => {
     const registrationsCreate = vi.fn().mockResolvedValue({
       accessToken: mockAccessToken("registered-access-token"),

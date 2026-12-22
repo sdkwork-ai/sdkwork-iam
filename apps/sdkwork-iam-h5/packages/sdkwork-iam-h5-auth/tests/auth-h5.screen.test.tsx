@@ -17,6 +17,7 @@ function createFakeController(overrides: Partial<SdkworkIamH5AuthController> = {
     beginOAuthAuthorization: vi.fn().mockResolvedValue(undefined),
     completeScanLogin: vi.fn().mockResolvedValue(undefined),
     createOAuthAuthorizationUrl: vi.fn().mockResolvedValue("https://open.weixin.qq.com/auth"),
+    getAccountScopePolicy: vi.fn().mockResolvedValue(undefined),
     getState: () => ({ status: "idle" as const }),
     listOAuthProviders: vi.fn().mockResolvedValue(provider),
     login: vi.fn().mockResolvedValue({ kind: "session", session: { sessionId: "s" } }),
@@ -33,10 +34,20 @@ function createFakeController(overrides: Partial<SdkworkIamH5AuthController> = {
     ...overrides,
   } as unknown as SdkworkIamH5AuthController;
 }
-function renderLogin(controller: SdkworkIamH5AuthController) {
+function renderLogin(
+  controller: SdkworkIamH5AuthController,
+  runtimeConfig?: {
+    accountScopePolicy?: {
+      personalLoginEnabled?: boolean;
+      enterpriseLoginEnabled?: boolean;
+      personalRegistrationEnabled?: boolean;
+      enterpriseRegistrationEnabled?: boolean;
+    };
+  },
+) {
   return render(
     <SdkworkI18nProvider catalogs={[SDKWORK_IAM_H5_AUTH_I18N_CATALOG]} locale="zh-CN">
-      <SdkworkIamH5AuthLoginScreen controller={controller} />
+      <SdkworkIamH5AuthLoginScreen controller={controller} runtimeConfig={runtimeConfig} />
     </SdkworkI18nProvider>,
   );
 }
@@ -227,5 +238,69 @@ describe("@sdkwork/iam-h5-auth login screen (design)", () => {
       expect(screen.getByText(/微信登录仅支持在微信中打开/)).toBeTruthy();
     });
     expect(controller.beginOAuthAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("sends the enterprise account type when the server policy allows enterprise login only", async () => {
+    const controller = createFakeController();
+    renderLogin(controller, {
+      accountScopePolicy: {
+        personalLoginEnabled: false,
+        enterpriseLoginEnabled: true,
+        personalRegistrationEnabled: false,
+        enterpriseRegistrationEnabled: true,
+      },
+    });
+
+    expect(screen.queryByRole("radio", { name: "个人" })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("手机号或邮箱"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("请输入密码"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "同意并登录" }));
+
+    await vi.waitFor(() => {
+      expect(controller.login).toHaveBeenCalledWith({
+        accountType: "enterprise",
+        password: "secret",
+        username: "owner@example.com",
+      });
+    });
+  });
+
+  it("renders no credential form when the server disables both login channels", () => {
+    const controller = createFakeController();
+    const { container } = renderLogin(controller, {
+      accountScopePolicy: {
+        personalLoginEnabled: false,
+        enterpriseLoginEnabled: false,
+      },
+    });
+
+    expect(container.querySelector("[data-sdkwork-h5-auth-policy-unavailable]")).not.toBeNull();
+    expect(screen.queryByPlaceholderText("手机号或邮箱")).toBeNull();
+  });
+
+  it("lets the server-resolved policy override a static both-channel declaration", async () => {
+    const controller = createFakeController({
+      getAccountScopePolicy: vi.fn().mockResolvedValue({
+        personalLoginEnabled: true,
+        enterpriseLoginEnabled: false,
+        personalRegistrationEnabled: true,
+        enterpriseRegistrationEnabled: false,
+      }),
+    });
+    renderLogin(controller, {
+      accountScopePolicy: {
+        personalLoginEnabled: true,
+        enterpriseLoginEnabled: true,
+        personalRegistrationEnabled: true,
+        enterpriseRegistrationEnabled: true,
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("radio", { name: "企业" })).toBeNull();
+    });
+    expect(screen.getByPlaceholderText("手机号或邮箱")).toBeTruthy();
   });
 });

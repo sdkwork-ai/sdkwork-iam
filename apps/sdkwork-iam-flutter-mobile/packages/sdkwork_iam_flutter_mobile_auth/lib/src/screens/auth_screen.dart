@@ -54,6 +54,7 @@ class _IamFlutterMobileAuthScreenState
   bool _obscurePassword = true;
   bool _codeMode = false;
   String? _validationMessage;
+  String _accountType = 'personal';
 
   IamFlutterMobileAuthRuntimeConfig get _config =>
       widget.runtimeConfig ?? const IamFlutterMobileAuthRuntimeConfig();
@@ -61,6 +62,18 @@ class _IamFlutterMobileAuthScreenState
   bool get _passwordEnabled => _config.passwordLoginEnabled;
 
   bool get _codeEnabled => _config.codeLoginEnabled;
+
+  List<String> get _loginAccountTypes => _config.loginAccountTypes;
+
+  String get _effectiveAccountType => _loginAccountTypes.contains(_accountType)
+      ? _accountType
+      : (_loginAccountTypes.isEmpty ? 'personal' : _loginAccountTypes.first);
+
+  /// Explicit policy: forward the selected channel on every login grant.
+  String? get _requestAccountType =>
+      _config.hasLoginAccountScopePolicy && _loginAccountTypes.isNotEmpty
+          ? _effectiveAccountType
+          : null;
 
   /// The password grant wins only when the host offers it and the user did not
   /// switch; a host without password login lands directly on the code form.
@@ -107,10 +120,12 @@ class _IamFlutterMobileAuthScreenState
         ? await _controller.signInWithCode(
             account: account,
             code: _code.text,
+            accountType: _requestAccountType,
           )
         : await _controller.signIn(
             password: _password.text,
             username: account,
+            accountType: _requestAccountType,
           );
     if (!mounted) return;
     if (signedIn) widget.onSignedIn?.call();
@@ -135,7 +150,7 @@ class _IamFlutterMobileAuthScreenState
 
   @override
   Widget build(BuildContext context) {
-    if (!_passwordEnabled && !_codeEnabled) {
+    if (_config.loginUnavailable || (!_passwordEnabled && !_codeEnabled)) {
       return SdkworkScaffold(
         titleKey: _message('title'),
         fullBleedBody: true,
@@ -168,6 +183,27 @@ class _IamFlutterMobileAuthScreenState
             Text(_message('subtitle'),
                 style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: SdkworkDesignTokens.spaceMd),
+            if (_config.hasLoginAccountScopePolicy &&
+                _loginAccountTypes.length > 1) ...<Widget>[
+              SegmentedButton<String>(
+                segments: <ButtonSegment<String>>[
+                  for (final String accountType in _loginAccountTypes)
+                    ButtonSegment<String>(
+                      value: accountType,
+                      label: Text(accountType == 'enterprise'
+                          ? _message('enterpriseChoice')
+                          : _message('personalChoice')),
+                    ),
+                ],
+                selected: <String>{_effectiveAccountType},
+                onSelectionChanged: (Set<String> selection) {
+                  if (selection.isNotEmpty) {
+                    setState(() => _accountType = selection.first);
+                  }
+                },
+              ),
+              const SizedBox(height: SdkworkDesignTokens.spaceSm),
+            ],
             Semantics(
               label: _message('accountLabel'),
               child: TextField(

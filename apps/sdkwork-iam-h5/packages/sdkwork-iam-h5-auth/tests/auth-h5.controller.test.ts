@@ -91,6 +91,63 @@ describe("@sdkwork/iam-h5-auth", () => {
     });
   });
 
+  it("forwards the selected login account type to the generated IAM app SDK", async () => {
+    const service = {
+      auth: {
+        sessions: {
+          create: vi.fn().mockResolvedValue({
+            accessToken: "token",
+            authToken: "auth-token",
+            sessionId: "sess-enterprise",
+            userId: "1",
+          }),
+        },
+      },
+    };
+
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+    await controller.login({
+      accountType: "enterprise",
+      password: "secret",
+      username: "owner",
+    });
+    expect(service.auth.sessions.create).toHaveBeenCalledWith({
+      accountType: "enterprise",
+      grantType: "password",
+      password: "secret",
+      username: "owner",
+    });
+  });
+
+  it("reads the server-resolved account-scope policy from IAM runtime metadata", async () => {
+    const retrieve = vi.fn().mockResolvedValue({
+      accountScopePolicy: {
+        personalLoginEnabled: false,
+        enterpriseLoginEnabled: true,
+        personalRegistrationEnabled: true,
+        enterpriseRegistrationEnabled: true,
+      },
+    });
+    const service = {
+      system: {
+        iam: {
+          runtime: {
+            retrieve,
+          },
+        },
+      },
+    };
+
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+    await expect(controller.getAccountScopePolicy?.()).resolves.toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: true,
+    });
+    expect(retrieve).toHaveBeenCalledOnce();
+  });
+
   it("creates typed WeChat mini program and OAuth sessions", async () => {
     const service = {
       oauth: {

@@ -5,6 +5,7 @@ import {
 import { PLATFORM_ORGANIZATION_ID } from "@sdkwork/iam-contracts";
 import {
   DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY,
+  type SdkworkAuthResolvedAccountScopePolicy,
   type SdkworkAuthResolvedVerificationPolicy,
 } from "./auth-runtime-config.ts";
 import {
@@ -145,6 +146,10 @@ export interface CreateSdkworkLocalAuthServiceOptions<TAuthenticatedUser> {
   getVerificationPolicy?: () =>
     | Promise<SdkworkAuthResolvedVerificationPolicy>
     | SdkworkAuthResolvedVerificationPolicy;
+  getAccountScopePolicy?: () =>
+    | Promise<SdkworkAuthResolvedAccountScopePolicy | undefined>
+    | SdkworkAuthResolvedAccountScopePolicy
+    | undefined;
   listOAuthProviders?: () => Promise<string[]> | string[];
   listScanLoginModes?: () => Promise<SdkworkAuthScanLoginMode[]> | SdkworkAuthScanLoginMode[];
   getOAuthAuthorizationUrl?: (
@@ -291,6 +296,9 @@ export function createSdkworkLocalAuthService<TAuthenticatedUser>(
       return options.getVerificationPolicy
         ? options.getVerificationPolicy()
         : { ...DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY };
+    },
+    async getAccountScopePolicy() {
+      return options.getAccountScopePolicy ? options.getAccountScopePolicy() : undefined;
     },
     async listOAuthProviders() {
       if (!options.listOAuthProviders) {

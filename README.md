@@ -52,6 +52,19 @@ on IAM `auth_token` + `access_token`. Per-application policy lives in
 
 See `../sdkwork-specs/IAM_OAUTH_SPEC.md` for the full contract.
 
+## Login modes and auth surface composition
+
+Account-scope policy is resolved per application by IAM and exposed through
+`GET /app/v3/api/system/iam/runtime` as `accountScopePolicy`. Client surfaces
+must use the shared resolver in `@sdkwork/iam-contracts` to derive
+`PERSONAL_ONLY`, `ENTERPRISE_ONLY`, `BOTH`, or `UNAVAILABLE`; static host
+configuration is only a fallback and never widens a disabled channel.
+
+- Guide: [`docs/guides/AUTH_SURFACE_COMPOSITION.md`](docs/guides/AUTH_SURFACE_COMPOSITION.md)
+- Normative rules: `../sdkwork-specs/IAM_LOGIN_INTEGRATION_SPEC.md` §5.0–§5.0.4
+- Policy and backend outcome matrix: `../sdkwork-specs/IAM_SPEC.md` §5.1
+- Per-architecture package matrix: `../sdkwork-specs/APP_IDENTITY_SETTINGS_COMPOSITION_SPEC.md` §2
+
 ## Release scope (tenant / organization / personal)
 
 One source tree produces different deployments, and the only difference between

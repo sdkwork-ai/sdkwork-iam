@@ -19,6 +19,7 @@ import {
   normalizeLoginOrganizationClaim,
   normalizeIamLoginContextSelectionChallenge,
   PLATFORM_ORGANIZATION_ID,
+  resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata,
   resolveSessionOrganizationId,
 } from "@sdkwork/iam-contracts";
 import {
@@ -29,6 +30,7 @@ import {
   DEFAULT_SDKWORK_AUTH_VERIFICATION_POLICY,
   normalizeSdkworkAuthOAuthProvider,
   type SdkworkAuthAccountType,
+  type SdkworkAuthResolvedAccountScopePolicy,
   type SdkworkAuthResolvedVerificationPolicy,
 } from "./auth-runtime-config.ts";
 
@@ -549,6 +551,9 @@ export interface SdkworkAuthClient {
   };
   system?: {
     iam?: {
+      runtime?: {
+        retrieve?: () => Promise<unknown>;
+      };
       verificationPolicy?: {
         retrieve?: () => Promise<unknown>;
       };
@@ -613,6 +618,13 @@ export interface SdkworkAuthService {
    */
   createOAuthAuthorizationState?(input: SdkworkAuthAppAuthorizeRequest): Promise<string>;
   getVerificationPolicy(): Promise<SdkworkAuthResolvedVerificationPolicy>;
+  /**
+   * Reads the server-resolved account-scope policy for this runtime
+   * application. Returns `undefined` when the runtime exposes no metadata
+   * resource or the document carries no policy; an explicit both-disabled
+   * policy is returned as-is so the surface can render `UNAVAILABLE`.
+   */
+  getAccountScopePolicy(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined>;
   listOAuthProviders(): Promise<string[]>;
   listScanLoginModes(): Promise<SdkworkAuthScanLoginMode[]>;
   getOAuthAuthorizationUrl(input: SdkworkAuthOAuthAuthorizationInput): Promise<string>;
@@ -1843,6 +1855,28 @@ export function createSdkworkAuthService(
     return normalizeVerificationPolicy(policy);
   }
 
+  async function getAccountScopePolicy(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined> {
+    let client: SdkworkAuthClient;
+    try {
+      client = getClient();
+    } catch {
+      // A standalone controller created without a registered runtime client has
+      // no policy resource to read. Treat that as "no runtime metadata", not as
+      // a server failure; the surface may still use its documented fallback.
+      return undefined;
+    }
+    const retrieveRuntime = client.system?.iam?.runtime?.retrieve;
+    if (!retrieveRuntime) {
+      return undefined;
+    }
+
+    const runtime = unwrapAppSdkResponse<unknown>(
+      await retrieveRuntime(),
+      copy.common.requestFailed,
+    );
+    return resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata(runtime);
+  }
+
   async function listOAuthProviders(): Promise<string[]> {
     const client = getClient();
     const listOAuthProvidersMethod = client.oauth?.providers?.list;
@@ -2496,6 +2530,7 @@ export function createSdkworkAuthService(
     generateLoginQrCode,
     getCurrentSession,
     getCurrentUser,
+    getAccountScopePolicy,
     getVerificationPolicy,
     listOAuthProviders,
     listScanLoginModes,

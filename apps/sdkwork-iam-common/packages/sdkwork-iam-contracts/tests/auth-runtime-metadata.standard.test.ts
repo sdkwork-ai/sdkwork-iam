@@ -4,6 +4,11 @@ import {
   resolveSdkworkAuthAccountScopePolicy,
   resolveSdkworkAuthRuntimeConfigFromMetadata,
 } from "../src/auth-runtime-metadata.ts";
+import {
+  resolveSdkworkAuthAccountTypesForAction as resolveSurfaceAccountTypes,
+  resolveSdkworkAuthLoginMode as resolveSurfaceLoginMode,
+  resolveSdkworkAuthSurfacePolicy,
+} from "../src/auth-surface.ts";
 
 describe("SDKWork IAM auth runtime metadata", () => {
   it("preserves OAuth provider region from canonical auth metadata", () => {
@@ -88,14 +93,72 @@ describe("SDKWork IAM auth runtime metadata", () => {
     });
   });
 
-  it("self-heals a policy that disables every login channel", () => {
+  it("preserves an explicitly both-disabled policy instead of self-healing", () => {
     expect(
       resolveSdkworkAuthAccountScopePolicy({
         personalLoginEnabled: false,
         enterpriseLoginEnabled: false,
       }),
-    ).toMatchObject({
+    ).toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: false,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: false,
+    });
+  });
+
+  it("derives PERSONAL_ONLY, ENTERPRISE_ONLY, BOTH and UNAVAILABLE modes", () => {
+    expect(resolveSurfaceLoginMode({
       personalLoginEnabled: true,
+      enterpriseLoginEnabled: false,
+    })).toBe("PERSONAL_ONLY");
+    expect(resolveSurfaceLoginMode({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+    })).toBe("ENTERPRISE_ONLY");
+    expect(resolveSurfaceLoginMode({
+      personalLoginEnabled: true,
+      enterpriseLoginEnabled: true,
+    })).toBe("BOTH");
+    expect(resolveSurfaceLoginMode({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: false,
+    })).toBe("UNAVAILABLE");
+  });
+
+  it("aligns registration channels behind their login channel", () => {
+    expect(resolveSdkworkAuthAccountScopePolicy({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+      personalRegistrationEnabled: true,
+      enterpriseRegistrationEnabled: true,
+    })).toEqual({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: true,
+      personalRegistrationEnabled: false,
+      enterpriseRegistrationEnabled: true,
+    });
+    expect(resolveSurfaceAccountTypes({
+      personalLoginEnabled: true,
+      enterpriseLoginEnabled: false,
+      personalRegistrationEnabled: true,
+      enterpriseRegistrationEnabled: true,
+    }, "register")).toEqual(["personal"]);
+    expect(resolveSurfaceAccountTypes({
+      personalLoginEnabled: true,
+      enterpriseLoginEnabled: false,
+    }, "login")).toEqual(["personal"]);
+  });
+
+  it("marks an unavailable surface as not renderable", () => {
+    const surface = resolveSdkworkAuthSurfacePolicy({
+      personalLoginEnabled: false,
+      enterpriseLoginEnabled: false,
+    });
+    expect(surface).toMatchObject({
+      loginMode: "UNAVAILABLE",
+      available: false,
+      personalLoginEnabled: false,
       enterpriseLoginEnabled: false,
     });
   });

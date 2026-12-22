@@ -40,6 +40,17 @@ runtime application has an official-account binding, IAM adds the binding's
   verification scenes; without a client the flow fails closed with an
   actionable error rather than pretending a code was sent.
 
+## Login account-scope policy
+
+The controller exposes `getAccountScopePolicy()` over the generated IAM app
+SDK's `system.iam.runtime.retrieve()` operation. The login screen prefers that
+server-resolved policy over the static `runtimeConfig.accountScopePolicy`, uses
+the shared `@sdkwork/iam-contracts` mode/channel resolvers, and renders no
+credential form when the policy disables both login channels. Password,
+verification-code, OAuth, and mini-program login inputs accept `accountType`;
+the controller forwards it on the generated session request when present. See
+`sdkwork-specs/IAM_LOGIN_INTEGRATION_SPEC.md` §5.0.1–§5.0.4.
+
 ## Verification
 
 ```bash

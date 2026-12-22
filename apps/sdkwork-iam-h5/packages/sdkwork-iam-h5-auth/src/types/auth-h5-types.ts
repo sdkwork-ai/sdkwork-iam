@@ -1,5 +1,6 @@
 import type {
   IamLoginContextSelectionChallenge,
+  SdkworkAuthResolvedAccountScopePolicy,
   SdkworkAuthLoginEntry,
 } from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
@@ -48,6 +49,8 @@ export type SdkworkIamH5AuthMode = "login-pwd" | "login-code" | "register" | "fo
  */
 export interface SdkworkIamH5AuthRuntimeConfig {
   accountScopePolicy?: {
+    personalLoginEnabled?: boolean;
+    enterpriseLoginEnabled?: boolean;
     enterpriseRegistrationEnabled?: boolean;
     personalRegistrationEnabled?: boolean;
   };
@@ -89,11 +92,13 @@ export interface SdkworkIamH5AuthState {
 }
 
 export interface SdkworkIamH5LoginCredentials {
+  accountType?: "personal" | "enterprise";
   password: string;
   username: string;
 }
 
 export interface SdkworkIamH5OAuthLoginInput {
+  accountType?: "personal" | "enterprise";
   code: string;
   provider: string;
   redirectUri?: string;
@@ -137,6 +142,7 @@ export interface SdkworkIamH5BeginOAuthAuthorizationInput {
 }
 
 export interface SdkworkIamH5MiniProgramLoginInput {
+  accountType?: "personal" | "enterprise";
   jsCode: string;
   surfaceCode?: string;
 }
@@ -232,6 +238,7 @@ export type SdkworkIamH5LoginResult =
 
 /** Phone- or email-code login credentials (验证码登录). */
 export interface SdkworkIamH5CodeLoginInput {
+  accountType?: "personal" | "enterprise";
   code: string;
   target: string;
 }
@@ -299,6 +306,7 @@ export interface SdkworkIamH5AuthController {
     state?: string;
   }): Promise<string>;
   getState(): SdkworkIamH5AuthState;
+  getAccountScopePolicy?(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined>;
   listOAuthProviders(): Promise<SdkworkIamH5OAuthProvider[]>;
   login(credentials: SdkworkIamH5LoginCredentials): Promise<SdkworkIamH5LoginResult>;
   loginWithCode(input: SdkworkIamH5CodeLoginInput): Promise<SdkworkIamH5LoginResult>;

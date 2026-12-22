@@ -2,6 +2,7 @@ import {
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
   normalizeIamLoginContextSelectionChallenge,
+  resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata,
 } from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
 import { isBlank, trim } from "@sdkwork/utils";
@@ -199,6 +200,13 @@ export function createSdkworkIamH5AuthController(
       oauthChallenge: state.oauthChallenge ? { ...state.oauthChallenge } : undefined,
       session: state.session ? { ...state.session } : undefined,
     }),
+    getAccountScopePolicy: async () => {
+      const retrieveRuntime = service.system?.iam?.runtime?.retrieve;
+      if (typeof retrieveRuntime !== "function") {
+        return undefined;
+      }
+      return resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata(await retrieveRuntime());
+    },
     login: async (credentials) => {
       setState({ challenge: undefined, lastError: undefined, status: "loading" });
       try {
@@ -206,6 +214,7 @@ export function createSdkworkIamH5AuthController(
         // (`is_password_grant`); omitting `grantType` fails with 40001
         // "unsupported authentication grant type".
         const response = await service.auth.sessions.create({
+          ...(credentials.accountType ? { accountType: credentials.accountType } : {}),
           grantType: "password",
           password: credentials.password,
           username: credentials.username.trim(),
@@ -222,6 +231,7 @@ export function createSdkworkIamH5AuthController(
       try {
         const verifyType = resolveSdkworkIamH5VerifyType(input.target);
         const response = await service.auth.sessions.create({
+          ...(input.accountType ? { accountType: input.accountType } : {}),
           code: input.code.trim(),
           grantType: verifyType === "PHONE" ? "phone_code" : "email_code",
           ...(verifyType === "PHONE"
@@ -304,6 +314,7 @@ export function createSdkworkIamH5AuthController(
       });
       try {
         const response = await service.oauth.sessions.create({
+          ...(input.accountType ? { accountType: input.accountType } : {}),
           code: input.code,
           provider: input.provider,
           redirectUri: input.redirectUri,

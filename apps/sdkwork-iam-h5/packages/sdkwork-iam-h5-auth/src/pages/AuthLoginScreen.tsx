@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
+import {
+  resolveSdkworkAuthAccountTypesForAction,
+  resolveSdkworkAuthSurfacePolicy,
+  type SdkworkAuthResolvedAccountScopePolicy,
+} from "@sdkwork/iam-contracts";
 
 import { useSdkworkIamH5AuthMessages } from "../i18n";
 import type {
@@ -136,16 +141,65 @@ export function SdkworkIamH5AuthLoginScreen({
   const [wechatLoginScope, setWechatLoginScope] = useState<"base" | "userinfo">("userinfo");
 
   const registerChannel = resolveH5RegisterChannel(account, registerMethods);
-  const accountScopePolicy = runtimeConfig?.accountScopePolicy;
-  const registerAccountTypes = (
-    [
-      accountScopePolicy?.personalRegistrationEnabled !== false ? "personal" : undefined,
-      accountScopePolicy?.enterpriseRegistrationEnabled !== false ? "enterprise" : undefined,
-    ] as Array<"personal" | "enterprise" | undefined>
-  ).filter((value): value is "personal" | "enterprise" => value !== undefined);
+  const configuredAccountScopePolicy = runtimeConfig?.accountScopePolicy;
+  const [remoteAccountScopePolicy, setRemoteAccountScopePolicy] = useState<SdkworkAuthResolvedAccountScopePolicy | null>(null);
+  const [accountScopePolicyStatus, setAccountScopePolicyStatus] = useState<
+    "loading" | "resolved" | "fallback" | "error"
+  >("loading");
+  useEffect(() => {
+    let disposed = false;
+    setAccountScopePolicyStatus("loading");
+    const readAccountScopePolicy = controller.getAccountScopePolicy;
+    if (typeof readAccountScopePolicy !== "function") {
+      setRemoteAccountScopePolicy(null);
+      setAccountScopePolicyStatus("fallback");
+      return () => {
+        disposed = true;
+      };
+    }
+    void (async () => {
+      try {
+        const nextPolicy = await readAccountScopePolicy.call(controller);
+        if (disposed) {
+          return;
+        }
+        setRemoteAccountScopePolicy(nextPolicy ?? null);
+        setAccountScopePolicyStatus(nextPolicy ? "resolved" : "fallback");
+      } catch {
+        if (!disposed) {
+          setRemoteAccountScopePolicy(null);
+          setAccountScopePolicyStatus("error");
+        }
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [configuredAccountScopePolicy, controller]);
+  const accountScopePolicy = remoteAccountScopePolicy ?? configuredAccountScopePolicy;
+  const surfacePolicy = useMemo(
+    () => (accountScopePolicy ? resolveSdkworkAuthSurfacePolicy(accountScopePolicy) : null),
+    [accountScopePolicy],
+  );
+  const loginAccountTypes = useMemo(
+    () => (surfacePolicy ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "login") : []),
+    [surfacePolicy],
+  );
+  const registerAccountTypes = useMemo<Array<"personal" | "enterprise">>(
+    () => (surfacePolicy
+      ? resolveSdkworkAuthAccountTypesForAction(surfacePolicy, "register")
+      : ["personal", "enterprise"]),
+    [surfacePolicy],
+  );
+  const effectiveLoginAccountType = loginAccountTypes.includes(accountType)
+    ? accountType
+    : (loginAccountTypes[0] ?? "personal");
+  const includeLoginAccountType = surfacePolicy !== null && loginAccountTypes.length > 0;
   const effectiveRegisterAccountType = registerAccountTypes.includes(accountType)
     ? accountType
     : (registerAccountTypes[0] ?? "personal");
+  const accountScopeUnavailable = accountScopePolicyStatus === "error"
+    || (surfacePolicy !== null && !surfacePolicy.available);
   const registerVerificationRequired = mode === "register"
     && registerChannel !== undefined
     && registerChannel !== "username"
@@ -358,7 +412,11 @@ export function SdkworkIamH5AuthLoginScreen({
           showError(messages.toasts.enterPassword);
           return;
         }
-        const result = await controller.login({ password, username: account });
+        const result = await controller.login({
+          ...(includeLoginAccountType ? { accountType: effectiveLoginAccountType } : {}),
+          password,
+          username: account,
+        });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
           return;
@@ -381,7 +439,11 @@ export function SdkworkIamH5AuthLoginScreen({
           showError(messages.toasts.enterCode);
           return;
         }
-        const result = await controller.loginWithCode({ code, target: account });
+        const result = await controller.loginWithCode({
+          ...(includeLoginAccountType ? { accountType: effectiveLoginAccountType } : {}),
+          code,
+          target: account,
+        });
         if (result.kind === "loginContextSelectionRequired") {
           requireContextSelection(result.challenge);
           return;
@@ -555,6 +617,20 @@ export function SdkworkIamH5AuthLoginScreen({
     );
   }
 
+  if (accountScopeUnavailable) {
+    return (
+      <div
+        className="flex min-h-[60vh] items-center justify-center px-6"
+        data-sdkwork-h5-auth-policy-unavailable="true"
+        role="alert"
+      >
+        <p className="max-w-md text-center text-sm text-[var(--sdk-color-text-secondary)]">
+          {messages.toasts.operationFailed}
+        </p>
+      </div>
+    );
+  }
+
   if (loginBindingChallenge) {
     return (
       <SdkworkIamH5AuthLoginBindingScreen
@@ -636,7 +712,8 @@ export function SdkworkIamH5AuthLoginScreen({
           <SdkworkIamH5AuthFormFields
             mode={mode}
             account={account}
-            accountType={effectiveRegisterAccountType}
+            accountType={mode === "register" ? effectiveRegisterAccountType : effectiveLoginAccountType}
+            accountTypes={mode === "register" ? registerAccountTypes : mode === "forgot" ? [] : loginAccountTypes}
             onAccountTypeChange={setAccountType}
             onOrganizationNameChange={setOrganizationName}
             organizationName={organizationName}
