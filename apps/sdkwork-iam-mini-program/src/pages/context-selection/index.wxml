@@ -7,7 +7,7 @@
     <text wx:if="{{errorText}}" class="error" role="alert" aria-live="assertive">{{errorText}}</text>
     <button wx:if="{{errorText}}" class="primary" bindtap="onRetry">{{retryText}}</button>
     <view wx:else class="card auth-card">
-      <button class="choice" disabled="{{pending}}" loading="{{pending}}" bindtap="onPersonal">
+      <button wx:if="{{allowPersonal}}" class="choice" disabled="{{pending}}" loading="{{pending}}" bindtap="onPersonal">
         {{personalText}}
       </button>
       <view wx:if="{{organizations.length}}" class="section-title">{{organizationsTitle}}</view>

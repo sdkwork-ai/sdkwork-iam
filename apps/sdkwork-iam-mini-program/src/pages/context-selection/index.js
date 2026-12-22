@@ -6,6 +6,7 @@ const {
 
 Page({
   data: {
+    allowPersonal: true,
     errorText: "",
     organizations: [],
     pending: false,
@@ -33,6 +34,18 @@ Page({
     });
     if (!challenge) {
       this.setData({ errorText: t("context.unavailable") });
+    }
+    void this.loadAccountScopePolicy();
+  },
+
+  async loadAccountScopePolicy() {
+    try {
+      const policy = await getIamMpRuntime().auth.getAccountScopePolicy();
+      if (policy) {
+        this.setData({ allowPersonal: policy.personalLoginEnabled });
+      }
+    } catch {
+      this.setData({ allowPersonal: false });
     }
   },
 

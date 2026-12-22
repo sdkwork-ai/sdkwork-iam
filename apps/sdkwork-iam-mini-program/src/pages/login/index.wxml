@@ -6,7 +6,7 @@
   <view class="auth-content">
     <button
       class="wechat-button"
-      disabled="{{pending}}"
+      disabled="{{pending || accountScopeUnavailable || !policyReady}}"
       loading="{{pendingMode === 'wechat'}}"
       bindtap="onWechatLogin"
     >
@@ -15,7 +15,24 @@
 
     <view class="divider"><text>{{orText}}</text></view>
 
-    <view class="card auth-card">
+    <view wx:if="{{!accountScopeUnavailable}}" class="card auth-card">
+      <view wx:if="{{showAccountTypeChoices}}" class="field">
+        <text class="label">{{accountTypeLabel}}</text>
+        <view class="account-type-choices">
+          <button
+            class="row {{accountType === 'personal' ? 'selected' : ''}}"
+            disabled="{{pending}}"
+            data-account-type="personal"
+            bindtap="onSelectAccountType"
+          >{{accountTypePersonal}}</button>
+          <button
+            class="row {{accountType === 'enterprise' ? 'selected' : ''}}"
+            disabled="{{pending}}"
+            data-account-type="enterprise"
+            bindtap="onSelectAccountType"
+          >{{accountTypeEnterprise}}</button>
+        </view>
+      </view>
       <view class="field">
         <text class="label" id="account-label">{{accountLabel}}</text>
         <input
@@ -58,7 +75,7 @@
 
       <button
         class="primary"
-        disabled="{{pending || !account || !password}}"
+        disabled="{{pending || accountScopeUnavailable || !policyReady || !account || !password}}"
         loading="{{pendingMode === 'password'}}"
         bindtap="onSubmit"
       >
@@ -66,7 +83,7 @@
       </button>
 
       <view class="links">
-        <button class="link" hover-class="none" bindtap="onRegister">{{toRegister}}</button>
+        <button wx:if="{{showRegister}}" class="link" hover-class="none" bindtap="onRegister">{{toRegister}}</button>
         <button class="link" hover-class="none" bindtap="onForgot">{{toForgot}}</button>
       </view>
     </view>

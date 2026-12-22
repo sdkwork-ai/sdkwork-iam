@@ -7,6 +7,12 @@ const {
 Page({
   data: {
     account: "",
+    accountType: "personal",
+    accountTypeEnterprise: "",
+    accountTypeLabel: "",
+    accountTypePersonal: "",
+    accountScopeConfigured: false,
+    accountScopeUnavailable: false,
     accountLabel: "",
     accountPlaceholder: "",
     actionText: "",
@@ -22,6 +28,9 @@ Page({
     pending: false,
     pendingMode: "",
     pendingText: "",
+    policyReady: false,
+    showAccountTypeChoices: false,
+    showRegister: true,
     title: "",
     toForgot: "",
     toRegister: "",
@@ -68,6 +77,9 @@ Page({
     this.setData({
       accountLabel: t("login.account"),
       accountPlaceholder: t("login.account"),
+      accountTypeEnterprise: t("login.accountTypeEnterprise"),
+      accountTypeLabel: t("login.accountType"),
+      accountTypePersonal: t("login.accountTypePersonal"),
       actionText: t("login.action"),
       orText: t("login.or"),
       passwordLabel: t("login.password"),
@@ -84,12 +96,54 @@ Page({
 
     if (!app.globalData.runtimeReady) {
       this.setData({ errorText: app.globalData.runtimeError || t("common.runtimeUnavailable") });
-    } else if (this.scanLoginContext) {
+      return;
+    }
+    void this.loadAccountScopePolicy();
+    if (this.scanLoginContext) {
       if (this.scanLoginPurpose === "register") {
         getIamMpRuntime().navigation.navigateTo(IAM_MP_PAGE_PATHS.register);
         return;
       }
       void this.completeScanLoginIfNeeded();
+    }
+  },
+
+  async loadAccountScopePolicy() {
+    const t = (key) => resolveIamMpMessage(this.locale(), key);
+    try {
+      const policy = await getIamMpRuntime().auth.getAccountScopePolicy();
+      if (!policy) {
+        this.setData({ accountScopeConfigured: false, policyReady: true });
+        return;
+      }
+      const allowed = [];
+      if (policy.personalLoginEnabled) allowed.push("personal");
+      if (policy.enterpriseLoginEnabled) allowed.push("enterprise");
+      if (allowed.length === 0) {
+        this.setData({
+          accountScopeConfigured: true,
+          accountScopeUnavailable: true,
+          errorText: t("login.unavailable"),
+          policyReady: true,
+          showAccountTypeChoices: false,
+        });
+        return;
+      }
+      this.setData({
+        accountScopeConfigured: true,
+        accountScopeUnavailable: false,
+        accountType: allowed.includes(this.data.accountType) ? this.data.accountType : allowed[0],
+        policyReady: true,
+        showAccountTypeChoices: allowed.length > 1,
+        showRegister: policy.personalRegistrationEnabled === true,
+      });
+    } catch {
+      this.setData({
+        accountScopeUnavailable: true,
+        errorText: t("login.unavailable"),
+        policyReady: true,
+        showAccountTypeChoices: false,
+      });
     }
   },
 
@@ -122,6 +176,12 @@ Page({
     this.setData({ password: event.detail.value, errorText: "" });
   },
 
+  onSelectAccountType(event) {
+    const accountType = event.currentTarget.dataset.accountType;
+    if (this.data.pending || (accountType !== "personal" && accountType !== "enterprise")) return;
+    this.setData({ accountType, errorText: "" });
+  },
+
   onTogglePassword() {
     const visible = !this.data.passwordVisible;
     this.setData({
@@ -140,7 +200,7 @@ Page({
   },
 
   async onSubmit() {
-    if (this.data.pending) return;
+    if (this.data.pending || this.data.accountScopeUnavailable || !this.data.policyReady) return;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     const account = this.data.account.trim();
     if (!account) {
@@ -154,6 +214,7 @@ Page({
     this.setData({ errorText: "", pending: true, pendingMode: "password" });
     try {
       await this.completeLogin(await getIamMpRuntime().auth.loginPassword({
+        ...(this.data.accountScopeConfigured ? { accountType: this.data.accountType } : {}),
         password: this.data.password,
         username: account,
       }));
@@ -165,11 +226,13 @@ Page({
   },
 
   async onWechatLogin() {
-    if (this.data.pending) return;
+    if (this.data.pending || this.data.accountScopeUnavailable || !this.data.policyReady) return;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     this.setData({ errorText: "", pending: true, pendingMode: "wechat" });
     try {
-      await this.completeLogin(await getIamMpRuntime().auth.loginWechat());
+      await this.completeLogin(await getIamMpRuntime().auth.loginWechat(
+        this.data.accountScopeConfigured ? this.data.accountType : undefined,
+      ));
     } catch (error) {
       this.setData({ errorText: error?.message || t("error.signInFailed") });
     } finally {

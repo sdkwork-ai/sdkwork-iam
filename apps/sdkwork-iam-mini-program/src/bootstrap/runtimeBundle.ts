@@ -17,8 +17,10 @@ import {
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
   normalizeIamLoginContextSelectionChallenge,
+  resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata,
   type IamAppContext,
   type IamLoginContextSelectionChallenge,
+  type SdkworkAuthResolvedAccountScopePolicy,
 } from "@sdkwork/iam-contracts";
 import {
   createIamMpPersistentSessionStore,
@@ -103,6 +105,13 @@ const MESSAGES: Record<string, { "en-US": string; "zh-CN": string }> = {
   },
   "common.back": { "en-US": "Back", "zh-CN": "返回" },
   "login.title": { "en-US": "Sign in", "zh-CN": "登录" },
+  "login.accountType": { "en-US": "Account type", "zh-CN": "账号类型" },
+  "login.accountTypePersonal": { "en-US": "Personal", "zh-CN": "个人" },
+  "login.accountTypeEnterprise": { "en-US": "Organization", "zh-CN": "企业" },
+  "login.unavailable": {
+    "en-US": "Sign-in is unavailable for this application. Contact your administrator.",
+    "zh-CN": "当前应用暂不可登录，请联系管理员。",
+  },
   "login.account": { "en-US": "Phone or email", "zh-CN": "手机号或邮箱" },
   "login.password": { "en-US": "Password", "zh-CN": "密码" },
   "login.action": { "en-US": "Sign in", "zh-CN": "登录" },
@@ -323,11 +332,25 @@ export interface IamMpAuthPort {
     sessionKey: string;
   }): Promise<void>;
   getLoginChallenge(): IamLoginContextSelectionChallenge | undefined;
+  getAccountScopePolicy(): Promise<SdkworkAuthResolvedAccountScopePolicy | undefined>;
   isAuthenticated(): boolean;
-  loginCode(input: { code: string; phone: string }): Promise<IamMpLoginResult>;
-  loginPassword(input: { password: string; username: string }): Promise<IamMpLoginResult>;
-  loginWechat(): Promise<IamMpLoginResult>;
-  register(input: { password: string; username: string; verificationCode: string }): Promise<IamMpLoginResult>;
+  loginCode(input: {
+    accountType?: "personal" | "enterprise";
+    code: string;
+    phone: string;
+  }): Promise<IamMpLoginResult>;
+  loginPassword(input: {
+    accountType?: "personal" | "enterprise";
+    password: string;
+    username: string;
+  }): Promise<IamMpLoginResult>;
+  loginWechat(accountType?: "personal" | "enterprise"): Promise<IamMpLoginResult>;
+  register(input: {
+    accountType?: "personal" | "enterprise";
+    password: string;
+    username: string;
+    verificationCode: string;
+  }): Promise<IamMpLoginResult>;
   requestVerificationCode(input: { account: string; scene: string }): Promise<void>;
   resetPassword(input: {
     account: string;
@@ -709,9 +732,15 @@ function createAuthPort(
       );
     },
     getLoginChallenge: () => challenge,
+    async getAccountScopePolicy() {
+      return resolveSdkworkAuthAccountScopePolicyFromRuntimeMetadata(
+        await service.service.system.iam.runtime.retrieve(),
+      );
+    },
     isAuthenticated: () => session.get() !== undefined,
     async loginCode(input) {
       return resolveLoginResult(await service.service.auth.sessions.create({
+        ...(input.accountType ? { accountType: input.accountType } : {}),
         code: input.code.trim(),
         grantType: "phone_code",
         phone: input.phone.trim(),
@@ -719,23 +748,26 @@ function createAuthPort(
     },
     async loginPassword(input) {
       return resolveLoginResult(await service.service.auth.sessions.create({
+        ...(input.accountType ? { accountType: input.accountType } : {}),
         grantType: "password",
         password: input.password,
         username: input.username.trim(),
       }));
     },
-    async loginWechat() {
+    async loginWechat(accountType) {
       const login = await host.login();
       if (!login.ok) {
         throw new Error(login.error.message);
       }
       return resolveLoginResult(await service.service.oauth.miniProgramSessions.create({
+        ...(accountType ? { accountType } : {}),
         jsCode: login.value,
         providerCode: "wechat_mini_program",
       }));
     },
     async register(input) {
       return resolveLoginResult(await service.service.auth.registrations.create({
+        ...(input.accountType ? { accountType: input.accountType } : {}),
         password: input.password,
         username: input.username.trim(),
         verificationCode: input.verificationCode.trim(),
