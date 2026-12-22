@@ -265,6 +265,23 @@ An architecture that has not adopted runtime policy must be recorded as
 `in-progress` or `platform-gap` in its client composition contract. "It works on
 PC" is not evidence for H5, Flutter, or mini program.
 
+### Implementation status (2026-12-22)
+
+| Surface | Policy read | Fixed-channel entrypoints | Login / registration / recovery status |
+| --- | --- | --- | --- |
+| IAM PC `@sdkwork/auth-pc-react` | Server runtime policy wins; unavailable state | `./channels/personal`, `./channels/enterprise` (login + register), shared recovery | Complete shared journeys; channel panels forward fixed `accountType` |
+| IAM H5 `@sdkwork/iam-h5-auth` | Server runtime policy wins; unavailable state | `./channels/personal`, `./channels/enterprise` (login + register), shared recovery | Complete shared journeys; wrappers pin channel and intersect with policy |
+| IAM Flutter `sdkwork_iam_flutter_mobile_auth` | Server runtime policy wins; unavailable state | Personal/enterprise login + register wrappers, shared recovery | Complete shared journeys; wrappers pin channel and intersect with policy |
+| IAM mini program | Server runtime policy wins; login/register/recovery gated | Not yet split into channel packages; pages use policy branches | Enterprise registration and recovery gating shipped; reusable `@sdkwork/iam-mp-auth` UI extraction remains open |
+| Enterprise Admin PC | Runtime policy read by shared IAM page | Inherits PC channel entrypoints | Shared IAM login/registration/recovery journeys |
+| Enterprise Admin H5 | Runtime policy read by core; unavailable state | Not yet split | Password login + forgot/reset shipped; no self-registration by B-end product scope |
+| Enterprise Admin mini program | Runtime policy read by core; unavailable state | Not yet split | Password/WeChat login + forgot/reset shipped; no self-registration by B-end product scope |
+| Enterprise Admin Flutter | Runtime policy read by core; unavailable state | Not yet split | Password login + forgot/reset shipped; no self-registration by B-end product scope |
+
+The table records shipped behavior, not a claim that every architecture has
+finished its channel-package migration. H5 and Flutter wrappers still delegate
+to their host screen kernel; the mini program still branches inside its pages.
+
 ## 7. Integration Checklist
 
 1. Confirm the runtime application anchor for the surface and the saved
