@@ -1,4 +1,5 @@
 import type {
+  SdkworkAuthAccountType,
   SdkworkAuthLoginMethod,
   SdkworkAuthOAuthProviderRegion,
   SdkworkAuthRecoveryMethod,
@@ -72,6 +73,12 @@ export type SdkworkAuthResolvedVerificationPolicy =
   };
 
 export interface SdkworkAuthRuntimeConfig extends SdkworkAuthRuntimeConfigBase {
+  /**
+   * Host preference for the initially selected account type when the
+   * server-resolved policy allows it. The server policy remains authoritative:
+   * an unavailable preference falls back to the first server-allowed channel.
+   */
+  defaultAccountType?: SdkworkAuthAccountType;
   developmentPrefill?: SdkworkAuthDevelopmentPrefillConfig;
   leftRailMode?: SdkworkAuthLeftRailMode;
 }
@@ -401,6 +408,9 @@ function normalizeSdkworkAuthRuntimeConfig(
   }
 
   return {
+    ...(config.defaultAccountType === "personal" || config.defaultAccountType === "enterprise"
+      ? { defaultAccountType: config.defaultAccountType }
+      : {}),
     ...(config.developmentPrefill ? { developmentPrefill: config.developmentPrefill } : {}),
     ...(config.leftRailMode ? { leftRailMode: config.leftRailMode } : {}),
     ...(config.loginMethods ? { loginMethods: config.loginMethods } : {}),

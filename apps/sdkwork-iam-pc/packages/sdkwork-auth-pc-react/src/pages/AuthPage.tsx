@@ -864,7 +864,11 @@ function SdkworkAuthPageContent({
     if (requiredLoginScope === "ORGANIZATION") {
       return "enterprise";
     }
-    return searchParams.get("accountType") === "enterprise" ? "enterprise" : "personal";
+    const requestedAccountType = searchParams.get("accountType");
+    if (requestedAccountType === "enterprise" || requestedAccountType === "personal") {
+      return requestedAccountType;
+    }
+    return runtimeConfig?.defaultAccountType === "enterprise" ? "enterprise" : "personal";
   });
   const accountTypesForMode = mode === "register" ? registerAccountTypes : loginAccountTypes;
   useEffect(() => {

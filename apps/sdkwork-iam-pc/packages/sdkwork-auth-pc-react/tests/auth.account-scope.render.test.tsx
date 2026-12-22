@@ -129,4 +129,21 @@ describe("IAM PC auth page account-scope policy", () => {
     });
     expect(screen.getByLabelText(/^account$/i)).not.toBeNull();
   });
+
+  it("uses the host's enterprise default when the server allows both channels", async () => {
+    renderAuthPage({
+      remotePolicy: {
+        personalLoginEnabled: true,
+        enterpriseLoginEnabled: true,
+        personalRegistrationEnabled: true,
+        enterpriseRegistrationEnabled: true,
+      },
+      runtimeConfig: { defaultAccountType: "enterprise" },
+    });
+
+    const enterpriseChoice = await screen.findByRole("radio", { name: /enterprise/i });
+    await waitFor(() => {
+      expect(enterpriseChoice.getAttribute("aria-checked")).toBe("true");
+    });
+  });
 });

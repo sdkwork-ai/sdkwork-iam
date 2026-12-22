@@ -286,6 +286,15 @@ Recovery is shared because it is identity-level. The host composer remains
 responsible for reading the server policy and mounting only the allowed
 channel; the channel panels never switch channels or select an organization.
 
+### Default account type for a host surface
+
+`runtimeConfig.defaultAccountType` selects the initially highlighted channel for
+a host whose users are normally enterprise or personal accounts. It is only a
+preference: after the server policy resolves, an unavailable default falls back
+to the first server-allowed channel, and a server-disabled channel is never
+shown or submitted. The enterprise-admin PC console sets this to `enterprise`
+while still letting the server policy decide whether both channels are allowed.
+
 The registration surface has two distinct flows, selected by the same
 `SdkworkAuthAccountTypeSwitch` used for login:
 
