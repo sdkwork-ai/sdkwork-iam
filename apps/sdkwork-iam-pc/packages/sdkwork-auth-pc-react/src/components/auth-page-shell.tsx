@@ -20,6 +20,12 @@ import { SdkworkAuthSurfaceHeaderHost } from "./auth-surface-header.tsx";
 export interface SdkworkAuthPageShellProps {
   appearance?: SdkworkAuthAppearanceConfig;
   aside: ReactNode;
+  /**
+   * Side the aside column occupies on desktop. `left` keeps the historical
+   * brand/illustration rail; `right` is used for QR sign-in so the credential
+   * form stays the first thing the eye lands on.
+   */
+  asidePosition?: "left" | "right";
   asidePresentation?: "panel" | "raw";
   badge?: ReactNode;
   children: ReactNode;
@@ -74,6 +80,7 @@ function DefaultHeader({
 export function SdkworkAuthPageShell({
   appearance,
   aside,
+  asidePosition = "left",
   asidePresentation = "panel",
   badge,
   children,
@@ -84,6 +91,7 @@ export function SdkworkAuthPageShell({
   title,
 }: SdkworkAuthPageShellProps) {
   const isModalPresentation = presentation === "modal";
+  const isAsideRight = showAside && asidePosition === "right";
   const resolvedAppearance = resolveSdkworkAuthAppearance(appearance);
   const slots = resolvedAppearance?.slots;
   const slotProps = resolvedAppearance?.slotProps;
@@ -110,7 +118,7 @@ export function SdkworkAuthPageShell({
     <h1
       className={mergeSdkworkAuthClassNames(
         badge ? "mt-4" : undefined,
-        "text-3xl font-semibold tracking-tight text-[var(--sdkwork-auth-content-text-color,#09090b)] sm:text-4xl",
+        "text-3xl font-semibold tracking-[-0.03em] text-[var(--sdkwork-auth-content-text-color,#09090b)] sm:text-[2.5rem] sm:leading-[1.15]",
         resolvedAppearance?.titleClassName,
       )}
       style={resolvedAppearance?.titleStyle}
@@ -194,7 +202,7 @@ export function SdkworkAuthPageShell({
             // scrollable to its first pixel: with `align-items: center`, a card
             // taller than the viewport would otherwise overflow above the
             // scroll origin and trap its own heading off-screen.
-            "sdkwork-auth-shell relative z-10 my-auto flex w-full flex-col overflow-hidden rounded-xl bg-white dark:bg-zinc-950",
+            "sdkwork-auth-shell relative z-10 my-auto flex w-full flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_80px_-32px_rgba(15,23,42,0.28)] dark:bg-zinc-950",
             showAside ? "max-w-[920px] md:min-h-[560px] md:flex-row" : "max-w-md",
             isModalPresentation
               ? "max-h-[min(90dvh,720px)] overflow-y-auto shadow-2xl md:min-h-0"
@@ -213,7 +221,9 @@ export function SdkworkAuthPageShell({
             AsideContainerSlot,
             {
               className: mergeSdkworkAuthClassNames(
-                "w-full p-4 md:w-[40%] md:p-6",
+                "w-full p-4 md:p-5",
+                isAsideRight ? "md:order-2 md:w-[38%]" : "md:w-[40%]",
+                isAsideRight ? "order-2" : undefined,
                 slotProps?.asideContainer?.className,
               ),
               presentation: asidePresentation,
@@ -247,8 +257,9 @@ export function SdkworkAuthPageShell({
             ContentContainerSlot,
             {
               className: mergeSdkworkAuthClassNames(
-                "w-full p-8 text-[var(--sdkwork-auth-content-text-color,#09090b)] md:px-10 md:py-12",
-                showAside ? "md:w-[60%]" : undefined,
+                "w-full p-7 text-[var(--sdkwork-auth-content-text-color,#09090b)] md:px-12 md:py-14",
+                showAside ? (isAsideRight ? "md:order-1 md:w-[62%]" : "md:w-[60%]") : undefined,
+                isAsideRight ? "order-1" : undefined,
                 resolvedAppearance?.contentContainerClassName,
                 slotProps?.contentContainer?.className,
               ),

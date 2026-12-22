@@ -96,7 +96,7 @@ function SdkworkRegisterSection({
   return (
     <section
       aria-labelledby={id}
-      className="space-y-4 rounded-xl border border-[var(--sdkwork-auth-divider-color,rgba(24,24,27,0.08))] bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] p-4 sm:p-5"
+      className="space-y-4 rounded-2xl bg-[color-mix(in_srgb,var(--sdkwork-auth-content-text-color,#09090b)_3%,transparent)] p-4 sm:p-5"
     >
       <div className="flex items-start gap-3">
         <span

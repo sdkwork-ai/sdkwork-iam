@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
 export const SDKWORK_AUTH_INPUT_CLASS_NAME =
-  "h-11 rounded-lg border-0 bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] shadow-none outline-none transition-colors text-[var(--sdkwork-auth-field-text-color)] placeholder:text-[var(--sdkwork-auth-field-placeholder-color)] focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-zinc-900/70 dark:text-zinc-100 dark:placeholder:text-zinc-400";
+  "h-11 rounded-xl border-0 bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] shadow-none outline-none transition-colors text-[var(--sdkwork-auth-field-text-color)] placeholder:text-[var(--sdkwork-auth-field-placeholder-color)] focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-zinc-900/70 dark:text-zinc-100 dark:placeholder:text-zinc-400";
 
 export const SDKWORK_AUTH_ICON_INPUT_CLASS_NAME =
   "h-11 w-full rounded-none border-0 bg-transparent px-0 py-0 shadow-none outline-none ring-0 ring-offset-0 text-[var(--sdkwork-auth-field-text-color)] placeholder:text-[var(--sdkwork-auth-field-placeholder-color)] focus-visible:ring-0 focus-visible:ring-offset-0";
@@ -13,16 +13,16 @@ export const SDKWORK_AUTH_ICON_INPUT_CLASS_NAME =
  * the field is a pure fill surface with no outline and no focus ring.
  */
 export const SDKWORK_AUTH_ICON_FIELD_FRAME_CLASS_NAME =
-  "sdkwork-auth-field-frame grid w-full overflow-hidden rounded-lg border-0 shadow-none outline-none transition-colors";
+  "sdkwork-auth-field-frame grid w-full overflow-hidden rounded-xl border-0 shadow-none outline-none transition-colors focus-within:ring-2 focus-within:ring-primary-500/20";
 
 export const SDKWORK_AUTH_PASSWORD_FRAME_CLASS_NAME =
-  "sdkwork-auth-field-frame grid w-full overflow-hidden rounded-lg border-0 bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] shadow-none outline-none transition-colors dark:bg-zinc-900/70";
+  "sdkwork-auth-field-frame grid w-full overflow-hidden rounded-xl border-0 bg-[var(--sdkwork-auth-field-background-color,#f4f4f5)] shadow-none outline-none transition-colors focus-within:ring-2 focus-within:ring-primary-500/20 dark:bg-zinc-900/70";
 
 export const SDKWORK_AUTH_PASSWORD_FRAME_STYLE = {
   alignItems: "center",
   backgroundColor: "var(--sdkwork-auth-field-background-color, #f4f4f5)",
   borderColor: "transparent",
-  borderRadius: "0.5rem",
+  borderRadius: "0.75rem",
   borderStyle: "solid",
   borderWidth: "0",
   boxShadow: "none",
@@ -89,15 +89,15 @@ export const SDKWORK_AUTH_PASSWORD_VISIBILITY_TOGGLE_STYLE = {
 } satisfies CSSProperties;
 
 export const SDKWORK_AUTH_PRIMARY_BUTTON_CLASS_NAME =
-  "h-11 w-full rounded-lg bg-primary-600 font-semibold text-white shadow-none hover:bg-primary-700 focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-0 dark:focus-visible:ring-offset-0";
+  "h-11 w-full rounded-xl bg-primary-600 font-semibold text-white shadow-none hover:bg-primary-700 focus-visible:ring-2 focus-visible:ring-primary-500/30 focus-visible:ring-offset-0 dark:focus-visible:ring-offset-0";
 
 export const SDKWORK_AUTH_OUTLINE_BUTTON_CLASS_NAME =
-  "h-11 min-w-[112px] shrink-0 rounded-lg border-0 bg-transparent px-3 font-semibold text-primary-600 shadow-none hover:bg-primary-500/8 dark:text-primary-300 dark:hover:bg-primary-500/12";
+  "h-11 min-w-[112px] shrink-0 rounded-xl border-0 bg-transparent px-3 font-semibold text-primary-600 shadow-none hover:bg-primary-500/8 dark:text-primary-300 dark:hover:bg-primary-500/12";
 
 export const SDKWORK_AUTH_INPUT_STYLE = {
   backgroundColor: "var(--sdkwork-auth-field-background-color, #f4f4f5)",
   borderColor: "transparent",
-  borderRadius: "0.5rem",
+  borderRadius: "0.75rem",
   boxShadow: "none",
   color: "var(--sdkwork-auth-field-text-color, #09090b)",
   height: "2.75rem",
@@ -124,7 +124,7 @@ export const SDKWORK_AUTH_ICON_FIELD_FRAME_STYLE = {
   alignItems: "center",
   backgroundColor: "var(--sdkwork-auth-field-background-color, #f4f4f5)",
   borderColor: "transparent",
-  borderRadius: "0.5rem",
+  borderRadius: "0.75rem",
   borderStyle: "solid",
   borderWidth: "0",
   boxShadow: "none",
@@ -195,7 +195,7 @@ export const SDKWORK_AUTH_PASSWORD_INPUT_STYLE = {
 export const SDKWORK_AUTH_PRIMARY_BUTTON_STYLE = {
   backgroundColor: "var(--sdkwork-auth-primary-button-background-color, var(--sdk-color-brand-primary, #dc2626))",
   borderColor: "transparent",
-  borderRadius: "0.5rem",
+  borderRadius: "0.75rem",
   boxShadow: "none",
   color: "var(--sdkwork-auth-primary-button-text-color, #ffffff)",
   height: "2.75rem",
@@ -205,7 +205,7 @@ export const SDKWORK_AUTH_PRIMARY_BUTTON_STYLE = {
 export const SDKWORK_AUTH_OUTLINE_BUTTON_STYLE = {
   backgroundColor: "transparent",
   borderColor: "transparent",
-  borderRadius: "0.5rem",
+  borderRadius: "0.75rem",
   boxShadow: "none",
   color: "var(--sdkwork-auth-action-button-text-color, var(--sdk-color-brand-primary, #dc2626))",
   height: "2.75rem",

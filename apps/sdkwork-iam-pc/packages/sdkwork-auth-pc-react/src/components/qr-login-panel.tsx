@@ -9,7 +9,6 @@ import {
 import { Button } from "@sdkwork/ui-pc-react";
 import {
   createSdkworkAuthDarkPanelStyle,
-  createSdkworkAuthQrFrameStyle,
   mergeSdkworkAuthClassNames,
   mergeSdkworkAuthStyles,
   resolveSdkworkAuthAppearance,
@@ -91,7 +90,7 @@ export function SdkworkQrLoginPanel({
   return (
     <div
       className={mergeSdkworkAuthClassNames(
-        "relative flex h-full flex-col justify-center overflow-hidden rounded-lg bg-zinc-950 p-8",
+        "relative flex h-full flex-col justify-center overflow-hidden rounded-2xl bg-zinc-950 p-7 md:p-8",
         resolvedAppearance?.asidePanelClassName,
       )}
       style={mergeSdkworkAuthStyles(
@@ -107,41 +106,36 @@ export function SdkworkQrLoginPanel({
         aria-hidden="true"
         className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-primary-500/20 blur-3xl"
       />
-      <div className="relative z-10 mx-auto flex w-full max-w-[320px] flex-col justify-center gap-6">
-        <div>
-          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,currentColor_8%,transparent)] ring-1 ring-[color-mix(in_srgb,currentColor_12%,transparent)]">
-            <QrCode className="h-7 w-7" />
+      <div className="relative z-10 mx-auto flex w-full max-w-[320px] flex-col gap-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,currentColor_8%,transparent)]">
+            <QrCode className="h-5 w-5" />
           </div>
-          <h2 className="text-2xl font-semibold tracking-tight">
-            {qrTitle}
-          </h2>
-          {qrDescription ? (
-            <p className="mt-2.5 max-w-[280px] text-sm leading-6 opacity-70">
-              {qrDescription}
-            </p>
-          ) : null}
+          <div className="min-w-0 pt-0.5">
+            <h2 className="text-[1.35rem] font-semibold leading-tight tracking-tight">
+              {qrTitle}
+            </h2>
+            {qrDescription ? (
+              <p className="mt-1.5 max-w-[250px] text-sm leading-6 opacity-70">
+                {qrDescription}
+              </p>
+            ) : null}
+          </div>
         </div>
 
         <div>
           <div
             className={mergeSdkworkAuthClassNames(
-              "rounded-2xl bg-[color-mix(in_srgb,currentColor_6%,transparent)] p-3 ring-1 ring-[color-mix(in_srgb,currentColor_10%,transparent)]",
+              "mx-auto flex aspect-square w-full max-w-[236px] items-center justify-center rounded-2xl bg-white p-2.5 shadow-[0_18px_45px_-18px_rgba(0,0,0,0.3)]",
               resolvedAppearance?.qrFrameClassName,
             )}
-            style={mergeSdkworkAuthStyles(
-              createSdkworkAuthQrFrameStyle(),
-              resolvedAppearance?.qrFrameStyle,
-            )}
+            data-testid="sdkwork-auth-qr-frame"
           >
-            <div
-              className="mx-auto flex aspect-square min-h-[220px] w-full max-w-[228px] items-center justify-center"
-              data-testid="sdkwork-auth-qr-frame"
-            >
-              <div className="relative h-full w-full overflow-hidden rounded-xl bg-white shadow-[0_8px_28px_rgba(0,0,0,0.35)] ring-1 ring-black/5">
+              <div className="relative h-full w-full overflow-hidden rounded-xl bg-white">
                 {qrImageSrc ? (
                   <img
                     alt={copy.qr.alt}
-                    className={`h-full w-full object-contain p-3 transition-opacity ${
+                    className={`h-full w-full object-contain p-1.5 transition-opacity ${
                       isBroken ? "opacity-40" : "opacity-100"
                     }`}
                     src={qrImageSrc}
@@ -172,7 +166,6 @@ export function SdkworkQrLoginPanel({
                   </div>
                 ) : null}
               </div>
-            </div>
           </div>
 
           <div
@@ -205,12 +198,12 @@ export function SdkworkQrLoginPanel({
           </div>
         </div>
 
-        <ol className="space-y-2.5 text-sm opacity-75">
+        <ol className="space-y-3 text-sm opacity-70">
           {copy.qr.steps.slice(0, 3).map((step, index) => (
             <li key={step} className="flex items-center gap-3">
               <span
                 aria-hidden="true"
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-[11px] font-semibold ring-1 ring-[color-mix(in_srgb,currentColor_12%,transparent)]"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,currentColor_8%,transparent)] text-[11px] font-semibold"
               >
                 {index + 1}
               </span>

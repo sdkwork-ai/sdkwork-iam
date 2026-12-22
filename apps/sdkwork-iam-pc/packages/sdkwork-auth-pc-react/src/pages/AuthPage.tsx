@@ -2428,6 +2428,7 @@ function SdkworkAuthPageContent({
           />
         )}
         asidePresentation={shouldRenderQrRail ? "raw" : "panel"}
+        asidePosition={shouldRenderQrRail ? "right" : "left"}
         description={pageDescription}
         presentation={presentation}
         showAside={showAsideColumn}
