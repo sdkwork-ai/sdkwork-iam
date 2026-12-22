@@ -9,6 +9,11 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./auth-surface": {
+      "types": "./src/auth-surface.ts",
+      "import": "./src/auth-surface.ts",
+      "default": "./src/auth-surface.ts"
     }
   },
   "files": [

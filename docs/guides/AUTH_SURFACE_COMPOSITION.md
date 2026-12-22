@@ -281,6 +281,9 @@ PC" is not evidence for H5, Flutter, or mini program.
 The table records shipped behavior, not a claim that every architecture has
 finished its channel-package migration. H5 and Flutter wrappers still delegate
 to their host screen kernel; the mini program still branches inside its pages.
+Enterprise Admin H5 and mini-program core now import the pure
+`@sdkwork/iam-contracts/auth-surface` kernel, so their policy resolution shares
+one implementation with the IAM surfaces instead of carrying interim copies.
 
 ## 7. Integration Checklist
 
