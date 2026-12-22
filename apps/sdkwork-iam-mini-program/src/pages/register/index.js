@@ -20,6 +20,12 @@ Page({
     account: "",
     accountLabel: "",
     accountPlaceholder: "",
+    accountScopeConfigured: false,
+    accountScopeUnavailable: false,
+    accountType: "personal",
+    accountTypeEnterprise: "",
+    accountTypeLabel: "",
+    accountTypePersonal: "",
     code: "",
     codeLabel: "",
     codePlaceholder: "",
@@ -29,14 +35,19 @@ Page({
     done: false,
     doneText: "",
     errorText: "",
+    organizationName: "",
+    organizationNameLabel: "",
+    organizationNamePlaceholder: "",
     password: "",
     passwordLabel: "",
     passwordPlaceholder: "",
     pending: false,
     pendingText: "",
+    policyReady: false,
     registerAgainText: "",
     sendCodeText: "",
     sending: false,
+    showAccountTypeChoices: false,
     title: "",
     toLoginText: "",
   },
@@ -47,6 +58,9 @@ Page({
     this.setData({
       accountLabel: t("register.account"),
       accountPlaceholder: t("register.accountPlaceholder"),
+      accountTypeEnterprise: t("register.accountTypeEnterprise"),
+      accountTypeLabel: t("register.accountType"),
+      accountTypePersonal: t("register.accountTypePersonal"),
       codeLabel: t("register.code"),
       codePlaceholder: t("register.codePlaceholder"),
       confirmLabel: t("register.confirm"),
@@ -54,12 +68,57 @@ Page({
       doneText: t("register.done"),
       passwordLabel: t("register.password"),
       passwordPlaceholder: t("register.passwordPlaceholder"),
+      organizationNameLabel: t("register.organizationName"),
+      organizationNamePlaceholder: t("register.organizationNamePlaceholder"),
       pendingText: t("register.pending"),
       registerAgainText: t("register.registerAgain"),
       sendCodeText: t("register.sendCode"),
       title: t("register.title"),
       toLoginText: t("register.toLogin"),
     });
+    if (!getApp().globalData.runtimeReady) {
+      this.setData({ errorText: t("common.runtimeUnavailable"), policyReady: true });
+      return;
+    }
+    void this.loadAccountScopePolicy();
+  },
+
+  async loadAccountScopePolicy() {
+    const t = (key) => resolveIamMpMessage(this.locale(), key);
+    try {
+      const policy = await getIamMpRuntime().auth.getAccountScopePolicy();
+      if (!policy) {
+        this.setData({ accountScopeConfigured: false, policyReady: true });
+        return;
+      }
+      const allowed = [];
+      if (policy.personalRegistrationEnabled) allowed.push("personal");
+      if (policy.enterpriseRegistrationEnabled) allowed.push("enterprise");
+      if (allowed.length === 0) {
+        this.setData({
+          accountScopeConfigured: true,
+          accountScopeUnavailable: true,
+          errorText: t("register.unavailable"),
+          policyReady: true,
+          showAccountTypeChoices: false,
+        });
+        return;
+      }
+      this.setData({
+        accountScopeConfigured: true,
+        accountScopeUnavailable: false,
+        accountType: allowed.includes(this.data.accountType) ? this.data.accountType : allowed[0],
+        policyReady: true,
+        showAccountTypeChoices: allowed.length > 1,
+      });
+    } catch {
+      this.setData({
+        accountScopeUnavailable: true,
+        errorText: t("register.unavailable"),
+        policyReady: true,
+        showAccountTypeChoices: false,
+      });
+    }
   },
 
   locale() {
@@ -74,6 +133,14 @@ Page({
   },
   onPasswordInput(event) {
     this.setData({ password: event.detail.value });
+  },
+  onOrganizationNameInput(event) {
+    this.setData({ organizationName: event.detail.value });
+  },
+  onSelectAccountType(event) {
+    const accountType = event.currentTarget.dataset.accountType;
+    if (this.data.pending || (accountType !== "personal" && accountType !== "enterprise")) return;
+    this.setData({ accountType, errorText: "" });
   },
   onConfirmInput(event) {
     this.setData({ confirm: event.detail.value });
@@ -98,7 +165,7 @@ Page({
   },
 
   async onSubmit() {
-    if (this.data.pending) return;
+    if (this.data.pending || this.data.accountScopeUnavailable || !this.data.policyReady) return;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     if (!this.data.account.trim()) {
       this.setData({ errorText: t("error.accountRequired") });
@@ -116,9 +183,18 @@ Page({
       this.setData({ errorText: t("error.passwordMismatch") });
       return;
     }
+    if (this.data.accountScopeConfigured && this.data.accountType === "enterprise"
+      && !this.data.organizationName.trim()) {
+      this.setData({ errorText: t("error.organizationNameRequired") });
+      return;
+    }
     this.setData({ errorText: "", pending: true });
     try {
       const result = await getIamMpRuntime().auth.register({
+        ...(this.data.accountScopeConfigured ? { accountType: this.data.accountType } : {}),
+        ...(this.data.accountType === "enterprise"
+          ? { organizationName: this.data.organizationName.trim() }
+          : {}),
         password: this.data.password,
         username: this.data.account,
         verificationCode: this.data.code,
@@ -147,7 +223,7 @@ Page({
   },
 
   onRegisterAgain() {
-    this.setData({ code: "", confirm: "", done: false, password: "" });
+    this.setData({ code: "", confirm: "", done: false, organizationName: "", password: "" });
   },
 
   onBackToLogin() {

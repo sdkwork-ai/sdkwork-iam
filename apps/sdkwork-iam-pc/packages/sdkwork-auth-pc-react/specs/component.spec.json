@@ -135,7 +135,9 @@
   ],
   "contracts": {
     "publicExports": [
-      "."
+      ".",
+      "./channels/personal",
+      "./channels/enterprise"
     ],
     "runtimeEntrypoints": [
       "package.json#scripts.typecheck"

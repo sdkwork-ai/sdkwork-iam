@@ -4,6 +4,7 @@
   </view>
 
   <view class="auth-content">
+    <text wx:if="{{accountScopeUnavailable}}" class="error" role="alert">{{errorText}}</text>
     <view wx:if="{{done}}" class="card auth-card">
       <text class="notice" role="status">{{doneText}}</text>
       <button class="primary" bindtap="onBackToLogin">{{toLoginText}}</button>
@@ -12,7 +13,24 @@
       </view>
     </view>
 
-    <view wx:else class="card auth-card">
+    <view wx:elif="{{!accountScopeUnavailable}}" class="card auth-card">
+      <view wx:if="{{showAccountTypeChoices}}" class="field">
+        <text class="label">{{accountTypeLabel}}</text>
+        <view class="account-type-choices">
+          <button
+            class="row {{accountType === 'personal' ? 'selected' : ''}}"
+            disabled="{{pending}}"
+            data-account-type="personal"
+            bindtap="onSelectAccountType"
+          >{{accountTypePersonal}}</button>
+          <button
+            class="row {{accountType === 'enterprise' ? 'selected' : ''}}"
+            disabled="{{pending}}"
+            data-account-type="enterprise"
+            bindtap="onSelectAccountType"
+          >{{accountTypeEnterprise}}</button>
+        </view>
+      </view>
       <view class="field">
         <text class="label" id="register-account-label">{{accountLabel}}</text>
         <input
@@ -24,6 +42,20 @@
           value="{{account}}"
           aria-labelledby="register-account-label"
           bindinput="onAccountInput"
+        />
+      </view>
+
+      <view wx:if="{{accountType === 'enterprise'}}" class="field">
+        <text class="label" id="register-organization-label">{{organizationNameLabel}}</text>
+        <input
+          class="input"
+          type="text"
+          confirm-type="next"
+          maxlength="128"
+          placeholder="{{organizationNamePlaceholder}}"
+          value="{{organizationName}}"
+          aria-labelledby="register-organization-label"
+          bindinput="onOrganizationNameInput"
         />
       </view>
 
@@ -83,7 +115,7 @@
 
       <button
         class="primary"
-        disabled="{{pending || !account || !code || !password || !confirm}}"
+        disabled="{{pending || accountScopeUnavailable || !policyReady || !account || !code || !password || !confirm}}"
         loading="{{pending}}"
         bindtap="onSubmit"
       >

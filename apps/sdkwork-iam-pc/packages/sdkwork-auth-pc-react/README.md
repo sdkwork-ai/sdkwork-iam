@@ -262,6 +262,30 @@ re-enables personal login. Registration and recovery entries follow the
 resulting allowed channels. See `sdkwork-specs/IAM_LOGIN_INTEGRATION_SPEC.md`
 §5.0.1–§5.0.3.
 
+### Channel-specific component entrypoints
+
+Hosts that need personal/enterprise modules without the monolithic page can
+mount the fixed-channel panels:
+
+```ts
+import {
+  SdkworkAuthPersonalLoginPanel,
+  SdkworkAuthPersonalRegisterPanel,
+  SdkworkAuthRecoveryPanel,
+} from "@sdkwork/auth-pc-react/channels/personal";
+import {
+  SdkworkAuthEnterpriseLoginPanel,
+  SdkworkAuthEnterpriseRegisterPanel,
+} from "@sdkwork/auth-pc-react/channels/enterprise";
+```
+
+Each panel takes an injected `SdkworkAuthController`; login panels take the
+channel's resolved `loginMethods` and always forward their fixed `accountType`.
+Register panels fix `accountType` and delegate to the shared register flow.
+Recovery is shared because it is identity-level. The host composer remains
+responsible for reading the server policy and mounting only the allowed
+channel; the channel panels never switch channels or select an organization.
+
 The registration surface has two distinct flows, selected by the same
 `SdkworkAuthAccountTypeSwitch` used for login:
 

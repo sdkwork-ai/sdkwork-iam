@@ -167,6 +167,21 @@ shared kernel and primitives, and never imports its sibling. The host composer
 may keep its existing monolith during migration, but new shared behavior goes
 into the kernel or a channel module rather than another account-type branch.
 
+The first decoupled channel entrypoints are now shipped by `@sdkwork/auth-pc-react`:
+
+- `@sdkwork/auth-pc-react/channels/personal` — `SdkworkAuthPersonalLoginPanel`,
+  `SdkworkAuthPersonalRegisterPanel`, and the shared `SdkworkAuthRecoveryPanel`.
+- `@sdkwork/auth-pc-react/channels/enterprise` — `SdkworkAuthEnterpriseLoginPanel`,
+  `SdkworkAuthEnterpriseRegisterPanel`, and the shared `SdkworkAuthRecoveryPanel`.
+
+Each login panel takes an explicit `loginMethods` list and forwards its fixed
+`accountType` on password, email-code, phone-code, and session-bridge grants.
+Each register panel fixes `accountType` and delegates validation, verification,
+password confirmation, and organization-name handling to the shared register
+flow. A host composer must mount the personal or enterprise entrypoint only
+when the resolved policy allows that channel; the wrappers never switch
+channels or decide policy.
+
 Branding slots are allowed for logo, title, terms copy, and provider list
 presentation. They are not allowed to alter policy, credential semantics,
 verification requirements, or consent recording.

@@ -4,12 +4,13 @@
   </view>
 
   <view class="auth-content">
+    <text wx:if="{{recoveryUnavailable}}" class="error" role="alert">{{errorText}}</text>
     <view wx:if="{{done}}" class="card auth-card">
       <text class="notice" role="status">{{doneText}}</text>
       <button class="primary" bindtap="onBackToLogin">{{toLoginText}}</button>
     </view>
 
-    <view wx:else class="card auth-card">
+    <view wx:elif="{{!recoveryUnavailable}}" class="card auth-card">
       <view class="field">
         <text class="label" id="forgot-account-label">{{accountLabel}}</text>
         <input

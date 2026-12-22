@@ -15,6 +15,16 @@
       "import": "./src/auth-service.ts",
       "default": "./src/auth-service.ts"
     },
+    "./channels/personal": {
+      "types": "./src/channels/personal.tsx",
+      "import": "./src/channels/personal.tsx",
+      "default": "./src/channels/personal.tsx"
+    },
+    "./channels/enterprise": {
+      "types": "./src/channels/enterprise.tsx",
+      "import": "./src/channels/enterprise.tsx",
+      "default": "./src/channels/enterprise.tsx"
+    },
     "./oauth-app-paths": {
       "types": "./src/oauth-app-paths.ts",
       "import": "./src/oauth-app-paths.ts",

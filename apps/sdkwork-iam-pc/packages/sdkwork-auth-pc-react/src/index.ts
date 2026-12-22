@@ -28,6 +28,7 @@ export * from "./components/auth/ForgotPasswordFlow.tsx";
 export * from "./components/auth/PhoneCodeLoginForm.tsx";
 export * from "./components/auth/PasswordField.tsx";
 export * from "./components/auth/RegisterFlow.tsx";
+export * from "./channels/AuthChannelPanels.tsx";
 export * from "./components/auth/SessionBridgeLoginForm.tsx";
 export * from "./components/auth/VerificationCodeField.tsx";
 export * from "./components/auth/useActionCooldown.ts";

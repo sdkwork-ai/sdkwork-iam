@@ -33,6 +33,8 @@ Page({
     newPasswordPlaceholder: "",
     pending: false,
     pendingText: "",
+    policyReady: false,
+    recoveryUnavailable: false,
     sendCodeText: "",
     sending: false,
     submitText: "",
@@ -59,6 +61,33 @@ Page({
       title: t("forgot.title"),
       toLoginText: t("forgot.toLogin"),
     });
+    if (!getApp().globalData.runtimeReady) {
+      this.setData({ errorText: t("common.runtimeUnavailable"), policyReady: true });
+      return;
+    }
+    void this.loadAccountScopePolicy();
+  },
+
+  async loadAccountScopePolicy() {
+    const t = (key) => resolveIamMpMessage(this.locale(), key);
+    try {
+      const policy = await getIamMpRuntime().auth.getAccountScopePolicy();
+      if (policy && !policy.personalLoginEnabled && !policy.enterpriseLoginEnabled) {
+        this.setData({
+          errorText: t("login.unavailable"),
+          policyReady: true,
+          recoveryUnavailable: true,
+        });
+        return;
+      }
+      this.setData({ policyReady: true, recoveryUnavailable: false });
+    } catch {
+      this.setData({
+        errorText: t("login.unavailable"),
+        policyReady: true,
+        recoveryUnavailable: true,
+      });
+    }
   },
 
   locale() {
@@ -79,7 +108,7 @@ Page({
   },
 
   async onSendCode() {
-    if (this.data.sending || !this.data.account.trim()) return;
+    if (this.data.sending || !this.data.account.trim() || this.data.recoveryUnavailable) return;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     this.setData({ errorText: "", sending: true });
     try {
@@ -97,7 +126,7 @@ Page({
   },
 
   async onSubmit() {
-    if (this.data.pending) return;
+    if (this.data.pending || this.data.recoveryUnavailable || !this.data.policyReady) return;
     const t = (key) => resolveIamMpMessage(this.locale(), key);
     if (!this.data.account.trim()) {
       this.setData({ errorText: t("error.accountRequired") });

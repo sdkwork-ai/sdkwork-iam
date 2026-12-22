@@ -112,6 +112,15 @@ const MESSAGES: Record<string, { "en-US": string; "zh-CN": string }> = {
     "en-US": "Sign-in is unavailable for this application. Contact your administrator.",
     "zh-CN": "当前应用暂不可登录，请联系管理员。",
   },
+  "register.accountType": { "en-US": "Account type", "zh-CN": "账号类型" },
+  "register.accountTypePersonal": { "en-US": "Personal", "zh-CN": "个人" },
+  "register.accountTypeEnterprise": { "en-US": "Organization", "zh-CN": "企业" },
+  "register.organizationName": { "en-US": "Organization name", "zh-CN": "企业名称" },
+  "register.organizationNamePlaceholder": { "en-US": "Legal organization name", "zh-CN": "请输入企业名称" },
+  "register.unavailable": {
+    "en-US": "Registration is unavailable for this application. Contact your administrator.",
+    "zh-CN": "当前应用暂不可注册，请联系管理员。",
+  },
   "login.account": { "en-US": "Phone or email", "zh-CN": "手机号或邮箱" },
   "login.password": { "en-US": "Password", "zh-CN": "密码" },
   "login.action": { "en-US": "Sign in", "zh-CN": "登录" },
@@ -164,6 +173,10 @@ const MESSAGES: Record<string, { "en-US": string; "zh-CN": string }> = {
   "error.passwordMismatch": { "en-US": "The two passwords do not match.", "zh-CN": "两次输入的密码不一致。" },
   "error.passwordTooShort": { "en-US": "Use at least 8 characters.", "zh-CN": "密码至少 8 位。" },
   "error.accountRequired": { "en-US": "Enter your account.", "zh-CN": "请输入账号。" },
+  "error.organizationNameRequired": {
+    "en-US": "Enter the organization name.",
+    "zh-CN": "请输入企业名称。",
+  },
   "error.codeRequired": { "en-US": "Enter the verification code.", "zh-CN": "请输入验证码。" },
   "error.signInFailed": { "en-US": "Sign-in failed.", "zh-CN": "登录失败。" },
   "error.passwordRequired": { "en-US": "Enter your password.", "zh-CN": "请输入密码。" },
@@ -347,6 +360,7 @@ export interface IamMpAuthPort {
   loginWechat(accountType?: "personal" | "enterprise"): Promise<IamMpLoginResult>;
   register(input: {
     accountType?: "personal" | "enterprise";
+    organizationName?: string;
     password: string;
     username: string;
     verificationCode: string;
@@ -768,6 +782,9 @@ function createAuthPort(
     async register(input) {
       return resolveLoginResult(await service.service.auth.registrations.create({
         ...(input.accountType ? { accountType: input.accountType } : {}),
+        ...(input.accountType === "enterprise" && input.organizationName?.trim()
+          ? { organizationName: input.organizationName.trim() }
+          : {}),
         password: input.password,
         username: input.username.trim(),
         verificationCode: input.verificationCode.trim(),
