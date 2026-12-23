@@ -156,7 +156,7 @@ export function SdkworkIamOauthProviderConnectionsPage({
   };
 
   const toggleEnabled = (integrationId: string, enabled: boolean) => {
-    void controller.updateIntegration(integrationId, enabled).then(sync).catch(sync);
+    void controller.updateIntegration(integrationId, enabled, ["integrations"]).then(sync).catch(sync);
   };
 
   // Opening the edit drawer prefills the draft from the echoed row so the
@@ -187,7 +187,7 @@ export function SdkworkIamOauthProviderConnectionsPage({
       // An untouched echoed secret is never re-submitted (no re-rotation);
       // the backend keeps the stored value.
       providerClientSecret: secretChanged ? editDraft.providerClientSecret : "",
-    })
+    }, ["integrations"])
       .then(sync)
       .catch(sync)
       .then(() => {
@@ -313,7 +313,7 @@ export function SdkworkIamOauthProviderConnectionsPage({
           if (!selectedProvider) {
             return;
           }
-          void controller.createIntegration(draft)
+          void controller.createIntegration(draft, ["integrations"])
             .then(sync)
             .catch(sync)
             .then(() => {

@@ -37,7 +37,6 @@ import {
 } from "../types";
 import {
   MINI_PROGRAM_ACCOUNT_KIND,
-  MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
   MINI_PROGRAM_PROVIDER_CODE,
   isMiniProgramAccountRecord,
   readRecordString,
@@ -264,21 +263,27 @@ export interface MiniProgramOperatorBackendPort {
     };
   };
   integrations: {
-    list(params?: { page?: number; pageSize?: number; q?: string }): Promise<{
+    list(params?: {
+      page?: number;
+      pageSize?: number;
+      q?: string;
+      providerCode?: string;
+      providerClientId?: string;
+    }): Promise<{
       items?: readonly unknown[];
     }>;
     create(body: Record<string, unknown>): Promise<Record<string, unknown>>;
-    update(id: string, body?: Record<string, unknown>): Promise<Record<string, unknown>>;
   };
 }
 
 /**
  * Adapt the generated backend SDK slice to the operator operations.
  *
- * The list read is bounded: the backend resource-account list has no channel
- * filter, so one 200-row page is read, projected to mini-program rows, and
- * paginated client-side. A tenant with more resource accounts than that bound
- * needs the generated cursor page; the dialog's README records the limit.
+ * The list read is server-filtered and paged: `resourceAccountKind=mini_program`
+ * keeps page size and total counts truthful without client-side slicing. The
+ * integration reuse lookup is bounded to two rows with exact provider code and
+ * client AppID filters; backend resource-account create performs duplicate
+ * identity validation and cascades enabled/profile fields itself.
  *
  * @param port - the generated `iam.oauth` backend slice.
  * @returns the operations `createMiniProgramOperatorTransport` consumes.
@@ -286,20 +291,12 @@ export interface MiniProgramOperatorBackendPort {
 export function createMiniProgramBackendOperations(
   port: MiniProgramOperatorBackendPort,
 ): MiniProgramOperatorOperations {
-  /** Integration id per account id, filled by list/create so enable and profile syncs can reach it. */
-  const integrationIds = new Map<string, string>();
-
   const accountOf = (record: unknown): MiniProgramAccount | undefined => {
     try {
       return toMiniProgramAccount(record);
     } catch {
       return undefined;
     }
-  };
-
-  const remember = (account: MiniProgramAccount): MiniProgramAccount => {
-    if (account.integrationId !== "") integrationIds.set(account.miniProgramId, account.integrationId);
-    return account;
   };
 
   return {
@@ -323,7 +320,7 @@ export function createMiniProgramBackendOperations(
       for (const item of response.items ?? []) {
         if (!isMiniProgramAccountRecord(item)) continue;
         const account = accountOf(item);
-        if (account !== undefined) accounts.push(remember(account));
+        if (account !== undefined) accounts.push(account);
       }
       const total = response.pageInfo?.totalItems;
       return {
@@ -350,8 +347,10 @@ export function createMiniProgramBackendOperations(
       }
 
       const integrations = await port.integrations.list({
-        pageSize: MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
-        q: MINI_PROGRAM_PROVIDER_CODE,
+        page: 1,
+        pageSize: 2,
+        providerCode: MINI_PROGRAM_PROVIDER_CODE,
+        providerClientId: appId,
       });
       const existingIntegration = (integrations.items ?? []).find((row) => {
         const record = row as Record<string, unknown>;
@@ -381,27 +380,6 @@ export function createMiniProgramBackendOperations(
         if (integrationId === undefined) {
           throw new Error("iam-pc-mini-program: the created login integration carried no id");
         }
-      } else {
-        // The integration may have been created by another surface; make its
-        // enabled state follow this account.
-        await port.integrations.update(integrationId, { enabled: true });
-      }
-
-      const existingAccounts = await port.resourceAccounts.list({
-        pageSize: MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
-        q: appId,
-      });
-      const duplicate = (existingAccounts.items ?? []).find((row) => {
-        const record = row as Record<string, unknown>;
-        return readRecordString(record, "providerCode", "provider_code") === MINI_PROGRAM_PROVIDER_CODE
-          && readRecordString(
-            record,
-            "providerAccountId",
-            "provider_account_id",
-          ) === appId;
-      });
-      if (duplicate !== undefined) {
-        throw new Error(`A mini program with AppID ${appId} already exists`);
       }
 
       const created = await port.resourceAccounts.create({
@@ -423,7 +401,7 @@ export function createMiniProgramBackendOperations(
       if (account === undefined) {
         throw new Error("iam-pc-mini-program: the created account carried no id");
       }
-      return remember(account);
+      return account;
     },
 
     async updateProfile(id, profile) {
@@ -431,14 +409,7 @@ export function createMiniProgramBackendOperations(
       if (profile.displayName !== undefined) patch.displayName = profile.displayName;
       if (profile.accountType !== undefined) patch.providerAccountType = profile.accountType;
       if (profile.originalId !== undefined) patch.providerAccountOriginalId = profile.originalId;
-      const updated = await port.resourceAccounts.update(id, patch);
-      const integrationId = integrationIds.get(id);
-      if (profile.displayName !== undefined && integrationId !== undefined) {
-        await port.integrations.update(integrationId, { displayName: profile.displayName });
-      }
-      const account = accountOf(updated);
-      if (account !== undefined) remember(account);
-      return updated;
+      return port.resourceAccounts.update(id, patch);
     },
 
     async updateCredentials(id, credentials) {
@@ -450,29 +421,20 @@ export function createMiniProgramBackendOperations(
         patch.providerClientSecret = credentials.appSecret.trim();
       }
       const updated = await port.resourceAccounts.update(id, patch);
-      const account = accountOf(updated);
-      if (account !== undefined) remember(account);
       return updated;
     },
 
     async updateConfig(id, config) {
       const updated = await port.resourceAccounts.update(id, { config });
-      const account = accountOf(updated);
-      if (account !== undefined) remember(account);
       return updated;
     },
 
     async remove(id) {
       await port.resourceAccounts.delete(id);
-      integrationIds.delete(id);
     },
 
     async setEnabled(id, enabled) {
       await port.resourceAccounts.update(id, { enabled });
-      const integrationId = integrationIds.get(id);
-      if (integrationId !== undefined) {
-        await port.integrations.update(integrationId, { enabled });
-      }
     },
 
     async runLoginCheck(id) {
@@ -480,8 +442,7 @@ export function createMiniProgramBackendOperations(
     },
 
     toAccount(record): MiniProgramAccount | undefined {
-      const account = accountOf(record);
-      return account === undefined ? undefined : remember(account);
+      return accountOf(record);
     },
   };
 }

@@ -55,7 +55,6 @@ export {
 export { SdkworkMiniProgramPanel } from "./client/panel";
 export {
   MINI_PROGRAM_ACCOUNT_KIND,
-  MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
   MINI_PROGRAM_PROVIDER_CODE,
   isMiniProgramAccountRecord,
   readLoginCheckStatus,

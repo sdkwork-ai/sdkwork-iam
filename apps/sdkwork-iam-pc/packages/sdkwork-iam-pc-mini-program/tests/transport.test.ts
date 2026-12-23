@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   MINI_PROGRAM_ACCOUNT_KIND,
+  MINI_PROGRAM_PROVIDER_CODE,
   MiniProgramUnsupportedError,
   createMiniProgramBackendOperations,
   createMiniProgramBackendTransport,
@@ -244,7 +245,6 @@ describe("generated backend operations", () => {
     const integrations = {
       list: vi.fn(async () => ({ items: [] as unknown[] })),
       create: vi.fn(async (): Promise<Record<string, unknown>> => ({ id: "iamoi-new" })),
-      update: vi.fn(async () => ({})),
     };
     return {
       resourceAccounts,
@@ -289,6 +289,13 @@ describe("generated backend operations", () => {
       accountType: "enterprise",
       providerConfig: { category: "商城" },
     });
+    expect(p.integrations.list).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 2,
+      providerCode: MINI_PROGRAM_PROVIDER_CODE,
+      providerClientId: "wx-new",
+    });
+    expect(p.resourceAccounts.list).not.toHaveBeenCalled();
     expect(p.integrations.create).toHaveBeenCalledWith({
       integrationCode: "mini-program-wx-new",
       displayName: "New",
@@ -314,30 +321,41 @@ describe("generated backend operations", () => {
     });
   });
 
-  it("reuses an existing integration and refuses a duplicate AppID", async () => {
+  it("reuses an existing integration with the server filter and delegates duplicate AppID refusal to backend create", async () => {
     const p = port();
     p.integrations.list.mockResolvedValueOnce({
       items: [{ id: "iamoi-existing", providerCode: "wechat_mini_program", providerClientId: "wx-new" }],
     });
     const ops = createMiniProgramBackendOperations(p.backendPort);
     await ops.create({ appId: "wx-new", appSecret: "s", displayName: "New" });
+    expect(p.integrations.list).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 2,
+      providerCode: MINI_PROGRAM_PROVIDER_CODE,
+      providerClientId: "wx-new",
+    });
     expect(p.integrations.create).not.toHaveBeenCalled();
-    expect(p.integrations.update).toHaveBeenCalledWith("iamoi-existing", { enabled: true });
+    // The account create transaction cascades enabled state to the reused
+    // integration; the client sends no second integration PATCH.
     expect(p.resourceAccounts.create).toHaveBeenCalledWith(expect.objectContaining({
       integrationId: "iamoi-existing",
+      enabled: true,
     }));
+    expect(p.resourceAccounts.list).not.toHaveBeenCalled();
 
     const duplicate = port();
     duplicate.integrations.list.mockResolvedValueOnce({
       items: [{ id: "iamoi-existing", providerCode: "wechat_mini_program", providerClientId: "wx-new" }],
     });
-    duplicate.resourceAccounts.list.mockResolvedValueOnce({
-      items: [{ ...RECORD, providerAccountId: "wx-new" }],
-    });
+    duplicate.resourceAccounts.create.mockRejectedValueOnce(
+      new Error("iam_oauth_resource_account_identity_conflict: already exists"),
+    );
     await expect(createMiniProgramBackendOperations(duplicate.backendPort)
       .create({ appId: "wx-new", appSecret: "s", displayName: "New" }))
       .rejects.toThrow(/already exists/);
-    expect(duplicate.resourceAccounts.create).not.toHaveBeenCalled();
+    expect(duplicate.resourceAccounts.create).toHaveBeenCalledTimes(1);
+    // No client-side duplicate scan: the backend create enforces the identity.
+    expect(duplicate.resourceAccounts.list).not.toHaveBeenCalled();
   });
 
   it("refuses a draft that carries surface settings it cannot persist", async () => {
@@ -349,16 +367,16 @@ describe("generated backend operations", () => {
     })).rejects.toBeInstanceOf(MiniProgramUnsupportedError);
   });
 
-  it("keeps the enable switch and profile sync on the login integration", async () => {
+  it("keeps enable switch and profile sync to one resource-account PATCH", async () => {
     const p = port();
     const ops = createMiniProgramBackendOperations(p.backendPort);
-    await ops.list({});
     await ops.setEnabled("iamora-1", false);
     expect(p.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", { enabled: false });
-    expect(p.integrations.update).toHaveBeenCalledWith("iamoi-1", { enabled: false });
     await ops.updateProfile?.("iamora-1", { displayName: "Renamed" });
-    expect(p.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", { displayName: "Renamed" });
-    expect(p.integrations.update).toHaveBeenCalledWith("iamoi-1", { displayName: "Renamed" });
+    expect(p.resourceAccounts.update).toHaveBeenLastCalledWith("iamora-1", { displayName: "Renamed" });
+    // The backend resource-account PATCH cascades enabled/displayName to the
+    // linked integration; the client no longer sends a second integration write.
+    expect(p.integrations.list).not.toHaveBeenCalled();
   });
 
   it("maps credentials, configuration, deletion, and the login check", async () => {

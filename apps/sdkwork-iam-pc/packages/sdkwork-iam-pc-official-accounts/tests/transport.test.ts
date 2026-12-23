@@ -119,6 +119,18 @@ describe("self-service transport", () => {
     expect(api.update).toHaveBeenCalledWith("acc-1", { messageAutomation });
   });
 
+  it("omits displayName on partial updates and never re-reads the account first", async () => {
+    const retrieve = vi.fn(async () => ({ ...RECORD }));
+    const api = memoryApi({ retrieve });
+    const transport = createSelfServiceTransport(api);
+    await transport.update("acc-1", { enabled: false });
+    expect(api.update).toHaveBeenCalledWith("acc-1", { enabled: false });
+    await transport.updateConfig("acc-1", { logoUrl: "drive://logo" });
+    await transport.setEnabled("acc-1", false);
+    await transport.saveCustomMenu("acc-1", { buttons: [] });
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
   it("saves a custom-menu draft through the update command", async () => {
     const api = memoryApi();
     const transport = createSelfServiceTransport(api);

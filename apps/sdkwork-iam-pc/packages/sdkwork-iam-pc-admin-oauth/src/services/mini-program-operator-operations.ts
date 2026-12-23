@@ -13,9 +13,13 @@
  * - the enable switch still updates the account and its login integration;
  * - the login diagnostic stays the backend's `miniProgramLoginChecks.create`.
  *
- * The backend resource-account list has no channel filter, so one bounded page
- * is read and the mini-program rows are paginated client-side; the shared
- * package documents the same bound for its direct backend adapter.
+ * Account actions are grouped per write: `updateAccountProfile`,
+ * `updateAccountCredentials`, `updateAccountConfig`, and
+ * `setResourceAccountEnabled` each send one resource-account PATCH (the backend
+ * cascades profile/enabled fields to the linked integration and surface), and
+ * `createAccountSetup` performs the one-click setup (filtered integration
+ * reuse/create + resource account). Account deletion keeps the shared
+ * integration/client rows.
  */
 import {
   DEFAULT_OPERATOR_CAPABILITIES,

@@ -322,6 +322,9 @@ export interface SdkworkIamOauthAdminResourceSnapshot {
   webhookConfigs: unknown[];
 }
 
+export type SdkworkIamOauthResourceRefreshKeys =
+  readonly (keyof SdkworkIamOauthAdminResourceSnapshot)[];
+
 export interface SdkworkIamOauthAdminState extends SdkworkIamOauthAdminResourceSnapshot {
   listPageInfo?: Partial<Record<keyof SdkworkIamOauthAdminResourceSnapshot, SdkWorkPageInfo>>;
   status: "idle" | "loading" | "ready" | "saving" | "error";
@@ -351,7 +354,9 @@ export type SdkworkIamOauthAdminServicePort = {
     installations: Pick<
       SdkworkIamService["iam"]["installations"],
       "list" | "management"
-    >;
+    > & {
+      retrieve?: SdkworkIamService["iam"]["installations"]["retrieve"];
+    };
   };
 };
 
@@ -640,10 +645,14 @@ export interface SdkworkIamOauthAdminController {
     enabled: boolean,
   ): Promise<unknown>;
   deleteResourceAccount(resourceAccountId: string): Promise<unknown>;
-  createIntegration(body: SdkworkIamOauthIntegrationDraft): Promise<unknown>;
+  createIntegration(
+    body: SdkworkIamOauthIntegrationDraft,
+    refreshKeys?: SdkworkIamOauthResourceRefreshKeys,
+  ): Promise<unknown>;
   updateIntegrationSetup(
     integrationId: string,
     body: SdkworkIamOauthIntegrationDraft,
+    refreshKeys?: SdkworkIamOauthResourceRefreshKeys,
   ): Promise<unknown>;
   createClient(body: SdkworkIamOauthClientDraft): Promise<unknown>;
   createSecret(body: SdkworkIamOauthSecretDraft): Promise<unknown>;
@@ -667,7 +676,11 @@ export interface SdkworkIamOauthAdminController {
   createProviderCatalog(body: SdkworkIamOauthProviderCatalogDraft): Promise<unknown>;
   updateAccountLink(body: SdkworkIamOauthAccountLinkUpdateDraft): Promise<unknown>;
   revokeGrant(grantId: string): Promise<unknown>;
-  updateIntegration(integrationId: string, enabled: boolean): Promise<unknown>;
+  updateIntegration(
+    integrationId: string,
+    enabled: boolean,
+    refreshKeys?: SdkworkIamOauthResourceRefreshKeys,
+  ): Promise<unknown>;
   deleteIntegration(integrationId: string): Promise<unknown>;
   updateClient(oauthClientId: string, enabled: boolean): Promise<unknown>;
   deleteClient(oauthClientId: string): Promise<unknown>;

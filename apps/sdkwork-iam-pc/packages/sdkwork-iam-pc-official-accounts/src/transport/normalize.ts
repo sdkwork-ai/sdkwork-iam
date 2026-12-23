@@ -340,9 +340,10 @@ export function toOfficialAccount(value: Record<string, unknown>): OfficialAccou
  * @returns the request body for `update`.
  */
 export function toOfficialAccountCommand(draft: OfficialAccountsDraftInput): Record<string, unknown> {
-  const command: Record<string, unknown> = {
-    displayName: (draft.displayName ?? "").trim(),
-  };
+  const command: Record<string, unknown> = {};
+  if (draft.displayName !== undefined) {
+    command.displayName = draft.displayName.trim();
+  }
   if (draft.accountType !== undefined) command.accountType = draft.accountType;
   if (draft.originalId !== undefined) command.originalId = draft.originalId;
   if (draft.logoUrl !== undefined) command.logoUrl = draft.logoUrl;

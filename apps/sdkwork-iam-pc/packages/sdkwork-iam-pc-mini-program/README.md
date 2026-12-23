@@ -105,10 +105,6 @@ Rendering:
 
 ## Known Limitations and Deferred Work
 
-- The backend resource-account list has no channel filter, so
-  `createMiniProgramBackendOperations` reads one bounded 200-row page and
-  paginates the mini-program rows client-side. A tenant with more resource
-  accounts than that bound needs the generated cursor page.
 - The generated one-click setup does not carry the surface row's
   `mini_program_environment` / `mini_program_release_channel`. A draft that sets
   them is refused with `MiniProgramUnsupportedError` instead of having the

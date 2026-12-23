@@ -85,27 +85,13 @@ export function createSelfServiceTransport(
     }
   };
   /**
-   * Builds the update body, inheriting the stored display name when the patch
-   * omits it, so a partial action never blanks the account name.
-   * @param id - account id.
+   * Builds the update body without a read-back round trip. Omitted fields,
+   * including `displayName`, are preserved by the app update handler.
    * @param patch - the caller's fields.
    * @returns the request body.
    */
-  const commandFor = async (
-    id: string,
-    patch: Partial<OfficialAccountDraft>,
-  ): Promise<Record<string, unknown>> => {
-    const command = toOfficialAccountCommand(patch);
-    if (patch.displayName === undefined) {
-      const current = await readAccount(id);
-      if (current !== undefined) {
-        command.displayName = current.displayName;
-      } else {
-        delete command.displayName;
-      }
-    }
-    return command;
-  };
+  const commandFor = (patch: Partial<OfficialAccountDraft>): Record<string, unknown> =>
+    toOfficialAccountCommand(patch);
   /** Normalizes one menu-maintenance response into the shared context. */
   const menuContext = (id: string, record: Record<string, unknown>): OfficialAccountsCustomMenuContext => {
     const source = record.source === "database" || record.source === "wechat" ? record.source : undefined;
@@ -140,13 +126,13 @@ export function createSelfServiceTransport(
       return toOfficialAccount(await api.create(toOfficialAccountCreateCommand(draft)));
     },
     async update(id: string, patch: OfficialAccountsPatch): Promise<OfficialAccount> {
-      return toOfficialAccount(await api.update(id, await commandFor(id, patch)));
+      return toOfficialAccount(await api.update(id, commandFor(patch)));
     },
     async delete(id: string): Promise<void> {
       await api.delete(id);
     },
     async updateConfig(id: string, config: OfficialAccountsProviderConfig): Promise<OfficialAccount> {
-      const body = await commandFor(id, {});
+      const body = commandFor({});
       if (config.logoUrl !== undefined) body.logoUrl = config.logoUrl;
       if (config.jsSecureDomains !== undefined) body.jsSecureDomains = [...config.jsSecureDomains];
       if (config.webAuthDomains !== undefined) body.webAuthDomains = [...config.webAuthDomains];
@@ -174,11 +160,11 @@ export function createSelfServiceTransport(
       return { accountId: id, menu: account.customMenu };
     },
     async saveCustomMenu(id: string, menu: OfficialAccountsMenu) {
-      await api.update(id, await commandFor(id, { customMenu: menu }));
+      await api.update(id, commandFor({ customMenu: menu }));
       return { accountId: id, menu };
     },
     async setEnabled(id: string, enabled: boolean): Promise<void> {
-      await api.update(id, await commandFor(id, { enabled }));
+      await api.update(id, commandFor({ enabled }));
     },
     ...(api.customMenus?.sync === undefined
       ? {}

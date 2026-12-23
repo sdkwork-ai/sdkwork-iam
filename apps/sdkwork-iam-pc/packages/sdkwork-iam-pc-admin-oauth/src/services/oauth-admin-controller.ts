@@ -4,7 +4,9 @@ import { isBlank, trim } from "@sdkwork/utils";
 import type {
   CreateSdkworkIamOauthAdminControllerInput,
   SdkworkIamOauthAdminServicePort,
+  SdkworkIamOauthAccountConfig,
   SdkworkIamOauthAccountFollowQrCode,
+  SdkworkIamOauthResourceRefreshKeys,
   SdkworkIamOauthAccountKind,
   SdkworkIamOauthAccountSetupDraft,
   SdkworkIamOauthAccountUpdateDraft,
@@ -620,7 +622,7 @@ export function createSdkworkIamOauthAdminController(
       }
       return { items, pageInfo: response.pageInfo };
     },
-    createIntegration(body) {
+    createIntegration(body, refreshKeys) {
       return wrapCreate(
         () => {
           const optional = (value: string | undefined) => value?.trim() || undefined;
@@ -639,10 +641,10 @@ export function createSdkworkIamOauthAdminController(
           });
         },
         "Failed to create OAuth integration",
-        ["integrations", "clients", "secrets", "surfaces"],
+        refreshKeys ?? ["integrations", "clients", "secrets", "surfaces"],
       );
     },
-    updateIntegrationSetup(integrationId, body) {
+    updateIntegrationSetup(integrationId, body, refreshKeys) {
       return wrapCreate(
         () => {
           const patch: Record<string, unknown> = {
@@ -666,7 +668,7 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.integrations.update(integrationId.trim(), patch);
         },
         "Failed to update OAuth integration",
-        ["integrations", "clients", "secrets", "surfaces"],
+        refreshKeys ?? ["integrations", "clients", "secrets", "surfaces"],
       );
     },
     createClient(body) {
@@ -928,11 +930,11 @@ export function createSdkworkIamOauthAdminController(
         ["grants"],
       );
     },
-    updateIntegration(integrationId, enabled) {
+    updateIntegration(integrationId, enabled, refreshKeys) {
       return wrapCreate(
         () => service.iam.oauth.integrations.update(integrationId.trim(), { enabled }),
         "Failed to update OAuth integration",
-        ["integrations", "clients", "secrets", "surfaces"],
+        refreshKeys ?? ["integrations", "clients", "secrets", "surfaces"],
       );
     },
     deleteIntegration(integrationId) {

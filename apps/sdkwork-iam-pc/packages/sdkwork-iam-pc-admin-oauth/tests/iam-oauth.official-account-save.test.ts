@@ -276,6 +276,33 @@ describe("mutation targeted reload regression", () => {
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });
 
+  it("lets a focused provider page refresh only the integration list after connection saves", async () => {
+    const service = createOauthServiceMock();
+    const controller = createSdkworkIamOauthAdminController({ service: service as never });
+
+    await controller.createIntegration({
+      appId: "wx-1",
+      displayName: "WeChat login",
+      enabled: true,
+      integrationCode: "wechat-login",
+      providerCatalogId: "",
+      providerClientId: "wx-1",
+      providerClientSecret: "secret",
+      providerCode: "wechat",
+      providerTenantId: "",
+      redirectUri: "https://app.example.com/oauth/callback",
+      surfaceKind: "web",
+    }, ["integrations"]);
+    expect(service.iam.oauth.integrations.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.secrets.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.surfaces.list).not.toHaveBeenCalled();
+
+    await controller.updateIntegration("iamoi-1", false, ["integrations"]);
+    expect(service.iam.oauth.integrations.list).toHaveBeenCalledTimes(2);
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+  });
+
   it("refreshes the cascaded slice when an integration save changes credentials or surfaces", async () => {
     const service = createOauthServiceMock();
     const controller = createSdkworkIamOauthAdminController({ service: service as never });

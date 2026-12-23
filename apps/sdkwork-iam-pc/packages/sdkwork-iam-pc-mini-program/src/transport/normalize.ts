@@ -28,9 +28,6 @@ export const MINI_PROGRAM_ACCOUNT_KIND = "mini_program";
 /** Provider code of the WeChat mini-program login integration. */
 export const MINI_PROGRAM_PROVIDER_CODE = "wechat_mini_program";
 
-/** Upper bound of the bounded resource-account read the generated backend offers. */
-export const MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE = 200;
-
 /** Reads one non-blank string member. */
 export function readRecordString(
   record: Record<string, unknown>,
