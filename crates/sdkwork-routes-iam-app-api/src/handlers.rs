@@ -6783,6 +6783,7 @@ async fn retrieve_account_binding_policy(
 async fn create_oauth_device_authorization(
     State(state): State<LocalIamState>,
     ctx: WebRequestContext,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
@@ -7035,13 +7036,53 @@ async fn create_oauth_device_authorization(
             None,
         ),
     };
+    // The device-authorization create operation is anonymous (no bootstrap
+    // credential), so the request middleware cannot resolve the relying party
+    // from a principal. Resolve its optional hosted-OAuth target here so a
+    // follow-confirmed QR login still enforces that application's policy.
+    let policy_app_id = match ctx
+        .app_id()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+    {
+        Some(app_id) => Some(app_id),
+        None => {
+            let requested_client_id = query
+                .get("oauth_client_id")
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            match (requested_client_id, state.pool.as_postgres()) {
+                (Some(client_id), Some(pg)) => {
+                    match sdkwork_iam_web_adapter::resolve_relying_party_client(
+                        pg,
+                        &client_id,
+                        Some(&tenant_id),
+                    )
+                    .await
+                    {
+                        Ok(client) => client.deploy_application_id,
+                        Err(error) => {
+                            return appbase_error(
+                                StatusCode::BAD_REQUEST,
+                                "iam_oauth_client_invalid",
+                                &error,
+                            )
+                        }
+                    }
+                }
+                _ => None,
+            }
+        }
+    };
     let qr_session = LocalQrSession {
         completed_session: None,
         expire_time: current_millis() + 300_000,
         fallback_url,
         follow_login: None,
         organization_selection: None,
-        policy_app_id: ctx.app_id().map(str::to_owned),
+        policy_app_id,
         poll_secret,
         purpose,
         qr_content,
