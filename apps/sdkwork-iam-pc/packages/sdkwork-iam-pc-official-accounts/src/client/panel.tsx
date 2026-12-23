@@ -2160,48 +2160,80 @@ function DomainListField({
   const [states, setStates] = useState<Record<string, DomainVerificationState>>({});
   const picker = useRef<HTMLInputElement | null>(null);
   const pendingDomain = useRef<string | undefined>(undefined);
+  const loadedCapability = useRef(domainVerification);
+  const statusCache = useRef(new Map<string, OfficialAccountsDomainVerificationStatus>());
+  const pendingReads = useRef(new Set<string>());
   const full = value.length >= max;
   const limitMessage = messages.form.domainLimitReached.replace("{max}", String(max));
 
-  // Read every listed domain's stored verification file whenever the set or the
-  // capability changes, so an entry added or loaded from the API shows its real
-  // state instead of a guess.
+  // Read each newly listed domain's verification file once per capability.
+  // Adding or removing a domain in the editor must not re-request the status
+  // of every sibling domain; cached statuses seed the row until the host
+  // capability itself changes.
   useEffect(() => {
+    const capabilityChanged = loadedCapability.current !== domainVerification;
+    if (capabilityChanged) {
+      loadedCapability.current = domainVerification;
+      statusCache.current.clear();
+      pendingReads.current.clear();
+    }
     if (domainVerification === undefined) {
       setStates({});
       return;
     }
-    let active = true;
-    const domains = [...value];
+    const domains = [...new Set(value)];
+    const toRead = domains.filter(
+      (domain) => !statusCache.current.has(domain) && !pendingReads.current.has(domain),
+    );
     setStates((current) => {
+      const base = capabilityChanged ? {} : current;
       const next: Record<string, DomainVerificationState> = {};
       for (const domain of domains) {
-        next[domain] = current[domain]?.status === undefined
-          ? { loading: true, uploading: false }
-          : current[domain] as DomainVerificationState;
+        const cached = statusCache.current.get(domain);
+        if (cached !== undefined) {
+          const existing = base[domain];
+          next[domain] = existing?.uploading === true
+            ? existing
+            : { loading: false, uploading: false, status: cached };
+        } else if (toRead.includes(domain)) {
+          next[domain] = { loading: true, uploading: false };
+        } else if (base[domain] !== undefined) {
+          next[domain] = base[domain];
+        } else {
+          next[domain] = { loading: true, uploading: false };
+        }
       }
       return next;
     });
-    for (const domain of domains) {
+    for (const domain of toRead) {
+      pendingReads.current.add(domain);
       void domainVerification.read(domain).then((status) => {
-        if (!active) return;
-        setStates((current) => ({
-          ...current,
-          [domain]: { loading: false, uploading: false, status },
-        }));
+        if (loadedCapability.current !== domainVerification) return;
+        pendingReads.current.delete(domain);
+        statusCache.current.set(domain, status);
+        setStates((current) => {
+          const existing = current[domain];
+          if (existing?.uploading === true) return current;
+          return {
+            ...current,
+            [domain]: { loading: false, uploading: false, status },
+          };
+        });
       }).catch((cause: unknown) => {
-        if (!active) return;
-        setStates((current) => ({
-          ...current,
-          [domain]: {
-            loading: false,
-            uploading: false,
-            error: cause instanceof Error ? cause.message : String(cause),
-          },
-        }));
+        if (loadedCapability.current !== domainVerification) return;
+        pendingReads.current.delete(domain);
+        setStates((current) => current[domain] === undefined
+          ? current
+          : {
+            ...current,
+            [domain]: {
+              loading: false,
+              uploading: false,
+              error: cause instanceof Error ? cause.message : String(cause),
+            },
+          });
       });
     }
-    return () => { active = false; };
   }, [domainVerification, value]);
 
   const add = (): void => {
@@ -2299,6 +2331,7 @@ function DomainListField({
     }));
     try {
       const status = await domainVerification.upload(domain, parsed);
+      statusCache.current.set(domain, status);
       setStates((current) => ({
         ...current,
         [domain]: { loading: false, uploading: false, status },

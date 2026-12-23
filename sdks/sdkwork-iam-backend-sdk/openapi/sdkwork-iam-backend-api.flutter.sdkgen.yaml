@@ -12551,6 +12551,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "provider_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider_client_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Exact provider AppID filter matched against the integration client, so quick-setup account creation can reuse an existing integration without scanning a page client-side."
+            }
           }
         ],
         "responses": {

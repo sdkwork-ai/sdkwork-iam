@@ -134,12 +134,6 @@ function createOauthResourceSessions(service: SdkworkIamOauthAdminServicePort) {
 
 const OAUTH_RESOURCE_KEYS = Object.keys(EMPTY_SNAPSHOT) as OauthResourceKey[];
 
-/**
- * Resource keys the quick-setup pages depend on; mutation helpers reload only
- * these instead of the full 19-resource snapshot.
- */
-const QUICK_SETUP_RESOURCE_KEYS: OauthResourceKey[] = ["resourceAccounts", "integrations"];
-
 function snapshotFromSessions(
   sessions: ReturnType<typeof createOauthResourceSessions>,
 ): { listPageInfo: Partial<Record<OauthResourceKey, SdkWorkPageInfo>>; snapshot: SdkworkIamOauthAdminResourceSnapshot } {
@@ -300,9 +294,15 @@ export function createSdkworkIamOauthAdminController(
         }
 
         // Reuse an existing integration for the same provider + app id when
-        // present; otherwise create the login integration in one step.
+        // present; the server filters both columns instead of making the
+        // client scan a 200-row integration page.
         const existingRows = normalizeList(
-          await service.iam.oauth.integrations.list({ page_size: 200, q: providerCode }),
+          await service.iam.oauth.integrations.list({
+            page: 1,
+            page_size: 2,
+            providerCode,
+            providerClientId: appId,
+          }),
         );
         const existing = existingRows.find((row) =>
           readProviderCode(row) === providerCode && readProviderClientId(row) === appId);
@@ -346,7 +346,9 @@ export function createSdkworkIamOauthAdminController(
           config,
         });
 
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
+        // The caller reloads the visible account page (`loadScanLoginSettings`
+        // or the shared official/mini-program controller); reloading the admin
+        // resource snapshot here duplicated list traffic after every create.
         return account;
       } catch (error) {
         setState({
@@ -362,10 +364,6 @@ export function createSdkworkIamOauthAdminController(
       setState({ status: "saving", lastError: undefined });
       try {
         const normalizedId = resourceAccountId.trim();
-        const stored = state.resourceAccounts.find(
-          (item) => readResourceAccountId(item) === normalizedId,
-        );
-        let integrationId = stored ? readAccountIntegrationId(stored) : "";
         const accountPatch: Record<string, unknown> = {};
         if (body.displayName !== undefined) {
           accountPatch.displayName = body.displayName.trim();
@@ -403,30 +401,12 @@ export function createSdkworkIamOauthAdminController(
         let updated: unknown;
         if (Object.keys(accountPatch).length > 0) {
           // One PATCH persists the whole edit atomically; the backend cascades
-          // AppID/AppSecret to the linked client and secret rows itself.
+          // AppID/AppSecret/profile/config to the linked integration, client,
+          // surface, and secret rows itself.
           updated = await service.iam.oauth.resourceAccounts.update(
             normalizedId,
             accountPatch,
           );
-          if (!integrationId) {
-            integrationId = readAccountIntegrationId(updated);
-          }
-        }
-
-        // Keep the shared login integration in sync in at most one write.
-        const integrationPatch: Record<string, unknown> = {};
-        if (body.displayName !== undefined) {
-          integrationPatch.displayName = body.displayName.trim();
-        }
-        if (body.enabled !== undefined) {
-          integrationPatch.enabled = body.enabled;
-        }
-        const redirectUri = body.config?.redirectUri?.trim() ?? "";
-        if (redirectUri) {
-          integrationPatch.redirectUri = redirectUri;
-        }
-        if (integrationId && Object.keys(integrationPatch).length > 0) {
-          await service.iam.oauth.integrations.update(integrationId, integrationPatch);
         }
 
         // The shared official-account controller reloads the visible list
@@ -445,14 +425,10 @@ export function createSdkworkIamOauthAdminController(
         throw error;
       }
     },
-    async setResourceAccountEnabled(resourceAccountId, integrationId, enabled) {
+    async setResourceAccountEnabled(resourceAccountId, _integrationId, enabled) {
       setState({ status: "saving", lastError: undefined });
       try {
         await service.iam.oauth.resourceAccounts.update(resourceAccountId.trim(), { enabled });
-        if (integrationId.trim()) {
-          await service.iam.oauth.integrations.update(integrationId.trim(), { enabled });
-        }
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: resourceAccountId.trim(), enabled };
       } catch (error) {
         setState({
@@ -470,7 +446,6 @@ export function createSdkworkIamOauthAdminController(
         // Only the account row is removed; the shared login integration,
         // OAuth client, and secret rows stay untouched.
         await service.iam.oauth.resourceAccounts.delete(resourceAccountId.trim());
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: resourceAccountId.trim() };
       } catch (error) {
         setState({
@@ -486,18 +461,7 @@ export function createSdkworkIamOauthAdminController(
       setState({ status: "saving", lastError: undefined });
       try {
         const normalizedId = resourceAccountId.trim();
-        const account = state.resourceAccounts.find(
-          (item) => readResourceAccountId(item) === normalizedId,
-        );
-        const integrationId = account ? readAccountIntegrationId(account) : "";
-        const redirectUri = config.redirectUri?.trim() ?? "";
         await service.iam.oauth.resourceAccounts.update(normalizedId, { config });
-        // Keep the login integration's callback in sync so the standardized
-        // callback URL actually takes effect for provider redirects.
-        if (integrationId && redirectUri) {
-          await service.iam.oauth.integrations.update(integrationId, { redirectUri });
-        }
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: normalizedId, config };
       } catch (error) {
         setState({
@@ -526,7 +490,6 @@ export function createSdkworkIamOauthAdminController(
           patch.providerClientSecret = appSecret;
         }
         await service.iam.oauth.resourceAccounts.update(normalizedId, patch);
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: normalizedId, patch };
       } catch (error) {
         setState({
@@ -538,7 +501,7 @@ export function createSdkworkIamOauthAdminController(
         throw error;
       }
     },
-    async updateAccountProfile(resourceAccountId, integrationId, body) {
+    async updateAccountProfile(resourceAccountId, _integrationId, body) {
       setState({ status: "saving", lastError: undefined });
       try {
         const normalizedId = resourceAccountId.trim();
@@ -556,12 +519,6 @@ export function createSdkworkIamOauthAdminController(
           patch.providerAccountOriginalId = originalId;
         }
         await service.iam.oauth.resourceAccounts.update(normalizedId, patch);
-        // Keep the login integration's display name in sync so provider
-        // lists and logs show the same account name.
-        if (integrationId.trim()) {
-          await service.iam.oauth.integrations.update(integrationId.trim(), { displayName });
-        }
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: normalizedId, patch };
       } catch (error) {
         setState({
@@ -1223,26 +1180,48 @@ export function createSdkworkIamOauthAdminController(
       setState({ status: "saving", lastError: undefined });
       const normalizedTenantId = tenantId.trim();
       const normalizedApplicationId = installationId.trim();
-      // The tenant-scoped management list is the authenticated read surface:
-      // it carries the hash-free `oauthRelyingParty` summary for every row, so
-      // an admin session needs no bootstrap-operator credential to load it.
-      return service.iam.installations.list(normalizedTenantId, { page: 1, page_size: 200 })
-        .then((page) => {
-          const draft = normalizeList(page)
-            .map((item) => parseRelyingPartyDraftFromInstallation(
-              item,
-              normalizedTenantId,
-              normalizedApplicationId,
-            ))
-            .find((candidate) => candidate.installationId === normalizedApplicationId);
-          if (draft === undefined) {
-            throw new Error(
-              `Tenant application ${normalizedApplicationId} is not visible in tenant ${normalizedTenantId}`,
-            );
+      const parseDraft = (detail: unknown) => {
+        const draft = parseRelyingPartyDraftFromInstallation(
+          detail,
+          normalizedTenantId,
+          normalizedApplicationId,
+        );
+        if (draft.installationId !== normalizedApplicationId) return undefined;
+        if (draft.tenantId && normalizedTenantId && draft.tenantId !== normalizedTenantId) {
+          return undefined;
+        }
+        return draft;
+      };
+      // The single-installation retrieve returns the same hash-free
+      // `oauthRelyingParty` summary as the page list without scanning 200
+      // sibling rows. A target-tenant platform admin whose session tenant
+      // differs falls back to the tenant-scoped authenticated list.
+      const loadDraft = async (): Promise<SdkworkIamOauthRelyingPartyDraft> => {
+        if (typeof service.iam.installations.retrieve === "function") {
+          try {
+            const detail = await service.iam.installations.retrieve(normalizedApplicationId);
+            const draft = parseDraft(detail);
+            if (draft !== undefined) return draft;
+          } catch {
+            // Fall through to the tenant-scoped management list below.
           }
-          if (draft.tenantId && normalizedTenantId && draft.tenantId !== normalizedTenantId) {
-            throw new Error("Loaded tenant application does not match the requested tenant scope");
-          }
+        }
+        const page = await service.iam.installations.list(
+          normalizedTenantId,
+          { page: 1, page_size: 200 },
+        );
+        const draft = normalizeList(page)
+          .map((item) => parseDraft(item))
+          .find((candidate) => candidate?.installationId === normalizedApplicationId);
+        if (draft === undefined) {
+          throw new Error(
+            `Tenant application ${normalizedApplicationId} is not visible in tenant ${normalizedTenantId}`,
+          );
+        }
+        return draft;
+      };
+      return loadDraft()
+        .then((draft) => {
           setState({ status: "ready" });
           return draft;
         })
@@ -1528,10 +1507,6 @@ export function createSdkworkIamOauthAdminController(
           normalizedId,
           patch,
         );
-        // Refresh only the account/integration slice this mutation touches.
-        // Reloading the default 19-resource snapshot here made a single
-        // scan-login toggle issue the entire OAuth admin API surface.
-        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return updated;
       } catch (error) {
         setState({

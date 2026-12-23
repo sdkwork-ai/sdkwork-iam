@@ -118,20 +118,44 @@ async fn tenant_list(
     let search_pattern = list_search_pattern(query);
     let search_columns = oauth_list_search_columns(spec.table);
     let filters = collect_oauth_list_filters(query, spec.table);
+    let provider_client_id = if spec.table == "iam_oauth_integration" {
+        query
+            .get("providerClientId")
+            .or_else(|| query.get("provider_client_id"))
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    } else {
+        None
+    };
     let listed = if oauth_table_is_organization_scoped(spec.table) {
-        list_tenant_rows_in_organization(
-            pg,
-            &tenant_id,
-            &organization_scope,
-            spec.table,
-            spec.list_select,
-            spec.list_order,
-            &params,
-            search_pattern,
-            search_columns,
-            &filters,
-        )
-        .await
+        if let Some(provider_client_id) = provider_client_id.as_deref() {
+            list_oauth_integration_rows_with_client_filter(
+                pg,
+                &tenant_id,
+                &organization_scope,
+                spec,
+                &params,
+                search_pattern,
+                search_columns,
+                &filters,
+                provider_client_id,
+            )
+            .await
+        } else {
+            list_tenant_rows_in_organization(
+                pg,
+                &tenant_id,
+                &organization_scope,
+                spec.table,
+                spec.list_select,
+                spec.list_order,
+                &params,
+                search_pattern,
+                search_columns,
+                &filters,
+            )
+            .await
+        }
     } else {
         list_tenant_rows(
             pg,
@@ -171,14 +195,89 @@ async fn tenant_list(
     }
 }
 
-/// OAuth resource-account list filters (`enabled`, `authorizationStatus`,
-/// `accountType`). Column names come from a fixed allowlist so user input
-/// never reaches the SQL text.
+/// Lists organization-scoped integrations whose bound OAuth client carries
+/// the requested provider client id (AppID). Quick-setup account creation uses
+/// this server-side filter instead of scanning a 200-row integration page and
+/// matching the AppID in the browser.
+#[allow(clippy::too_many_arguments)]
+async fn list_oauth_integration_rows_with_client_filter(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+    spec: &TenantResourceSpec,
+    params: &crate::backend_sql::ListPageParams,
+    search_pattern: Option<String>,
+    search_columns: &[&str],
+    filters: &[(&str, String)],
+    provider_client_id: &str,
+) -> Result<Vec<sqlx::postgres::PgRow>, sqlx::Error> {
+    let mut where_sql = String::from("tenant_id = $1 AND organization_id = $2");
+    let mut bind_count = 2usize;
+    for (column, _) in filters {
+        bind_count += 1;
+        where_sql.push_str(&format!(" AND {column} = ${bind_count}"));
+    }
+    bind_count += 1;
+    where_sql.push_str(&format!(
+        " AND EXISTS (SELECT 1 FROM iam_oauth_client c \
+          WHERE c.tenant_id = iam_oauth_integration.tenant_id \
+            AND c.organization_id = iam_oauth_integration.organization_id \
+            AND c.integration_id = iam_oauth_integration.id \
+            AND c.provider_client_id = ${bind_count})"
+    ));
+    if !search_columns.is_empty() {
+        bind_count += 1;
+        let clause = list_search_sql_clause(search_columns, &format!("${bind_count}"));
+        where_sql.push_str(&format!(" {clause}"));
+    }
+    let limit_bind = bind_count + 1;
+    let offset_bind = bind_count + 2;
+    let sql = format!(
+        "SELECT {}, COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
+         FROM {} WHERE {where_sql} ORDER BY {} LIMIT ${limit_bind} OFFSET ${offset_bind}",
+        spec.list_select, spec.table, spec.list_order
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(tenant_id)
+        .bind(organization_id);
+    for (_, value) in filters {
+        query = query.bind(value.as_str());
+    }
+    query = query.bind(provider_client_id);
+    if !search_columns.is_empty() {
+        query = query.bind(search_pattern);
+    }
+    query
+        .bind(params.page_size)
+        .bind(params.offset)
+        .fetch_all(pg)
+        .await
+}
+
+/// OAuth list filters (`enabled`, `authorizationStatus`, `accountType`,
+/// `resourceAccountKind`, and integration provider filters). Column names come
+/// from a fixed allowlist so user input never reaches the SQL text.
 fn collect_oauth_list_filters(
     query: &HashMap<String, String>,
     table: &str,
 ) -> Vec<(&'static str, String)> {
     let mut filters: Vec<(&'static str, String)> = Vec::new();
+    if table == "iam_oauth_integration" {
+        for (key, column) in [
+            ("providerCode", "provider_code"),
+            ("provider_code", "provider_code"),
+        ] {
+            let Some(value) = query.get(key) else {
+                continue;
+            };
+            let normalized = value.trim();
+            if !normalized.is_empty()
+                && !filters.iter().any(|(existing, _)| *existing == column)
+            {
+                filters.push((column, normalized.to_owned()));
+            }
+        }
+    }
     if table == "iam_oauth_resource_account" {
         if let Some(value) = query.get("enabled") {
             if value == "0" || value == "1" {
@@ -1216,6 +1315,26 @@ async fn tenant_patch(
     } else {
         None
     };
+    // Resource-account edits cascade the operator-facing profile and switch to
+    // the linked login integration/surface in the same transaction, so clients
+    // save with one account PATCH instead of a second integration PATCH.
+    let cascade_account_display_name = if is_resource_account {
+        read_string_field(body, &["displayName", "display_name"])
+    } else {
+        None
+    };
+    let cascade_account_enabled = if is_resource_account {
+        read_i32_field(body, &["enabled"])
+    } else {
+        None
+    };
+    let cascade_account_redirect_uri = if is_resource_account {
+        body.get("config")
+            .filter(|value| value.is_object())
+            .and_then(|config| read_string_field(config, &["redirectUri", "redirect_uri"]))
+    } else {
+        None
+    };
     let mut assignments = collect_resource_patch_assignments(body, spec.table);
     assignments.push(("updated_at".to_owned(), PatchValue::Text(now.clone())));
 
@@ -1238,6 +1357,15 @@ async fn tenant_patch(
     }
     if cascade_authorize {
         updated_fields.push("authorization_status");
+    }
+    if cascade_account_display_name.is_some() {
+        updated_fields.push("display_name");
+    }
+    if cascade_account_enabled.is_some() {
+        updated_fields.push("enabled");
+    }
+    if cascade_account_redirect_uri.is_some() {
+        updated_fields.push("redirect_uri");
     }
     let audit_detail = json!({ "updatedFields": updated_fields });
     let table = spec.table.to_owned();
@@ -1566,7 +1694,11 @@ async fn tenant_patch(
                     // provider callback land on the right integration.
                     let resource_account_integration_id =
                         if is_resource_account
-                            && (cascade_web_domain.is_some() || cascade_domain_callback.is_some())
+                            && (cascade_web_domain.is_some()
+                                || cascade_domain_callback.is_some()
+                                || cascade_account_display_name.is_some()
+                                || cascade_account_enabled.is_some()
+                                || cascade_account_redirect_uri.is_some())
                         {
                             sqlx::query_scalar::<_, String>(
                                 "SELECT integration_id FROM iam_oauth_resource_account \
@@ -1580,6 +1712,70 @@ async fn tenant_patch(
                         } else {
                             None
                         };
+                    if let Some(integration_id) = resource_account_integration_id.as_deref() {
+                        if let Some(display_name) = cascade_account_display_name.as_deref() {
+                            sqlx::query(
+                                "UPDATE iam_oauth_integration SET display_name = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND organization_id = $5 AND id = $4",
+                            )
+                            .bind(display_name)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .bind(&organization_scope)
+                            .execute(&mut **tx)
+                            .await?;
+                        }
+                        if let Some(enabled) = cascade_account_enabled {
+                            sqlx::query(
+                                "UPDATE iam_oauth_integration SET enabled = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND organization_id = $5 AND id = $4",
+                            )
+                            .bind(enabled)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .bind(&organization_scope)
+                            .execute(&mut **tx)
+                            .await?;
+                            sqlx::query(
+                                "UPDATE iam_oauth_client SET enabled = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
+                            )
+                            .bind(enabled)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .bind(&organization_scope)
+                            .execute(&mut **tx)
+                            .await?;
+                            sqlx::query(
+                                "UPDATE iam_oauth_surface SET enabled = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
+                            )
+                            .bind(enabled)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .bind(&organization_scope)
+                            .execute(&mut **tx)
+                            .await?;
+                        }
+                        if let Some(redirect_uri) = cascade_account_redirect_uri.as_deref() {
+                            sqlx::query(
+                                "UPDATE iam_oauth_surface SET redirect_uri = $1, updated_at = $2 \
+                                 WHERE tenant_id = $3 AND organization_id = $5 \
+                                   AND integration_id = $4 AND surface_kind = 'web'",
+                            )
+                            .bind(redirect_uri)
+                            .bind(&now)
+                            .bind(&tenant_id)
+                            .bind(integration_id)
+                            .bind(&organization_scope)
+                            .execute(&mut **tx)
+                            .await?;
+                        }
+                    }
                     if let Some(plan) = cascade_domain_callback {
                         if let Some(integration_id) = resource_account_integration_id.as_deref() {
                             let (redirect_uri, allowed_hosts) = match plan {

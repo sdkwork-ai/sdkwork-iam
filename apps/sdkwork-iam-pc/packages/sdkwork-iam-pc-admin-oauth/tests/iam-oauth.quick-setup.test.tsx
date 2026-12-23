@@ -45,7 +45,12 @@ describe("SDKWork IAM OAuth quick setup controller", () => {
       redirectUri: "https://app.example.com/oauth/callback",
     });
 
-    expect(service.iam.oauth.integrations.list).toHaveBeenCalledWith({ page_size: 200, q: "wechat_mini_program" });
+    expect(service.iam.oauth.integrations.list).toHaveBeenCalledWith({
+      page: 1,
+      page_size: 2,
+      providerCode: "wechat_mini_program",
+      providerClientId: "wx-test-mini-001",
+    });
     expect(service.iam.oauth.integrations.create).toHaveBeenCalledWith({
       integrationCode: "mini-program-wx-test-mini-001",
       displayName: "My mini program",
@@ -102,14 +107,14 @@ describe("SDKWork IAM OAuth quick setup controller", () => {
     }));
   });
 
-  it("syncs the account and integration enabled state", async () => {
+  it("updates only the resource account and lets the backend cascade enabled state", async () => {
     const service = createOauthServiceMock();
     const controller = createSdkworkIamOauthAdminController(service as never);
 
     await controller.setResourceAccountEnabled("iamora-9", "iamoi-9", false);
 
     expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-9", { enabled: false });
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-9", { enabled: false });
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
   });
 
   it("updates only the account when no integration is linked", async () => {

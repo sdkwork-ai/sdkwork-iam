@@ -561,6 +561,24 @@ describe("official-account domain verification files", () => {
     expect(await screen.findByText("Uploaded MP_verify_abc123.txt")).toBeTruthy();
   });
 
+  it("reads a domain's verification state once when another domain is added", async () => {
+    const verification = verificationPort();
+    bench({}, { domainVerification: verification });
+    fireEvent.click(await screen.findByRole("button", { name: "Add official account" }));
+    openDomainsTab();
+    addDomain("JS interface security domains", "api.example.com");
+    await waitFor(() => {
+      expect(verification.read).toHaveBeenCalledWith("api.example.com");
+    });
+    addDomain("JS interface security domains", "static.example.com");
+    await waitFor(() => {
+      expect(verification.read).toHaveBeenCalledWith("static.example.com");
+    });
+    expect(
+      vi.mocked(verification.read).mock.calls.filter(([domain]) => domain === "api.example.com"),
+    ).toHaveLength(1);
+  });
+
   it("states that an unmanaged domain cannot host the verification file", async () => {
     const verification = verificationPort({
       read: vi.fn(async () => ({ managed: false })),

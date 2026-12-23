@@ -86,10 +86,8 @@ describe("official-account page save fan-out regression", () => {
       });
     });
     expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-1", {
-      displayName: "Renamed official account",
-    });
+    // The backend account PATCH cascades the name to the linked integration.
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
     expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
     expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.webhookConfigs.list).not.toHaveBeenCalled();

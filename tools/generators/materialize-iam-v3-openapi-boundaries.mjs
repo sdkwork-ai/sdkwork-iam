@@ -862,6 +862,17 @@ function buildOperation(surface, route) {
     );
   }
 
+  if (route.operationId === 'iam.oauth.integrations.list') {
+    operation.parameters.push(
+      queryParameter('provider_code', { type: 'string' }),
+      queryParameter('provider_client_id', {
+        type: 'string',
+        description:
+          'Exact provider AppID filter matched against the integration client, so quick-setup account creation can reuse an existing integration without scanning a page client-side.',
+      }),
+    );
+  }
+
   if (route.operationId === 'enterpriseGrants.list') {
     operation.parameters.push(
       queryParameter('authorization_mode', {

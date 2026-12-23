@@ -720,6 +720,8 @@ export interface IamOauthIamOauthIntegrationsListParams {
   cursor?: string;
   sort?: string;
   q?: string;
+  providerCode?: string;
+  providerClientId?: string;
 }
 
 export class IamOauthIamOauthIntegrationsApi {
@@ -738,6 +740,8 @@ export class IamOauthIamOauthIntegrationsApi {
       { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
       { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
       { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'provider_code', value: params?.providerCode, style: 'form', explode: true, allowReserved: false },
+      { name: 'provider_client_id', value: params?.providerClientId, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/oauth/integrations`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }

@@ -308,12 +308,13 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
     expect(service.iam.oauth.providerCatalog.update).toHaveBeenCalledWith("iamopc-2", { status: "inactive" });
   });
 
-  it("loads relying party config through the tenant-scoped management list", async () => {
+  it("loads relying party config through the single installation retrieve", async () => {
     const service = createOauthServiceMock();
     const controller = createSdkworkIamOauthAdminController({ service: service as never });
 
     const draft = await controller.loadRelyingPartyConfig("iamt-1", "iamta-1");
-    expect(service.iam.installations.list).toHaveBeenCalledWith("iamt-1", { page: 1, page_size: 200 });
+    expect(service.iam.installations.retrieve).toHaveBeenCalledWith("iamta-1");
+    expect(service.iam.installations.list).not.toHaveBeenCalled();
     expect(draft.tenantId).toBe("iamt-1");
     expect(draft.installationId).toBe("iamta-1");
     expect(draft.clientId).toBe("iam-app-1");
@@ -322,6 +323,17 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
     expect(draft.redirectUrisText).toBe("https://forum.example.com/callback");
     expect(draft.allowedScopesText).toBe("openid\nprofile");
     expect(draft.clientSecretHash).toBe("");
+  });
+
+  it("falls back to the tenant list when single retrieve cannot see the target tenant", async () => {
+    const service = createOauthServiceMock();
+    vi.mocked(service.iam.installations.retrieve).mockRejectedValueOnce(new Error("not found"));
+    const controller = createSdkworkIamOauthAdminController({ service: service as never });
+
+    const draft = await controller.loadRelyingPartyConfig("iamt-1", "iamta-1");
+    expect(service.iam.installations.retrieve).toHaveBeenCalledWith("iamta-1");
+    expect(service.iam.installations.list).toHaveBeenCalledWith("iamt-1", { page: 1, page_size: 200 });
+    expect(draft.installationId).toBe("iamta-1");
   });
 
   it("derives the standardized callback URL from the primary domain on account setup", async () => {
@@ -400,9 +412,9 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
 
     await syncingController.updateAccountConfig("iamora-1", config);
     expect(serviceWithAccount.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", { config });
-    expect(serviceWithAccount.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-1", {
-      redirectUri: "https://app.example.com/oauth/callback",
-    });
+    // The backend account PATCH cascades the callback URI to the linked web
+    // surface, so the client never sends a second integration PATCH.
+    expect(serviceWithAccount.iam.oauth.integrations.update).not.toHaveBeenCalled();
 
     await syncingController.runResourceAccountVerification("iamora-1");
     expect(serviceWithAccount.iam.oauth.resourceAccounts.verifications.create).toHaveBeenCalled();
@@ -456,7 +468,7 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
     }));
   });
 
-  it("updates the account profile and keeps the integration name in sync", async () => {
+  it("updates the account profile and lets the backend cascade the integration name", async () => {
     const service = createOauthServiceMock();
     const controller = createSdkworkIamOauthAdminController({ service: service as never });
 
@@ -470,9 +482,7 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
       providerAccountType: "service",
       providerAccountOriginalId: "gh_renamed",
     });
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-1", {
-      displayName: "Renamed account",
-    });
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
 
     // Profile update without an integration only touches the account row.
     await controller.updateAccountProfile("iamora-1", "", {
@@ -628,12 +638,9 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
       redirectUri: "https://app.example.com/oauth/callback",
     });
 
-    // Only the post-create targeted reload reads resource accounts; there is
-    // no client-side duplicate scan by AppID before the backend write.
-    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalledWith(
-      expect.objectContaining({ q: "wx-oa-001" }),
-    );
+    // The caller reloads the visible page after create; the admin controller
+    // neither scans resource accounts by AppID nor adds its own snapshot list.
+    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.resourceAccounts.create).toHaveBeenCalledTimes(1);
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });

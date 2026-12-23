@@ -21,9 +21,10 @@ use crate::backend_audit::{
 };
 use crate::backend_sql::{
     LIST_TOTAL_COLUMN, PatchValue, internal_handler_error, list_page_params_or_error,
-    list_search_pattern, list_tenant_rows, list_tenant_rows_in_organization, page_json_from_rows,
-    patch_tenant_row_in_organization_tx, patch_tenant_row_tx, read_i32_field, read_string_field,
-    retrieve_tenant_row, retrieve_tenant_row_in_organization, row_to_json_with_aliases,
+    list_search_pattern, list_search_sql_clause, list_tenant_rows,
+    list_tenant_rows_in_organization, page_json_from_rows, patch_tenant_row_in_organization_tx,
+    patch_tenant_row_tx, read_i32_field, read_string_field, retrieve_tenant_row,
+    retrieve_tenant_row_in_organization, row_to_json_with_aliases,
 };
 use crate::handlers::{
     BackendIamState, appbase_error, appbase_ok, organization_id_from_context,

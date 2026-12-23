@@ -109,6 +109,19 @@ export function createOauthServiceMock() {
         callbackEvents: { list: vi.fn().mockResolvedValue({ items: [] }) },
       },
       installations: {
+        retrieve: vi.fn().mockResolvedValue({
+          installationId: "iamta-1",
+          tenantId: "iamt-1",
+          appId: "iam-app-1",
+          oauthRelyingParty: {
+            enabled: true,
+            clientId: "iam-app-1",
+            redirectUris: ["https://forum.example.com/callback"],
+            allowedScopes: ["openid", "profile"],
+            confidential: true,
+            hasClientSecret: true,
+          },
+        }),
         list: vi.fn().mockResolvedValue({
           items: [
             {

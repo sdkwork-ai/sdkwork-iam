@@ -120,7 +120,7 @@ describe("official-account save request fan-out regression", () => {
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });
 
-  it("saves a display-name edit with one account PATCH, one integration sync and one list refresh", async () => {
+  it("saves a display-name edit with one account PATCH and one list refresh", async () => {
     const { admin, official, service } = setup();
     await official.load();
     clearWriteMocks(service);
@@ -131,10 +131,9 @@ describe("official-account save request fan-out regression", () => {
     expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", {
       displayName: "Renamed",
     });
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-1", {
-      displayName: "Renamed",
-    });
+    // The backend PATCH cascades the profile fields to the linked integration,
+    // so the client sends only the account write.
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
     // The post-save visible list refresh is the only list call.
     expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
     expect(admin.getState().resourceAccounts).toHaveLength(1);
@@ -211,7 +210,7 @@ describe("official-account save request fan-out regression", () => {
 });
 
 describe("scan-login toggle targeted reload regression", () => {
-  it("reloads only resource accounts and integrations while preserving other snapshots", async () => {
+  it("does not reload admin snapshots after the toggle; callers refresh visible settings", async () => {
     const service = createOauthServiceMock();
     (service.iam.oauth.providerCatalog.list as ReturnType<typeof vi.fn>).mockResolvedValue({
       items: [{ id: "iamopc-1", providerCode: "sdkwork", providerName: "SDKWork" }],
@@ -230,8 +229,11 @@ describe("scan-login toggle targeted reload regression", () => {
       enabled: true,
       qrDefaultEnabled: true,
     });
-    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.integrations.list).toHaveBeenCalledTimes(1);
+    // The scan-login page and shared official-account controller each refresh
+    // their own visible settings/page after this call; the admin controller
+    // does not add another 19-snapshot reload on top.
+    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.providerCatalog.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();

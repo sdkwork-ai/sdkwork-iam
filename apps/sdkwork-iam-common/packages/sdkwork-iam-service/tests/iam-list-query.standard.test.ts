@@ -155,6 +155,30 @@ describe("IAM service list query hand-off", () => {
     }
   });
 
+  it("carries integration provider filters to the generated backend client", async () => {
+    const list = vi.fn().mockResolvedValue({ items: [] });
+    const service = createSdkworkIamService({
+      appbaseAppClient: {},
+      appbaseBackendClient: {
+        iamOauth: { iam: { oauth: { integrations: { list } } } },
+      } as never,
+    });
+
+    await service.iam.oauth.integrations.list({
+      page: 1,
+      page_size: 2,
+      providerCode: "wechat",
+      providerClientId: "wx-app-1",
+    });
+
+    expect(list).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 2,
+      providerCode: "wechat",
+      providerClientId: "wx-app-1",
+    });
+  });
+
   it("carries OAuth list page size and resource-account filters to the generated backend client", async () => {
     const list = vi.fn().mockResolvedValue({ items: [] });
     const service = createSdkworkIamService({
