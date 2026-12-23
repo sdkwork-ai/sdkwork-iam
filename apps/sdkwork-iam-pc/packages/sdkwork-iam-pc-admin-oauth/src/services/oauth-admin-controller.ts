@@ -11,7 +11,6 @@ import type {
   SdkworkIamOauthAdminController,
   SdkworkIamOauthAdminResourceSnapshot,
   SdkworkIamOauthAdminState,
-  SdkworkIamOauthAccountConfig,
   SdkworkIamOauthClaimMappingDraft,
   SdkworkIamOauthClientDraft,
   SdkworkIamOauthCustomMenuButton,
@@ -51,7 +50,6 @@ import {
   readProviderClientId,
   readProviderCode,
   readResourceAccountId,
-  readWebhookConfigId,
   splitMultilineList,
   parseRelyingPartyDraftFromInstallation,
 } from "../utils/oauth-admin-utils";
@@ -247,12 +245,14 @@ export function createSdkworkIamOauthAdminController(
   const wrapCreate = async (
     action: () => Promise<unknown>,
     errorMessage: string,
-    reload: boolean,
+    reload: boolean | readonly OauthResourceKey[],
   ): Promise<unknown> => {
     setState({ status: "saving", lastError: undefined });
     try {
       const created = await action();
-      if (reload) {
+      if (Array.isArray(reload)) {
+        await controller.load(reload);
+      } else if (reload) {
         await controller.load();
       } else {
         setState({ status: "ready" });
@@ -264,51 +264,6 @@ export function createSdkworkIamOauthAdminController(
         lastError: error instanceof Error ? error.message : errorMessage,
       });
       throw error;
-    }
-  };
-
-  const syncAccountNotifyWebhook = async (
-    normalizedId: string,
-    config: SdkworkIamOauthAccountConfig,
-    integrationId: string,
-    displayName: string,
-  ): Promise<void> => {
-    // Official account server configuration (message push) syncs to the
-    // message-push webhook row bound to this account, so the scan-login
-    // surface reflects the configured callback and can confirm follows.
-    const notifyUrl = config.notify?.url?.trim();
-    if (!notifyUrl || !integrationId) return;
-    const webhookRows = normalizeList(
-      await service.iam.oauth.webhookConfigs.list({ page_size: 200 }),
-    );
-    // Webhook rows carry their bound account in `resourceAccountId`
-    // (the row's own id lives in `id` / `webhookConfigId`).
-    const existingWebhook = webhookRows.find((row) => {
-      const record = toRecord(row);
-      return (optionalString(record.resourceAccountId)
-        || optionalString(record.resource_account_id)) === normalizedId;
-    });
-    if (existingWebhook) {
-      await service.iam.oauth.webhookConfigs.update(
-        readWebhookConfigId(existingWebhook),
-        {
-          callbackUrl: notifyUrl,
-          encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
-          verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
-        },
-      );
-    } else {
-      await service.iam.oauth.webhookConfigs.create({
-        callbackUrl: notifyUrl,
-        displayName: displayName || "Official account message push",
-        encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
-        integrationId,
-        providerCode: "wechat",
-        resourceAccountId: normalizedId,
-        verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
-        webhookCode: `oa-notify-${normalizedId}`,
-        webhookKind: "message_push",
-      });
     }
   };
 
@@ -375,19 +330,6 @@ export function createSdkworkIamOauthAdminController(
           if (Object.keys(integrationPatch).length > 0) {
             await service.iam.oauth.integrations.update(integrationId, integrationPatch);
           }
-        }
-
-        // Refuse a second account row for the same provider AppID so every
-        // account stays unique and the credential cascades keep one owner.
-        const existingAccounts = normalizeList(
-          await service.iam.oauth.resourceAccounts.list({ page_size: 200, q: appId }),
-        );
-        const duplicate = existingAccounts.find((row) =>
-          readProviderCode(row) === providerCode && readProviderClientId(row) === appId);
-        if (duplicate) {
-          throw new Error(
-            `An ${kind === "mini_program" ? "mini program" : "official account"} with AppID ${appId} already exists`,
-          );
         }
 
         const account = await service.iam.oauth.resourceAccounts.create({
@@ -487,18 +429,6 @@ export function createSdkworkIamOauthAdminController(
           await service.iam.oauth.integrations.update(integrationId, integrationPatch);
         }
 
-        if (body.config !== undefined) {
-          const displayName = body.displayName !== undefined
-            ? body.displayName.trim()
-            : readDisplayName(stored);
-          await syncAccountNotifyWebhook(
-            normalizedId,
-            body.config,
-            integrationId,
-            displayName,
-          );
-        }
-
         // The shared official-account controller reloads the visible list
         // right after this write; `listResourceAccountPage` folds that page
         // back into this controller's snapshot, so no extra list round-trip
@@ -567,12 +497,6 @@ export function createSdkworkIamOauthAdminController(
         if (integrationId && redirectUri) {
           await service.iam.oauth.integrations.update(integrationId, { redirectUri });
         }
-        await syncAccountNotifyWebhook(
-          normalizedId,
-          config,
-          integrationId,
-          account ? readDisplayName(account) : "",
-        );
         await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: normalizedId, config };
       } catch (error) {
@@ -767,7 +691,7 @@ export function createSdkworkIamOauthAdminController(
           });
         },
         "Failed to create OAuth integration",
-        true,
+        ["integrations", "clients", "secrets", "surfaces"],
       );
     },
     updateIntegrationSetup(integrationId, body) {
@@ -794,7 +718,7 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.integrations.update(integrationId.trim(), patch);
         },
         "Failed to update OAuth integration",
-        true,
+        ["integrations", "clients", "secrets", "surfaces"],
       );
     },
     createClient(body) {
@@ -812,7 +736,7 @@ export function createSdkworkIamOauthAdminController(
           });
         },
         "Failed to create OAuth client",
-        true,
+        ["clients"],
       );
     },
     createSecret(body) {
@@ -824,7 +748,7 @@ export function createSdkworkIamOauthAdminController(
           secretValue: body.secretValue.trim(),
         }),
         "Failed to register OAuth secret",
-        true,
+        ["secrets"],
       );
     },
     createScopeProfile(body) {
@@ -837,7 +761,7 @@ export function createSdkworkIamOauthAdminController(
           scopeProfileCode: body.scopeProfileCode.trim(),
         }),
         "Failed to create OAuth scope profile",
-        true,
+        ["scopeProfiles"],
       );
     },
     createPolicy(body) {
@@ -853,7 +777,7 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.policies.create(payload);
         },
         "Failed to create OAuth policy",
-        true,
+        ["policies"],
       );
     },
     createTenantBinding(body) {
@@ -864,7 +788,7 @@ export function createSdkworkIamOauthAdminController(
           providerCode: body.providerCode.trim(),
         }),
         "Failed to create OAuth tenant binding",
-        true,
+        ["tenantBindings"],
       );
     },
     createOperatorPlatform(body) {
@@ -878,7 +802,7 @@ export function createSdkworkIamOauthAdminController(
           providerPlatformId: body.providerPlatformId.trim(),
         }),
         "Failed to create OAuth operator platform",
-        true,
+        ["operatorPlatforms"],
       );
     },
     createDiagnosticRun(body) {
@@ -894,7 +818,7 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.diagnosticRuns.create(payload);
         },
         "Failed to queue OAuth diagnostic run",
-        true,
+        ["diagnosticRuns"],
       );
     },
     createClaimMapping(body) {
@@ -907,7 +831,7 @@ export function createSdkworkIamOauthAdminController(
           targetKind: body.targetKind.trim(),
         }),
         "Failed to create OAuth claim mapping",
-        true,
+        ["claimMappings"],
       );
     },
     createWebhookConfig(body) {
@@ -924,7 +848,7 @@ export function createSdkworkIamOauthAdminController(
             : {}),
         }),
         "Failed to create OAuth webhook config",
-        true,
+        ["webhookConfigs"],
       );
     },
     updateWebhookConfigSetup(webhookConfigId, body) {
@@ -945,14 +869,14 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.webhookConfigs.update(webhookConfigId.trim(), patch);
         },
         "Failed to update OAuth webhook config",
-        true,
+        ["webhookConfigs"],
       );
     },
     deleteWebhookConfig(webhookConfigId) {
       return wrapCreate(
         () => service.iam.oauth.webhookConfigs.delete(webhookConfigId.trim()),
         "Failed to delete OAuth webhook config",
-        true,
+        ["webhookConfigs"],
       );
     },
     createFlowConfig(body) {
@@ -964,7 +888,7 @@ export function createSdkworkIamOauthAdminController(
           oauthClientId: body.oauthClientId.trim(),
         }),
         "Failed to create OAuth flow config",
-        true,
+        ["flowConfigs"],
       );
     },
     createSurface(body) {
@@ -979,7 +903,7 @@ export function createSdkworkIamOauthAdminController(
           enabled: true,
         }),
         "Failed to create OAuth surface",
-        true,
+        ["surfaces"],
       );
     },
     createResourceAccount(body) {
@@ -994,7 +918,7 @@ export function createSdkworkIamOauthAdminController(
           resourceAccountKind: body.resourceAccountKind.trim(),
         }),
         "Failed to create OAuth resource account",
-        true,
+        ["resourceAccounts"],
       );
     },
     createResourceAuthorization(body) {
@@ -1006,7 +930,7 @@ export function createSdkworkIamOauthAdminController(
           resourceAccountId: body.resourceAccountId.trim(),
         }),
         "Failed to create OAuth resource authorization",
-        true,
+        ["resourceAuthorizations"],
       );
     },
     createOperationalResource(body) {
@@ -1020,7 +944,7 @@ export function createSdkworkIamOauthAdminController(
           resourceKind: body.resourceKind.trim(),
         }),
         "Failed to create OAuth operational resource",
-        true,
+        ["operationalResources"],
       );
     },
     createProviderCatalog(body) {
@@ -1037,7 +961,7 @@ export function createSdkworkIamOauthAdminController(
           return service.iam.oauth.providerCatalog.create(payload);
         },
         "Failed to create OAuth provider catalog entry",
-        true,
+        ["providerCatalog"],
       );
     },
     updateAccountLink(body) {
@@ -1046,98 +970,98 @@ export function createSdkworkIamOauthAdminController(
           status: body.status.trim(),
         }),
         "Failed to update OAuth account link",
-        true,
+        ["accountLinks"],
       );
     },
     revokeGrant(grantId) {
       return wrapCreate(
         () => service.iam.oauth.grants.delete(grantId.trim()),
         "Failed to revoke OAuth grant",
-        true,
+        ["grants"],
       );
     },
     updateIntegration(integrationId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.integrations.update(integrationId.trim(), { enabled }),
         "Failed to update OAuth integration",
-        true,
+        ["integrations", "clients", "secrets", "surfaces"],
       );
     },
     deleteIntegration(integrationId) {
       return wrapCreate(
         () => service.iam.oauth.integrations.delete(integrationId.trim()),
         "Failed to delete OAuth integration",
-        true,
+        ["integrations"],
       );
     },
     deleteClient(oauthClientId) {
       return wrapCreate(
         () => service.iam.oauth.clients.delete(oauthClientId.trim()),
         "Failed to delete OAuth client",
-        true,
+        ["clients", "secrets"],
       );
     },
     updateClient(oauthClientId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.clients.update(oauthClientId.trim(), { enabled }),
         "Failed to update OAuth client",
-        true,
+        ["clients"],
       );
     },
     deleteSecret(secretId) {
       return wrapCreate(
         () => service.iam.oauth.secrets.delete(secretId.trim()),
         "Failed to delete OAuth secret reference",
-        true,
+        ["secrets"],
       );
     },
     updateSurface(surfaceId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.surfaces.update(surfaceId.trim(), { enabled }),
         "Failed to update OAuth surface",
-        true,
+        ["surfaces"],
       );
     },
     deleteSurface(surfaceId) {
       return wrapCreate(
         () => service.iam.oauth.surfaces.delete(surfaceId.trim()),
         "Failed to delete OAuth surface",
-        true,
+        ["surfaces"],
       );
     },
     deleteOperationalResource(resourceId) {
       return wrapCreate(
         () => service.iam.oauth.operationalResources.delete(resourceId.trim()),
         "Failed to delete OAuth operational resource",
-        true,
+        ["operationalResources"],
       );
     },
     updateFlowConfig(flowConfigId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.flowConfigs.update(flowConfigId.trim(), { enabled }),
         "Failed to update OAuth flow config",
-        true,
+        ["flowConfigs"],
       );
     },
     updateWebhookConfig(webhookConfigId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.webhookConfigs.update(webhookConfigId.trim(), { enabled }),
         "Failed to update OAuth webhook config",
-        true,
+        ["webhookConfigs"],
       );
     },
     updateOperatorPlatform(operatorPlatformId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.operatorPlatforms.update(operatorPlatformId.trim(), { enabled }),
         "Failed to update OAuth operator platform",
-        true,
+        ["operatorPlatforms"],
       );
     },
     updateResourceAccount(resourceAccountId, enabled) {
       return wrapCreate(
         () => service.iam.oauth.resourceAccounts.update(resourceAccountId.trim(), { enabled }),
         "Failed to update OAuth resource account",
-        true,
+        ["resourceAccounts"],
       );
     },
     updateOperationalResource(resourceId, enabled) {
@@ -1147,77 +1071,77 @@ export function createSdkworkIamOauthAdminController(
       return wrapCreate(
         () => service.iam.oauth.operationalResources.update(resourceId.trim(), lifecycleStatus(enabled)),
         "Failed to update OAuth operational resource",
-        true,
+        ["operationalResources"],
       );
     },
     updateScopeProfileStatus(scopeProfileId, active) {
       return wrapCreate(
         () => service.iam.oauth.scopeProfiles.update(scopeProfileId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth scope profile status",
-        true,
+        ["scopeProfiles"],
       );
     },
     updateClaimMappingStatus(mappingId, active) {
       return wrapCreate(
         () => service.iam.oauth.claimMappings.update(mappingId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth claim mapping status",
-        true,
+        ["claimMappings"],
       );
     },
     updatePolicyStatus(policyId, active) {
       return wrapCreate(
         () => service.iam.oauth.policies.update(policyId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth policy status",
-        true,
+        ["policies"],
       );
     },
     updateTenantBindingStatus(bindingId, active) {
       return wrapCreate(
         () => service.iam.oauth.tenantBindings.update(bindingId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth tenant binding status",
-        true,
+        ["tenantBindings"],
       );
     },
     updateResourceAuthorizationStatus(authorizationId, active) {
       return wrapCreate(
         () => service.iam.oauth.resourceAuthorizations.update(authorizationId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth resource authorization status",
-        true,
+        ["resourceAuthorizations"],
       );
     },
     runWebhookVerification(webhookConfigId) {
       return wrapCreate(
         () => service.iam.oauth.webhookConfigs.verifications.create(webhookConfigId.trim(), {}),
         "Failed to queue OAuth webhook verification",
-        true,
+        ["webhookConfigs"],
       );
     },
     runResourceAccountVerification(resourceAccountId) {
       return wrapCreate(
         () => service.iam.oauth.resourceAccounts.verifications.create(resourceAccountId.trim(), {}),
         "Failed to queue OAuth resource account verification",
-        true,
+        ["resourceAccounts"],
       );
     },
     runResourceAccountAuthorizationRefresh(resourceAccountId) {
       return wrapCreate(
         () => service.iam.oauth.resourceAccounts.authorizationRefreshes.create(resourceAccountId.trim(), {}),
         "Failed to queue OAuth resource account authorization refresh",
-        true,
+        ["resourceAccounts"],
       );
     },
     runResourceAccountMiniProgramLoginCheck(resourceAccountId) {
       return wrapCreate(
         () => service.iam.oauth.resourceAccounts.miniProgramLoginChecks.create(resourceAccountId.trim(), {}),
         "Failed to queue OAuth mini program login check",
-        true,
+        ["resourceAccounts", "diagnosticRuns"],
       );
     },
     runOperatorPlatformPreAuthorization(operatorPlatformId) {
       return wrapCreate(
         () => service.iam.oauth.operatorPlatforms.preAuthorizations.create(operatorPlatformId.trim(), {}),
         "Failed to queue OAuth operator platform pre-authorization",
-        true,
+        ["operatorPlatforms"],
       );
     },
     saveOperatorPlatformComponentCredentials(operatorPlatformId, body) {
@@ -1233,7 +1157,7 @@ export function createSdkworkIamOauthAdminController(
           },
         ),
         "Failed to save OAuth operator platform component credentials",
-        true,
+        ["operatorPlatforms"],
       );
     },
     runOperatorPlatformConnectivityCheck(operatorPlatformId) {
@@ -1243,7 +1167,7 @@ export function createSdkworkIamOauthAdminController(
           {},
         ),
         "Failed to run OAuth operator platform connectivity check",
-        true,
+        ["operatorPlatforms"],
       );
     },
     invokeResourceAuthorizationCapability(authorizationId, capability, payload) {
@@ -1253,14 +1177,14 @@ export function createSdkworkIamOauthAdminController(
           { capability, payload },
         ),
         "Failed to invoke OAuth authorizer capability",
-        true,
+        ["resourceAuthorizations"],
       );
     },
     publishOperationalResource(resourceId) {
       return wrapCreate(
         () => service.iam.oauth.operationalResources.publishes.create(resourceId.trim(), {}),
         "Failed to queue OAuth operational resource publish",
-        true,
+        ["operationalResources"],
       );
     },
     retrieveDiagnosticRun(diagnosticRunId) {
@@ -1292,7 +1216,7 @@ export function createSdkworkIamOauthAdminController(
       return wrapCreate(
         () => service.iam.oauth.providerCatalog.update(providerCatalogId.trim(), lifecycleStatus(active)),
         "Failed to update OAuth provider catalog status",
-        true,
+        ["providerCatalog"],
       );
     },
     loadRelyingPartyConfig(tenantId, installationId) {

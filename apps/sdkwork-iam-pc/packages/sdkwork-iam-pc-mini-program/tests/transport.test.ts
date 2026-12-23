@@ -253,17 +253,28 @@ describe("generated backend operations", () => {
     };
   }
 
-  it("pages the bounded backend scan client-side", async () => {
+  it("pages the server-filtered mini-program page", async () => {
     const rows = Array.from({ length: 3 }, (_value, index) => ({
       ...RECORD,
       id: `iamora-${index}`,
       providerAccountId: `wx-${index}`,
     }));
-    const p = port({ list: vi.fn(async () => ({ items: rows })) });
+    const p = port({
+      list: vi.fn(async () => ({
+        items: [rows[2]],
+        pageInfo: { page: 2, pageSize: 2, totalItems: 3 },
+      })),
+    });
     const ops = createMiniProgramBackendOperations(p.backendPort);
     const page = await ops.list({ page: 2, pageSize: 2, q: " wx " });
-    expect(p.resourceAccounts.list).toHaveBeenCalledWith({ page: 1, pageSize: 200, q: "wx" });
+    expect(p.resourceAccounts.list).toHaveBeenCalledWith({
+      page: 2,
+      pageSize: 2,
+      q: "wx",
+      resourceAccountKind: "mini_program",
+    });
     expect(page.totalItems).toBe(3);
+    expect(page.page).toBe(2);
     expect(page.items.map((item) => item.appId)).toEqual(["wx-2"]);
   });
 

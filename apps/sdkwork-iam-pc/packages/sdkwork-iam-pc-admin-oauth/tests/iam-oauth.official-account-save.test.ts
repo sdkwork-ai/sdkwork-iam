@@ -183,15 +183,9 @@ describe("official-account save request fan-out regression", () => {
       },
       webAuthDomains: ["app.example.com"],
     });
-    expect(service.iam.oauth.webhookConfigs.list).toHaveBeenCalledTimes(1);
-    expect(service.iam.oauth.webhookConfigs.update).toHaveBeenCalledWith(
-      "iamowh-1",
-      expect.objectContaining({
-        callbackUrl: "https://app.example.com/wechat/notify-v2",
-        encodingAesKeyStatus: "configured",
-        verificationTokenStatus: "configured",
-      }),
-    );
+    expect(service.iam.oauth.webhookConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.update).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.create).not.toHaveBeenCalled();
     expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });
@@ -242,5 +236,63 @@ describe("scan-login toggle targeted reload regression", () => {
     expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
     expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
     expect(admin.getState().providerCatalog).toHaveLength(1);
+  });
+});
+
+describe("mutation targeted reload regression", () => {
+  it("refreshes only the resource family affected by each save", async () => {
+    const service = createOauthServiceMock();
+    const controller = createSdkworkIamOauthAdminController({ service: service as never });
+
+    await controller.createFlowConfig({
+      flowKind: "authorization_code",
+      flowPurpose: "login",
+      integrationId: "iamoi-1",
+      oauthClientId: "iamoc-1",
+    });
+    expect(service.iam.oauth.flowConfigs.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalled();
+
+    vi.mocked(service.iam.oauth.flowConfigs.list).mockClear();
+    await controller.updatePolicyStatus("iamoop-1", true);
+    expect(service.iam.oauth.policies.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
+
+    vi.mocked(service.iam.oauth.policies.list).mockClear();
+    await controller.createClient({
+      clientCode: "client-1",
+      displayName: "Client",
+      integrationId: "iamoi-1",
+      providerClientId: "wx-1",
+      providerCode: "wechat",
+      providerTenantId: "",
+    });
+    expect(service.iam.oauth.clients.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.policies.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the cascaded slice when an integration save changes credentials or surfaces", async () => {
+    const service = createOauthServiceMock();
+    const controller = createSdkworkIamOauthAdminController({ service: service as never });
+
+    await controller.updateIntegrationSetup("iamoi-1", {
+      displayName: "WeChat login",
+      enabled: true,
+      integrationCode: "wechat-login",
+      providerCode: "wechat",
+      providerClientId: "wx-1",
+      providerClientSecret: "secret",
+      redirectUri: "https://app.example.com/oauth/callback",
+    });
+
+    expect(service.iam.oauth.integrations.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.clients.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.secrets.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.surfaces.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalled();
   });
 });

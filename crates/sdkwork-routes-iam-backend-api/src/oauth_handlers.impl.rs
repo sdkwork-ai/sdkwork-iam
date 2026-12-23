@@ -190,14 +190,17 @@ fn collect_oauth_list_filters(
             ("authorization_status", "authorization_status"),
             ("accountType", "provider_account_type"),
             ("account_type", "provider_account_type"),
+            ("resourceAccountKind", "resource_account_kind"),
+            ("resource_account_kind", "resource_account_kind"),
         ] {
             let Some(value) = query.get(key) else {
                 continue;
             };
             let normalized = value.trim();
-            if !normalized.is_empty() {
+            if !normalized.is_empty()
+                && !filters.iter().any(|(existing, _)| *existing == column)
+            {
                 filters.push((column, normalized.to_owned()));
-                break;
             }
         }
     }
@@ -324,6 +327,126 @@ async fn upsert_oauth_client_secret_tx(
     .bind(tenant_id)
     .bind(oauth_client_id)
     .bind(organization_id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
+/// Provider message-push settings carried by the resource account's config
+/// document. The webhook row is derived server-side so clients never scan the
+/// tenant's webhook list to find the one bound to an account.
+#[derive(Clone, Debug)]
+struct ResourceAccountNotifyConfig {
+    url: String,
+    verification_token_status: String,
+    encoding_aes_key_status: String,
+}
+
+fn resource_account_notify_config(config: Option<&Value>) -> Option<ResourceAccountNotifyConfig> {
+    let notify = config?.get("notify")?;
+    if !notify.is_object() {
+        return None;
+    }
+    let url = notify
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?
+        .to_owned();
+    let status = |keys: &[&str]| {
+        if keys.iter().any(|key| {
+            notify
+                .get(*key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .is_some_and(|value| !value.is_empty())
+        }) {
+            "configured".to_owned()
+        } else {
+            "missing".to_owned()
+        }
+    };
+    Some(ResourceAccountNotifyConfig {
+        url,
+        verification_token_status: status(&["token", "verificationToken", "verification_token"]),
+        encoding_aes_key_status: status(&["encodingAesKey", "encoding_aes_key"]),
+    })
+}
+
+async fn upsert_resource_account_notify_webhook_tx(
+    connection: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    organization_id: &str,
+    resource_account_id: &str,
+    integration_id: &str,
+    provider_code: &str,
+    display_name: &str,
+    notify: &ResourceAccountNotifyConfig,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    let callback_url_hash = sdkwork_iam_bootstrap::hash_secret_ref(&notify.url);
+    let existing_id = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM iam_oauth_webhook_config \
+         WHERE tenant_id = $1 AND organization_id = $3 AND resource_account_id = $2 \
+           AND webhook_kind = 'message_push' AND status = 'active' \
+         ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(resource_account_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(webhook_config_id) = existing_id {
+        sqlx::query(
+            "UPDATE iam_oauth_webhook_config SET callback_url = $1, callback_url_hash = $2, \
+                    verification_token_status = $3, encoding_aes_key_status = $4, updated_at = $5 \
+             WHERE tenant_id = $6 AND organization_id = $8 AND id = $7",
+        )
+        .bind(&notify.url)
+        .bind(&callback_url_hash)
+        .bind(&notify.verification_token_status)
+        .bind(&notify.encoding_aes_key_status)
+        .bind(now)
+        .bind(tenant_id)
+        .bind(&webhook_config_id)
+        .bind(organization_id)
+        .execute(&mut *connection)
+        .await?;
+        return Ok(());
+    }
+    let webhook_config_id = format!("iamowh-{}", Uuid::new_v4());
+    let display_name = {
+        let trimmed = display_name.trim();
+        if trimmed.is_empty() {
+            "Official account message push"
+        } else {
+            trimmed
+        }
+    };
+    sqlx::query(
+        "INSERT INTO iam_oauth_webhook_config \
+            (id, uuid, tenant_id, organization_id, integration_id, resource_account_id, provider_code, \
+             webhook_code, webhook_kind, display_name, callback_url, callback_url_hash, callback_public_id, \
+             verification_token_status, encoding_aes_key_status, encryption_mode, message_handling_mode, \
+             status, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'message_push', $9, $10, $11, $12, $13, $14, \
+                 'plain', 'ack_only', 'active', $15, $15)",
+    )
+    .bind(&webhook_config_id)
+    .bind(Uuid::new_v4().to_string())
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(integration_id)
+    .bind(resource_account_id)
+    .bind(provider_code)
+    .bind(format!("oa-notify-{resource_account_id}"))
+    .bind(display_name)
+    .bind(&notify.url)
+    .bind(&callback_url_hash)
+    .bind(format!("cb-{}", Uuid::new_v4()))
+    .bind(&notify.verification_token_status)
+    .bind(&notify.encoding_aes_key_status)
+    .bind(now)
     .execute(&mut *connection)
     .await?;
     Ok(())
@@ -1086,6 +1209,13 @@ async fn tenant_patch(
             .get("config")
             .filter(|value| value.is_object())
             .is_some();
+    let cascade_notify_config = if is_resource_account {
+        resource_account_notify_config(
+            body.get("config").filter(|value| value.is_object()),
+        )
+    } else {
+        None
+    };
     let mut assignments = collect_resource_patch_assignments(body, spec.table);
     assignments.push(("updated_at".to_owned(), PatchValue::Text(now.clone())));
 
@@ -1115,6 +1245,7 @@ async fn tenant_patch(
     let id_owned = id.to_owned();
     let tenant_id_owned = tenant_id.clone();
     let organization_scope_owned = organization_scope.clone();
+    let cascade_notify_config_owned = cascade_notify_config.clone();
 
     let table_name = table.clone();
     match execute_conditional_mutation_with_audit(
@@ -1131,6 +1262,7 @@ async fn tenant_patch(
                 let table = table_name.clone();
                 let id = id_owned.clone();
                 let assignments = assignments.clone();
+                let cascade_notify_config = cascade_notify_config_owned.clone();
                 // Resolve the stable client binding before patching the AppID.
                 // Legacy rows without oauth_client_id may be repaired only
                 // when the previous AppID identifies exactly one client.
@@ -1507,6 +1639,36 @@ async fn tenant_patch(
                         .bind(&id)
                         .execute(&mut **tx)
                         .await?;
+                    }
+                    if let Some(notify) = cascade_notify_config.as_ref() {
+                        let account = sqlx::query(
+                            "SELECT integration_id, provider_code, display_name \
+                             FROM iam_oauth_resource_account \
+                             WHERE tenant_id = $1 AND organization_id = $3 AND id = $2 \
+                             LIMIT 1",
+                        )
+                        .bind(&tenant_id)
+                        .bind(&id)
+                        .bind(&organization_scope)
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                        if let Some(account) = account {
+                            let integration_id: String = account.get(0);
+                            let provider_code: String = account.get(1);
+                            let display_name: String = account.get(2);
+                            upsert_resource_account_notify_webhook_tx(
+                                &mut **tx,
+                                &tenant_id,
+                                &organization_scope,
+                                &id,
+                                &integration_id,
+                                &provider_code,
+                                &display_name,
+                                notify,
+                                &now,
+                            )
+                            .await?;
+                        }
                     }
                 }
                 Ok(if updated { 1_u64 } else { 0_u64 })
@@ -6319,6 +6481,7 @@ async fn create_resource_account(
         &["providerAccountOriginalId", "provider_account_original_id"],
     );
     let config = body.get("config").filter(|value| value.is_object());
+    let notify_config = resource_account_notify_config(config);
     if integration_id.as_deref().unwrap_or("").is_empty()
         || provider_code.as_deref().unwrap_or("").is_empty()
         || resource_account_code.as_deref().unwrap_or("").is_empty()
@@ -6362,6 +6525,7 @@ async fn create_resource_account(
     let config_value = config
         .map(|value| value.to_string())
         .unwrap_or_else(|| "{}".to_owned());
+    let notify_config_insert = notify_config.clone();
     let tenant_id_insert = tenant_id.clone();
 
     oauth_commit_create(
@@ -6382,6 +6546,7 @@ async fn create_resource_account(
             let display_name_value = display_name_value.clone();
             let provider_account_id_value = provider_account_id_value.clone();
             let config_value = config_value.clone();
+            let notify_config_value = notify_config_insert.clone();
             let now = now.clone();
             let enabled_value = enabled;
             let account_type_value = account_type.clone();
@@ -6478,7 +6643,22 @@ async fn create_resource_account(
                 .bind(&now)
                 .execute(&mut **tx)
                 .await
-                .map(|_| ())
+                .map(|_| ())?;
+                if let Some(notify) = notify_config_value.as_ref() {
+                    upsert_resource_account_notify_webhook_tx(
+                        &mut **tx,
+                        &tenant_id,
+                        &organization_id,
+                        &insert_id,
+                        &integration_id_value,
+                        &provider_code_value,
+                        &display_name_value,
+                        notify,
+                        &now,
+                    )
+                    .await?;
+                }
+                Ok(())
             }),
     )
     .await

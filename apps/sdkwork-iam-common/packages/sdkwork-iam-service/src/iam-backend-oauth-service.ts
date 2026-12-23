@@ -2,7 +2,16 @@ import type { IamBackendOAuthResourceClient } from "@sdkwork/iam-sdk-ports";
 import { resolveSdkWorkListQuery } from "@sdkwork/iam-contracts";
 
 function iamOauthListQuery(params?: Record<string, unknown>): Record<string, string | number> {
-  return resolveSdkWorkListQuery(params);
+  const query = resolveSdkWorkListQuery(params);
+  // Generated backend SDK list methods accept camelCase parameter objects and
+  // serialize the wire names themselves (page_size, etc.). Passing the raw
+  // snake_case query made the SDK drop pageSize and every extra filter.
+  const sdkQuery: Record<string, string | number> = { ...query };
+  if ("page_size" in sdkQuery) {
+    sdkQuery.pageSize = sdkQuery.page_size;
+    delete sdkQuery.page_size;
+  }
+  return sdkQuery;
 }
 
 export type IamBackendOauthService = {

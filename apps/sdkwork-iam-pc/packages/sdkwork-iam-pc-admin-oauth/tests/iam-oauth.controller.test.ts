@@ -577,7 +577,7 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
     );
   });
 
-  it("syncs the official account server config to the bound message-push webhook", async () => {
+  it("saves the official account server config without client-side webhook requests", async () => {
     const service = createOauthServiceMock();
     (service.iam.oauth.resourceAccounts.list as ReturnType<typeof vi.fn>).mockResolvedValue({
       items: [{
@@ -593,76 +593,49 @@ describe("SDKWork IAM OAuth PC admin controller", () => {
     const controller = createSdkworkIamOauthAdminController({ service: service as never });
     await controller.load(["resourceAccounts"]);
 
-    // No webhook row yet -> create one bound to the account.
-    await controller.updateAccountConfig("iamora-1", {
-      notify: { url: "https://app.example.com/wechat/notify" },
-    });
-    expect(service.iam.oauth.webhookConfigs.create).toHaveBeenCalledWith({
-      callbackUrl: "https://app.example.com/wechat/notify",
-      displayName: "My official account",
-      encodingAesKeyStatus: "missing",
-      integrationId: "iamoi-1",
-      providerCode: "wechat",
-      resourceAccountId: "iamora-1",
-      verificationTokenStatus: "missing",
-      webhookCode: "oa-notify-iamora-1",
-      webhookKind: "message_push",
-    });
-
-    // Token and AES key filled -> the push security fields count as
-    // configured on the bound webhook.
+    // The backend resource-account PATCH derives the bound message-push
+    // webhook from this config document, so the admin client never lists or
+    // writes webhook configs to keep it in sync.
     await controller.updateAccountConfig("iamora-1", {
       notify: { url: "https://app.example.com/wechat/notify", token: "t", encodingAesKey: "k" },
     });
-    expect(service.iam.oauth.webhookConfigs.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        encodingAesKeyStatus: "configured",
-        verificationTokenStatus: "configured",
-      }),
-    );
 
-    // Existing row -> update its callback URL instead of creating another.
-    (service.iam.oauth.webhookConfigs.list as ReturnType<typeof vi.fn>).mockResolvedValue({
-      items: [{ id: "iamowh-1", resourceAccountId: "iamora-1" }],
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", {
+      config: {
+        notify: { url: "https://app.example.com/wechat/notify", token: "t", encodingAesKey: "k" },
+      },
     });
-    await controller.updateAccountConfig("iamora-1", {
-      notify: { url: "https://app.example.com/wechat/notify-v2" },
-    });
-    expect(service.iam.oauth.webhookConfigs.update).toHaveBeenCalledWith("iamowh-1", {
-      callbackUrl: "https://app.example.com/wechat/notify-v2",
-      encodingAesKeyStatus: "missing",
-      verificationTokenStatus: "missing",
-    });
-    expect(service.iam.oauth.webhookConfigs.create).toHaveBeenCalledTimes(2);
-
-    // Saving without a server URL never touches the webhook surface (the
-    // three previous saves with a notify URL are the only list calls).
-    await controller.updateAccountConfig("iamora-1", { webDomain: "app.example.com" });
-    expect(service.iam.oauth.webhookConfigs.list).toHaveBeenCalledTimes(3);
+    expect(service.iam.oauth.webhookConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.create).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.update).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });
 
-  it("refuses a duplicate account for an existing provider AppID", async () => {
+  it("creates an official account without a client-side resource-account duplicate scan", async () => {
     const service = createOauthServiceMock();
-    (service.iam.oauth.resourceAccounts.list as ReturnType<typeof vi.fn>).mockResolvedValue({
-      items: [{
-        id: "iamora-existing",
-        integrationId: "iamoi-1",
-        providerCode: "wechat",
-        resourceAccountKind: "official_account",
-        displayName: "Existing account",
-        providerAccountId: "wx-oa-001",
-      }],
+    (service.iam.oauth.resourceAccounts.create as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: "iamora-created",
+      integrationId: "iamoi-1",
+      providerAccountId: "wx-oa-001",
     });
     const controller = createSdkworkIamOauthAdminController({ service: service as never });
 
-    await expect(controller.createAccountSetup("official_account", {
+    await controller.createAccountSetup("official_account", {
       appId: "wx-oa-001",
       appSecret: "secret-001",
-      displayName: "Duplicate",
+      displayName: "New official account",
       enabled: true,
       redirectUri: "https://app.example.com/oauth/callback",
-    })).rejects.toThrow("An official account with AppID wx-oa-001 already exists");
-    expect(service.iam.oauth.resourceAccounts.create).not.toHaveBeenCalled();
+    });
+
+    // Only the post-create targeted reload reads resource accounts; there is
+    // no client-side duplicate scan by AppID before the backend write.
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.resourceAccounts.list).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: "wx-oa-001" }),
+    );
+    expect(service.iam.oauth.resourceAccounts.create).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
   });
 
   it("persists the scan-login default account flag through resourceAccounts.update", async () => {

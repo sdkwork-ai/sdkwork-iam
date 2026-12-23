@@ -51,7 +51,7 @@ import type {
   SdkworkIamOauthAccountUpdateDraft,
   SdkworkIamOauthAdminController,
 } from "../types/oauth-admin-types";
-import { readAccountIntegrationId, readDisplayName, readResourceAccountId, readResourceAccountKind } from "../utils/oauth-admin-utils";
+import { readAccountIntegrationId, readDisplayName, readResourceAccountId } from "../utils/oauth-admin-utils";
 
 /** Default page size when a caller does not ask for one. */
 const DEFAULT_PAGE_SIZE = 20;
@@ -384,7 +384,11 @@ export function createOfficialAccountOperatorOperations(
     async list(query): Promise<OfficialAccountsPage> {
       const page = query.page ?? 1;
       const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
-      const params: Record<string, unknown> = { page, page_size: pageSize };
+      const params: Record<string, unknown> = {
+        page,
+        page_size: pageSize,
+        resourceAccountKind: "official_account",
+      };
       if (query.q !== undefined && query.q.trim() !== "") params.q = query.q.trim();
       if (query.accountType !== undefined && query.accountType !== "") {
         params.accountType = query.accountType;
@@ -404,7 +408,6 @@ export function createOfficialAccountOperatorOperations(
       const pageInfo = listPage.pageInfo;
       return {
         items: listPage.items
-          .filter((item) => readResourceAccountKind(item) === "official_account")
           .map(toAccount)
           .filter((account): account is OfficialAccount => account !== undefined),
         totalItems: Number(pageInfo?.totalItems ?? listPage.items.length),

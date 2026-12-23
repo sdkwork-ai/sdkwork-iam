@@ -409,6 +409,10 @@ export interface IamOauthIamOauthResourceAccountsListParams {
   cursor?: string;
   sort?: string;
   q?: string;
+  resourceAccountKind?: 'official_account' | 'mini_program';
+  accountType?: string;
+  authorizationStatus?: string;
+  enabled?: '0' | '1';
 }
 
 export class IamOauthIamOauthResourceAccountsApi {
@@ -437,6 +441,10 @@ export class IamOauthIamOauthResourceAccountsApi {
       { name: 'cursor', value: params?.cursor, style: 'form', explode: true, allowReserved: false },
       { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
       { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
+      { name: 'resource_account_kind', value: params?.resourceAccountKind, style: 'form', explode: true, allowReserved: false },
+      { name: 'account_type', value: params?.accountType, style: 'form', explode: true, allowReserved: false },
+      { name: 'authorization_status', value: params?.authorizationStatus, style: 'form', explode: true, allowReserved: false },
+      { name: 'enabled', value: params?.enabled, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/oauth/resource_accounts`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }

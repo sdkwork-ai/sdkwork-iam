@@ -78,6 +78,51 @@ function createStatefulOauthBackend() {
     };
   };
 
+  const syncNotifyWebhook = (row: Record<string, unknown>): void => {
+    let config: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(String(row.providerConfigJson ?? "{}"));
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        config = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return;
+    }
+    const notify = config.notify;
+    if (typeof notify !== "object" || notify === null || Array.isArray(notify)) return;
+    const notifyRecord = notify as Record<string, unknown>;
+    const url = typeof notifyRecord.url === "string" ? notifyRecord.url.trim() : "";
+    if (!url || typeof row.id !== "string") return;
+    const verificationTokenStatus = typeof notifyRecord.token === "string" && notifyRecord.token.trim() !== ""
+      ? "configured"
+      : "missing";
+    const encodingAesKeyStatus = typeof notifyRecord.encodingAesKey === "string" && notifyRecord.encodingAesKey.trim() !== ""
+      ? "configured"
+      : "missing";
+    const existing = webhooks.find((webhook) =>
+      webhook.resourceAccountId === row.id && webhook.webhookKind === "message_push");
+    if (existing) {
+      Object.assign(existing, {
+        callbackUrl: url,
+        verificationTokenStatus,
+        encodingAesKeyStatus,
+      });
+      return;
+    }
+    webhooks.push({
+      id: `iamowh-${webhookSeq++}`,
+      integrationId: row.integrationId,
+      providerCode: "wechat",
+      resourceAccountId: row.id,
+      webhookCode: `oa-notify-${String(row.id)}`,
+      webhookKind: "message_push",
+      displayName: row.displayName,
+      callbackUrl: url,
+      verificationTokenStatus,
+      encodingAesKeyStatus,
+    });
+  };
+
   return {
     clientIdByIntegration,
     redirectByIntegration,
@@ -151,6 +196,7 @@ function createStatefulOauthBackend() {
             create: async (body: Record<string, unknown>) => {
               const row = accountRow(body);
               accounts.set(String(row.id), row);
+              syncNotifyWebhook(row);
               return { ...row };
             },
             update: async (id: string, patch: Record<string, unknown>) => {
@@ -191,6 +237,7 @@ function createStatefulOauthBackend() {
               if (patch.displayName !== undefined) {
                 row.displayName = patch.displayName;
               }
+              syncNotifyWebhook(row);
               return { ...row };
             },
             delete: async (id: string) => {

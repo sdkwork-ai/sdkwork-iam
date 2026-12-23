@@ -848,6 +848,20 @@ function buildOperation(surface, route) {
     );
   }
 
+  if (route.operationId === 'iam.oauth.resourceAccounts.list') {
+    operation.parameters.push(
+      queryParameter('resource_account_kind', {
+        type: 'string',
+        enum: ['official_account', 'mini_program'],
+        description:
+          'Exact channel-kind filter so admin lists page within one kind instead of scanning a mixed page client-side.',
+      }),
+      queryParameter('account_type', { type: 'string' }),
+      queryParameter('authorization_status', { type: 'string' }),
+      queryParameter('enabled', { type: 'string', enum: ['0', '1'] }),
+    );
+  }
+
   if (route.operationId === 'enterpriseGrants.list') {
     operation.parameters.push(
       queryParameter('authorization_mode', {

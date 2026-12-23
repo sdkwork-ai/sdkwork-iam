@@ -247,7 +247,12 @@ export interface MiniProgramBackendPageInfo {
  */
 export interface MiniProgramOperatorBackendPort {
   resourceAccounts: {
-    list(params?: { page?: number; pageSize?: number; q?: string }): Promise<{
+    list(params?: {
+      page?: number;
+      pageSize?: number;
+      q?: string;
+      resourceAccountKind?: string;
+    }): Promise<{
       items?: readonly unknown[];
       pageInfo?: MiniProgramBackendPageInfo;
     }>;
@@ -301,9 +306,15 @@ export function createMiniProgramBackendOperations(
     async list(query: MiniProgramQuery): Promise<MiniProgramPage> {
       const page = query.page ?? 1;
       const pageSize = query.pageSize ?? DEFAULT_MINI_PROGRAM_PAGE_SIZE;
-      const params: { page?: number; pageSize?: number; q?: string } = {
-        page: 1,
-        pageSize: MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
+      const params: {
+        page?: number;
+        pageSize?: number;
+        q?: string;
+        resourceAccountKind?: string;
+      } = {
+        page,
+        pageSize,
+        resourceAccountKind: "mini_program",
       };
       const search = query.q?.trim();
       if (search !== undefined && search !== "") params.q = search;
@@ -314,12 +325,12 @@ export function createMiniProgramBackendOperations(
         const account = accountOf(item);
         if (account !== undefined) accounts.push(remember(account));
       }
-      const offset = (page - 1) * pageSize;
+      const total = response.pageInfo?.totalItems;
       return {
-        items: accounts.slice(offset, offset + pageSize),
-        totalItems: accounts.length,
-        page,
-        pageSize,
+        items: accounts,
+        totalItems: typeof total === "number" ? total : Number(total ?? accounts.length),
+        page: response.pageInfo?.page ?? page,
+        pageSize: response.pageInfo?.pageSize ?? pageSize,
       };
     },
 

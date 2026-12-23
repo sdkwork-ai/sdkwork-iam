@@ -19,7 +19,6 @@
  */
 import {
   DEFAULT_OPERATOR_CAPABILITIES,
-  MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
   MiniProgramUnsupportedError,
   createMiniProgramController,
   createMiniProgramOperatorTransport,
@@ -99,8 +98,9 @@ export function createMiniProgramOperatorOperations(
       const page = query.page ?? 1;
       const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
       const params: Record<string, unknown> = {
-        page: 1,
-        page_size: MINI_PROGRAM_BACKEND_SCAN_PAGE_SIZE,
+        page,
+        page_size: pageSize,
+        resourceAccountKind: "mini_program",
       };
       const search = query.q?.trim();
       if (search !== undefined && search !== "") params.q = search;
@@ -117,12 +117,12 @@ export function createMiniProgramOperatorOperations(
         const account = toAccount(item);
         if (account !== undefined) accounts.push(account);
       }
-      const offset = (page - 1) * pageSize;
+      const total = listPage.pageInfo?.totalItems;
       return {
-        items: accounts.slice(offset, offset + pageSize),
-        totalItems: accounts.length,
-        page,
-        pageSize,
+        items: accounts,
+        totalItems: typeof total === "number" ? total : Number(total ?? accounts.length),
+        page: listPage.pageInfo?.page ?? page,
+        pageSize: listPage.pageInfo?.pageSize ?? pageSize,
       };
     },
 
