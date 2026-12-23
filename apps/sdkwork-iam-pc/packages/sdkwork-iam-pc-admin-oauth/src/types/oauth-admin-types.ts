@@ -278,6 +278,26 @@ export interface SdkworkIamOauthAccountSetupDraft {
   redirectUri: string;
 }
 
+/**
+ * Batched resource-account update used by the shared official-account panel.
+ *
+ * The backend `PATCH /iam/oauth/resource_accounts/{id}` accepts every editable
+ * field in one transaction and cascades credentials to the linked client and
+ * secret rows, so the operator transport persists one edit as one account
+ * write plus at most one integration sync instead of replaying every field
+ * group in sequence.
+ */
+export interface SdkworkIamOauthAccountUpdateDraft {
+  accountType?: string;
+  appId?: string;
+  appSecret?: string;
+  config?: SdkworkIamOauthAccountConfig;
+  displayName?: string;
+  enabled?: boolean;
+  originalId?: string;
+  qrDefaultEnabled?: boolean;
+}
+
 export type SdkworkIamOauthAccountKind = "mini_program" | "official_account";
 
 export interface SdkworkIamOauthAdminResourceSnapshot {
@@ -604,6 +624,15 @@ export interface SdkworkIamOauthAdminController {
   createAccountSetup(
     kind: SdkworkIamOauthAccountKind,
     body: SdkworkIamOauthAccountSetupDraft,
+  ): Promise<unknown>;
+  /**
+   * Persist one existing resource account edit in at most one account PATCH
+   * and one integration sync PATCH. Optional so partial host doubles that only
+   * implement the legacy per-field actions still satisfy the controller port.
+   */
+  updateAccountSetup?(
+    resourceAccountId: string,
+    body: SdkworkIamOauthAccountUpdateDraft,
   ): Promise<unknown>;
   setResourceAccountEnabled(
     resourceAccountId: string,

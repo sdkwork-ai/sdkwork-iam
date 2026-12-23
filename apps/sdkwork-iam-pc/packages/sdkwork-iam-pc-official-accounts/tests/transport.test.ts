@@ -213,6 +213,47 @@ describe("operator transport", () => {
     expect(operations.setEnabled).toHaveBeenCalledWith("iamora-1", false);
   });
 
+  it("prefers one batched host update when the operations expose it", async () => {
+    const updateAccount = vi.fn(async () => ({ ...RECORD, displayName: "Renamed" }));
+    const operations = memoryOperations({
+      updateAccount,
+      updateProfile: vi.fn(async () => undefined),
+      updateCredentials: vi.fn(async () => undefined),
+      updateConfig: vi.fn(async () => undefined),
+      setEnabled: vi.fn(async () => undefined),
+      setQrLogin: vi.fn(async () => undefined),
+    });
+    const transport = createOperatorTransport(operations);
+    const updated = await transport.update("iamora-1", {
+      displayName: "Renamed",
+      appId: "wx-new",
+      appSecret: "s3cret",
+      logoUrl: "drive://logo",
+      notifyUrl: "https://example.test/notify",
+      notifyToken: "abc",
+      notifyEncryptMode: "safe",
+      enabled: false,
+      qrDefaultEnabled: true,
+    });
+    expect(updated.displayName).toBe("Renamed");
+    expect(updateAccount).toHaveBeenCalledTimes(1);
+    expect(updateAccount).toHaveBeenCalledWith("iamora-1", {
+      profile: { displayName: "Renamed", accountType: undefined, originalId: undefined },
+      credentials: { appId: "wx-new", appSecret: "s3cret" },
+      config: {
+        logoUrl: "drive://logo",
+        notify: { url: "https://example.test/notify", token: "abc", encryptMode: "safe" },
+      },
+      enabled: false,
+      qrDefaultEnabled: true,
+    });
+    expect(operations.updateProfile).not.toHaveBeenCalled();
+    expect(operations.updateCredentials).not.toHaveBeenCalled();
+    expect(operations.updateConfig).not.toHaveBeenCalled();
+    expect(operations.setEnabled).not.toHaveBeenCalled();
+    expect(operations.setQrLogin).not.toHaveBeenCalled();
+  });
+
   it("groups an ungrouped panel-shaped patch", async () => {
     const operations = memoryOperations();
     const transport = createOperatorTransport(operations);

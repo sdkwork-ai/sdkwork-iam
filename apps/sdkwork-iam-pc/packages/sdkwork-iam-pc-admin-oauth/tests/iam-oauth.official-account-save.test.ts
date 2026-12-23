@@ -1,0 +1,246 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createSdkworkIamOauthAdminController } from "../src/services/oauth-admin-controller";
+import { createIamOauthOfficialAccountController } from "../src/services/official-account-operator-operations";
+import { createOauthServiceMock } from "./fixtures/oauth-service-mock";
+
+const STORED_CONFIG = {
+  businessDomains: ["h5.example.com"],
+  customMenu: { buttons: [] },
+  jsSecureDomains: ["api.example.com"],
+  logoUrl: "drive://spaces/space-1/nodes/node-1",
+  messageAutomation: {
+    enabled: true,
+    agent: {
+      agentId: "agent-1",
+      enabled: true,
+      replyViaCustomerService: true,
+      responseTimeoutSeconds: 30,
+      fallbackText: "later",
+    },
+  },
+  notify: {
+    encodingAesKey: "stored-aes-key",
+    encryptMode: "safe",
+    token: "stored-token",
+    url: "https://app.example.com/wechat/notify",
+  },
+  redirectUri: "https://app.example.com/oauth/callback",
+  webAuthDomains: ["app.example.com"],
+};
+
+function officialAccountRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "iamora-1",
+    integrationId: "iamoi-1",
+    providerCode: "wechat",
+    resourceAccountCode: "oa-wx-test",
+    resourceAccountKind: "official_account",
+    displayName: "My official account",
+    providerAccountId: "wx-test-oa-001",
+    providerAccountType: "service",
+    providerAccountOriginalId: "gh_oa001",
+    providerConfigJson: JSON.stringify(STORED_CONFIG),
+    enabled: true,
+    qrDefaultEnabled: false,
+    ...overrides,
+  };
+}
+
+/** The complete drawer-shaped patch the official-account panel submits on save. */
+function panelPatch(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    accountType: "service",
+    appId: "wx-test-oa-001",
+    appSecret: "",
+    businessDomains: ["h5.example.com"],
+    customMenu: { buttons: [] },
+    displayName: "My official account",
+    enabled: true,
+    jsSecureDomains: ["api.example.com"],
+    logoUrl: "drive://spaces/space-1/nodes/node-1",
+    notifyEncodingAesKey: "",
+    notifyEncryptMode: "safe",
+    notifyToken: "",
+    notifyUrl: "https://app.example.com/wechat/notify",
+    originalId: "gh_oa001",
+    qrDefaultEnabled: false,
+    redirectUri: "https://app.example.com/oauth/callback",
+    webAuthDomains: ["app.example.com"],
+    ...overrides,
+  };
+}
+
+function setup() {
+  const service = createOauthServiceMock();
+  const row = officialAccountRow();
+  (service.iam.oauth.resourceAccounts.list as ReturnType<typeof vi.fn>).mockResolvedValue({
+    items: [row],
+    pageInfo: { mode: "offset", page: 1, pageSize: 20, totalItems: "1" },
+  });
+  (service.iam.oauth.resourceAccounts.update as ReturnType<typeof vi.fn>).mockImplementation(
+    async (_id: string, patch: Record<string, unknown>) => ({ ...row, ...patch }),
+  );
+  (service.iam.oauth.integrations.update as ReturnType<typeof vi.fn>).mockResolvedValue({
+    id: "iamoi-1",
+  });
+  (service.iam.oauth.webhookConfigs.list as ReturnType<typeof vi.fn>).mockResolvedValue({
+    items: [{ id: "iamowh-1", resourceAccountId: "iamora-1" }],
+  });
+  const admin = createSdkworkIamOauthAdminController({ service: service as never });
+  const official = createIamOauthOfficialAccountController(admin);
+  return { admin, official, service };
+}
+
+function clearWriteMocks(service: ReturnType<typeof createOauthServiceMock>) {
+  vi.mocked(service.iam.oauth.resourceAccounts.list).mockClear();
+  vi.mocked(service.iam.oauth.resourceAccounts.update).mockClear();
+  vi.mocked(service.iam.oauth.integrations.list).mockClear();
+  vi.mocked(service.iam.oauth.integrations.update).mockClear();
+  vi.mocked(service.iam.oauth.webhookConfigs.list).mockClear();
+  vi.mocked(service.iam.oauth.webhookConfigs.update).mockClear();
+  vi.mocked(service.iam.oauth.webhookConfigs.create).mockClear();
+}
+
+describe("official-account save request fan-out regression", () => {
+  it("seeds the admin snapshot from the page list without an extra list call", async () => {
+    const { admin, official, service } = setup();
+    await official.load();
+
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+    expect(admin.getState().resourceAccounts).toHaveLength(1);
+    expect(admin.getState().resourceAccounts[0]).toMatchObject({
+      id: "iamora-1",
+      integrationId: "iamoi-1",
+    });
+    // The page only needs the visible resource-account page, not the 19-list
+    // admin snapshot.
+    expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+  });
+
+  it("saves a display-name edit with one account PATCH, one integration sync and one list refresh", async () => {
+    const { admin, official, service } = setup();
+    await official.load();
+    clearWriteMocks(service);
+
+    await official.update("iamora-1", panelPatch({ displayName: "Renamed" }));
+
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", {
+      displayName: "Renamed",
+    });
+    expect(service.iam.oauth.integrations.update).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-1", {
+      displayName: "Renamed",
+    });
+    // The post-save visible list refresh is the only list call.
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+    expect(admin.getState().resourceAccounts).toHaveLength(1);
+    expect(service.iam.oauth.integrations.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+  });
+
+  it("does not rewrite an unchanged drawer save", async () => {
+    const { official, service } = setup();
+    await official.load();
+    clearWriteMocks(service);
+
+    await official.update("iamora-1", panelPatch());
+
+    expect(service.iam.oauth.resourceAccounts.update).not.toHaveBeenCalled();
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
+    expect(service.iam.oauth.webhookConfigs.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps stored push secrets and message automation on a config edit", async () => {
+    const { official, service } = setup();
+    await official.load();
+    clearWriteMocks(service);
+
+    await official.update("iamora-1", panelPatch({
+      notifyUrl: "https://app.example.com/wechat/notify-v2",
+    }));
+
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledTimes(1);
+    const patch = vi.mocked(service.iam.oauth.resourceAccounts.update).mock.calls[0]?.[1] as {
+      config?: Record<string, unknown>;
+    };
+    expect(patch.config).toMatchObject({
+      businessDomains: ["h5.example.com"],
+      jsSecureDomains: ["api.example.com"],
+      logoUrl: "drive://spaces/space-1/nodes/node-1",
+      messageAutomation: STORED_CONFIG.messageAutomation,
+      notify: {
+        encodingAesKey: "stored-aes-key",
+        encryptMode: "safe",
+        token: "stored-token",
+        url: "https://app.example.com/wechat/notify-v2",
+      },
+      webAuthDomains: ["app.example.com"],
+    });
+    expect(service.iam.oauth.webhookConfigs.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.webhookConfigs.update).toHaveBeenCalledWith(
+      "iamowh-1",
+      expect.objectContaining({
+        callbackUrl: "https://app.example.com/wechat/notify-v2",
+        encodingAesKeyStatus: "configured",
+        verificationTokenStatus: "configured",
+      }),
+    );
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+  });
+
+  it("persists a QR-login switch through the batch write without the 19-resource reload", async () => {
+    const { admin, official, service } = setup();
+    await official.load();
+    clearWriteMocks(service);
+
+    await official.update("iamora-1", panelPatch({ qrDefaultEnabled: true }));
+
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", {
+      enabled: true,
+      qrDefaultEnabled: true,
+    });
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+    expect(admin.getState().resourceAccounts).toHaveLength(1);
+  });
+});
+
+describe("scan-login toggle targeted reload regression", () => {
+  it("reloads only resource accounts and integrations while preserving other snapshots", async () => {
+    const service = createOauthServiceMock();
+    (service.iam.oauth.providerCatalog.list as ReturnType<typeof vi.fn>).mockResolvedValue({
+      items: [{ id: "iamopc-1", providerCode: "sdkwork", providerName: "SDKWork" }],
+    });
+    const admin = createSdkworkIamOauthAdminController({ service: service as never });
+    await admin.load(["providerCatalog"]);
+    expect(admin.getState().providerCatalog).toHaveLength(1);
+    vi.mocked(service.iam.oauth.providerCatalog.list).mockClear();
+    vi.mocked(service.iam.oauth.resourceAccounts.list).mockClear();
+    vi.mocked(service.iam.oauth.integrations.list).mockClear();
+    vi.mocked(service.iam.oauth.resourceAccounts.update).mockClear();
+
+    await admin.setResourceAccountQrLogin("iamora-1", true);
+
+    expect(service.iam.oauth.resourceAccounts.update).toHaveBeenCalledWith("iamora-1", {
+      enabled: true,
+      qrDefaultEnabled: true,
+    });
+    expect(service.iam.oauth.resourceAccounts.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.integrations.list).toHaveBeenCalledTimes(1);
+    expect(service.iam.oauth.providerCatalog.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.clients.list).not.toHaveBeenCalled();
+    expect(service.iam.oauth.flowConfigs.list).not.toHaveBeenCalled();
+    expect(admin.getState().providerCatalog).toHaveLength(1);
+  });
+});

@@ -7,9 +7,11 @@ import type {
   SdkworkIamOauthAccountFollowQrCode,
   SdkworkIamOauthAccountKind,
   SdkworkIamOauthAccountSetupDraft,
+  SdkworkIamOauthAccountUpdateDraft,
   SdkworkIamOauthAdminController,
   SdkworkIamOauthAdminResourceSnapshot,
   SdkworkIamOauthAdminState,
+  SdkworkIamOauthAccountConfig,
   SdkworkIamOauthClaimMappingDraft,
   SdkworkIamOauthClientDraft,
   SdkworkIamOauthCustomMenuButton,
@@ -265,6 +267,51 @@ export function createSdkworkIamOauthAdminController(
     }
   };
 
+  const syncAccountNotifyWebhook = async (
+    normalizedId: string,
+    config: SdkworkIamOauthAccountConfig,
+    integrationId: string,
+    displayName: string,
+  ): Promise<void> => {
+    // Official account server configuration (message push) syncs to the
+    // message-push webhook row bound to this account, so the scan-login
+    // surface reflects the configured callback and can confirm follows.
+    const notifyUrl = config.notify?.url?.trim();
+    if (!notifyUrl || !integrationId) return;
+    const webhookRows = normalizeList(
+      await service.iam.oauth.webhookConfigs.list({ page_size: 200 }),
+    );
+    // Webhook rows carry their bound account in `resourceAccountId`
+    // (the row's own id lives in `id` / `webhookConfigId`).
+    const existingWebhook = webhookRows.find((row) => {
+      const record = toRecord(row);
+      return (optionalString(record.resourceAccountId)
+        || optionalString(record.resource_account_id)) === normalizedId;
+    });
+    if (existingWebhook) {
+      await service.iam.oauth.webhookConfigs.update(
+        readWebhookConfigId(existingWebhook),
+        {
+          callbackUrl: notifyUrl,
+          encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
+          verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
+        },
+      );
+    } else {
+      await service.iam.oauth.webhookConfigs.create({
+        callbackUrl: notifyUrl,
+        displayName: displayName || "Official account message push",
+        encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
+        integrationId,
+        providerCode: "wechat",
+        resourceAccountId: normalizedId,
+        verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
+        webhookCode: `oa-notify-${normalizedId}`,
+        webhookKind: "message_push",
+      });
+    }
+  };
+
   const controller: SdkworkIamOauthAdminController = {
     getState() {
       return {
@@ -369,6 +416,105 @@ export function createSdkworkIamOauthAdminController(
         throw error;
       }
     },
+    async updateAccountSetup(resourceAccountId, body) {
+      setState({ status: "saving", lastError: undefined });
+      try {
+        const normalizedId = resourceAccountId.trim();
+        const stored = state.resourceAccounts.find(
+          (item) => readResourceAccountId(item) === normalizedId,
+        );
+        let integrationId = stored ? readAccountIntegrationId(stored) : "";
+        const accountPatch: Record<string, unknown> = {};
+        if (body.displayName !== undefined) {
+          accountPatch.displayName = body.displayName.trim();
+        }
+        if (body.accountType !== undefined) {
+          // Explicit empty values clear the stored profile metadata.
+          accountPatch.providerAccountType = body.accountType.trim();
+        }
+        if (body.originalId !== undefined) {
+          accountPatch.providerAccountOriginalId = body.originalId.trim();
+        }
+        const appId = body.appId?.trim();
+        if (appId) {
+          accountPatch.providerAccountId = appId;
+        }
+        const appSecret = body.appSecret?.trim();
+        if (appSecret) {
+          accountPatch.providerClientSecret = appSecret;
+        }
+        if (body.config !== undefined) {
+          accountPatch.config = body.config;
+        }
+        if (body.enabled !== undefined) {
+          accountPatch.enabled = body.enabled;
+        }
+        if (body.qrDefaultEnabled !== undefined) {
+          accountPatch.qrDefaultEnabled = body.qrDefaultEnabled;
+          // Only enabling QR login activates the account; disabling it must
+          // never silently re-enable an account the operator turned off.
+          if (body.qrDefaultEnabled) {
+            accountPatch.enabled = true;
+          }
+        }
+
+        let updated: unknown;
+        if (Object.keys(accountPatch).length > 0) {
+          // One PATCH persists the whole edit atomically; the backend cascades
+          // AppID/AppSecret to the linked client and secret rows itself.
+          updated = await service.iam.oauth.resourceAccounts.update(
+            normalizedId,
+            accountPatch,
+          );
+          if (!integrationId) {
+            integrationId = readAccountIntegrationId(updated);
+          }
+        }
+
+        // Keep the shared login integration in sync in at most one write.
+        const integrationPatch: Record<string, unknown> = {};
+        if (body.displayName !== undefined) {
+          integrationPatch.displayName = body.displayName.trim();
+        }
+        if (body.enabled !== undefined) {
+          integrationPatch.enabled = body.enabled;
+        }
+        const redirectUri = body.config?.redirectUri?.trim() ?? "";
+        if (redirectUri) {
+          integrationPatch.redirectUri = redirectUri;
+        }
+        if (integrationId && Object.keys(integrationPatch).length > 0) {
+          await service.iam.oauth.integrations.update(integrationId, integrationPatch);
+        }
+
+        if (body.config !== undefined) {
+          const displayName = body.displayName !== undefined
+            ? body.displayName.trim()
+            : readDisplayName(stored);
+          await syncAccountNotifyWebhook(
+            normalizedId,
+            body.config,
+            integrationId,
+            displayName,
+          );
+        }
+
+        // The shared official-account controller reloads the visible list
+        // right after this write; `listResourceAccountPage` folds that page
+        // back into this controller's snapshot, so no extra list round-trip
+        // is needed here.
+        setState({ status: "ready" });
+        return updated ?? { resourceAccountId: normalizedId };
+      } catch (error) {
+        setState({
+          status: "error",
+          lastError: error instanceof Error
+            ? error.message
+            : "Failed to update resource account",
+        });
+        throw error;
+      }
+    },
     async setResourceAccountEnabled(resourceAccountId, integrationId, enabled) {
       setState({ status: "saving", lastError: undefined });
       try {
@@ -421,45 +567,12 @@ export function createSdkworkIamOauthAdminController(
         if (integrationId && redirectUri) {
           await service.iam.oauth.integrations.update(integrationId, { redirectUri });
         }
-        // Official account server configuration (message push) syncs to the
-        // message-push webhook row bound to this account, so the scan-login
-        // surface reflects the configured callback and can confirm follows.
-        const notifyUrl = config.notify?.url?.trim();
-        if (notifyUrl && integrationId) {
-          const webhookRows = normalizeList(
-            await service.iam.oauth.webhookConfigs.list({ page_size: 200 }),
-          );
-          // Webhook rows carry their bound account in `resourceAccountId`
-          // (the row's own id lives in `id` / `webhookConfigId`).
-          const existingWebhook = webhookRows.find((row) => {
-            const record = toRecord(row);
-            return (optionalString(record.resourceAccountId)
-              || optionalString(record.resource_account_id)) === normalizedId;
-          });
-          const displayName = account ? readDisplayName(account) : "";
-          if (existingWebhook) {
-            await service.iam.oauth.webhookConfigs.update(
-              readWebhookConfigId(existingWebhook),
-              {
-                callbackUrl: notifyUrl,
-                encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
-                verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
-              },
-            );
-          } else {
-            await service.iam.oauth.webhookConfigs.create({
-              callbackUrl: notifyUrl,
-              displayName: displayName || "Official account message push",
-              encodingAesKeyStatus: config.notify?.encodingAesKey?.trim() ? "configured" : "missing",
-              integrationId,
-              providerCode: "wechat",
-              resourceAccountId: normalizedId,
-              verificationTokenStatus: config.notify?.token?.trim() ? "configured" : "missing",
-              webhookCode: `oa-notify-${normalizedId}`,
-              webhookKind: "message_push",
-            });
-          }
-        }
+        await syncAccountNotifyWebhook(
+          normalizedId,
+          config,
+          integrationId,
+          account ? readDisplayName(account) : "",
+        );
         await controller.load(QUICK_SETUP_RESOURCE_KEYS);
         return { resourceAccountId: normalizedId, config };
       } catch (error) {
@@ -539,8 +652,18 @@ export function createSdkworkIamOauthAdminController(
     async load(resourceKeys = OAUTH_RESOURCE_KEYS) {
       setState({ status: "loading", lastError: undefined });
       try {
-        resourceSessions = createOauthResourceSessions(service);
-        await Promise.all(resourceKeys.map((key) => resourceSessions[key].list()));
+        // A partial reload refreshes only the requested resources. Keeping the
+        // existing sessions for untouched keys prevents a targeted reload
+        // (for example after an account save) from wiping other snapshots the
+        // current page already loaded, and avoids refetching all 19 resource
+        // lists for one mutation.
+        const freshSessions = createOauthResourceSessions(service);
+        const nextSessions = { ...resourceSessions };
+        await Promise.all(resourceKeys.map(async (key) => {
+          await freshSessions[key].list();
+          nextSessions[key] = freshSessions[key];
+        }));
+        resourceSessions = nextSessions;
         const { listPageInfo, snapshot } = snapshotFromSessions(resourceSessions);
         setState({ ...snapshot, listPageInfo, status: "ready" });
         return snapshot;
@@ -605,7 +728,25 @@ export function createSdkworkIamOauthAdminController(
         items?: unknown[];
         pageInfo?: SdkWorkPageInfo;
       };
-      return { items: [...(response.items ?? [])], pageInfo: response.pageInfo };
+      const items = [...(response.items ?? [])];
+      // Fold the rows this page just read into the snapshot so the official
+      // and mini-program transports can resolve each visible account's linked
+      // integration and stored provider config without a second list call.
+      // Other cached resources stay intact; the page's paged session, filters,
+      // and status are never touched here.
+      if (items.length > 0) {
+        const merged = new Map<string | undefined, unknown>();
+        for (const item of state.resourceAccounts) {
+          const id = readResourceAccountId(item);
+          merged.set(id === "" ? undefined : id, item);
+        }
+        for (const item of items) {
+          const id = readResourceAccountId(item);
+          merged.set(id === "" ? undefined : id, item);
+        }
+        setState({ resourceAccounts: [...merged.values()] });
+      }
+      return { items, pageInfo: response.pageInfo };
     },
     createIntegration(body) {
       return wrapCreate(
@@ -1449,20 +1590,34 @@ export function createSdkworkIamOauthAdminController(
         throw error;
       }
     },
-    setResourceAccountQrLogin(resourceAccountId, enabled) {
-      return wrapCreate(
-        () => {
-          const patch: Record<string, unknown> = { qrDefaultEnabled: enabled };
-          // Only enabling QR login activates the account; disabling it must
-          // never silently re-enable an account the operator turned off.
-          if (enabled) {
-            patch.enabled = true;
-          }
-          return service.iam.oauth.resourceAccounts.update(resourceAccountId.trim(), patch);
-        },
-        "Failed to update official account scan login",
-        true,
-      );
+    async setResourceAccountQrLogin(resourceAccountId, enabled) {
+      setState({ status: "saving", lastError: undefined });
+      try {
+        const normalizedId = resourceAccountId.trim();
+        const patch: Record<string, unknown> = { qrDefaultEnabled: enabled };
+        // Only enabling QR login activates the account; disabling it must
+        // never silently re-enable an account the operator turned off.
+        if (enabled) {
+          patch.enabled = true;
+        }
+        const updated = await service.iam.oauth.resourceAccounts.update(
+          normalizedId,
+          patch,
+        );
+        // Refresh only the account/integration slice this mutation touches.
+        // Reloading the default 19-resource snapshot here made a single
+        // scan-login toggle issue the entire OAuth admin API surface.
+        await controller.load(QUICK_SETUP_RESOURCE_KEYS);
+        return updated;
+      } catch (error) {
+        setState({
+          status: "error",
+          lastError: error instanceof Error
+            ? error.message
+            : "Failed to update official account scan login",
+        });
+        throw error;
+      }
     },
   };
 

@@ -88,6 +88,7 @@ export type {
 export {
   createOperatorTransport,
   type OfficialAccountsOperatorOperations,
+  type OfficialAccountsOperatorUpdateGroups,
 } from "./transport/operator";
 export {
   createSelfServiceTransport,

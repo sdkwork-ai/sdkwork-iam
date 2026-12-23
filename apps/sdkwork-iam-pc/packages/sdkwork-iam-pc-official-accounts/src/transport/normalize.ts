@@ -55,15 +55,6 @@ export function readRecordDomains(
   return [];
 }
 
-/** Reads the message-push encryption mode, defaulting to plaintext. */
-function readEncryptMode(
-  record: Record<string, unknown>,
-  ...keys: readonly string[]
-): OfficialAccountsEncryptMode {
-  const value = readRecordString(record, ...keys);
-  return value === "compatible" || value === "safe" ? value : "plaintext";
-}
-
 /**
  * Parses one menu button from a stored menu document.
  *
@@ -231,6 +222,27 @@ export function toOfficialAccount(value: Record<string, unknown>): OfficialAccou
   const configRedirectUri =
     typeof providerConfig?.redirectUri === "string" ? providerConfig.redirectUri : undefined;
   const redirectUri = readRecordString(value, "redirectUri", "redirect_uri") ?? configRedirectUri;
+  // Message-push settings live inside `provider_config_json`; the legacy
+  // projections also mirrored a few of them as top-level fields. Read both so
+  // the edit drawer reflects the stored push configuration and a save without
+  // changes can recognize it as unchanged.
+  const providerNotify = typeof providerConfig?.notify === "object"
+    && providerConfig.notify !== null
+    ? providerConfig.notify as Record<string, unknown>
+    : {};
+  const topNotifyUrl = readRecordString(value, "notifyUrl", "notify_url");
+  const configNotifyUrl = readRecordString(providerNotify, "url");
+  const notifyUrl = topNotifyUrl ?? configNotifyUrl;
+  const notifyEncryptRaw = readRecordString(value, "notifyEncryptMode", "notify_encrypt_mode")
+    ?? readRecordString(providerNotify, "encryptMode");
+  const notifyEncryptMode: OfficialAccountsEncryptMode =
+    notifyEncryptRaw === "compatible" || notifyEncryptRaw === "safe"
+      ? notifyEncryptRaw
+      : "plaintext";
+  const hasNotifyToken = readRecordBoolean(value, "hasNotifyToken", "has_notify_token")
+    || readRecordString(providerNotify, "token") !== undefined;
+  const hasEncodingAesKey = readRecordBoolean(value, "hasEncodingAesKey", "has_encoding_aes_key")
+    || readRecordString(providerNotify, "encodingAesKey") !== undefined;
   return {
     id,
     appId,
@@ -252,10 +264,10 @@ export function toOfficialAccount(value: Record<string, unknown>): OfficialAccou
       ? {}
       : { logoUrl: readRecordString(value, "logoUrl") ?? providerConfig?.logoUrl }),
     hasAppSecret: readRecordBoolean(value, "hasAppSecret", "has_app_secret"),
-    ...(readRecordString(value, "notifyUrl") === undefined ? {} : { notifyUrl: readRecordString(value, "notifyUrl") }),
-    hasNotifyToken: readRecordBoolean(value, "hasNotifyToken", "has_notify_token"),
-    hasEncodingAesKey: readRecordBoolean(value, "hasEncodingAesKey", "has_encoding_aes_key"),
-    notifyEncryptMode: readEncryptMode(value, "notifyEncryptMode", "notify_encrypt_mode"),
+    ...(notifyUrl === undefined ? {} : { notifyUrl }),
+    hasNotifyToken,
+    hasEncodingAesKey,
+    notifyEncryptMode,
     jsSecureDomains: readRecordDomains(value, "jsSecureDomains", "js_secure_domains").length > 0
       ? readRecordDomains(value, "jsSecureDomains", "js_secure_domains")
       : configDomains("jsSecureDomains") ?? [],

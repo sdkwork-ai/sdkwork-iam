@@ -15,12 +15,14 @@
  * operator's action granularity.
  */
 import type {
+  OfficialAccountsCredentialsPatch,
   OfficialAccountsCustomMenuContext,
   OfficialAccountsCustomMenuPublishResult,
   OfficialAccountsFollowQrCode,
   OfficialAccountsMenu,
   OfficialAccountsPage,
   OfficialAccountsPatch,
+  OfficialAccountsProfilePatch,
   OfficialAccountsProviderConfig,
   OfficialAccountsQuery,
   OfficialAccountsTransport,
@@ -31,25 +33,42 @@ import type {
 import { toOfficialAccount } from "./normalize";
 
 /**
+ * Normalized field groups of one operator account edit.
+ *
+ * The transport derives these from a panel-shaped patch and either hands them
+ * to the host's batched `updateAccount` action or replays them through the
+ * legacy per-group actions.
+ */
+export interface OfficialAccountsOperatorUpdateGroups {
+  profile?: OfficialAccountsProfilePatch
+  credentials?: OfficialAccountsCredentialsPatch
+  config?: OfficialAccountsProviderConfig
+  enabled?: boolean
+  qrDefaultEnabled?: boolean
+}
+
+/**
  * The host operations an operator transport delegates to.
  *
  * Every member is the host's own action on the unified aggregate; the transport
- * never re-implements them. `create` is the one-click setup (integration →
- * client → resource account) the backend-admin surface exposes.
+ * never re-implements them. `create` is the one-click setup (integration ->
+ * client -> resource account) the backend-admin surface exposes.
  */
 export interface OfficialAccountsOperatorOperations {
   /** List one page of resource accounts (already normalized or raw). */
   list(query: OfficialAccountsQuery): Promise<OfficialAccountsPage>
   /** One-click setup: create (or reuse) the login integration and its account. */
   create(draft: OfficialAccountDraft): Promise<unknown>
+  /**
+   * Persist every changed group in one host action. When provided the
+   * transport prefers it over the sequential `updateProfile` / ... calls so a
+   * multi-group edit does not issue one PATCH and one list reload per group.
+   */
+  updateAccount?(id: string, groups: OfficialAccountsOperatorUpdateGroups): Promise<unknown>
   /** Persist display name / account type / original id. */
-  updateProfile?(id: string, profile: {
-    displayName?: string
-    accountType?: string
-    originalId?: string
-  }): Promise<unknown>
+  updateProfile?(id: string, profile: OfficialAccountsProfilePatch): Promise<unknown>
   /** Persist AppID / AppSecret (an empty secret keeps the stored one). */
-  updateCredentials?(id: string, credentials: { appId?: string; appSecret?: string }): Promise<unknown>
+  updateCredentials?(id: string, credentials: OfficialAccountsCredentialsPatch): Promise<unknown>
   /** Persist the `provider_config_json` document. */
   updateConfig(id: string, config: OfficialAccountsProviderConfig): Promise<unknown>
   /** Delete the resource account (shared integration/client stay). */
@@ -258,25 +277,30 @@ export function createOperatorTransport(
       };
     },
     async update(id: string, patch: OfficialAccountsPatch): Promise<OfficialAccount> {
-      const groups = groupsOf(patch);
-      if (!groups.changed) {
+      const grouped = groupsOf(patch);
+      if (!grouped.changed) {
         return synthesize(id, patch);
       }
+      if (operations.updateAccount !== undefined) {
+        const { changed: _changed, ...groups } = grouped;
+        const last = await operations.updateAccount(id, groups);
+        return accountOf(last) ?? synthesize(id, patch);
+      }
       let last: unknown;
-      if (groups.profile !== undefined && operations.updateProfile !== undefined) {
-        last = await operations.updateProfile(id, groups.profile) ?? last;
+      if (grouped.profile !== undefined && operations.updateProfile !== undefined) {
+        last = await operations.updateProfile(id, grouped.profile) ?? last;
       }
-      if (groups.credentials !== undefined && operations.updateCredentials !== undefined) {
-        last = await operations.updateCredentials(id, groups.credentials) ?? last;
+      if (grouped.credentials !== undefined && operations.updateCredentials !== undefined) {
+        last = await operations.updateCredentials(id, grouped.credentials) ?? last;
       }
-      if (groups.config !== undefined) {
-        last = await operations.updateConfig(id, groups.config) ?? last;
+      if (grouped.config !== undefined) {
+        last = await operations.updateConfig(id, grouped.config) ?? last;
       }
-      if (groups.enabled !== undefined) {
-        await operations.setEnabled(id, groups.enabled);
+      if (grouped.enabled !== undefined) {
+        await operations.setEnabled(id, grouped.enabled);
       }
-      if (groups.qrDefaultEnabled !== undefined && operations.setQrLogin !== undefined) {
-        await operations.setQrLogin(id, groups.qrDefaultEnabled);
+      if (grouped.qrDefaultEnabled !== undefined && operations.setQrLogin !== undefined) {
+        await operations.setQrLogin(id, grouped.qrDefaultEnabled);
       }
       return accountOf(last) ?? synthesize(id, patch);
     },
