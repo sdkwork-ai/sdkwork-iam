@@ -296,6 +296,7 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
         "fallbackUrl": session.fallback_url,
         "followLogin": session.follow_login.clone(),
         "organizationSelection": session.organization_selection.clone(),
+        "policyAppId": session.policy_app_id,
         "purpose": session.purpose,
         "qrContent": session.qr_content,
         "qrContentMode": session.qr_content_mode,
@@ -338,6 +339,8 @@ fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQr
         fallback_url: optional_string(payload.get("fallbackUrl"))?,
         follow_login: payload.get("followLogin").cloned(),
         organization_selection: payload.get("organizationSelection").cloned(),
+        policy_app_id: optional_string(payload.get("policyAppId"))
+            .or_else(|| optional_string(payload.get("policy_app_id"))),
         poll_secret: optional_string(payload.get("pollSecretEncrypted"))
             .and_then(|encrypted| crate::ephemeral::decrypt_qr_artifact_secret(&encrypted))
             .or_else(|| optional_string(payload.get("pollSecret")))?,

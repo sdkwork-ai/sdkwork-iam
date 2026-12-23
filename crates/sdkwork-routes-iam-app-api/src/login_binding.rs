@@ -64,6 +64,8 @@ impl SessionPhase {
 pub(crate) struct PendingLoginBinding {
     pub(crate) tenant_id: String,
     pub(crate) runtime_app_id: String,
+    /// Application anchor whose account-scope policy governs the pending login.
+    pub(crate) policy_app_id: String,
     pub(crate) user_id: String,
     pub(crate) device_id: Option<String>,
     pub(crate) requested_scope: Option<LoginAccountScope>,
@@ -87,6 +89,7 @@ impl PendingLoginBinding {
         Self {
             tenant_id: tenant_id.to_owned(),
             runtime_app_id: runtime_app_id.to_owned(),
+            policy_app_id: runtime_app_id.to_owned(),
             user_id: user.id.clone(),
             device_id: device_id
                 .map(str::trim)
@@ -104,6 +107,7 @@ impl PendingLoginBinding {
         json!({
             "tenantId": self.tenant_id,
             "runtimeAppId": self.runtime_app_id,
+            "policyAppId": self.policy_app_id,
             "userId": self.user_id,
             "deviceId": self.device_id,
             "requestedScope": scope_to_wire(self.requested_scope),
@@ -134,6 +138,18 @@ impl PendingLoginBinding {
         Some(Self {
             tenant_id: payload.get("tenantId")?.as_str()?.to_owned(),
             runtime_app_id: payload.get("runtimeAppId")?.as_str()?.to_owned(),
+            policy_app_id: payload
+                .get("policyAppId")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    payload
+                        .get("runtimeAppId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned()
+                }),
             user_id: payload.get("userId")?.as_str()?.to_owned(),
             device_id: payload
                 .get("deviceId")
@@ -364,6 +380,7 @@ pub(crate) async fn challenge_if_required(
     user: &LocalIamUser,
     phase: SessionPhase,
     runtime_app_id: &str,
+    policy_app_id: &str,
     device_id: Option<&str>,
     requested_scope: Option<LoginAccountScope>,
     qr_session_key: Option<String>,
@@ -372,7 +389,7 @@ pub(crate) async fn challenge_if_required(
     if evaluation.is_satisfied() {
         return Ok(None);
     }
-    let binding = PendingLoginBinding::new(
+    let mut binding = PendingLoginBinding::new(
         &user.tenant_id,
         runtime_app_id,
         user,
@@ -381,6 +398,7 @@ pub(crate) async fn challenge_if_required(
         requested_scope,
         qr_session_key,
     );
+    binding.policy_app_id = policy_app_id.to_owned();
     let token = issue_ticket(pg, &binding).await?;
     Ok(Some(challenge_json(&token, &binding, &evaluation)))
 }

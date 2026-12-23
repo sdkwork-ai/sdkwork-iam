@@ -334,6 +334,10 @@ pub(crate) struct LocalLoginContinuation {
     pub(crate) expire_time: u128,
     pub(crate) organization_ids: Vec<String>,
     pub(crate) qr_session_key: Option<String>,
+    /// Application anchor whose account-scope policy governs this pending
+    /// login. Hosted OAuth logins may target a different application than the
+    /// one that owns the browser session.
+    pub(crate) policy_app_id: String,
     pub(crate) runtime_app_id: String,
     pub(crate) tenant_id: String,
     pub(crate) user: LocalIamUser,
@@ -355,6 +359,8 @@ pub(crate) struct LocalQrSession {
     /// polling handler into `completed_session`.
     pub(crate) follow_login: Option<Value>,
     pub(crate) organization_selection: Option<Value>,
+    /// Application anchor whose account-scope policy governs this QR login.
+    pub(crate) policy_app_id: Option<String>,
     pub(crate) poll_secret: String,
     pub(crate) purpose: String,
     pub(crate) qr_content: String,

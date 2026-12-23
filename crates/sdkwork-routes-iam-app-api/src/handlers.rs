@@ -371,7 +371,11 @@ fn build_sdkwork_iam_app_api_core_router(state: LocalIamState) -> Router {
             "/app/v3/api/system/iam/account_binding_policy",
             get(retrieve_account_binding_policy),
         )
-        .with_state(state)
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            apply_oauth_target_policy_context,
+        ))
 }
 
 pub(crate) fn postgres_pool_or_error(state: &LocalIamState) -> Result<&PgPool, Response> {
@@ -382,6 +386,87 @@ pub(crate) fn postgres_pool_or_error(state: &LocalIamState) -> Result<&PgPool, R
             "local IAM app-api requires a PostgreSQL database pool",
         )
     })
+}
+
+/// Resolves the OAuth relying party carried by a hosted credential-entry
+/// request. The page's bootstrap credential still names Cloud Router, so the
+/// account-scope and SSO checks must be told which application is being
+/// authorized. The original anchor is stashed in the request principal so the
+/// resulting browser session keeps its host application binding.
+async fn apply_oauth_target_policy_context(
+    State(state): State<LocalIamState>,
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    if !path.starts_with("/app/v3/api/auth/")
+        && !path.starts_with("/app/v3/api/oauth/")
+        && path != "/app/v3/api/system/iam/verification_policy"
+    {
+        return next.run(request).await;
+    }
+    let Ok(Query(query)) =
+        Query::<HashMap<String, String>>::try_from_uri(request.uri())
+    else {
+        return next.run(request).await;
+    };
+    let Some(client_id) = query
+        .get("oauth_client_id")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+    else {
+        return next.run(request).await;
+    };
+    let Some(mut ctx) = request.extensions().get::<WebRequestContext>().cloned() else {
+        return next.run(request).await;
+    };
+    let Some(tenant_id) = ctx
+        .tenant_id()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+    else {
+        return next.run(request).await;
+    };
+    let Some(pg) = state.pool.as_postgres() else {
+        // SQLite embedded deployments do not carry per-application policy
+        // rows; keep their existing deployment-policy behavior.
+        return next.run(request).await;
+    };
+    let client = match sdkwork_iam_web_adapter::resolve_relying_party_client(
+        pg,
+        &client_id,
+        Some(&tenant_id),
+    )
+    .await
+    {
+        Ok(client) => client,
+        Err(error) => {
+            return appbase_error(StatusCode::BAD_REQUEST, "iam_oauth_client_invalid", &error)
+        }
+    };
+    let Some(target_app_id) = client
+        .deploy_application_id
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    else {
+        return next.run(request).await;
+    };
+    let host_app_id = ctx
+        .principal
+        .as_ref()
+        .map(|principal| principal.app_id().trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let Some(host_app_id) = host_app_id else {
+        return next.run(request).await;
+    };
+    if let Some(principal) = ctx.principal.as_mut() {
+        principal.app.workspace_id = Some(oauth_host_app_workspace_value(&host_app_id));
+        principal.app.app_id = target_app_id;
+    }
+    request.extensions_mut().insert(ctx);
+    next.run(request).await
 }
 
 async fn effective_account_binding_policy(
@@ -1009,12 +1094,7 @@ async fn create_password_login_session(
 ) -> Response {
     #[cfg(feature = "sqlite")]
     if let Some(sqlite) = state.pool.as_sqlite() {
-        let runtime_app_id = match ctx
-            .principal
-            .as_ref()
-            .map(|principal| principal.app_id().trim())
-            .filter(|value| !value.is_empty())
-        {
+        let runtime_app_id = match credential_entry_runtime_app_id(ctx) {
             Some(app_id) => app_id,
             None => {
                 return appbase_error(
@@ -1140,6 +1220,7 @@ async fn create_password_login_session(
                 state,
                 &user,
                 &runtime_app_id,
+                ctx.app_id().unwrap_or(&runtime_app_id),
                 device_id.as_deref(),
                 requested_scope,
                 SessionPhase::Login,
@@ -1191,12 +1272,7 @@ async fn create_code_login_session(
     };
     #[cfg(feature = "sqlite")]
     if let Some(sqlite) = state.pool.as_sqlite() {
-        let runtime_app_id = match ctx
-            .principal
-            .as_ref()
-            .map(|principal| principal.app_id().trim())
-            .filter(|value| !value.is_empty())
-        {
+        let runtime_app_id = match credential_entry_runtime_app_id(ctx) {
             Some(app_id) => app_id,
             None => {
                 return appbase_error(
@@ -1328,6 +1404,7 @@ async fn create_code_login_session(
         state,
         &user,
         &runtime_app_id,
+        ctx.app_id().unwrap_or(&runtime_app_id),
         device_id.as_deref(),
         requested_scope,
         SessionPhase::Login,
@@ -1642,6 +1719,7 @@ async fn finish_login_binding_session(
         user,
         ticket.qr_session_key.clone(),
         &ticket.runtime_app_id,
+        &ticket.policy_app_id,
         ticket.device_id.as_deref(),
         ticket.requested_scope,
         ticket.phase,
@@ -2087,7 +2165,7 @@ async fn create_session_organization_selection(
     let policy = state
         .account_scope_policy_for_app(
             &continuation.user.tenant_id,
-            Some(continuation.runtime_app_id.as_str()),
+            Some(continuation.policy_app_id.as_str()),
         )
         .await;
     if !policy.login_enabled(LoginAccountScope::Enterprise) {
@@ -2202,7 +2280,7 @@ async fn create_session_login_context_selection(
     let policy = state
         .account_scope_policy_for_app(
             &continuation.user.tenant_id,
-            Some(continuation.runtime_app_id.as_str()),
+            Some(continuation.policy_app_id.as_str()),
         )
         .await;
     match login_scope.as_deref() {
@@ -2569,6 +2647,7 @@ async fn retrieve_current_session(
 
 async fn update_current_session(
     State(state): State<LocalIamState>,
+    ctx: WebRequestContext,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
@@ -2604,7 +2683,7 @@ async fn update_current_session(
     let switch_policy = state
         .account_scope_policy_for_app(
             &session.user.tenant_id,
-            Some(session.context.app_id.as_str()),
+            ctx.app_id(),
         )
         .await;
     if wants_personal_login && !switch_policy.login_enabled(LoginAccountScope::Personal) {
@@ -3230,7 +3309,7 @@ async fn create_registration(
         Err(response) => return response,
     };
     let scope_policy = state
-        .account_scope_policy_for_app(&tenant_id, Some(runtime_app_id.as_str()))
+        .account_scope_policy_for_app(&tenant_id, ctx.app_id())
         .await;
     if !scope_policy.registration_enabled(account_scope) {
         return account_scope_registration_disabled_error(account_scope);
@@ -3399,6 +3478,7 @@ async fn create_registration(
         &user,
         qr_session_key,
         &runtime_app_id,
+        ctx.app_id().unwrap_or(&runtime_app_id),
         device_id.as_deref(),
         Some(account_scope),
         SessionPhase::Register,
@@ -4834,6 +4914,7 @@ async fn create_oauth_session(
         resolution,
         &tenant_id,
         &runtime_app_id,
+        ctx.app_id().unwrap_or(&runtime_app_id),
         &format!("oauth:{provider}"),
         device_id.as_deref(),
         requested_scope,
@@ -4852,6 +4933,7 @@ async fn respond_oauth_login_resolution(
     resolution: crate::oauth_login::OAuthLoginResolution,
     tenant_id: &str,
     runtime_app_id: &str,
+    policy_app_id: &str,
     login_channel: &str,
     device_id: Option<&str>,
     requested_scope: Option<LoginAccountScope>,
@@ -4879,6 +4961,7 @@ async fn respond_oauth_login_resolution(
                 state,
                 &user,
                 runtime_app_id,
+                policy_app_id,
                 device_id,
                 requested_scope,
                 SessionPhase::Login,
@@ -5042,6 +5125,7 @@ async fn create_oauth_mini_program_session(
                 resolution,
                 &tenant_id,
                 &runtime_app_id,
+                ctx.app_id().unwrap_or(&runtime_app_id),
                 "wechat_mini_program",
                 device_id.as_deref(),
                 match requested_login_account_scope(&body) {
@@ -5305,6 +5389,7 @@ async fn create_oauth_phone_binding_session(
                 &state,
                 &completed.user,
                 &completed.runtime_app_id,
+                ctx.app_id().unwrap_or(&completed.runtime_app_id),
                 completed.device_id.as_deref(),
                 match requested_login_account_scope(&body) {
                     Ok(scope) => scope,
@@ -6956,6 +7041,7 @@ async fn create_oauth_device_authorization(
         fallback_url,
         follow_login: None,
         organization_selection: None,
+        policy_app_id: ctx.app_id().map(str::to_owned),
         poll_secret,
         purpose,
         qr_content,
@@ -7603,6 +7689,11 @@ async fn complete_follow_login_scan(
             }
         }
     };
+    let policy_app_id = claimed
+        .policy_app_id
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(app_id.as_str());
     let policy = effective_account_binding_policy(state, pg, Some(&tenant_id)).await;
     let profile = sdkwork_iam_web_adapter::LocalOAuthProviderProfile {
         avatar: None,
@@ -7660,6 +7751,7 @@ async fn complete_follow_login_scan(
         &user,
         Some(device_authorization_id.to_string()),
         &app_id,
+        policy_app_id,
         Some(&qr_device_id),
         None,
         SessionPhase::Login,
@@ -8031,6 +8123,7 @@ async fn create_oauth_device_authorization_session_completion(
         &session.user,
         Some(device_authorization_id.clone()),
         &runtime_app_id,
+        ctx.app_id().unwrap_or(&runtime_app_id),
         Some(&qr_device_id),
         None,
         SessionPhase::Login,
@@ -8204,6 +8297,7 @@ async fn create_oauth_device_authorization_password_completion(
         &password,
         Some(device_authorization_id.clone()),
         &runtime_app_id,
+        ctx.app_id().unwrap_or(&runtime_app_id),
         requested_scope,
         Some(&qr_device_id),
     )
@@ -8402,6 +8496,7 @@ async fn resolve_password_login_session_outcome(
     password: &str,
     qr_session_key: Option<String>,
     runtime_app_id: &str,
+    policy_app_id: &str,
     requested_scope: Option<LoginAccountScope>,
     device_id: Option<&str>,
 ) -> PasswordLoginSessionOutcome {
@@ -8414,6 +8509,7 @@ async fn resolve_password_login_session_outcome(
                     &user,
                     qr_session_key,
                     runtime_app_id,
+                    policy_app_id,
                     device_id,
                     requested_scope,
                     SessionPhase::Login,
@@ -8847,6 +8943,7 @@ async fn create_authenticated_session_response(
     state: &LocalIamState,
     user: &LocalIamUser,
     runtime_app_id: &str,
+    policy_app_id: &str,
     device_id: Option<&str>,
     requested_scope: Option<LoginAccountScope>,
     phase: SessionPhase,
@@ -8856,6 +8953,7 @@ async fn create_authenticated_session_response(
         user,
         None,
         runtime_app_id,
+        policy_app_id,
         device_id,
         requested_scope,
         phase,
@@ -8917,6 +9015,7 @@ async fn create_authenticated_session_or_challenge(
     user: &LocalIamUser,
     qr_session_key: Option<String>,
     runtime_app_id: &str,
+    policy_app_id: &str,
     device_id: Option<&str>,
     requested_scope: Option<LoginAccountScope>,
     phase: SessionPhase,
@@ -8947,7 +9046,7 @@ async fn create_authenticated_session_or_challenge(
     // request for a disabled channel is refused here, and an implicit request
     // resolves to the sole open channel when exactly one is enabled.
     let policy = state
-        .account_scope_policy_for_app(&user.tenant_id, Some(runtime_app_id))
+        .account_scope_policy_for_app(&user.tenant_id, Some(policy_app_id))
         .await;
     if let Some(scope) = requested_scope {
         if !policy.login_enabled(scope) {
@@ -8976,6 +9075,7 @@ async fn create_authenticated_session_or_challenge(
         user,
         phase,
         runtime_app_id,
+        policy_app_id,
         device_id,
         requested_scope,
         qr_session_key.clone(),
@@ -9025,6 +9125,7 @@ async fn create_authenticated_session_or_challenge(
                     eligible_memberships,
                     qr_session_key,
                     runtime_app_id,
+                    policy_app_id,
                     device_id,
                     // This picker is reached only for an explicit enterprise
                     // login with several organizations. Offering the personal
@@ -9330,6 +9431,7 @@ async fn login_context_selection_challenge_json(
     memberships: Vec<LocalOrganizationMembership>,
     qr_session_key: Option<String>,
     runtime_app_id: &str,
+    policy_app_id: &str,
     device_id: Option<&str>,
     include_personal_option: bool,
 ) -> Result<Value, String> {
@@ -9368,6 +9470,7 @@ async fn login_context_selection_challenge_json(
         device_id: device_id.map(str::to_string),
         expire_time,
         organization_ids,
+        policy_app_id: policy_app_id.to_owned(),
         qr_session_key,
         runtime_app_id: runtime_app_id.to_owned(),
         tenant_id: user.tenant_id.clone(),

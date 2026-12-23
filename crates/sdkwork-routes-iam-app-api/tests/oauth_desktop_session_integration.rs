@@ -2088,3 +2088,107 @@ async fn desktop_session_exchange_rejects_a_web_surface_code() {
         serde_json::to_string(&body).unwrap_or_default()
     );
 }
+
+#[tokio::test]
+async fn hosted_oauth_credential_entry_enforces_the_target_application_policy() {
+    let _env_guard = lock_local_iam_env();
+    configure_desktop_e2e_env();
+
+    let app = build_desktop_e2e_app().await;
+    let pg = postgres_pool_for_tests().await;
+    seed_desktop_e2e_fixtures(&pg).await;
+
+    let tenant_id = DESKTOP_E2E_TENANT_ID;
+    let host_app_id = test_deploy_application_id(tenant_id);
+    let access_token = bootstrap_access_token_jwt(tenant_id, host_app_id.as_str());
+    let clear_policy = || {
+        sqlx::query(
+            "DELETE FROM iam_application_login_policy \
+             WHERE tenant_id = $1 AND organization_id = '0' AND application_id = $2",
+        )
+        .bind(tenant_id)
+        .bind(DESKTOP_E2E_DEPLOY_APPLICATION_ID)
+        .execute(&pg)
+    };
+    clear_policy()
+        .await
+        .expect("clear desktop e2e application login policy");
+    sqlx::query(
+        "INSERT INTO iam_application_login_policy (\
+            tenant_id, organization_id, application_id, \
+            personal_login_enabled, enterprise_login_enabled, \
+            personal_registration_enabled, enterprise_registration_enabled\
+         ) VALUES ($1, '0', $2, FALSE, TRUE, FALSE, TRUE)",
+    )
+    .bind(tenant_id)
+    .bind(DESKTOP_E2E_DEPLOY_APPLICATION_ID)
+    .execute(&pg)
+    .await
+    .expect("insert desktop e2e application login policy");
+
+    let login_body = json!({
+        "grantType": "password",
+        "username": DESKTOP_E2E_USERNAME,
+        "password": DESKTOP_E2E_PASSWORD,
+        "loginScope": "personal"
+    })
+    .to_string();
+    let forbidden = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!(
+                    "/app/v3/api/auth/sessions?oauth_client_id={DESKTOP_E2E_CLIENT_APP_ID}"
+                ))
+                .header("content-type", "application/json")
+                .header("access-token", access_token.clone())
+                .body(Body::from(login_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .expect("hosted OAuth personal login request");
+    let forbidden_status = forbidden.status();
+    let forbidden_body = read_json(forbidden).await;
+    assert_eq!(
+        forbidden_status,
+        StatusCode::FORBIDDEN,
+        "the relying party's personal-login switch must govern the hosted page: {}",
+        serde_json::to_string(&forbidden_body).unwrap_or_default()
+    );
+
+    // Without a target context the same bootstrap credential keeps the host
+    // application's policy, and the issued browser session stays bound to that
+    // host application rather than to the OAuth relying party.
+    let allowed = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/app/v3/api/auth/sessions")
+                .header("content-type", "application/json")
+                .header("access-token", access_token)
+                .body(Body::from(login_body))
+                .unwrap(),
+        )
+        .await
+        .expect("host application personal login request");
+    let allowed_status = allowed.status();
+    let allowed_body = read_json(allowed).await;
+    assert_eq!(
+        allowed_status,
+        StatusCode::OK,
+        "the host application's policy must stay independent of the relying party override: {}",
+        serde_json::to_string(&allowed_body).unwrap_or_default()
+    );
+    assert_eq!(
+        allowed_body["data"]["context"]["appId"].as_str(),
+        Some(host_app_id.as_str()),
+        "the hosted OAuth policy target must not rebind the browser session: {}",
+        serde_json::to_string(&allowed_body).unwrap_or_default()
+    );
+
+    clear_policy()
+        .await
+        .expect("clean desktop e2e application login policy");
+}
