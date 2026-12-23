@@ -238,6 +238,53 @@ describe("SDKWork IAM OAuth scan login sections", () => {
     unmount();
   });
 
+  it("loads the static provider catalog once instead of reloading it after account creation", async () => {
+    const settings: SdkworkIamOauthScanLoginSettings = {
+      defaultQrMode: "auto",
+      enabled: true,
+      modes: [{ enabled: true, mode: "official_account", qrMode: "official_account", sortOrder: 10 }],
+      officialAccounts: [],
+      serverIps: [],
+      urlLogin: { enabled: true, h5LoginOrigin: "" },
+    };
+    const loadScanLoginSettings = vi.fn().mockResolvedValue(settings);
+    const load = vi.fn().mockResolvedValue({ providerCatalog: [] });
+    const createAccountSetup = vi.fn().mockResolvedValue({});
+    const controller = {
+      loadScanLoginSettings,
+      load,
+      updateScanLoginSettings: vi.fn().mockResolvedValue(settings),
+      createAccountSetup,
+      setResourceAccountQrLogin: vi.fn().mockResolvedValue({}),
+      generateScanLoginPreview: vi.fn().mockResolvedValue({ qrContent: "url", qrMode: "url" }),
+    } as unknown as SdkworkIamOauthAdminController;
+    const { unmount } = render(
+      <SdkworkI18nProvider locale="zh-CN">
+        <SdkworkIamOauthScanLoginSettingsPage controller={controller} />
+      </SdkworkI18nProvider>,
+    );
+
+    await screen.findByText(/\u6dfb\u52a0\u670d\u52a1\u53f7/);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(["providerCatalog"]);
+    fireEvent.click(screen.getByText(/\u6dfb\u52a0\u670d\u52a1\u53f7/));
+    fireEvent.change(screen.getByPlaceholderText(/\u6211\u7684\u516c\u4f17\u53f7/), {
+      target: { value: "My service" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("wx1234567890abcdef"), { target: { value: "wx-oa-001" } });
+    fireEvent.change(screen.getByPlaceholderText(/AppSecret/), { target: { value: "secret-1" } });
+    const footer = document.querySelector('[data-sdk-ui="drawer-footer"]');
+    fireEvent.click(footer?.querySelector("button:last-child") as HTMLButtonElement);
+    await vi.waitFor(() => {
+      expect(createAccountSetup).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(loadScanLoginSettings).toHaveBeenCalledTimes(2);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it("turns the whole scan-login surface off without clearing the configured modes", async () => {
     const enabledSettings: SdkworkIamOauthScanLoginSettings = {
       defaultQrMode: "auto",

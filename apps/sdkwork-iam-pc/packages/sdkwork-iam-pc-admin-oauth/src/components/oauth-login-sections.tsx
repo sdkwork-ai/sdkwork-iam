@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Label,
@@ -238,11 +238,31 @@ export function OauthWebhookConfigSection({
   const [draft, setDraft] = useState<SdkworkIamOauthWebhookConfigDraft>(EMPTY_WEBHOOK_DRAFT);
   const [editingWebhook, setEditingWebhook] = useState<unknown>();
   const [editDraft, setEditDraft] = useState<SdkworkIamOauthWebhookConfigDraft>(EMPTY_WEBHOOK_DRAFT);
-  // Official accounts the operator can bind a message-push webhook to.
-  const officialAccounts = useMemo(
+  // Official accounts the operator can bind a message-push webhook to. The
+  // shared pages hold a mixed-kind default page, so the options are read with
+  // the server-side official_account kind filter instead of filtering that
+  // first page client-side (which could hide accounts beyond it).
+  const fallbackOfficialAccounts = useMemo(
     () => resourceAccounts.filter((item) => readResourceAccountKind(item) === "official_account"),
     [resourceAccounts],
   );
+  const [loadedOfficialAccounts, setLoadedOfficialAccounts] = useState<readonly unknown[]>();
+  useEffect(() => {
+    const readPage = controller.listResourceAccountPage;
+    if (typeof readPage !== "function") return;
+    let active = true;
+    void readPage.call(controller, {
+      page: 1,
+      page_size: 200,
+      resourceAccountKind: "official_account",
+    }).then((page) => {
+      if (active) setLoadedOfficialAccounts(page.items ?? []);
+    }).catch(() => {
+      // Keep the fallback prop rows when the filtered read is unavailable.
+    });
+    return () => { active = false; };
+  }, [controller]);
+  const officialAccounts = loadedOfficialAccounts ?? fallbackOfficialAccounts;
 
   const openEdit = (webhookConfigId: string) => {
     const row = webhookConfigs.find((item) => readWebhookConfigId(item) === webhookConfigId);

@@ -120,23 +120,32 @@ export function SdkworkIamOauthScanLoginSettingsPage({
   const [helpOpen, setHelpOpen] = useState(false);
   const [accountPickerKind, setAccountPickerKind] = useState<"official" | "mini" | null>(null);
 
+  const loadProviderCatalog = useCallback(() => {
+    // The provider catalog is static for this screen; changing scan-login
+    // modes, QR defaults, or official accounts never changes it, so reloading
+    // it on every page refresh is wasted traffic.
+    void controller.load(["providerCatalog"])
+      .then((snapshot) => setProviderCatalog(snapshot.providerCatalog))
+      .catch(() => setProviderCatalog([]));
+  }, [controller]);
+
   const load = useCallback(() => {
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
-    void Promise.all([
-      controller.loadScanLoginSettings(),
-      controller.load(["providerCatalog"]).then((snapshot) => snapshot.providerCatalog).catch(() => []),
-    ])
-      .then(([nextSettings, providers]) => {
+    void controller.loadScanLoginSettings()
+      .then((nextSettings) => {
         setSettings(nextSettings);
-        setProviderCatalog(providers);
       })
       .catch((loadError) => {
         setError(loadError instanceof Error ? loadError.message : copy.common.error);
       })
       .finally(() => setBusy(false));
   }, [controller, copy.common.error]);
+
+  useEffect(() => {
+    loadProviderCatalog();
+  }, [loadProviderCatalog]);
 
   useEffect(() => {
     load();
