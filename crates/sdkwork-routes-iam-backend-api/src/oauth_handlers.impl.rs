@@ -65,6 +65,10 @@ fn oauth_list_search_columns(table: &str) -> &'static [&'static str] {
         "iam_oauth_callback_event" => &["provider_code", "integration_id", "flow_kind"],
         "iam_oauth_diagnostic_run" => &["provider_code", "integration_id", "run_kind"],
         "iam_oauth_policy" => &["policy_code", "display_name"],
+        // Flow configurations have no provider_code column; their searchable
+        // operator-facing fields are the flow kind and purpose. Falling through
+        // to `provider_code` made every list fail at SQL parse time with 50001.
+        "iam_oauth_flow_config" => &["flow_kind", "flow_purpose"],
         // Account search covers the operator-facing identity fields: the
         // display name, the AppID (provider_account_id), the account code and
         // the WeChat original id (gh_xxx).

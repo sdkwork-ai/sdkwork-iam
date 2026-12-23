@@ -1845,50 +1845,70 @@ async fn backend_postgres_oauth_lists_succeed_with_and_without_search_query() {
 
     // Regression: the oauth list SQL must bind the search placeholder even
     // when no `q` query parameter is supplied, or the positional binds shift
-    // and the list endpoint fails with a 50001 internal error.
-    for path in [
+    // and the list endpoint fails with a 50001 internal error. Every
+    // corresponding search column must also exist on its table (flow configs
+    // have no provider_code).
+    let list_paths = [
         "/backend/v3/api/iam/oauth/integrations",
+        "/backend/v3/api/iam/oauth/clients",
+        "/backend/v3/api/iam/oauth/secrets",
+        "/backend/v3/api/iam/oauth/surfaces",
+        "/backend/v3/api/iam/oauth/flow_configs",
+        "/backend/v3/api/iam/oauth/scope_profiles",
+        "/backend/v3/api/iam/oauth/claim_mappings",
+        "/backend/v3/api/iam/oauth/policies",
+        "/backend/v3/api/iam/oauth/tenant_bindings",
+        "/backend/v3/api/iam/oauth/operator_platforms",
         "/backend/v3/api/iam/oauth/resource_accounts",
-        "/backend/v3/api/iam/oauth/integrations?q=wechat",
-        "/backend/v3/api/iam/oauth/resource_accounts?q=wechat",
-    ] {
-        let response = router
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method(Method::GET)
-                    .uri(path)
-                    .header("content-type", "application/json")
-                    .header("authorization", format!("Bearer {auth_token}"))
-                    .header("access-token", access_token)
-                    .body(Body::from(String::new()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        let body_text = String::from_utf8(bytes.to_vec()).unwrap();
-        let payload = serde_json::from_str(&body_text).unwrap_or(Value::Null);
-        assert_eq!(
-            StatusCode::OK,
-            status,
-            "authenticated oauth list must succeed for {path}: {body_text}"
-        );
-        assert_eq!(
-            payload["code"], 0,
-            "authenticated oauth list must return appbase success envelope for {path}: {body_text}"
-        );
-        let items = payload["data"]["items"]
-            .as_array()
-            .expect("oauth list must return page items");
-        if path.starts_with("/backend/v3/api/iam/oauth/integrations") {
-            assert!(
-                items
-                    .iter()
-                    .any(|item| item["id"].as_str() == Some(integration_id.as_str())),
-                "integrations list must include the seeded row: {body_text}"
+        "/backend/v3/api/iam/oauth/resource_authorizations",
+        "/backend/v3/api/iam/oauth/webhook_configs",
+        "/backend/v3/api/iam/oauth/operational_resources",
+        "/backend/v3/api/iam/oauth/account_links",
+        "/backend/v3/api/iam/oauth/grants",
+        "/backend/v3/api/iam/oauth/callback_events",
+        "/backend/v3/api/iam/oauth/diagnostic_runs",
+    ];
+    for base_path in list_paths {
+        for suffix in ["", "?q=wechat"] {
+            let path = format!("{base_path}{suffix}");
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri(&path)
+                        .header("content-type", "application/json")
+                        .header("authorization", format!("Bearer {auth_token}"))
+                        .header("access-token", access_token)
+                        .body(Body::from(String::new()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body_text = String::from_utf8(bytes.to_vec()).unwrap();
+            let payload = serde_json::from_str(&body_text).unwrap_or(Value::Null);
+            assert_eq!(
+                StatusCode::OK,
+                status,
+                "authenticated oauth list must succeed for {path}: {body_text}"
             );
+            assert_eq!(
+                payload["code"], 0,
+                "authenticated oauth list must return appbase success envelope for {path}: {body_text}"
+            );
+            let items = payload["data"]["items"]
+                .as_array()
+                .expect("oauth list must return page items");
+            if base_path == "/backend/v3/api/iam/oauth/integrations" && suffix.is_empty() {
+                assert!(
+                    items
+                        .iter()
+                        .any(|item| item["id"].as_str() == Some(integration_id.as_str())),
+                    "integrations list must include the seeded row: {body_text}"
+                );
+            }
         }
     }
 
