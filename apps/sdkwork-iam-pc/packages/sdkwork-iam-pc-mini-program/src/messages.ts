@@ -55,6 +55,8 @@ export interface MiniProgramMessages {
   form: {
     readonly titleCreate: string;
     readonly titleEdit: string;
+    readonly tabBasic?: string;
+    readonly tabPaymentAccounts?: string;
     readonly identity: string;
     readonly credentials: string;
     readonly loginCheck: string;
@@ -163,6 +165,8 @@ export const MINI_PROGRAM_MESSAGES_ZH_CN: MiniProgramMessages = {
   form: {
     titleCreate: "添加小程序账号",
     titleEdit: "编辑小程序账号",
+    tabBasic: "基础信息",
+    tabPaymentAccounts: "关联支付账号",
     identity: "身份信息",
     credentials: "凭据",
     loginCheck: "登录检测",
@@ -268,6 +272,8 @@ export const MINI_PROGRAM_MESSAGES_EN_US: MiniProgramMessages = {
   form: {
     titleCreate: "Add a mini-program account",
     titleEdit: "Edit the mini-program account",
+    tabBasic: "Basic info",
+    tabPaymentAccounts: "Payment accounts",
     identity: "Identity",
     credentials: "Credentials",
     loginCheck: "Login check",

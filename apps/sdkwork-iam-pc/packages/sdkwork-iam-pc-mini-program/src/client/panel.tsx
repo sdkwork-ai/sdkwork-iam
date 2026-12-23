@@ -248,10 +248,16 @@ export function SdkworkMiniProgramPanel({
   capabilities,
   controller,
   messages: messagesOverride,
+  renderPaymentAccounts,
 }: {
   /** What this mount allows; see {@link MiniProgramCapabilities}. */
   capabilities: MiniProgramCapabilities;
   controller: MiniProgramController;
+  /**
+   * Optional host contribution for this account's payment-merchant
+   * relationships. The AppID remains IAM-owned; the host owns payment.
+   */
+  renderPaymentAccounts?: (account: MiniProgramAccount) => ReactNode;
   /** Override copy (hosts and tests); defaults to the module catalog. */
   messages?: MiniProgramMessages;
 }): ReactNode {
@@ -272,6 +278,7 @@ export function SdkworkMiniProgramPanel({
   const [pendingDelete, setPendingDelete] = useState<MiniProgramAccount>();
   const [loginCheckNotice, setLoginCheckNotice] = useState<string>();
   const [loginCheckResult, setLoginCheckResult] = useState<MiniProgramLoginCheckStatus>();
+  const [activeTab, setActiveTab] = useState<"basic" | "payments">("basic");
 
   useEffect(() => {
     if (state.status === "idle") void controller.load({ page: 1 });
@@ -282,6 +289,7 @@ export function SdkworkMiniProgramPanel({
     setFieldErrors({});
     setLoginCheckNotice(undefined);
     setLoginCheckResult(undefined);
+    setActiveTab("basic");
     setDrawer({ mode: "create", draft: emptyDraft() });
   };
   const openEdit = (account: MiniProgramAccount): void => {
@@ -289,6 +297,7 @@ export function SdkworkMiniProgramPanel({
     setFieldErrors({});
     setLoginCheckNotice(undefined);
     setLoginCheckResult(undefined);
+    setActiveTab("basic");
     setDrawer({ mode: "edit", account, draft: draftOf(account) });
   };
   const closeDrawer = (): void => {
@@ -508,10 +517,32 @@ export function SdkworkMiniProgramPanel({
               {drawer?.mode === "create" ? messages.form.titleCreate : messages.form.titleEdit}
             </DrawerTitle>
             <DrawerDescription>{messages.description}</DrawerDescription>
+            {renderPaymentAccounts !== undefined && drawer?.mode === "edit" ? (
+              <div className="mt-3 inline-flex items-center gap-1 rounded-[var(--sdk-radius-control)] bg-[var(--sdk-color-surface-panel-muted)] p-1" role="tablist">
+                <button
+                  aria-selected={activeTab === "basic"}
+                  className="rounded-[var(--sdk-radius-control)] px-3 py-1.5 text-sm font-medium"
+                  onClick={() => setActiveTab("basic")}
+                  role="tab"
+                  type="button"
+                >
+                  {messages.form.tabBasic ?? "Basic info"}
+                </button>
+                <button
+                  aria-selected={activeTab === "payments"}
+                  className="rounded-[var(--sdk-radius-control)] px-3 py-1.5 text-sm font-medium"
+                  onClick={() => setActiveTab("payments")}
+                  role="tab"
+                  type="button"
+                >
+                  {messages.form.tabPaymentAccounts ?? "Payment accounts"}
+                </button>
+              </div>
+            ) : null}
           </DrawerHeader>
           <DrawerBody className="space-y-4">
             {formError !== undefined ? <StatusNotice tone="danger">{formError}</StatusNotice> : null}
-            {drawer !== undefined
+            {drawer !== undefined && activeTab === "basic"
               ? (
                 <>
                   <section className="space-y-3" aria-label={messages.form.identity}>
@@ -674,10 +705,13 @@ export function SdkworkMiniProgramPanel({
                 </>
               )
               : null}
+            {drawer !== undefined && activeTab === "payments" && renderPaymentAccounts !== undefined
+              ? renderPaymentAccounts(drawer.account as MiniProgramAccount)
+              : null}
           </DrawerBody>
           <DrawerFooter>
             <Button onClick={closeDrawer} variant="outline">{messages.form.cancel}</Button>
-            <Button disabled={saving} loading={saving} onClick={() => { void submit(); }}>
+            <Button disabled={saving} hidden={activeTab === "payments"} loading={saving} onClick={() => { void submit(); }}>
               {saving
                 ? messages.form.saving
                 : drawer?.mode === "create" ? messages.form.create : messages.form.save}

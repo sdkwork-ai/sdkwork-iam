@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SdkworkOfficialAccountsPanel } from "@sdkwork/iam-pc-official-accounts";
 import type {
   OfficialAccountsAgentDirectory,
   OfficialAccountsDeployedMiniProgramAppLoader,
+  OfficialAccount,
 } from "@sdkwork/iam-pc-official-accounts";
 import type { DriveUploadImageService } from "@sdkwork/drive-upload-image-core";
 import type {
@@ -43,6 +44,7 @@ export function SdkworkIamOauthOfficialAccountsPage({
   loadDeployedMiniProgramApps,
   onOpenCustomMenu,
   permissions,
+  renderPaymentAccounts,
 }: {
   /**
    * Host-injected agent catalog used by the per-account association dialog.
@@ -73,6 +75,11 @@ export function SdkworkIamOauthOfficialAccountsPage({
   onOpenCustomMenu?: (resourceAccountId: string) => void;
   /** UI discovery of the server-side mutation permissions (REQ-2026-0107); every member defaults to true. */
   permissions?: SdkworkIamOauthPagePermissions;
+  /**
+   * Optional host contribution for the account's payment-merchant
+   * relationships, rendered as a top-level tab in the edit drawer.
+   */
+  renderPaymentAccounts?: (account: OfficialAccount) => ReactNode;
 }) {
   // Operator mode: the shared controller owns every official-account mutation.
   const officialAccounts = useMemo(
@@ -127,6 +134,7 @@ export function SdkworkIamOauthOfficialAccountsPage({
         initialOpen={initialOpen}
         onOpenCustomMenu={handleOpenCustomMenu}
         onSaveServerIps={capabilities.mode === "operator" ? saveServerIps : undefined}
+        renderPaymentAccounts={renderPaymentAccounts}
         serverIps={serverIps}
       />
       {activeMenuAccountId ? (

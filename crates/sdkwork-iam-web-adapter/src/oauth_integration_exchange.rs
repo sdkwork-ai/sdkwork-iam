@@ -347,11 +347,10 @@ async fn load_deploy_bound_official_account_context(
     let env_key: String = row.get(0);
     let resource_ref: String = row.get(1);
     let metadata = row.try_get::<String, _>(2).unwrap_or_default();
-    let account_id = bound_account_id(&metadata);
     tracing::debug!(
         deploy_app_id,
         env_key,
-        provider_account_id = %resource_ref,
+        resource_account_id = %resource_ref,
         "resolving the WeChat official account bound to the application"
     );
 
@@ -370,15 +369,13 @@ async fn load_deploy_bound_official_account_context(
          WHERE ra.provider_code = 'wechat' \
            AND ra.resource_account_kind = 'official_account' \
            AND ra.enabled = 1 AND ra.status = 'active' \
-           AND ra.provider_account_id = $2 \
-           AND (ra.tenant_id = $1 OR ra.id = $3) \
-         ORDER BY CASE WHEN ra.id = $3 THEN 0 WHEN ra.tenant_id = $1 THEN 1 ELSE 2 END, \
-                  ra.updated_at DESC, ra.id \
+           AND ra.id = $2 \
+           AND (ra.tenant_id = $1 OR ra.tenant_id = '0') \
+         ORDER BY ra.updated_at DESC, ra.id \
          LIMIT 1",
     )
     .bind(tenant_id)
     .bind(&resource_ref)
-    .bind(account_id.as_deref().unwrap_or(""))
     .fetch_optional(pg)
     .await
     .map_err(|error| format!("load bound official account failed: {error}"))?;
@@ -394,6 +391,18 @@ async fn load_deploy_bound_official_account_context(
     let integration_id: String = account.get(1);
     let stored_client_id: Option<String> = account.get(2);
     let provider_account_id: String = account.get(3);
+
+    let expected_app_id = serde_json::from_str::<Value>(&metadata)
+        .ok()
+        .and_then(|value| value.get("appId").and_then(Value::as_str).map(str::to_owned));
+    if let Some(expected_app_id) = expected_app_id {
+        if expected_app_id != provider_account_id {
+            return Err(format!(
+                "the application's bound official account {} no longer has AppID {expected_app_id}",
+                resource_ref
+            ));
+        }
+    }
 
     let client = sqlx::query(
         "SELECT id FROM iam_oauth_client \
@@ -425,19 +434,6 @@ async fn load_deploy_bound_official_account_context(
         &provider_account_id,
     )
     .await
-}
-
-/// The catalog resource-account id stored next to a binding.
-///
-/// New console writes use `accountId`; backfilled rows use `sourceAccountId`.
-fn bound_account_id(metadata: &str) -> Option<String> {
-    let value = serde_json::from_str::<Value>(metadata).ok()?;
-    ["accountId", "sourceAccountId"]
-        .into_iter()
-        .find_map(|key| value.get(key).and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
 }
 
 /// Maps an IAM runtime environment onto the Deploy lifecycle key.
@@ -2339,22 +2335,6 @@ mod tests {
         assert!(builtin_token_endpoint("wechat_mini_program").is_some());
         assert!(builtin_authorization_endpoint("wechat_mini_program").is_none());
         assert!(builtin_userinfo_endpoint("wechat_mini_program").is_none());
-    }
-
-    #[test]
-    fn bound_account_metadata_reads_console_and_backfill_ids() {
-        assert_eq!(
-            bound_account_id(r#"{"accountId":"ra-console","sourceAccountId":"ra-legacy"}"#)
-                .as_deref(),
-            Some("ra-console")
-        );
-        assert_eq!(
-            bound_account_id(r#"{"sourceAccountId":"ra-legacy"}"#).as_deref(),
-            Some("ra-legacy")
-        );
-        assert_eq!(bound_account_id(r#"{"accountId":"   "}"#), None);
-        assert_eq!(bound_account_id("not-json"), None);
-        assert_eq!(bound_account_id("{}"), None);
     }
 
     #[test]

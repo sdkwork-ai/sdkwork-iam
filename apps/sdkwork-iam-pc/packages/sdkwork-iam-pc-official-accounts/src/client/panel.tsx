@@ -210,7 +210,7 @@ function matchModeLabel(
 }
 
 /** Drawer tabs: account credentials and the WeChat domain/server configuration. */
-type DrawerTab = "basic" | "domains" | "server";
+type DrawerTab = "basic" | "domains" | "server" | "payments";
 
 /** Field keys that can carry an inline validation message. */
 type FieldKey =
@@ -562,6 +562,7 @@ export function SdkworkOfficialAccountsPanel({
   notifyBaseUrl,
   onOpenCustomMenu,
   onSaveServerIps,
+  renderPaymentAccounts,
   serverIps = [],
 }: {
   /**
@@ -614,6 +615,12 @@ export function SdkworkOfficialAccountsPanel({
    * tab then offers a maintenance action in addition to copy-per-IP.
    */
   onSaveServerIps?: (ips: string[]) => Promise<readonly string[]>;
+  /**
+   * Optional host contribution for the account's payment-merchant
+   * relationships. The host remains the owner of that payment capability; the
+   * IAM panel only supplies the canonical resource-account identity.
+   */
+  renderPaymentAccounts?: (account: OfficialAccount) => ReactNode;
   /**
    * The deployment's published server egress IPs, listed in the 服务器信息 tab
    * for the WeChat 公众号 IP allowlist. Empty means the deployment publishes no
@@ -1203,6 +1210,7 @@ export function SdkworkOfficialAccountsPanel({
                   capabilities={capabilities}
                   messages={messages}
                   onTabChange={setActiveTab}
+                  showPayments={renderPaymentAccounts !== undefined}
                 />
               )
               : null}
@@ -1273,6 +1281,24 @@ export function SdkworkOfficialAccountsPanel({
                             onSave={onSaveServerIps}
                             serverIps={serverIps}
                           />
+                        </div>
+                      )
+                      : null}
+                    {renderPaymentAccounts !== undefined
+                      ? (
+                        <div
+                          aria-labelledby="official-account-tab-payments"
+                          hidden={activeTab !== "payments"}
+                          id="official-account-panel-payments"
+                          role="tabpanel"
+                        >
+                          {form.mode === "edit" && form.account !== undefined
+                            ? renderPaymentAccounts(form.account)
+                            : (
+                              <p className="text-sm text-[var(--sdk-color-text-secondary)]">
+                                保存账号后，再维护该账号关联的支付商户。
+                              </p>
+                            )}
                         </div>
                       )
                       : null}
@@ -2504,12 +2530,14 @@ function AccountTabBar({
   capabilities,
   messages,
   onTabChange,
+  showPayments,
 }: {
   activeTab: DrawerTab;
   basicError: boolean;
   capabilities: OfficialAccountsCapabilities;
   messages: OfficialAccountsMessages;
   onTabChange: (tab: DrawerTab) => void;
+  showPayments: boolean;
 }): ReactNode {
   const tabs = [
     { id: "basic" as const, label: messages.form.tabBasic, visible: true },
@@ -2518,6 +2546,11 @@ function AccountTabBar({
       id: "server" as const,
       label: messages.form.tabServer,
       visible: true,
+    },
+    {
+      id: "payments" as const,
+      label: messages.form.tabPaymentAccounts ?? "Payment accounts",
+      visible: showPayments,
     },
   ].filter((tab) => tab.visible);
   const order = tabs.map((tab) => tab.id);

@@ -107,7 +107,8 @@ export interface OfficialAccountsMessages {
     credentialsLocked: string;
     tabBasic: string;
     tabDomains: string;
-    tabServer: string;
+  tabServer: string;
+  tabPaymentAccounts?: string;
     serverIpsHint: string;
     serverIpsNote: string;
     serverIpsEmpty: string;
@@ -326,7 +327,8 @@ const zhCN: OfficialAccountsMessages = {
     credentialsLocked: "当前界面不允许修改 AppID 与 AppSecret，请联系具备权限的管理员。",
     tabBasic: "基础信息",
     tabDomains: "域名配置",
-    tabServer: "服务器信息",
+  tabServer: "服务器信息",
+  tabPaymentAccounts: "关联支付账号",
     serverIpsHint: "以下服务器 IP 用于调用微信接口；请全部加入公众平台「开发 → 基本配置 → IP 白名单」，否则获取 access_token 会失败。",
     serverIpsNote: "提示：微信只允许白名单内的 IP 调用接口，IP 变更后需同步更新白名单。",
     serverIpsEmpty: "当前部署未公布服务器 IP。请在部署环境变量 SDKWORK_OFFICIAL_ACCOUNT_SERVER_IPS 中配置后重启。",
@@ -540,7 +542,8 @@ const enUS: OfficialAccountsMessages = {
     credentialsLocked: "This surface does not allow changing the AppID or AppSecret; ask an authorized administrator.",
     tabBasic: "Basic info",
     tabDomains: "Domains",
-    tabServer: "Server info",
+  tabServer: "Server info",
+  tabPaymentAccounts: "Payment accounts",
     serverIpsHint: "These server IPs call the WeChat API. Add all of them to Developer configuration → IP allowlist in the WeChat console, or access_token requests will fail.",
     serverIpsNote: "WeChat only accepts API calls from allowlisted IPs; update the allowlist whenever these addresses change.",
     serverIpsEmpty: "This deployment publishes no server IPs. Set SDKWORK_OFFICIAL_ACCOUNT_SERVER_IPS in the deployment environment and restart.",

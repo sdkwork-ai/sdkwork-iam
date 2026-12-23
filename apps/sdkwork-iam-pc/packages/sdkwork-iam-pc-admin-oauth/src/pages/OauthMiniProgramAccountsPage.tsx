@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { SdkworkMiniProgramPanel } from "@sdkwork/iam-pc-mini-program";
+import type { MiniProgramAccount } from "@sdkwork/iam-pc-mini-program";
 import type { DriveUploadImageService } from "@sdkwork/drive-upload-image-core";
 import type {
   SdkworkIamOauthAdminController,
@@ -28,6 +29,7 @@ import {
 export function SdkworkIamOauthMiniProgramAccountsPage({
   controller,
   permissions,
+  renderPaymentAccounts,
 }: {
   controller: SdkworkIamOauthAdminController;
   /**
@@ -38,6 +40,11 @@ export function SdkworkIamOauthMiniProgramAccountsPage({
   driveUploadImageService?: DriveUploadImageService;
   /** UI discovery of the server-side mutation permissions (REQ-2026-0107); every member defaults to true. */
   permissions?: SdkworkIamOauthPagePermissions;
+  /**
+   * Optional host contribution for this account's payment-merchant
+   * relationships, rendered as a top-level tab in the edit drawer.
+   */
+  renderPaymentAccounts?: (account: MiniProgramAccount) => ReactNode;
 }) {
   const capabilities = useMemo(() => miniProgramCapabilitiesOf(permissions), [permissions]);
   const miniProgramController = useMemo(
@@ -49,6 +56,7 @@ export function SdkworkIamOauthMiniProgramAccountsPage({
       <SdkworkMiniProgramPanel
         capabilities={capabilities}
         controller={miniProgramController}
+        renderPaymentAccounts={renderPaymentAccounts}
       />
     </div>
   );
