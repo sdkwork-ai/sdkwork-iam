@@ -262,7 +262,24 @@ export function OauthWebhookConfigSection({
     });
     return () => { active = false; };
   }, [controller]);
-  const officialAccounts = loadedOfficialAccounts ?? fallbackOfficialAccounts;
+  const officialAccounts = useMemo(() => {
+    if (loadedOfficialAccounts === undefined) {
+      return fallbackOfficialAccounts;
+    }
+    const merged = new Map<string, unknown>();
+    for (const account of loadedOfficialAccounts) {
+      const id = readResourceAccountId(account);
+      if (id) merged.set(id, account);
+    }
+    // The page's freshly loaded rows win when an account was just edited or
+    // created on the same screen, while accounts beyond the default page remain
+    // available from the kind-filtered read.
+    for (const account of fallbackOfficialAccounts) {
+      const id = readResourceAccountId(account);
+      if (id) merged.set(id, account);
+    }
+    return [...merged.values()];
+  }, [fallbackOfficialAccounts, loadedOfficialAccounts]);
 
   const openEdit = (webhookConfigId: string) => {
     const row = webhookConfigs.find((item) => readWebhookConfigId(item) === webhookConfigId);

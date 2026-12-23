@@ -70,6 +70,7 @@ describe("SDKWork IAM OAuth quick setup controller", () => {
       providerAccountId: "wx-test-mini-001",
       accessMode: "operator_managed",
       enabled: true,
+      config: { redirectUri: "https://app.example.com/oauth/callback" },
     });
   });
 
@@ -94,16 +95,18 @@ describe("SDKWork IAM OAuth quick setup controller", () => {
     });
 
     expect(service.iam.oauth.integrations.create).not.toHaveBeenCalled();
-    expect(service.iam.oauth.integrations.update).toHaveBeenCalledWith("iamoi-existing", {
-      enabled: false,
-      redirectUri: "https://app.example.com/oauth/callback",
-    });
+    // The account create transaction cascades enabled/redirectUri onto the
+    // reused integration and its surface; no second integration PATCH is sent.
+    expect(service.iam.oauth.integrations.update).not.toHaveBeenCalled();
     expect(service.iam.oauth.resourceAccounts.create).toHaveBeenCalledWith(expect.objectContaining({
       integrationId: "iamoi-existing",
       providerCode: "wechat",
       resourceAccountKind: "official_account",
       providerAccountId: "wx-test-oa-001",
       enabled: false,
+      config: expect.objectContaining({
+        redirectUri: "https://app.example.com/oauth/callback",
+      }),
     }));
   });
 

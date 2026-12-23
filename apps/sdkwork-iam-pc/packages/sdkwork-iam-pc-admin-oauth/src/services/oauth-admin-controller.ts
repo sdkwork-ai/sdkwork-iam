@@ -277,8 +277,11 @@ export function createSdkworkIamOauthAdminController(
         const appSecret = body.appSecret.trim();
         const displayName = body.displayName.trim();
         const enabled = body.enabled;
-        const config = body.config && typeof body.config === "object"
-          ? { ...body.config }
+        const hasConfig = body.config !== undefined
+          && body.config !== null
+          && typeof body.config === "object";
+        const sourceConfig = hasConfig
+          ? { ...(body.config as SdkworkIamOauthAccountConfig) }
           : undefined;
         // The callback URL follows the SDKWork IAM standard
         // `https://{webAuthDomain}/oauth/callback` shape: WeChat requires
@@ -287,8 +290,9 @@ export function createSdkworkIamOauthAdminController(
         // the fallback. A manually provided redirect URI wins. The resolved URL
         // is also mirrored back into the stored account config so the developer
         // configuration drawer shows the effective callback.
-        const autoRedirectUri = buildAccountCallbackUri(config);
+        const autoRedirectUri = buildAccountCallbackUri(sourceConfig);
         const redirectUri = (body.redirectUri.trim() || autoRedirectUri).trim();
+        const config = sourceConfig ?? (redirectUri ? {} as SdkworkIamOauthAccountConfig : undefined);
         if (config && redirectUri) {
           config.redirectUri = redirectUri;
         }
@@ -318,19 +322,6 @@ export function createSdkworkIamOauthAdminController(
           surfaceKind,
           enabled,
         }));
-
-        if (integrationId) {
-          const integrationPatch: Record<string, unknown> = {};
-          if (enabled !== undefined) {
-            integrationPatch.enabled = enabled;
-          }
-          if (redirectUri) {
-            integrationPatch.redirectUri = redirectUri;
-          }
-          if (Object.keys(integrationPatch).length > 0) {
-            await service.iam.oauth.integrations.update(integrationId, integrationPatch);
-          }
-        }
 
         const account = await service.iam.oauth.resourceAccounts.create({
           integrationId: resolvedIntegrationId,

@@ -6678,6 +6678,15 @@ async fn create_resource_account(
     );
     let config = body.get("config").filter(|value| value.is_object());
     let notify_config = resource_account_notify_config(config);
+    // Creating an account against a reused login integration mirrors the
+    // account's enabled flag and web callback onto that integration/client/
+    // surface in the same transaction, so quick setup does not need a second
+    // integration PATCH before creating the account.
+    let cascade_account_enabled = read_i32_field(&body, &["enabled"]);
+    let cascade_account_redirect_uri = read_string_field(&body, &["redirectUri", "redirect_uri"])
+        .or_else(|| {
+            config.and_then(|config| read_string_field(config, &["redirectUri", "redirect_uri"]))
+        });
     if integration_id.as_deref().unwrap_or("").is_empty()
         || provider_code.as_deref().unwrap_or("").is_empty()
         || resource_account_code.as_deref().unwrap_or("").is_empty()
@@ -6723,6 +6732,7 @@ async fn create_resource_account(
         .unwrap_or_else(|| "{}".to_owned());
     let notify_config_insert = notify_config.clone();
     let tenant_id_insert = tenant_id.clone();
+    let cascade_account_redirect_uri_insert = cascade_account_redirect_uri.clone();
 
     oauth_commit_create(
         &state,
@@ -6743,8 +6753,10 @@ async fn create_resource_account(
             let provider_account_id_value = provider_account_id_value.clone();
             let config_value = config_value.clone();
             let notify_config_value = notify_config_insert.clone();
+            let cascade_account_redirect_uri_value = cascade_account_redirect_uri_insert.clone();
             let now = now.clone();
             let enabled_value = enabled;
+            let cascade_account_enabled_value = cascade_account_enabled;
             let account_type_value = account_type.clone();
             let original_id_value = original_id.clone();
 
@@ -6840,6 +6852,55 @@ async fn create_resource_account(
                 .execute(&mut **tx)
                 .await
                 .map(|_| ())?;
+                if let Some(enabled) = cascade_account_enabled_value {
+                    sqlx::query(
+                        "UPDATE iam_oauth_integration SET enabled = $1, updated_at = $2 \
+                         WHERE tenant_id = $3 AND organization_id = $5 AND id = $4",
+                    )
+                    .bind(enabled)
+                    .bind(&now)
+                    .bind(&tenant_id)
+                    .bind(&integration_id_value)
+                    .bind(&organization_id)
+                    .execute(&mut **tx)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE iam_oauth_client SET enabled = $1, updated_at = $2 \
+                         WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
+                    )
+                    .bind(enabled)
+                    .bind(&now)
+                    .bind(&tenant_id)
+                    .bind(&integration_id_value)
+                    .bind(&organization_id)
+                    .execute(&mut **tx)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE iam_oauth_surface SET enabled = $1, updated_at = $2 \
+                         WHERE tenant_id = $3 AND organization_id = $5 AND integration_id = $4",
+                    )
+                    .bind(enabled)
+                    .bind(&now)
+                    .bind(&tenant_id)
+                    .bind(&integration_id_value)
+                    .bind(&organization_id)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                if let Some(redirect_uri) = cascade_account_redirect_uri_value.as_deref() {
+                    sqlx::query(
+                        "UPDATE iam_oauth_surface SET redirect_uri = $1, updated_at = $2 \
+                         WHERE tenant_id = $3 AND organization_id = $5 \
+                           AND integration_id = $4 AND surface_kind = 'web'",
+                    )
+                    .bind(redirect_uri)
+                    .bind(&now)
+                    .bind(&tenant_id)
+                    .bind(&integration_id_value)
+                    .bind(&organization_id)
+                    .execute(&mut **tx)
+                    .await?;
+                }
                 if let Some(notify) = notify_config_value.as_ref() {
                     upsert_resource_account_notify_webhook_tx(
                         &mut **tx,
