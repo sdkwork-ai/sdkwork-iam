@@ -401,11 +401,21 @@ async fn find_iam_context_from_dual_tokens(
     if auth_token.is_empty() || access_token.is_empty() {
         return None;
     }
-    let kid = jwt_header_kid(auth_token).or_else(|| jwt_header_kid(access_token))?;
+    let auth_kid = jwt_header_kid(auth_token)?;
+    let access_kid = jwt_header_kid(access_token)?;
+    if auth_kid != access_kid {
+        return None;
+    }
+    let kid = auth_kid;
     let signing_key = load_signing_key_by_kid(pg, &kid).await?;
     let now_unix = (current_millis() / 1000) as i64;
     let auth_claims = verify_local_session_token(&signing_key, auth_token, "auth", now_unix)?;
     let access_claims = verify_local_session_token(&signing_key, access_token, "access", now_unix)?;
+    if auth_claims.get("aud").and_then(serde_json::Value::as_str)
+        .is_some_and(|aud| Some(aud) != claim_string_value(&auth_claims, &["app_id"]).as_deref())
+    {
+        return None;
+    }
     if !session_token_claims_match(&auth_claims, &access_claims) {
         return None;
     }
@@ -416,8 +426,10 @@ async fn find_iam_context_from_dual_tokens(
     let principal_active = iam_session_principal_active("$3");
 
     let session_query = format!(
-        "SELECT {IAM_SESSION_CONTEXT_SELECT} \
+        "SELECT {IAM_SESSION_CONTEXT_SELECT}, a.deploy_application_id AS deploy_anchor \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
+         LEFT JOIN iam_application_installation a ON a.tenant_id = s.tenant_id \
+           AND a.app_id = s.app_id AND a.status = 'enabled' \
          WHERE s.auth_token_hash = $1 AND s.access_token_hash = $2 \
            AND s.revoked_at IS NULL \
            AND (s.expires_at::timestamptz <= 'epoch'::timestamptz \
@@ -433,12 +445,16 @@ async fn find_iam_context_from_dual_tokens(
     .await;
     let row = row.ok()??;
     let mut context = iam_context_from_session_row(&row)?;
+    if row.try_get::<Option<String>, _>("deploy_anchor").ok().flatten().is_none_or(|anchor| anchor != context.app_id) {
+        return None;
+    }
     let row_scope = session_row_ownership_scope(&row);
     if !session_claims_match_context(&auth_claims, &context)
         || !session_claims_match_context(&access_claims, &context)
         || !session_scope_matches_claims(&auth_claims, row_scope)
         || !session_scope_matches_claims(&access_claims, row_scope)
         || !signing_key_matches_claims(&signing_key, &auth_claims)
+        || !signing_key_matches_claims(&signing_key, &access_claims)
     {
         return None;
     }
