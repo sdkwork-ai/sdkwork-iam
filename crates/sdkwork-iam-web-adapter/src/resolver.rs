@@ -218,6 +218,20 @@ impl IamDatabaseWebRequestContextResolver {
         self.with_application_scope(principal).await
     }
 
+    /// Projects an already authenticated IAM context using the same server-side
+    /// audience/release policy as the request resolver, without another token lookup.
+    pub async fn authorize_verified_context(
+        &self,
+        context: sdkwork_iam_context_service::IamAppContext,
+    ) -> Result<WebRequestPrincipal, WebFrameworkError> {
+        if context.principal_kind != sdkwork_iam_context_service::IamPrincipalKind::User {
+            return Err(WebFrameworkError::invalid_credentials(
+                "Deploy admission requires an authenticated interactive user",
+            ));
+        }
+        self.project_context(context).await
+    }
+
     /// Projects a verified IAM context into the framework principal.
     async fn project_context(
         &self,
@@ -265,6 +279,12 @@ impl IamDatabaseWebRequestContextResolver {
             return Ok(None);
         };
         self.project_context(context).await.map(Some)
+    }
+
+    /// The authoritative PostgreSQL pool used by cryptographic deploy checks.
+    #[must_use]
+    pub fn postgres_pool(&self) -> Option<&PgPool> {
+        self.iam_session_pool()
     }
 
     /// The PostgreSQL pool that owns the `iam_session` rows, when this
@@ -329,6 +349,10 @@ impl WebRequestContextResolver for IamDatabaseWebRequestContextResolver {
 
     fn jwt_production_claim_policy(&self) -> Option<JwtProductionClaimPolicy> {
         self.production_claim_policy.clone()
+    }
+
+    fn uses_verified_signatures(&self) -> bool {
+        self.iam_pool.is_some()
     }
 
     /// Resolves the API-key channel of an open-api request.
@@ -528,6 +552,41 @@ impl WebRequestContextResolver for IamDatabaseWebRequestContextResolver {
                 .await;
         }
         Err(iam_database_unavailable_error())
+    }
+}
+
+impl sdkwork_web_core::DeployVerifier for IamDatabaseWebRequestContextResolver {}
+
+#[async_trait]
+impl sdkwork_web_core::DeployVerificationCapability for IamDatabaseWebRequestContextResolver {
+    async fn resolve_authenticated_pair(
+        &self,
+        raw_auth: &str,
+        raw_access: &str,
+    ) -> Result<WebRequestPrincipal, WebFrameworkError> {
+        let auth = raw_auth.strip_prefix("Bearer ").or_else(|| raw_auth.strip_prefix("bearer ")).unwrap_or(raw_auth).trim();
+        let access = raw_access.strip_prefix("Bearer ").or_else(|| raw_access.strip_prefix("bearer ")).unwrap_or(raw_access).trim();
+        let pg = self.postgres_pool().ok_or_else(|| {
+            WebFrameworkError::dependency_unavailable("IAM deploy resolver requires its authoritative PostgreSQL key and session store")
+        })?;
+        if auth.is_empty() || access.is_empty() || auth.len() > 6112 || access.len() > 6112 {
+            return Err(WebFrameworkError::invalid_credentials("Invalid deploy credential"));
+        }
+        // Use the installed resolver's production audience/issuer policy.
+        let _ = self.jwt_production_claim_policy();
+        let claims = sdkwork_web_core::decode_jwt_observations(auth)
+            .map_err(|_| WebFrameworkError::invalid_credentials("Invalid signed auth observation"))?;
+        let issuer = claims.get("iss").and_then(serde_json::Value::as_str).unwrap_or_default();
+        if let Some(policy) = self.production_claim_policy.as_ref() {
+            if !policy.expected_issuers.iter().any(|allowed| allowed == issuer) {
+                return Err(WebFrameworkError::invalid_credentials("IAM session issuer is not allowed for this host"));
+            }
+        } else if issuer != crate::iam_session::LOCAL_SESSION_TOKEN_ISSUER {
+            return Err(WebFrameworkError::invalid_credentials("IAM session issuer is not an interactive session issuer"));
+        }
+        let context = crate::iam_session::resolve_iam_app_context_from_dual_tokens(pg, auth, access).await
+            .ok_or_else(|| WebFrameworkError::invalid_credentials("IAM session signature, binding or lifecycle is invalid"))?;
+        self.authorize_verified_context(context).await
     }
 }
 

@@ -26,7 +26,7 @@ fn signatures_equal(expected: &str, actual: &str) -> bool {
     sdkwork_utils_rust::secure_compare(expected, actual)
 }
 
-pub(crate) const LOCAL_SESSION_TOKEN_ISSUER: &str = "sdkwork-iam-local";
+pub const LOCAL_SESSION_TOKEN_ISSUER: &str = "sdkwork-iam-local";
 
 
 
@@ -411,13 +411,17 @@ async fn find_iam_context_from_dual_tokens(
     let now_unix = (current_millis() / 1000) as i64;
     let auth_claims = verify_local_session_token(&signing_key, auth_token, "auth", now_unix)?;
     let access_claims = verify_local_session_token(&signing_key, access_token, "access", now_unix)?;
-    if auth_claims.get("aud").and_then(serde_json::Value::as_str)
-        .is_some_and(|aud| Some(aud) != claim_string_value(&auth_claims, &["app_id"]).as_deref())
-    {
-        return None;
+    for claims in [&auth_claims, &access_claims] {
+        let version = claims.get("token_version").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()));
+        let audience = claims.get("aud").and_then(|v| v.as_str());
+        if version != Some(1) || audience != claim_string_value(claims, &["app_id"]).as_deref() || !claims.get("iss").and_then(|v| v.as_str()).is_some_and(|s| s == LOCAL_SESSION_TOKEN_ISSUER) {
+            return None;
+        }
     }
-    if !session_token_claims_match(&auth_claims, &access_claims) {
-        return None;
+    for key in ["tenant_id", "organization_id", "user_id", "app_id", "session_id", "login_scope", "scope", "roles", "principal_kind", "principal_id", "deployment_mode", "environment", "auth_level"] {
+        if auth_claims.get(key).filter(|v| !v.is_null()) != access_claims.get(key).filter(|v| !v.is_null()) {
+            return None;
+        }
     }
 
     let auth_hash = hash_token(auth_token);
