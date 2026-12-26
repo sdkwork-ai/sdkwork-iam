@@ -20,6 +20,28 @@ pub struct VerifiedDeployCredential {
     pub access_audience: String,
     pub issuer: String,
     pub token_version: i64,
+    pub principal: WebRequestPrincipal,
+}
+
+/// Secondary, post-authentication binding check. Callers may use it only with a
+/// principal already obtained from the cryptographically verifying resolver.
+pub struct IamDeployPairValidator {
+    issuers: Vec<String>,
+}
+impl IamDeployPairValidator {
+    #[must_use]
+    pub fn new(issuers: Vec<String>) -> Self { Self { issuers } }
+}
+#[async_trait::async_trait]
+impl sdkwork_web_core::DeployAppCredentialValidator for IamDeployPairValidator {
+    async fn validate_verified(&self, principal: &WebRequestPrincipal, raw_auth: &str, raw_access: &str) -> Result<(), sdkwork_web_core::WebFrameworkError> {
+        let credential = validated_deploy_credential(raw_auth, raw_access, principal)
+            .map_err(sdkwork_web_core::WebFrameworkError::invalid_credentials)?;
+        if credential.token_version != 1 || !self.issuers.contains(&credential.issuer)
+            || credential.auth_audience != credential.app_id || credential.access_audience != credential.app_id
+        { return Err(sdkwork_web_core::WebFrameworkError::invalid_credentials("Deploy credential must bind this application and a trusted issuer")); }
+        Ok(())
+    }
 }
 
 fn field<'a>(claims: &'a BTreeMap<String, Value>, key: &str) -> Result<&'a Value, String> {
@@ -36,9 +58,9 @@ fn expected(principal: &WebRequestPrincipal, key: &str) -> Result<String, String
     Ok(match key {
         "tenant_id" => principal.tenant_id(),
         "user_id" => principal.user_id(),
-        "organization_id" => &principal.tenancy.organization_scope(),
+        "organization_id" => return Ok(principal.tenancy.organization_scope()),
         "app_id" => principal.app_id(),
-        "session_id" => principal.session_id.as_deref().ok_or("verified session_id is missing")?,
+        "session_id" => principal.session_id().ok_or("verified session_id is missing")?,
         "login_scope" => match principal.tenancy.login_scope {
             WebLoginScope::Tenant => "TENANT",
             WebLoginScope::Organization => "ORGANIZATION",
@@ -100,7 +122,7 @@ pub fn validated_deploy_credential(
     let app_id = string(&auth, "app_id")?;
     let auth_audience = string(&auth, "aud")?;
     let access_audience = string(&access, "aud")?;
-    if access_audience != app_id || (auth_audience != app_id && !auth_audience.is_empty()) {
+    if access_audience != app_id || auth_audience != app_id {
         return Err("dual token deployment audience must equal app_id".to_owned());
     }
     if !(1..=6112).contains(&raw_auth_token.len()) || !(1..=6112).contains(&raw_access_token.len()) {
@@ -116,5 +138,6 @@ pub fn validated_deploy_credential(
         access_audience: access_audience.to_owned(),
         issuer: issuer.to_owned(),
         token_version: auth_version,
+        principal: principal.clone(),
     })
 }

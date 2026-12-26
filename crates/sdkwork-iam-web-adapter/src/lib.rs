@@ -92,7 +92,7 @@ pub use account_binding_policy::{
     OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
 };
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
-pub use deploy_app_audience::{validated_deploy_credential, VerifiedDeployCredential};
+pub use deploy_app_audience::{validated_deploy_credential, IamDeployPairValidator, VerifiedDeployCredential};
 pub use alipay_signature::{
     build_signed_request, canonical_sign_content, load_alipay_private_key,
     parse_oauth_token_response, sign_request, AlipayOAuthToken, ALIPAY_GATEWAY,
