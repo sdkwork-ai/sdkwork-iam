@@ -14,7 +14,16 @@ pub(crate) async fn resolve_session_authorization(
     tenant_id: &str,
     user_id: &str,
     organization_id: Option<&str>,
-) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>, serde_json::Value), String> {
+) -> Result<
+    (
+        Vec<String>,
+        Vec<String>,
+        IamUserSurface,
+        Vec<String>,
+        serde_json::Value,
+    ),
+    String,
+> {
     let user_surface = resolve_user_surface(pg, tenant_id, user_id).await?;
     let (data_scope, permission_scope) =
         bootstrap_resolve_session_scopes(pg, tenant_id, user_id, organization_id).await?;

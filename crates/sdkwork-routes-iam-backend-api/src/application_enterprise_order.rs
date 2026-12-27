@@ -35,10 +35,10 @@ use sdkwork_iam_web_adapter::{
     parse_enterprise_order_create_command, parse_enterprise_order_subscribe_command,
     parse_enterprise_order_terminate_command, parse_enterprise_seat_assign_command,
     release_enterprise_seat, request_enterprise_order_termination,
-    resolve_enterprise_management_scope, retrieve_enterprise_order, subscribe_enterprise_order,
-    retrieve_enterprise_seat_policy, update_enterprise_order, update_enterprise_seat_policy,
-    EnterpriseManagementScope, EnterpriseOrder, EnterpriseOrderErrorKind,
-    EnterpriseSeatPolicyDisposition,
+    resolve_enterprise_management_scope, retrieve_enterprise_order,
+    retrieve_enterprise_seat_policy, subscribe_enterprise_order, update_enterprise_order,
+    update_enterprise_seat_policy, EnterpriseManagementScope, EnterpriseOrder,
+    EnterpriseOrderErrorKind, EnterpriseSeatPolicyDisposition,
 };
 use sdkwork_utils_rust::{offset_list_page_data, sdkwork_resource_json};
 use sdkwork_web_core::WebRequestContext;
@@ -106,14 +106,8 @@ pub(crate) fn apply_application_enterprise_order_routes(
         .route(PUBLISHER_ORDER_CANCEL, post(cancel_order_handler))
         .route(PUBLISHER_ORDER_TERMINATE, post(request_termination_handler))
         .route(PUBLISHER_ORDER_EVENTS, get(list_events_handler))
-        .route(
-            ENTERPRISE_ORDERS,
-            get(list_enterprise_orders_handler),
-        )
-        .route(
-            ENTERPRISE_ORDER_SUBSCRIBE,
-            post(subscribe_order_handler),
-        )
+        .route(ENTERPRISE_ORDERS, get(list_enterprise_orders_handler))
+        .route(ENTERPRISE_ORDER_SUBSCRIBE, post(subscribe_order_handler))
         .route(
             ENTERPRISE_APPLICATIONS,
             get(list_enterprise_applications_handler),

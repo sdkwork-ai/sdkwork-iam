@@ -1159,13 +1159,10 @@ async fn runtime_metadata_resolves_the_authorizing_applications_login_policy() {
     seed_desktop_e2e_fixtures(&pg).await;
 
     let tenant_id = DESKTOP_E2E_TENANT_ID;
-    let access_token = bootstrap_access_token_jwt(
-        tenant_id,
-        test_deploy_application_id(tenant_id).as_str(),
-    );
-    let runtime_uri = format!(
-        "/app/v3/api/system/iam/runtime?client_id={DESKTOP_E2E_CLIENT_APP_ID}"
-    );
+    let access_token =
+        bootstrap_access_token_jwt(tenant_id, test_deploy_application_id(tenant_id).as_str());
+    let runtime_uri =
+        format!("/app/v3/api/system/iam/runtime?client_id={DESKTOP_E2E_CLIENT_APP_ID}");
 
     sqlx::query(
         "DELETE FROM iam_application_login_policy \

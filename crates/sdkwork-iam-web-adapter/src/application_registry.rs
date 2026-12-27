@@ -188,13 +188,12 @@ pub async fn ensure_access_permission_groups_resolvable(
     if groups.is_empty() {
         return Ok(());
     }
-    let rows = sqlx::query(
-        "SELECT code, kind, status FROM iam_permission_group WHERE code = ANY($1)",
-    )
-    .bind(groups)
-    .fetch_all(pg)
-    .await
-    .map_err(|error| format!("load permission groups failed: {error}"))?;
+    let rows =
+        sqlx::query("SELECT code, kind, status FROM iam_permission_group WHERE code = ANY($1)")
+            .bind(groups)
+            .fetch_all(pg)
+            .await
+            .map_err(|error| format!("load permission groups failed: {error}"))?;
     let mut found = BTreeSet::new();
     for row in &rows {
         let code: String = row.get(0);
@@ -286,7 +285,10 @@ pub async fn effective_installation_access_permissions(
     for code in &installation.access_permissions {
         effective.insert(code.clone());
     }
-    for code in expand_installation_access_permission_groups(pg, &installation.access_permission_groups).await? {
+    for code in
+        expand_installation_access_permission_groups(pg, &installation.access_permission_groups)
+            .await?
+    {
         effective.insert(code);
     }
     Ok(effective.into_iter().collect())
@@ -1614,7 +1616,8 @@ pub async fn ensure_tenant_application_runtime(
     pg: &PgPool,
     command: &EnsureTenantApplicationCommand,
 ) -> Result<TenantApplication, String> {
-    if command.default_access_permissions.is_empty() && command.access_permission_groups.is_empty() {
+    if command.default_access_permissions.is_empty() && command.access_permission_groups.is_empty()
+    {
         return Err(
             "defaultAccessPermissions or accessPermissionGroups is required and must not be empty"
                 .to_string(),
@@ -3446,11 +3449,10 @@ mod deploy_link_bind_tests {
             vec!["iot.devices".to_owned()]
         );
 
-        let update =
-            parse_tenant_application_update_command(&json!({
-                "accessPermissionGroups": ["iot.devices"]
-            }))
-            .expect("group references parse on update");
+        let update = parse_tenant_application_update_command(&json!({
+            "accessPermissionGroups": ["iot.devices"]
+        }))
+        .expect("group references parse on update");
         assert_eq!(
             update.access_permission_groups,
             Some(vec!["iot.devices".to_owned()])

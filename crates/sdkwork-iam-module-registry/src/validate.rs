@@ -188,7 +188,10 @@ fn validate_permission_groups(
                     module.module_id, group.code, domain
                 ));
             }
-            if group_owner.insert(group.code.as_str(), module.module_id.as_str()).is_some() {
+            if group_owner
+                .insert(group.code.as_str(), module.module_id.as_str())
+                .is_some()
+            {
                 return Err(format!(
                     "duplicate permission group code {} in module {}",
                     group.code, module.module_id
@@ -225,8 +228,7 @@ fn validate_permission_groups(
                         group.code, module.module_id
                     ));
                 };
-                if replacement == group.code
-                    || !merged.permission_groups.contains_key(replacement)
+                if replacement == group.code || !merged.permission_groups.contains_key(replacement)
                 {
                     return Err(format!(
                         "deprecated permission group {} in module {} references an unknown replacementGroup {}",
@@ -239,8 +241,10 @@ fn validate_permission_groups(
 
     for module in modules {
         let groups = &module.manifest.permissions.groups;
-        let declared: BTreeMap<&str, &crate::manifest::PermissionGroup> =
-            groups.iter().map(|group| (group.code.as_str(), group)).collect();
+        let declared: BTreeMap<&str, &crate::manifest::PermissionGroup> = groups
+            .iter()
+            .map(|group| (group.code.as_str(), group))
+            .collect();
         let mut member_count: BTreeMap<&str, usize> = BTreeMap::new();
         for permission in &module.manifest.permissions.catalog {
             if permission.status == "retired" {
@@ -279,7 +283,9 @@ fn validate_permission_groups(
             }
         }
         for group in groups {
-            if group.status == "active" && member_count.get(group.code.as_str()).copied().unwrap_or(0) == 0 {
+            if group.status == "active"
+                && member_count.get(group.code.as_str()).copied().unwrap_or(0) == 0
+            {
                 return Err(format!(
                     "active permission group {} in module {} has no active or deprecated member permission",
                     group.code, module.module_id

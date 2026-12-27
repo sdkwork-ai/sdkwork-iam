@@ -1081,9 +1081,10 @@ async fn self_service_subscription_activates_and_enables_seat_assignment() {
     assert_eq!(other_order.enterprise_organization_id, "org-2");
 
     seed_department_user(&pg, "alice", "dept-1", "Product").await;
-    let scope = resolve_enterprise_management_scope(&pg, TENANT, "admin", "iam.enterprise_orders.manage")
-        .await
-        .expect("admin scope");
+    let scope =
+        resolve_enterprise_management_scope(&pg, TENANT, "admin", "iam.enterprise_orders.manage")
+            .await
+            .expect("admin scope");
     let seat = assign_enterprise_seat(
         &pg,
         TENANT,

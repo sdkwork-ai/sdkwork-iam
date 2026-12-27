@@ -14,10 +14,11 @@ use sqlx::PgPool;
 
 use crate::bootstrap_operator::{
     bootstrap_credential_id, bootstrap_member_membership_id, bootstrap_member_tenant_member_id,
-    bootstrap_owner_membership_id, bootstrap_tenant_member_id, ensure_postgres_bootstrap_manager_role_bindings,
-    ensure_postgres_bootstrap_operator_role_bindings, ensure_postgres_bootstrap_publisher_role_bindings,
-    ensure_postgres_bootstrap_role_bindings, hash_password,
-    retire_postgres_legacy_manager_tenant_org_admin_binding,
+    bootstrap_owner_membership_id, bootstrap_tenant_member_id,
+    ensure_postgres_bootstrap_manager_role_bindings,
+    ensure_postgres_bootstrap_operator_role_bindings,
+    ensure_postgres_bootstrap_publisher_role_bindings, ensure_postgres_bootstrap_role_bindings,
+    hash_password, retire_postgres_legacy_manager_tenant_org_admin_binding,
 };
 use crate::{DEFAULT_IAM_ORGANIZATION_ID, DEFAULT_IAM_TENANT_ID};
 
@@ -412,10 +413,11 @@ async fn verify_stored_password(
     let stored = stored.ok_or(DeploymentAccountError::PasswordVerificationFailed {
         username: descriptor.username,
     })?;
-    let parsed = PasswordHash::new(&stored)
-        .map_err(|_| DeploymentAccountError::PasswordVerificationFailed {
+    let parsed = PasswordHash::new(&stored).map_err(|_| {
+        DeploymentAccountError::PasswordVerificationFailed {
             username: descriptor.username,
-        })?;
+        }
+    })?;
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .map_err(|_| DeploymentAccountError::PasswordVerificationFailed {

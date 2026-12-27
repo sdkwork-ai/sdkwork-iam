@@ -97,8 +97,7 @@ pub async fn ensure_postgres_tenant_signing_key(
     let kid = tenant_primary_signing_kid(tenant_id);
     let mut secret = vec![0u8; 64];
     OsRng.fill_bytes(&mut secret);
-    let secret_ref =
-        try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
+    let secret_ref = try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
     let secret_hash = hash_signing_secret_ref(&secret_ref);
 
     sqlx::query(
@@ -131,8 +130,7 @@ pub async fn ensure_sqlite_tenant_signing_key(
     let kid = tenant_primary_signing_kid(tenant_id);
     let mut secret = vec![0u8; 64];
     OsRng.fill_bytes(&mut secret);
-    let secret_ref =
-        try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
+    let secret_ref = try_encode_signing_secret_ref(&secret).map_err(sqlx::Error::Protocol)?;
     let secret_hash = hash_signing_secret_ref(&secret_ref);
 
     sqlx::query(

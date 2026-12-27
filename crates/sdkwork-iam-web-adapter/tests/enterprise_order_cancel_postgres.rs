@@ -189,10 +189,9 @@ async fn the_publisher_order_list_binds_the_resolved_organization_scope() {
         .expect("assign the publisher organization");
     }
 
-    let (org_a, org_a_total) =
-        list_enterprise_orders(&pg, "publisher", "org_a", None, None, 20, 0)
-            .await
-            .expect("list one organization's published orders");
+    let (org_a, org_a_total) = list_enterprise_orders(&pg, "publisher", "org_a", None, None, 20, 0)
+        .await
+        .expect("list one organization's published orders");
     assert_eq!(org_a_total, 1);
     assert_eq!(org_a[0].id, "org-a");
 
@@ -203,10 +202,9 @@ async fn the_publisher_order_list_binds_the_resolved_organization_scope() {
     assert_eq!(tenant_total, 1);
     assert_eq!(tenant_wide[0].id, "tenant-wide");
 
-    let (org_c, org_c_total) =
-        list_enterprise_orders(&pg, "publisher", "org_c", None, None, 20, 0)
-            .await
-            .expect("list another organization's published orders");
+    let (org_c, org_c_total) = list_enterprise_orders(&pg, "publisher", "org_c", None, None, 20, 0)
+        .await
+        .expect("list another organization's published orders");
     assert_eq!(org_c_total, 0);
     assert!(org_c.is_empty());
 }

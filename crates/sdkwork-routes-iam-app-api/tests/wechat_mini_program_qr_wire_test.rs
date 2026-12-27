@@ -20,11 +20,11 @@ mod unified_database_env;
 
 const WECHAT_API_BASE_ENV: &str = "SDKWORK_IAM_WECHAT_API_BASE";
 
-fn record_post_body(
-    recorded: &Arc<Mutex<Vec<Value>>>,
-    payload: Value,
-) -> Response {
-    recorded.lock().expect("recorded request lock").push(payload);
+fn record_post_body(recorded: &Arc<Mutex<Vec<Value>>>, payload: Value) -> Response {
+    recorded
+        .lock()
+        .expect("recorded request lock")
+        .push(payload);
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "image/jpeg")],
@@ -100,10 +100,7 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     // SAFETY: this is the only test in this binary and it sets the variable
     // before starting any request.
     unsafe {
-        std::env::set_var(
-            WECHAT_API_BASE_ENV,
-            format!("http://{}", address),
-        );
+        std::env::set_var(WECHAT_API_BASE_ENV, format!("http://{}", address));
     }
 
     let suffix = format!(
@@ -150,7 +147,11 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     assert_eq!(link.url_link, "https://wxaurl.cn/mock");
 
     let bodies = recorded.lock().expect("recorded request lock");
-    assert_eq!(bodies.len(), 2, "expected one code and one URL Link request");
+    assert_eq!(
+        bodies.len(),
+        2,
+        "expected one code and one URL Link request"
+    );
     let code_body = &bodies[0];
     assert_eq!(code_body["scene"], json!(scene));
     assert_eq!(code_body["page"], json!("pages/login/index"));
@@ -184,8 +185,14 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     )
     .await
     .expect_err("WeChat JSON error must fail the QR creation");
-    assert!(error.contains("40001"), "unexpected provider error: {error}");
-    assert!(error.contains("invalid credential"), "unexpected provider error: {error}");
+    assert!(
+        error.contains("40001"),
+        "unexpected provider error: {error}"
+    );
+    assert!(
+        error.contains("invalid credential"),
+        "unexpected provider error: {error}"
+    );
 
     server.abort();
 }

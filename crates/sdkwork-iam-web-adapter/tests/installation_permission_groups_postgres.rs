@@ -13,9 +13,9 @@ use sdkwork_iam_web_adapter::{
     provision_tenant_application, ApplicationOwnershipScope, TenantApplication,
     TenantApplicationProvisionCommand,
 };
+use serde_json::json;
 use sqlx::postgres::{PgPoolOptions, PgRow};
 use sqlx::{PgPool, Row};
-use serde_json::json;
 
 fn database_url() -> Option<String> {
     std::env::var("SDKWORK_DATABASE_URL")
@@ -118,21 +118,25 @@ async fn installation_group_references_expand_into_effective_access() {
     let effective = effective_installation_access_permissions(&pg, &installation)
         .await
         .expect("effective access resolves");
-    assert!(effective.contains(&explicit), "explicit codes are preserved");
+    assert!(
+        effective.contains(&explicit),
+        "explicit codes are preserved"
+    );
     for member in &members {
-        assert!(effective.contains(member), "effective set must include {member}");
+        assert!(
+            effective.contains(member),
+            "effective set must include {member}"
+        );
     }
 
     let unknown = ensure_access_permission_groups_resolvable(&pg, &["missing.group".to_owned()])
         .await
         .expect_err("unknown group must fail closed");
     assert!(unknown.contains("unknown permission group"), "{unknown}");
-    let unknown_expansion = expand_installation_access_permission_groups(
-        &pg,
-        &["missing.group".to_owned()],
-    )
-    .await
-    .expect_err("unknown group must fail closed");
+    let unknown_expansion =
+        expand_installation_access_permission_groups(&pg, &["missing.group".to_owned()])
+            .await
+            .expect_err("unknown group must fail closed");
     assert!(
         unknown_expansion.contains("unknown permission group"),
         "{unknown_expansion}"
@@ -190,5 +194,8 @@ async fn provisioning_persists_group_references_and_enable_accepts_them() {
     let effective = effective_installation_access_permissions(&pg, &enabled)
         .await
         .expect("effective access resolves");
-    assert!(!effective.is_empty(), "linked group grants at least one permission");
+    assert!(
+        !effective.is_empty(),
+        "linked group grants at least one permission"
+    );
 }

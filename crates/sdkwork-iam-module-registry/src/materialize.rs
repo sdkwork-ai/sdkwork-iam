@@ -396,11 +396,7 @@ async fn upsert_postgres_permission_groups(
     // stay active (and linkable) forever; retire it so new deployments fail
     // closed rather than silently referencing a capability that no longer has a
     // declaring module. A later manifest can reactivate it through the upsert.
-    let active_group_codes: Vec<String> = merged
-        .permission_groups
-        .keys()
-        .cloned()
-        .collect();
+    let active_group_codes: Vec<String> = merged.permission_groups.keys().cloned().collect();
     sqlx::query(
         "UPDATE iam_permission_group \
          SET status = 'retired', updated_at = CURRENT_TIMESTAMP \
@@ -1532,5 +1528,4 @@ mod sqlite_role_materialization_tests {
             .iter()
             .all(|(class, standard)| class == "platform_standard" && *standard == 1));
     }
-
 }

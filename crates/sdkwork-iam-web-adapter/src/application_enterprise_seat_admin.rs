@@ -458,10 +458,7 @@ pub async fn create_enterprise_seat_policy(
         None,
     )
     .await?;
-    if scope.kind == "organization"
-        && !scope
-            .organization_ids
-            .contains(&department_organization_id)
+    if scope.kind == "organization" && !scope.organization_ids.contains(&department_organization_id)
     {
         return Err(forbidden(
             "seat policy is outside the caller's organization scope",
@@ -927,7 +924,8 @@ pub async fn bulk_release_enterprise_seats(
     order_id: &str,
     command: &EnterpriseSeatBulkReleaseCommand,
 ) -> Result<EnterpriseSeatBulkReleaseResult, String> {
-    let (_, scope) = ensure_enterprise_order_scope(pg, tenant_id, actor_id, order_id, false).await?;
+    let (_, scope) =
+        ensure_enterprise_order_scope(pg, tenant_id, actor_id, order_id, false).await?;
     if scope.kind == "self" {
         return Err(forbidden(
             "self scope cannot bulk release seats; use the single-seat release for your own seat",

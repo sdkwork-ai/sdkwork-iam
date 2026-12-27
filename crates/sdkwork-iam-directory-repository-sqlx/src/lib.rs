@@ -2,10 +2,10 @@ pub mod organization_directory;
 mod organization_management_scope;
 
 pub use organization_directory::{
-    IamDepartmentMemberRecord, IamDirectoryError, IamDirectoryFuture,
-    IamOrganizationDepartmentRecord, IamOrganizationDirectory, IamOrganizationMemberQuery,
-    IamOrganizationMemberRecord, IamOrganizationRecord, SqlxIamOrganizationDirectory,
-    organization_capability, organization_role_allows,
+    organization_capability, organization_role_allows, IamDepartmentMemberRecord,
+    IamDirectoryError, IamDirectoryFuture, IamOrganizationDepartmentRecord,
+    IamOrganizationDirectory, IamOrganizationMemberQuery, IamOrganizationMemberRecord,
+    IamOrganizationRecord, SqlxIamOrganizationDirectory,
 };
 pub use organization_management_scope::{
     IamScopedOrganizationDepartment, IamScopedOrganizationMember,

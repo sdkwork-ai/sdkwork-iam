@@ -5,14 +5,14 @@
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use sdkwork_iam_bootstrap::DEFAULT_IAM_TENANT_ID;
 use sdkwork_iam_bootstrap::rbac_scope::DataScope;
+use sdkwork_iam_bootstrap::DEFAULT_IAM_TENANT_ID;
 use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_router_from_env;
 use sdkwork_web_core::{
     ServerRequestId, WebApiSurface, WebAuthMode, WebLoginScope, WebRequestContext,
     WebRequestPrincipal, WebTransportFacts,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use tower::ServiceExt;
@@ -156,8 +156,8 @@ async fn backend_postgres_user_list_query_reads_seeded_directory_rows() {
 #[tokio::test]
 async fn backend_postgres_authenticated_user_list_roundtrip() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_BOOTSTRAP_EMAIL, configure_backend_integration_runtime_env,
-        integration_access_credential_request_body, seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_BOOTSTRAP_EMAIL,
     };
 
     let _guard = lock_local_iam_env();
@@ -241,8 +241,8 @@ async fn backend_postgres_authenticated_user_list_roundtrip() {
 #[tokio::test]
 async fn backend_postgres_group_authorization_changes_advance_epoch() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -1145,10 +1145,10 @@ async fn backend_postgres_target_data_scope_is_tenant_and_organization_isolated(
 #[tokio::test]
 async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        integration_access_credential_request_body, seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
-    use sdkwork_iam_bootstrap::{DEFAULT_IAM_ORGANIZATION_ID, standard_role_id};
+    use sdkwork_iam_bootstrap::{standard_role_id, DEFAULT_IAM_ORGANIZATION_ID};
 
     let _guard = lock_local_iam_env();
     let Some(_database_url) = iam_postgres_url() else {
@@ -1782,8 +1782,8 @@ async fn backend_postgres_role_binding_crud_enforces_patch_contract_and_audits()
 #[tokio::test]
 async fn backend_postgres_oauth_lists_succeed_with_and_without_search_query() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        integration_access_credential_request_body, seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -1923,8 +1923,8 @@ async fn backend_postgres_oauth_lists_succeed_with_and_without_search_query() {
 #[tokio::test]
 async fn backend_postgres_oauth_developer_management_is_bound_to_the_login_organization() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_business_router_with_pool;
 
@@ -2290,8 +2290,8 @@ async fn backend_postgres_oauth_developer_management_is_bound_to_the_login_organ
 #[tokio::test]
 async fn backend_postgres_user_create_and_update_roundtrip_with_profile_fields() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        integration_access_credential_request_body, seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -2563,8 +2563,8 @@ async fn backend_postgres_user_create_and_update_roundtrip_with_profile_fields()
 #[tokio::test]
 async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database_errors() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_iam_bootstrap::standard_role_id;
 
@@ -2687,8 +2687,8 @@ async fn backend_postgres_role_crud_protects_standard_roles_and_redacts_database
 #[tokio::test]
 async fn backend_postgres_role_list_organization_scope_separates_current_and_system_roles() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -2850,8 +2850,8 @@ async fn backend_postgres_role_list_organization_scope_separates_current_and_sys
 #[tokio::test]
 async fn backend_postgres_role_resource_catalog_filters_and_relation_integrity() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -3091,13 +3091,11 @@ async fn backend_postgres_role_resource_catalog_filters_and_relation_integrity()
     )
     .await;
     assert_eq!(StatusCode::OK, status, "{text}");
-    assert!(
-        payload["data"]["items"]
-            .as_array()
-            .expect("role binding items")
-            .iter()
-            .any(|item| item["id"] == tenant_binding_id)
-    );
+    assert!(payload["data"]["items"]
+        .as_array()
+        .expect("role binding items")
+        .iter()
+        .any(|item| item["id"] == tenant_binding_id));
     let (status, text, _, _) = backend_request_with_context(
         router.clone(),
         Method::DELETE,
@@ -3275,8 +3273,8 @@ async fn backend_postgres_role_resource_catalog_filters_and_relation_integrity()
 #[tokio::test]
 async fn backend_postgres_role_binding_filters_without_organization_context() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_iam_bootstrap::DEFAULT_IAM_ORGANIZATION_ID;
 
@@ -3465,20 +3463,16 @@ async fn backend_postgres_role_binding_filters_without_organization_context() {
             Some(if organization_id.is_some() { 2 } else { 3 }),
             "{context_name}: {text}"
         );
-        assert!(
-            payload["data"]["items"]
-                .as_array()
-                .expect("filtered role bindings")
-                .iter()
-                .any(|item| item["id"] == binding_id)
-        );
-        assert!(
-            payload["data"]["items"]
-                .as_array()
-                .expect("filtered role bindings")
-                .iter()
-                .any(|item| item["id"] == department_binding_id)
-        );
+        assert!(payload["data"]["items"]
+            .as_array()
+            .expect("filtered role bindings")
+            .iter()
+            .any(|item| item["id"] == binding_id));
+        assert!(payload["data"]["items"]
+            .as_array()
+            .expect("filtered role bindings")
+            .iter()
+            .any(|item| item["id"] == department_binding_id));
         assert_eq!(
             payload["data"]["items"]
                 .as_array()
@@ -3574,8 +3568,8 @@ async fn backend_postgres_role_binding_filters_without_organization_context() {
 #[tokio::test]
 async fn backend_postgres_disabled_role_cannot_receive_active_bindings() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -3687,8 +3681,8 @@ async fn backend_postgres_disabled_role_cannot_receive_active_bindings() {
 #[tokio::test]
 async fn backend_postgres_membership_delete_deactivates_only_the_organization_relationship() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -4282,11 +4276,9 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .expect("read deactivated department assignment");
     assert_eq!(assignment.get::<String, _>("status"), "inactive");
     assert_eq!(assignment.get::<i32, _>("is_primary"), 0);
-    assert!(
-        assignment
-            .get::<Option<String>, _>("effective_to")
-            .is_some()
-    );
+    assert!(assignment
+        .get::<Option<String>, _>("effective_to")
+        .is_some());
 
     let position_assignment = sqlx::query(
         "SELECT status, is_primary, effective_to FROM iam_position_assignment \
@@ -4299,11 +4291,9 @@ async fn backend_postgres_membership_delete_deactivates_only_the_organization_re
     .expect("read deactivated position assignment");
     assert_eq!(position_assignment.get::<String, _>("status"), "inactive");
     assert_eq!(position_assignment.get::<i32, _>("is_primary"), 0);
-    assert!(
-        position_assignment
-            .get::<Option<String>, _>("effective_to")
-            .is_some()
-    );
+    assert!(position_assignment
+        .get::<Option<String>, _>("effective_to")
+        .is_some());
 
     for binding_id in [
         &membership_binding_id,
@@ -4720,7 +4710,7 @@ async fn backend_request_with_context(
 #[tokio::test]
 async fn backend_postgres_audit_events_project_actor_name_without_dropping_actor_id() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
+        configure_backend_integration_runtime_env, INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_business_router_with_pool;
 
@@ -4844,8 +4834,8 @@ async fn backend_postgres_audit_events_project_actor_name_without_dropping_actor
 #[tokio::test]
 async fn backend_postgres_role_binding_create_and_update_validate_all_principal_kinds() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        integration_access_credential_request_body, seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, integration_access_credential_request_body,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_iam_bootstrap::DEFAULT_IAM_ORGANIZATION_ID;
 
@@ -5841,8 +5831,8 @@ async fn request_backend_route(
 #[tokio::test]
 async fn backend_postgres_create_organization_grants_the_creator_ownership() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -5959,8 +5949,8 @@ async fn backend_postgres_create_organization_grants_the_creator_ownership() {
 #[tokio::test]
 async fn backend_postgres_department_assignment_requires_the_membership_organization() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -6121,8 +6111,8 @@ async fn backend_postgres_department_assignment_requires_the_membership_organiza
 #[tokio::test]
 async fn backend_postgres_organization_membership_create_reports_a_duplicate_join_as_conflict() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -6236,8 +6226,8 @@ async fn backend_postgres_organization_membership_create_reports_a_duplicate_joi
 #[tokio::test]
 async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -6356,8 +6346,8 @@ async fn backend_postgres_duplicate_department_assignment_is_a_conflict() {
 #[tokio::test]
 async fn backend_postgres_created_user_is_login_capable_and_identity_is_validated() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -6654,8 +6644,8 @@ async fn backend_postgres_created_user_is_login_capable_and_identity_is_validate
 #[tokio::test]
 async fn backend_postgres_tenant_member_commands_classify_conflicts_and_missing_targets() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -6873,8 +6863,8 @@ async fn backend_postgres_tenant_member_commands_classify_conflicts_and_missing_
 #[tokio::test]
 async fn backend_postgres_case_variant_identity_is_refused() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -7005,8 +6995,8 @@ async fn backend_postgres_case_variant_identity_is_refused() {
 #[tokio::test]
 async fn backend_postgres_add_member_journey_creates_login_capable_member_in_department() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, build_backend_integration_business_router,
-        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        build_backend_integration_business_router, configure_backend_integration_runtime_env,
+        seed_backend_integration_bootstrap_owner, INTEGRATION_ORGANIZATION_ID,
     };
 
     let _guard = lock_local_iam_env();
@@ -7425,8 +7415,8 @@ async fn backend_postgres_application_login_policy_delete_clears_override() {
 #[tokio::test]
 async fn backend_postgres_api_key_revoke_is_bound_to_the_login_organization() {
     use backend_postgres_bootstrap::{
-        INTEGRATION_ORGANIZATION_ID, configure_backend_integration_runtime_env,
-        seed_backend_integration_bootstrap_owner,
+        configure_backend_integration_runtime_env, seed_backend_integration_bootstrap_owner,
+        INTEGRATION_ORGANIZATION_ID,
     };
     use sdkwork_routes_iam_backend_api::build_sdkwork_iam_backend_api_business_router_with_pool;
 

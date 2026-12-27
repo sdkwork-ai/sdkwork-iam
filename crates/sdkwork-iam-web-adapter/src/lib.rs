@@ -869,9 +869,7 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
     }
     let resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone())
         .with_process_production_claim_policy()
-        .unwrap_or_else(|message| {
-            panic!("IAM production resolver claim policy failed: {message}")
-        });
+        .unwrap_or_else(|message| panic!("IAM production resolver claim policy failed: {message}"));
     install_deploy_app_admission_defaults(&resolver, iam_pool.as_ref()).await;
     resolver
 }

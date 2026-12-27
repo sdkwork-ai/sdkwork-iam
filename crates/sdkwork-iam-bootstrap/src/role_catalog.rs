@@ -6,8 +6,7 @@ use sdkwork_iam_context_service::{
     expand_permission_patterns, APP_USER_ROLE_CODE, IAM_STANDARD_ROLE_DEFINITIONS,
     ORG_ADMIN_ROLE_CODE, ORG_ASSISTANT_ROLE_CODE, ORG_AUDITOR_ROLE_CODE, ORG_FINANCE_ROLE_CODE,
     ORG_OPERATIONS_ROLE_CODE, ORG_SEAT_ADMIN_ROLE_CODE, ORG_TEAM_SEAT_ADMIN_ROLE_CODE,
-    PLATFORM_SUPER_ADMIN_ROLE_CODE,
-    PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
+    PLATFORM_SUPER_ADMIN_ROLE_CODE, PLATFORM_SYSTEM_ADMIN_ROLE_CODE,
 };
 
 use crate::permission_catalog::IAM_STANDARD_PERMISSION_SEEDS;
@@ -375,9 +374,20 @@ mod tests {
                 "org_seat_admin should include {permission}, got: {expanded:?}"
             );
         }
-        for forbidden_prefix in ["iam.roles.", "iam.role_permissions.", "iam.role_bindings.", "iam.users.create", "iam.users.delete", "iam.departments.create", "iam.departments.delete", "commerce."] {
+        for forbidden_prefix in [
+            "iam.roles.",
+            "iam.role_permissions.",
+            "iam.role_bindings.",
+            "iam.users.create",
+            "iam.users.delete",
+            "iam.departments.create",
+            "iam.departments.delete",
+            "commerce.",
+        ] {
             assert!(
-                !expanded.iter().any(|code| code.starts_with(forbidden_prefix)),
+                !expanded
+                    .iter()
+                    .any(|code| code.starts_with(forbidden_prefix)),
                 "org_seat_admin must not hold {forbidden_prefix}*, got: {expanded:?}"
             );
         }

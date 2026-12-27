@@ -1,6 +1,6 @@
 pub mod bootstrap_operator;
-pub mod deployment_account;
 pub mod constants;
+pub mod deployment_account;
 pub mod iam_entity_ids;
 pub mod iam_scope_resolver;
 pub mod iam_sql_subject;
@@ -24,6 +24,12 @@ pub use bootstrap_operator::{
     SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPERATOR_PASSWORD_ENV,
     SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
 };
+#[cfg(feature = "sqlite")]
+pub use bootstrap_operator::{
+    ensure_sqlite_bootstrap_admin_user, ensure_sqlite_bootstrap_manager_user,
+    ensure_sqlite_bootstrap_operator_user, ensure_sqlite_bootstrap_publisher_user,
+};
+pub use constants::*;
 pub use deployment_account::{
     deployment_account_descriptors, describe_postgres_deployment_account,
     ensure_postgres_deployment_account, reset_postgres_deployment_account_password,
@@ -31,12 +37,6 @@ pub use deployment_account::{
     DeploymentAccountDescriptor, DeploymentAccountError, DeploymentAccountStatus,
     DEPLOYMENT_ACCOUNT_PASSWORD_ENV,
 };
-#[cfg(feature = "sqlite")]
-pub use bootstrap_operator::{
-    ensure_sqlite_bootstrap_admin_user, ensure_sqlite_bootstrap_manager_user,
-    ensure_sqlite_bootstrap_operator_user, ensure_sqlite_bootstrap_publisher_user,
-};
-pub use constants::*;
 pub use iam_entity_ids::{
     init_iam_id_generator, new_iam_organization_id, new_iam_snowflake_id, new_iam_tenant_id,
     new_iam_user_id,
@@ -74,8 +74,8 @@ pub use rbac_scope::{
     ensure_assigner_covers_role_permissions, ensure_permission_grant_within_assigner_scope,
     ensure_role_assignment_allowed, ensure_role_assignment_allowed_tx,
     ensure_role_grant_within_assigner_scope, ensure_role_grant_within_assigner_scope_tx,
-    load_binding_permission_rows, load_role_permission_codes, resolve_effective_permission_codes,
-    merge_role_menu_policies, resolve_session_menu_visibility, resolve_session_scopes,
+    load_binding_permission_rows, load_role_permission_codes, merge_role_menu_policies,
+    resolve_effective_permission_codes, resolve_session_menu_visibility, resolve_session_scopes,
     resolve_standard_role_codes, resolve_user_permission_scope, user_has_permission_code,
     violates_role_exclusion, BindingPermissionRow, RoleAssignmentValidationError,
     RoleExclusionRule, RoleMenuPolicyRow, TENANT_DIRECTORY_READ_PERMISSION,

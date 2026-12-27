@@ -120,7 +120,9 @@ fn is_valid_template_code(code: &str) -> bool {
     matches!(chars.next(), Some(first) if first.is_ascii_lowercase())
         && code.len() >= 2
         && code.len() <= 64
-        && chars.all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+        && chars.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+        })
 }
 
 fn is_valid_role_code(code: &str) -> bool {
@@ -128,7 +130,9 @@ fn is_valid_role_code(code: &str) -> bool {
     matches!(chars.next(), Some(first) if first.is_ascii_lowercase())
         && code.len() >= 2
         && code.len() <= 64
-        && chars.all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
+        && chars.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+        })
 }
 
 fn normalized_status(body: &Value) -> String {
@@ -159,17 +163,35 @@ fn template_base_json(row: &PgRow) -> serde_json::Map<String, Value> {
     map.insert("code".into(), json!(row_text(row, "code")));
     map.insert("industryCode".into(), json!(row_text(row, "industry_code")));
     map.insert("industryName".into(), json!(row_text(row, "industry_name")));
-    map.insert("industryNameEn".into(), json!(row_optional_text(row, "industry_name_en")));
+    map.insert(
+        "industryNameEn".into(),
+        json!(row_optional_text(row, "industry_name_en")),
+    );
     map.insert("name".into(), json!(row_text(row, "name")));
     map.insert("nameEn".into(), json!(row_optional_text(row, "name_en")));
-    map.insert("description".into(), json!(row_optional_text(row, "description")));
-    map.insert("descriptionEn".into(), json!(row_optional_text(row, "description_en")));
+    map.insert(
+        "description".into(),
+        json!(row_optional_text(row, "description")),
+    );
+    map.insert(
+        "descriptionEn".into(),
+        json!(row_optional_text(row, "description_en")),
+    );
     map.insert("status".into(), json!(row_text(row, "status")));
     map.insert("sortOrder".into(), json!(row_i32(row, "sort_order")));
     map.insert("version".into(), json!(row_i32(row, "version")));
-    map.insert("builtIn".into(), json!(row.try_get::<bool, _>("built_in").unwrap_or(false)));
-    map.insert("createdAt".into(), json!(row_optional_text(row, "created_at")));
-    map.insert("updatedAt".into(), json!(row_optional_text(row, "updated_at")));
+    map.insert(
+        "builtIn".into(),
+        json!(row.try_get::<bool, _>("built_in").unwrap_or(false)),
+    );
+    map.insert(
+        "createdAt".into(),
+        json!(row_optional_text(row, "created_at")),
+    );
+    map.insert(
+        "updatedAt".into(),
+        json!(row_optional_text(row, "updated_at")),
+    );
     map
 }
 
@@ -228,7 +250,10 @@ fn department_template_json(row: &sqlx::postgres::PgRow, nodes: &[sqlx::postgres
     let mut map = template_base_json(row);
     let template_id = row_text(row, "id");
     let roots = department_node_json(nodes, &template_id, None);
-    map.insert("root".into(), roots.into_iter().next().unwrap_or(Value::Null));
+    map.insert(
+        "root".into(),
+        roots.into_iter().next().unwrap_or(Value::Null),
+    );
     Value::Object(map)
 }
 
@@ -366,8 +391,8 @@ async fn apply_department_template(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let caller_org = organization_id_from_context(&ctx)
-        .filter(|value| !value.is_empty() && value != "0");
+    let caller_org =
+        organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0");
     let requested_org = read_string_field(&body, &["organizationId", "organization_id"]);
     let organization_id = match (caller_org.as_deref(), requested_org.as_deref()) {
         (Some(caller), Some(requested)) if requested != "0" && requested != caller => {
@@ -486,7 +511,9 @@ async fn apply_department_template(
     let mount_parent_id = read_string_field(&body, &["mountParentId", "mount_parent_id"]);
     let mount_parent = match mount_parent_id.as_deref() {
         Some(parent_id) => {
-            let Some(parent) = existing.iter().find(|department| department.id == parent_id)
+            let Some(parent) = existing
+                .iter()
+                .find(|department| department.id == parent_id)
             else {
                 return appbase_error(
                     StatusCode::BAD_REQUEST,
@@ -586,16 +613,15 @@ async fn apply_department_template(
         {
             return internal_handler_error("iam_department_template_apply_failed", error);
         }
-        if let Err(error) =
-            sdkwork_iam_module_registry::ensure_department_closure_postgres_tx(
-                &mut tx,
-                &tenant_id,
-                &organization_id,
-                &department_id,
-                pending.parent_id.as_deref(),
-                now,
-            )
-            .await
+        if let Err(error) = sdkwork_iam_module_registry::ensure_department_closure_postgres_tx(
+            &mut tx,
+            &tenant_id,
+            &organization_id,
+            &department_id,
+            pending.parent_id.as_deref(),
+            now,
+        )
+        .await
         {
             return internal_handler_error("iam_department_template_apply_failed", error);
         }
@@ -694,12 +720,12 @@ fn role_item_json(row: &sqlx::postgres::PgRow) -> Value {
     })
 }
 
-fn role_template_json(
-    row: &sqlx::postgres::PgRow,
-    items: &[sqlx::postgres::PgRow],
-) -> Value {
+fn role_template_json(row: &sqlx::postgres::PgRow, items: &[sqlx::postgres::PgRow]) -> Value {
     let mut map = template_base_json(row);
-    map.insert("items".into(), Value::Array(items.iter().map(role_item_json).collect()));
+    map.insert(
+        "items".into(),
+        Value::Array(items.iter().map(role_item_json).collect()),
+    );
     Value::Object(map)
 }
 
@@ -713,10 +739,14 @@ async fn list_department_templates(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     let industry = read_query(&query, &["industry", "industry_code", "industryCode"]);
@@ -754,7 +784,10 @@ async fn list_department_templates(
                 match fetch_department_nodes(pg, &template_id).await {
                     Ok(nodes) => items.push(department_template_json(row, &nodes)),
                     Err(error) => {
-                        return internal_handler_error("iam_department_templates_list_failed", error)
+                        return internal_handler_error(
+                            "iam_department_templates_list_failed",
+                            error,
+                        )
                     }
                 }
             }
@@ -770,7 +803,9 @@ async fn retrieve_department_template(
     Path(template_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     match fetch_department_template_row(pg, &template_id).await {
         Ok(Some(row)) => {
@@ -900,7 +935,9 @@ async fn create_department_template(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -971,14 +1008,15 @@ async fn create_department_template(
             )
         }
         Ok(None) => {}
-        Err(error) => return internal_handler_error("iam_department_template_create_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_create_failed", error)
+        }
     }
-    let industry_exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM iam_industry WHERE code = $1)",
-    )
-    .bind(&industry_code)
-    .fetch_one(pg)
-    .await;
+    let industry_exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM iam_industry WHERE code = $1)")
+            .bind(&industry_code)
+            .fetch_one(pg)
+            .await;
     match industry_exists {
         Ok(true) => {}
         Ok(false) => {
@@ -988,7 +1026,9 @@ async fn create_department_template(
                 "industryCode does not identify a known industry",
             )
         }
-        Err(error) => return internal_handler_error("iam_department_template_create_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_create_failed", error)
+        }
     }
     let id = sdkwork_iam_bootstrap::new_iam_snowflake_id();
     let now = Utc::now().to_rfc3339();
@@ -1077,7 +1117,9 @@ async fn update_department_template(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -1091,7 +1133,9 @@ async fn update_department_template(
                 "department template not found",
             )
         }
-        Err(error) => return internal_handler_error("iam_department_template_update_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_update_failed", error)
+        }
     };
     let id = row_text(&existing, "id");
     let name = read_string_field(&body, &["name"]);
@@ -1158,7 +1202,9 @@ async fn update_department_template(
     let now = Utc::now().to_rfc3339();
     let mut tx = match pg.begin().await {
         Ok(tx) => tx,
-        Err(error) => return internal_handler_error("iam_department_template_update_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_update_failed", error)
+        }
     };
     let update = sqlx::query(
         "UPDATE iam_department_template SET \
@@ -1238,7 +1284,9 @@ async fn delete_department_template(
     Path(template_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -1252,7 +1300,9 @@ async fn delete_department_template(
                 "department template not found",
             )
         }
-        Err(error) => return internal_handler_error("iam_department_template_delete_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_delete_failed", error)
+        }
     };
     let id = row_text(&existing, "id");
     if existing.try_get::<bool, _>("built_in").unwrap_or(false) {
@@ -1264,7 +1314,9 @@ async fn delete_department_template(
     }
     let mut tx = match pg.begin().await {
         Ok(tx) => tx,
-        Err(error) => return internal_handler_error("iam_department_template_delete_failed", error),
+        Err(error) => {
+            return internal_handler_error("iam_department_template_delete_failed", error)
+        }
     };
     if let Err(error) = sqlx::query("DELETE FROM iam_department_template WHERE id = $1")
         .bind(&id)
@@ -1381,15 +1433,17 @@ fn parse_role_items(body: &Value) -> Result<Vec<RoleItemInput>, String> {
             let pattern = pattern.trim();
             if pattern.is_empty()
                 || !pattern.chars().all(|character| {
-                    character.is_ascii_alphanumeric()
-                        || matches!(character, '.' | '_' | '*' | '-')
+                    character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '*' | '-')
                 })
             {
                 return Err(format!(
                     "role template item {role_code} has an invalid permission pattern"
                 ));
             }
-            if !permission_patterns.iter().any(|existing| existing == pattern) {
+            if !permission_patterns
+                .iter()
+                .any(|existing| existing == pattern)
+            {
                 permission_patterns.push(pattern.to_string());
             }
         }
@@ -1450,10 +1504,14 @@ async fn list_role_templates(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(params) = list_page_params_or_error(&query) else {
-        return list_page_params_or_error(&query).err().expect("error response");
+        return list_page_params_or_error(&query)
+            .err()
+            .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
     let industry = read_query(&query, &["industry", "industry_code", "industryCode"]);
@@ -1507,7 +1565,9 @@ async fn retrieve_role_template(
     Path(template_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     match fetch_role_template_row(pg, &template_id).await {
         Ok(Some(row)) => {
@@ -1532,7 +1592,9 @@ async fn create_role_template(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -1581,15 +1643,18 @@ async fn create_role_template(
     let items = match parse_role_items(&body) {
         Ok(items) => items,
         Err(message) => {
-            return appbase_error(StatusCode::BAD_REQUEST, "iam_role_template_invalid", &message)
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_role_template_invalid",
+                &message,
+            )
         }
     };
-    let conflict = sqlx::query_scalar::<_, i32>(
-        "SELECT 1 FROM iam_role_template WHERE code = $1 LIMIT 1",
-    )
-    .bind(&code)
-    .fetch_optional(pg)
-    .await;
+    let conflict =
+        sqlx::query_scalar::<_, i32>("SELECT 1 FROM iam_role_template WHERE code = $1 LIMIT 1")
+            .bind(&code)
+            .fetch_optional(pg)
+            .await;
     match conflict {
         Ok(Some(_)) => {
             return appbase_error(
@@ -1601,12 +1666,11 @@ async fn create_role_template(
         Ok(None) => {}
         Err(error) => return internal_handler_error("iam_role_template_create_failed", error),
     }
-    let industry_exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM iam_industry WHERE code = $1)",
-    )
-    .bind(&industry_code)
-    .fetch_one(pg)
-    .await;
+    let industry_exists =
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM iam_industry WHERE code = $1)")
+            .bind(&industry_code)
+            .fetch_one(pg)
+            .await;
     match industry_exists {
         Ok(true) => {}
         Ok(false) => {
@@ -1692,7 +1756,9 @@ async fn update_role_template(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -1758,7 +1824,11 @@ async fn update_role_template(
         match parse_role_items(&body) {
             Ok(items) => Some(items),
             Err(message) => {
-                return appbase_error(StatusCode::BAD_REQUEST, "iam_role_template_invalid", &message)
+                return appbase_error(
+                    StatusCode::BAD_REQUEST,
+                    "iam_role_template_invalid",
+                    &message,
+                )
             }
         }
     } else {
@@ -1839,7 +1909,9 @@ async fn delete_role_template(
     Path(template_id): Path<String>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     if let Err(response) = ensure_platform_catalog_access(&ctx) {
         return response;
@@ -1899,7 +1971,9 @@ async fn apply_role_template(
     Json(body): Json<Value>,
 ) -> Response {
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
@@ -1912,8 +1986,8 @@ async fn apply_role_template(
     // for a TENANT session; normalize it away so TENANT keeps its explicit
     // organization target semantics while an ORGANIZATION session stays
     // pinned to its own organization.
-    let caller_org = organization_id_from_context(&ctx)
-        .filter(|value| !value.is_empty() && value != "0");
+    let caller_org =
+        organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0");
     let requested_org = read_string_field(&body, &["organizationId", "organization_id"]);
     let organization_id = match (caller_org.as_deref(), requested_org.as_deref()) {
         (Some(caller), Some(requested)) if requested != "0" && requested != caller => {
@@ -2090,10 +2164,8 @@ async fn apply_role_template(
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
         let pattern_refs: Vec<&str> = patterns.iter().map(String::as_str).collect();
-        let expanded = sdkwork_iam_context_service::expand_permission_patterns(
-            &pattern_refs,
-            &catalog_refs,
-        );
+        let expanded =
+            sdkwork_iam_context_service::expand_permission_patterns(&pattern_refs, &catalog_refs);
         if !expanded.is_empty() {
             let permissions = sqlx::query(
                 "SELECT id FROM iam_permission WHERE code = ANY($1) AND status = 'active'",

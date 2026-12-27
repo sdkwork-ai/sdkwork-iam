@@ -13,11 +13,11 @@ use std::sync::Mutex;
 use argon2::password_hash::{PasswordHash, PasswordVerifier};
 use argon2::Argon2;
 use sdkwork_iam_bootstrap::{
-    ensure_postgres_bootstrap_publisher_user, ensure_postgres_deployment_account,
-    deployment_account_descriptors, iam_baseline_postgres_sql, resolve_bootstrap_publisher_password_from_env,
-    resolve_deployment_account, standard_role_id, BootstrapPublisherUserOutcome,
-    DeploymentAccountBinding, DeploymentAccountCreateOutcome, APP_PUBLISHER_ROLE_CODE,
-    SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, SDKWORK_IAM_MANAGER_PASSWORD_ENV,
+    deployment_account_descriptors, ensure_postgres_bootstrap_publisher_user,
+    ensure_postgres_deployment_account, iam_baseline_postgres_sql,
+    resolve_bootstrap_publisher_password_from_env, resolve_deployment_account, standard_role_id,
+    BootstrapPublisherUserOutcome, DeploymentAccountBinding, DeploymentAccountCreateOutcome,
+    APP_PUBLISHER_ROLE_CODE, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, SDKWORK_IAM_MANAGER_PASSWORD_ENV,
     SDKWORK_IAM_OPERATOR_PASSWORD_ENV, SDKWORK_IAM_PUBLISHER_PASSWORD_ENV,
     SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
 };
@@ -146,8 +146,14 @@ fn clear_publisher_password() {
 }
 
 fn set_foreign_password_envs() {
-    std::env::set_var(SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV, "foreign-super-admin-secret");
-    std::env::set_var(SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, "foreign-bootstrap-secret");
+    std::env::set_var(
+        SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
+        "foreign-super-admin-secret",
+    );
+    std::env::set_var(
+        SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
+        "foreign-bootstrap-secret",
+    );
     std::env::set_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV, "foreign-manager-secret");
     std::env::set_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV, "foreign-operator-secret");
 }
@@ -170,7 +176,9 @@ fn password_verifies(stored_hash: &str, password: &str) -> bool {
         .unwrap_or(false)
 }
 
-async fn publisher_binding_rows(pool: &PgPool) -> Vec<(String, String, String, String, String, String)> {
+async fn publisher_binding_rows(
+    pool: &PgPool,
+) -> Vec<(String, String, String, String, String, String)> {
     sqlx::query_as(
         "SELECT r.code, b.scope_kind, b.scope_id, b.effect, b.status, b.principal_kind \
          FROM iam_role_binding b \
@@ -236,12 +244,17 @@ fn publisher_descriptor_resolves_to_tenant_scoped_app_publisher_binding() {
 
 #[tokio::test]
 async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifies_with_it() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let root = TempCatalogRoot::create();
     std::env::set_var("SDKWORK_IAM_APP_ROOT", root.path());
     let schema = IsolatedSchema::create().await;
     let report = materialize_catalog(&schema.pool, &root).await;
-    assert!(report.role_count >= 34, "app_publisher is part of the catalog");
+    assert!(
+        report.role_count >= 34,
+        "app_publisher is part of the catalog"
+    );
 
     // Without its dedicated env — even when every other bootstrap secret is set — the
     // publisher is skipped and nothing is created.
@@ -338,12 +351,7 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
     .expect("load publisher organization membership");
     assert_eq!(
         organization_membership,
-        (
-            "0".to_owned(),
-            "member".to_owned(),
-            1,
-            "active".to_owned(),
-        )
+        ("0".to_owned(), "member".to_owned(), 1, "active".to_owned(),)
     );
 
     // Exactly one tenant-scoped binding: app_publisher.
@@ -405,7 +413,9 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
 
 #[tokio::test]
 async fn publisher_deployment_account_creates_tenant_scoped_binding_and_does_not_rotate_password() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let root = TempCatalogRoot::create();
     std::env::set_var("SDKWORK_IAM_APP_ROOT", root.path());
     let schema = IsolatedSchema::create().await;
@@ -429,7 +439,10 @@ async fn publisher_deployment_account_creates_tenant_scoped_binding_and_does_not
     .fetch_one(&schema.pool)
     .await
     .expect("load publisher credential");
-    assert!(password_verifies(&stored_hash, "deployment-publisher-secret"));
+    assert!(password_verifies(
+        &stored_hash,
+        "deployment-publisher-secret"
+    ));
 
     assert_eq!(
         publisher_binding_rows(&schema.pool).await,
@@ -449,13 +462,10 @@ async fn publisher_deployment_account_creates_tenant_scoped_binding_and_does_not
 
     // A second create with a different password is refused as already-exists and never
     // rewrites the stored credential.
-    let outcome = ensure_postgres_deployment_account(
-        &schema.pool,
-        "publisher",
-        "another-publisher-secret",
-    )
-    .await
-    .expect("repeat publisher deployment account create");
+    let outcome =
+        ensure_postgres_deployment_account(&schema.pool, "publisher", "another-publisher-secret")
+            .await
+            .expect("repeat publisher deployment account create");
     assert_eq!(outcome, DeploymentAccountCreateOutcome::AlreadyExists);
     let stored_hash_after: String = sqlx::query_scalar(
         "SELECT credential_hash FROM iam_credential \
@@ -467,8 +477,14 @@ async fn publisher_deployment_account_creates_tenant_scoped_binding_and_does_not
     .await
     .expect("load publisher credential after rerun");
     assert_eq!(stored_hash, stored_hash_after);
-    assert!(password_verifies(&stored_hash_after, "deployment-publisher-secret"));
-    assert!(!password_verifies(&stored_hash_after, "another-publisher-secret"));
+    assert!(password_verifies(
+        &stored_hash_after,
+        "deployment-publisher-secret"
+    ));
+    assert!(!password_verifies(
+        &stored_hash_after,
+        "another-publisher-secret"
+    ));
 
     std::env::remove_var("SDKWORK_IAM_APP_ROOT");
     schema.cleanup().await;

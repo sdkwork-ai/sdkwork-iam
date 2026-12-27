@@ -142,13 +142,12 @@ fn backend_context_with_permissions(
 #[test]
 fn personal_session_is_denied_organization_scoped_writes() {
     let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
-    let ctx = backend_context_with_permissions(
-        WebLoginScope::Tenant,
-        None,
-        &["iam.memberships.create"],
-    );
+    let ctx =
+        backend_context_with_permissions(WebLoginScope::Tenant, None, &["iam.memberships.create"]);
     assert!(
-        policy.authorize(&ctx, Some("iam.memberships.create")).is_err(),
+        policy
+            .authorize(&ctx, Some("iam.memberships.create"))
+            .is_err(),
         "personal sessions must not exercise organization-scoped writes"
     );
 }
@@ -182,8 +181,7 @@ fn platform_wildcard_personal_session_bypasses_organization_gate() {
 #[test]
 fn personal_session_keeps_tenant_scoped_operations() {
     let policy = IamAuthorizationPolicy::new(org_scoped_manifest());
-    let ctx =
-        backend_context_with_permissions(WebLoginScope::Tenant, None, &["iam.tenants.read"]);
+    let ctx = backend_context_with_permissions(WebLoginScope::Tenant, None, &["iam.tenants.read"]);
     policy
         .authorize(&ctx, Some("iam.tenants.list"))
         .expect("tenant-scoped operations stay available to personal sessions");

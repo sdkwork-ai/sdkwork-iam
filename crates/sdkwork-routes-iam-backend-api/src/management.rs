@@ -37,9 +37,9 @@ use sdkwork_iam_context_service::{IamRoleSurface, IAM_STANDARD_ROLE_DEFINITIONS}
 
 use crate::handlers::{
     actor_user_id_from_context, appbase_created, appbase_error, appbase_ok,
-    assigner_permission_scope, ensure_platform_catalog_access,
-    ensure_session_organization_matches, ensure_target_tenant_access, organization_id_from_context,
-    postgres_pool_or_error, tenant_id_from_context, BackendIamState,
+    assigner_permission_scope, ensure_platform_catalog_access, ensure_session_organization_matches,
+    ensure_target_tenant_access, organization_id_from_context, postgres_pool_or_error,
+    tenant_id_from_context, BackendIamState,
 };
 
 pub fn apply_management_routes(router: Router<BackendIamState>) -> Router<BackendIamState> {
@@ -721,9 +721,7 @@ fn role_menu_policy_entries_to_json(rows: &[sqlx::postgres::PgRow]) -> Value {
     )
 }
 
-fn parse_role_menu_policy_entry(
-    value: &Value,
-) -> Option<(String, String, String)> {
+fn parse_role_menu_policy_entry(value: &Value) -> Option<(String, String, String)> {
     let target_kind = read_string_field(value, &["targetKind", "target_kind"])?;
     if !matches!(target_kind.as_str(), "default" | "group" | "page") {
         return None;
@@ -1369,7 +1367,8 @@ async fn initialize_organization_resources(
     // Ensure the tenant standard templates exist before cloning, so a
     // freshly provisioned tenant initializes correctly even if no login
     // bootstrap has materialized its roles yet. Idempotent upsert.
-    if let Err(error) = sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &tenant_id).await {
+    if let Err(error) = sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &tenant_id).await
+    {
         return internal_handler_error("iam_organization_initialize_failed", error);
     }
 
@@ -2896,8 +2895,8 @@ async fn list_organizations(
     let Ok(tenant_id) = tenant_id_from_context(&ctx) else {
         return tenant_id_from_context(&ctx).err().expect("error response");
     };
-    let organization_scope = organization_id_from_context(&ctx)
-        .filter(|value| !value.is_empty() && value != "0");
+    let organization_scope =
+        organization_id_from_context(&ctx).filter(|value| !value.is_empty() && value != "0");
 
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
@@ -3586,9 +3585,9 @@ fn resolve_role_list_organization_filter(
         Some("system") => Ok(Some("0".to_string())),
         Some("current_organization") => match caller_organization_id {
             Some(organization_id) => Ok(Some(organization_id.to_string())),
-            None => Err(
-                RoleListOrganizationScopeError::CurrentOrganizationRequiresOrganizationSession,
-            ),
+            None => {
+                Err(RoleListOrganizationScopeError::CurrentOrganizationRequiresOrganizationSession)
+            }
         },
         Some(_) => Err(RoleListOrganizationScopeError::InvalidScope),
     }
@@ -3597,7 +3596,10 @@ fn resolve_role_list_organization_filter(
 /// A role is visible to a caller when it is tenant-level (`'0'`), belongs to
 /// the caller's organization, or the caller holds a tenant-level session
 /// (platform administration may administer every organization's roles).
-fn role_organization_visible(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
+fn role_organization_visible(
+    role_organization_id: &str,
+    caller_organization_id: Option<&str>,
+) -> bool {
     role_organization_id == "0"
         || caller_organization_id.is_none()
         || caller_organization_id == Some(role_organization_id)
@@ -3608,7 +3610,10 @@ fn role_organization_visible(role_organization_id: &str, caller_organization_id:
 /// its own organization; tenant-level (`'0'`) system roles stay read-only
 /// for it and are never mutated across organizations. A TENANT session keeps
 /// platform administration of every role in its tenant.
-fn role_organization_manageable(role_organization_id: &str, caller_organization_id: Option<&str>) -> bool {
+fn role_organization_manageable(
+    role_organization_id: &str,
+    caller_organization_id: Option<&str>,
+) -> bool {
     match caller_organization_id {
         None => true,
         Some(caller) => role_organization_id == caller,
@@ -3616,7 +3621,8 @@ fn role_organization_manageable(role_organization_id: &str, caller_organization_
 }
 
 fn role_row_organization_id(row: &sqlx::postgres::PgRow) -> String {
-    row.try_get::<String, _>(9).unwrap_or_else(|_| "0".to_string())
+    row.try_get::<String, _>(9)
+        .unwrap_or_else(|_| "0".to_string())
 }
 
 fn permission_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
@@ -3899,17 +3905,15 @@ mod tests {
     use super::{
         apply_role_binding_patch, media_delivery_url, nest_tree, organization_patch_fields,
         parse_role_binding_patch, resolve_role_list_organization_filter,
-        retry_role_binding_transaction, role_binding_assignment_key,
-        role_binding_assignment_keys, role_binding_list_filter_sql,
-        role_binding_mutation_scope_sql, role_binding_visibility_sql, role_patch_disables_role,
-        role_organization_manageable, role_organization_visible, role_permission_mutation_denial,
-        tenant_patch_fields, validate_locked_role_permission,
-        RoleListOrganizationScopeError,
+        retry_role_binding_transaction, role_binding_assignment_key, role_binding_assignment_keys,
+        role_binding_list_filter_sql, role_binding_mutation_scope_sql, role_binding_visibility_sql,
+        role_organization_manageable, role_organization_visible, role_patch_disables_role,
+        role_permission_mutation_denial, tenant_patch_fields, validate_locked_role_permission,
         validate_role_binding_data_scope, validate_role_binding_effective_window,
         validate_role_binding_principal_organization, validate_tenant_role_binding_scope,
         PatchValue, RoleBindingErrorKind, RoleBindingMutationError, RoleBindingPatch,
-        RoleBindingRecord, RolePermissionMutationError, AUTHZ_EPOCH_ADVANCE_SQL,
-        ROLE_BINDING_MAX_RETRIES, ROLE_PERMISSION_PERMISSION_LOCK_SQL,
+        RoleBindingRecord, RoleListOrganizationScopeError, RolePermissionMutationError,
+        AUTHZ_EPOCH_ADVANCE_SQL, ROLE_BINDING_MAX_RETRIES, ROLE_PERMISSION_PERMISSION_LOCK_SQL,
         ROLE_PERMISSION_ROLE_LOCK_SQL,
     };
     use serde_json::json;

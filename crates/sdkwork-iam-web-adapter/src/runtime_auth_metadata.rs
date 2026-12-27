@@ -270,14 +270,8 @@ mod tests {
             },
         );
 
-        assert_eq!(
-            metadata.pointer("/auth/registerMethods"),
-            Some(&json!([]))
-        );
-        assert_eq!(
-            metadata.pointer("/auth/recoveryMethods"),
-            Some(&json!([]))
-        );
+        assert_eq!(metadata.pointer("/auth/registerMethods"), Some(&json!([])));
+        assert_eq!(metadata.pointer("/auth/recoveryMethods"), Some(&json!([])));
         assert_eq!(
             metadata.pointer("/auth/registrationEnabled"),
             Some(&json!(false))

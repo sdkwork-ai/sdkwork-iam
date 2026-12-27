@@ -3,20 +3,16 @@ use std::sync::Arc;
 
 use crate::is_blank;
 use axum::{
-    Json, Router,
     extract::{Path, Query, Request, State},
     http::{Method, StatusCode},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
+    Json, Router,
 };
 use sdkwork_iam_bootstrap::DEFAULT_IAM_TENANT_ID;
 use sdkwork_iam_database_host;
 use sdkwork_iam_web_adapter::{
-    AccountBindingPolicyDocument, IAM_ACCESS_CREDENTIALS_CREATE_PERMISSION,
-    IAM_INSTALLATIONS_DISABLE_PERMISSION, IAM_INSTALLATIONS_ENABLE_PERMISSION,
-    IAM_INSTALLATIONS_PROVISION_PERMISSION, IAM_INSTALLATIONS_RECONCILE_PERMISSION,
-    IAM_INSTALLATIONS_UPDATE_PERMISSION, InstallationReadinessError, InstallationReconcileError,
     account_binding_policy_to_json, disable_tenant_application,
     disable_tenant_application_by_deploy_application_id, enable_tenant_application,
     ensure_actor_tenant_scope, ensure_bootstrap_permission, iam_api_error, iam_api_success,
@@ -28,16 +24,20 @@ use sdkwork_iam_web_adapter::{
     parse_tenant_application_provision_command, parse_tenant_application_update_command,
     provision_tenant_application, reconcile_installation, resolve_bootstrap_actor,
     resolve_tenant_application, save_account_binding_policy, tenant_application_to_json,
-    update_tenant_application,
+    update_tenant_application, AccountBindingPolicyDocument, InstallationReadinessError,
+    InstallationReconcileError, IAM_ACCESS_CREDENTIALS_CREATE_PERMISSION,
+    IAM_INSTALLATIONS_DISABLE_PERMISSION, IAM_INSTALLATIONS_ENABLE_PERMISSION,
+    IAM_INSTALLATIONS_PROVISION_PERMISSION, IAM_INSTALLATIONS_RECONCILE_PERMISSION,
+    IAM_INSTALLATIONS_UPDATE_PERMISSION,
 };
 use sdkwork_utils_rust::sdkwork_resource_json;
 use sdkwork_web_core::{WebLoginScope, WebRequestContext};
-use serde_json::{Value, json};
-use sqlx::{PgPool, Row, types::Json as SqlJson};
+use serde_json::{json, Value};
+use sqlx::{types::Json as SqlJson, PgPool, Row};
 
 use crate::backend_sql::{
-    LIST_TOTAL_COLUMN, internal_handler_error, list_page_params_or_error, list_search_pattern,
-    page_json_from_rows,
+    internal_handler_error, list_page_params_or_error, list_search_pattern, page_json_from_rows,
+    LIST_TOTAL_COLUMN,
 };
 use crate::manifest::iam_backend_api_route_manifest;
 use crate::web_bootstrap::wrap_router_with_web_framework;

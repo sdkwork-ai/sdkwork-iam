@@ -67,9 +67,7 @@ pub fn canonical_iam_environment() -> IamRuntimeEnvironment {
         .find_map(|key| std::env::var(key).ok())
         .map(|value| value.trim().to_ascii_lowercase());
     match value.as_deref() {
-        Some("dev") | Some("development") | Some("local") => {
-            IamRuntimeEnvironment::Development
-        }
+        Some("dev") | Some("development") | Some("local") => IamRuntimeEnvironment::Development,
         Some("test") | Some("testing") => IamRuntimeEnvironment::Test,
         Some("demo") => IamRuntimeEnvironment::Demo,
         // "staging", "prod", "production", unknown, and unset all fail
@@ -100,7 +98,10 @@ mod tests {
     use super::*;
 
     fn clear_environment_keys() {
-        for key in IAM_ENVIRONMENT_ENV_KEYS.iter().chain(IAM_DEPLOYMENT_MODE_ENV_KEYS.iter()) {
+        for key in IAM_ENVIRONMENT_ENV_KEYS
+            .iter()
+            .chain(IAM_DEPLOYMENT_MODE_ENV_KEYS.iter())
+        {
             std::env::remove_var(key);
         }
     }

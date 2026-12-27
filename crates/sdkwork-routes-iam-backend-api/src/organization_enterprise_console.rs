@@ -117,20 +117,29 @@ pub(crate) async fn organization_enterprise_console_grants_tx(
     .await
     .map_err(|error| format!("organization enterprise console permissions unavailable: {error}"))?;
     let _tenant_id = tenant_id;
-    Ok(rows.into_iter().filter_map(|row| {
-        let code: String = row.get("code");
-        let allowed = CONSOLE_GRANTS.iter().any(|pattern| {
-            pattern.ends_with(".*").then(|| pattern.strip_suffix(".*").unwrap_or_default()).map_or_else(
-                || pattern == &code,
-                |prefix| code.strip_prefix(&format!("{prefix}.")).is_some_and(|tail| {
-                    let mut segments = tail.split('.');
-                    let head = segments.next().unwrap_or_default();
-                    !head.is_empty() && segments.next().is_none()
-                }),
-            )
-        });
-        allowed.then(|| (row.get("id"), code))
-    }).collect())
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let code: String = row.get("code");
+            let allowed = CONSOLE_GRANTS.iter().any(|pattern| {
+                pattern
+                    .ends_with(".*")
+                    .then(|| pattern.strip_suffix(".*").unwrap_or_default())
+                    .map_or_else(
+                        || pattern == &code,
+                        |prefix| {
+                            code.strip_prefix(&format!("{prefix}."))
+                                .is_some_and(|tail| {
+                                    let mut segments = tail.split('.');
+                                    let head = segments.next().unwrap_or_default();
+                                    !head.is_empty() && segments.next().is_none()
+                                })
+                        },
+                    )
+            });
+            allowed.then(|| (row.get("id"), code))
+        })
+        .collect())
 }
 
 pub(crate) async fn sync_organization_enterprise_console_tx(
@@ -145,25 +154,39 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
     // caller-authorized owner. A partial index enforces one active owner per
     // organization, so ON CONFLICT supports a changed owner without touching
     // other custom roles or explicit deny bindings.
-    sqlx::query("UPDATE iam_role_binding b SET status = 'disabled', updated_at = $4 \
+    sqlx::query(
+        "UPDATE iam_role_binding b SET status = 'disabled', updated_at = $4 \
        FROM iam_role r WHERE b.tenant_id = $1 AND b.organization_id = $2 \
          AND b.principal_kind = 'organization_membership' AND b.principal_id <> $3 \
          AND b.scope_kind = 'organization' AND b.scope_id = $2 AND b.status = 'active' \
          AND r.tenant_id = b.tenant_id AND r.id = b.role_id \
-         AND r.organization_id IN ('0', $2) AND r.code = $5")
-        .bind(tenant_id).bind(organization_id).bind(membership_id).bind(&now)
-        .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE).execute(&mut **tx).await
-        .map_err(|error| format!("organization console permissions could not be revoked: {error}"))?;
-    if !enabled { return Ok(()); }
+         AND r.organization_id IN ('0', $2) AND r.code = $5",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .bind(membership_id)
+    .bind(&now)
+    .bind(ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| format!("organization console permissions could not be revoked: {error}"))?;
+    if !enabled {
+        return Ok(());
+    }
     let grants = organization_enterprise_console_grants_tx(tx, tenant_id).await?;
-    if !grants.iter().any(|(_, code)| code == "iam.self" || code == "iam:self") {
+    if !grants
+        .iter()
+        .any(|(_, code)| code == "iam.self" || code == "iam:self")
+    {
         return Err("organization enterprise console permission catalog is incomplete".to_owned());
     }
     let role_id = sdkwork_iam_bootstrap::standard_role_id(
         tenant_id,
         ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE,
     );
-    sqlx::query("SAVEPOINT org_console").execute(&mut **tx).await
+    sqlx::query("SAVEPOINT org_console")
+        .execute(&mut **tx)
+        .await
         .map_err(|error| format!("organization console savepoint failed: {error}"))?;
     sqlx::query(
         "INSERT INTO iam_role \
@@ -226,18 +249,32 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
              AND b.scope_id = $3 AND b.status = 'active' AND b.effect = 'allow' \
              AND b.principal_kind = 'organization_membership' AND b.principal_id = $4) \
          FROM iam_role r WHERE r.tenant_id = $1 AND r.id = $2",
-    ).bind(tenant_id).bind(&role_id).bind(organization_id).bind(membership_id)
-    .fetch_optional(&mut **tx).await
+    )
+    .bind(tenant_id)
+    .bind(&role_id)
+    .bind(organization_id)
+    .bind(membership_id)
+    .fetch_optional(&mut **tx)
+    .await
     .map_err(|error| format!("organization console role verification failed: {error}"))?
     .flatten();
     if role_is_active != Some(true) {
-        sqlx::query("ROLLBACK TO SAVEPOINT org_console").execute(&mut **tx).await
+        sqlx::query("ROLLBACK TO SAVEPOINT org_console")
+            .execute(&mut **tx)
+            .await
             .map_err(|error| format!("organization console rollback failed: {error}"))?;
-        sqlx::query("RELEASE SAVEPOINT org_console").execute(&mut **tx).await
+        sqlx::query("RELEASE SAVEPOINT org_console")
+            .execute(&mut **tx)
+            .await
             .map_err(|error| format!("organization console rollback failed: {error}"))?;
-        return Err("organization console role binding was not activated (a deny binding may conflict)".to_owned());
+        return Err(
+            "organization console role binding was not activated (a deny binding may conflict)"
+                .to_owned(),
+        );
     }
-    sqlx::query("RELEASE SAVEPOINT org_console").execute(&mut **tx).await
+    sqlx::query("RELEASE SAVEPOINT org_console")
+        .execute(&mut **tx)
+        .await
         .map_err(|error| format!("organization console transaction could not commit: {error}"))?;
     Ok(())
 }

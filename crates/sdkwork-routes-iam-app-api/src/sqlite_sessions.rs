@@ -415,7 +415,16 @@ async fn resolve_session_authorization(
     tenant_id: &str,
     user_id: &str,
     organization_id: Option<&str>,
-) -> Result<(Vec<String>, Vec<String>, IamUserSurface, Vec<String>, serde_json::Value), String> {
+) -> Result<
+    (
+        Vec<String>,
+        Vec<String>,
+        IamUserSurface,
+        Vec<String>,
+        serde_json::Value,
+    ),
+    String,
+> {
     let organization_id = organization_id.unwrap_or("");
     let rows = sqlx::query(
         "SELECT r.code, b.effect, p.code FROM iam_role_binding b \

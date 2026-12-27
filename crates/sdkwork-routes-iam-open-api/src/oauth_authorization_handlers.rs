@@ -36,10 +36,7 @@ fn parse_oauth_request_body(headers: &HeaderMap, body: &[u8]) -> Result<Value, S
         let mut fields = serde_json::Map::new();
         for pair in text.split('&').filter(|pair| !pair.is_empty()) {
             let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            fields.insert(
-                percent_decode(name),
-                Value::String(percent_decode(value)),
-            );
+            fields.insert(percent_decode(name), Value::String(percent_decode(value)));
         }
         return Ok(Value::Object(fields));
     }
@@ -693,7 +690,9 @@ mod tests {
         let mut form_headers = HeaderMap::new();
         form_headers.insert(
             header::CONTENT_TYPE,
-            "application/x-www-form-urlencoded".parse().expect("content type"),
+            "application/x-www-form-urlencoded"
+                .parse()
+                .expect("content type"),
         );
         let parsed = parse_oauth_request_body(
             &form_headers,
@@ -702,10 +701,7 @@ mod tests {
         .expect("form body parses");
         assert_eq!(parsed["grant_type"], json!("authorization_code"));
         assert_eq!(parsed["code"], json!("a b c"));
-        assert_eq!(
-            parsed["redirect_uri"],
-            json!("https://app.example/cb?x=1")
-        );
+        assert_eq!(parsed["redirect_uri"], json!("https://app.example/cb?x=1"));
 
         let mut json_headers = HeaderMap::new();
         json_headers.insert(

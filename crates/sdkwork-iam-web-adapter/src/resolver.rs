@@ -167,9 +167,9 @@ impl IamDatabaseWebRequestContextResolver {
         if !issuers.contains(&oauth_issuer) {
             issuers.push(oauth_issuer);
         }
-        self.try_with_saas_production_claim_policy(
-            JwtProductionClaimPolicy::saas_production(issuers, audiences),
-        )
+        self.try_with_saas_production_claim_policy(JwtProductionClaimPolicy::saas_production(
+            issuers, audiences,
+        ))
     }
 
     /// Applies the host process's production audience policy to an already

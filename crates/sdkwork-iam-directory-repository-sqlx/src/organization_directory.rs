@@ -36,8 +36,9 @@ use sdkwork_iam_context_service::{ManagementScope, ManagementScopeDecision};
 use sqlx::{PgPool, Row};
 
 use crate::organization_management_scope::{
-    IamScopedOrganizationMember, filter_organization_member_ids_in_management_scope,
+    filter_organization_member_ids_in_management_scope,
     project_organization_members_in_management_scope, resolve_organization_management_scope,
+    IamScopedOrganizationMember,
 };
 
 /// Boxed, `Send` future returned by every [`IamOrganizationDirectory`] method.

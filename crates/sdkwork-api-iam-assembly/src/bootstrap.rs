@@ -127,9 +127,8 @@ async fn assemble_owner_api_surfaces_with_host(
         sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_auth_policies(
             host.pool().clone(),
             None,
-            Some(Arc::new(
-                sdkwork_routes_iam_app_api::EnvAccountScopePolicy,
-            ) as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
+            Some(Arc::new(sdkwork_routes_iam_app_api::EnvAccountScopePolicy)
+                as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
         )
         .await?,
     );
@@ -192,9 +191,8 @@ async fn assemble_app_api_contribution_with_host(
         sdkwork_routes_iam_app_api::build_sdkwork_iam_app_api_business_router_with_auth_policies(
             host.pool().clone(),
             None,
-            Some(Arc::new(
-                sdkwork_routes_iam_app_api::EnvAccountScopePolicy,
-            ) as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
+            Some(Arc::new(sdkwork_routes_iam_app_api::EnvAccountScopePolicy)
+                as Arc<dyn sdkwork_routes_iam_app_api::AccountScopePolicy>),
         )
         .await?;
     ApiAssemblyContribution::from_manifest(

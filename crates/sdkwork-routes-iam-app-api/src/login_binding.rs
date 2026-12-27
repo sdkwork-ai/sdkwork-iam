@@ -24,7 +24,7 @@ use sdkwork_iam_web_adapter::{
 };
 
 use crate::{
-    state::{LoginAccountScope, LocalIamUser},
+    state::{LocalIamUser, LoginAccountScope},
     utils::{current_millis, LOCAL_EPHEMERAL_SCOPE},
 };
 
@@ -131,7 +131,9 @@ impl PendingLoginBinding {
             .map(|object| {
                 object
                     .iter()
-                    .filter_map(|(key, value)| value.as_str().map(|text| (key.clone(), text.to_owned())))
+                    .filter_map(|(key, value)| {
+                        value.as_str().map(|text| (key.clone(), text.to_owned()))
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -203,14 +205,10 @@ pub(crate) fn login_binding_channel_supported(
     match channel {
         "phone" => policy.contact_binding.enabled && policy.contact_binding.phone_enabled,
         "email" => policy.contact_binding.enabled && policy.contact_binding.email_enabled,
-        "wechat" => {
-            policy.oauth_login.enabled && oauth_login_allowed(policy, Some("wechat"))
-        }
-        other => other
-            .strip_prefix("oauth:")
-            .is_some_and(|provider| {
-                policy.oauth_login.enabled && oauth_login_allowed(policy, Some(provider))
-            }),
+        "wechat" => policy.oauth_login.enabled && oauth_login_allowed(policy, Some("wechat")),
+        other => other.strip_prefix("oauth:").is_some_and(|provider| {
+            policy.oauth_login.enabled && oauth_login_allowed(policy, Some(provider))
+        }),
     }
 }
 
@@ -257,10 +255,16 @@ pub(crate) async fn evaluate_login_binding(
         return Ok(LoginBindingEvaluation::default());
     }
     let providers = active_oauth_providers(pg, &user.tenant_id, &user.id).await?;
-    let phone_verified =
-        user.phone.as_deref().is_some_and(|value| !value.trim().is_empty()) && user.phone_verified;
-    let email_verified =
-        user.email.as_deref().is_some_and(|value| !value.trim().is_empty()) && user.email_verified;
+    let phone_verified = user
+        .phone
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty())
+        && user.phone_verified;
+    let email_verified = user
+        .email
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty())
+        && user.email_verified;
     let mut satisfied = Vec::new();
     let mut missing = Vec::new();
     for channel in &required {
@@ -584,11 +588,9 @@ mod tests {
             binding_channels_for_oauth_provider("wechat"),
             vec!["oauth:wechat".to_owned(), "wechat".to_owned()]
         );
-        assert!(
-            binding_channels_for_oauth_provider("WeChat-Mini-Program")
-                .iter()
-                .any(|channel| channel == "wechat")
-        );
+        assert!(binding_channels_for_oauth_provider("WeChat-Mini-Program")
+            .iter()
+            .any(|channel| channel == "wechat"));
         assert_eq!(
             binding_channels_for_oauth_provider("google"),
             vec!["oauth:google".to_owned()]

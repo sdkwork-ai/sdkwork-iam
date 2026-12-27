@@ -1086,13 +1086,9 @@ async fn local_app_router_enforces_and_completes_login_binding_requirement() {
             phase: "login".to_owned(),
             channel: "phone".to_owned(),
         });
-    sdkwork_iam_web_adapter::save_account_binding_policy(
-        &pg,
-        CONFIGURED_TENANT_ID,
-        &policy,
-    )
-    .await
-    .expect("save login binding policy");
+    sdkwork_iam_web_adapter::save_account_binding_policy(&pg, CONFIGURED_TENANT_ID, &policy)
+        .await
+        .expect("save login binding policy");
 
     let login_body = json!({
         "grantType": "password",
@@ -1116,8 +1112,7 @@ async fn local_app_router_enforces_and_completes_login_binding_requirement() {
     );
     let challenge = &body["data"];
     assert_eq!(
-        challenge["challengeType"],
-        "LOGIN_BINDING_REQUIRED",
+        challenge["challengeType"], "LOGIN_BINDING_REQUIRED",
         "{body}"
     );
     assert!(challenge["accessToken"].is_null());
@@ -1148,8 +1143,7 @@ async fn local_app_router_enforces_and_completes_login_binding_requirement() {
     assert_eq!(code_body["code"].as_i64(), Some(0), "{code_body}");
     assert_eq!(code_body["data"]["scene"], "BIND_PHONE");
     assert_eq!(
-        code_body["data"]["devCode"],
-        CONFIGURED_RESET_CODE,
+        code_body["data"]["devCode"], CONFIGURED_RESET_CODE,
         "the local fixed verification code must be staged for the binding request"
     );
 
@@ -1251,13 +1245,9 @@ async fn local_app_router_requires_email_binding_after_registration() {
             phase: "register".to_owned(),
             channel: "email".to_owned(),
         });
-    sdkwork_iam_web_adapter::save_account_binding_policy(
-        &pg,
-        default_tenant_id,
-        &policy,
-    )
-    .await
-    .expect("save registration binding policy");
+    sdkwork_iam_web_adapter::save_account_binding_policy(&pg, default_tenant_id, &policy)
+        .await
+        .expect("save registration binding policy");
 
     let username = unique_registration_username("register-email-binding");
     let registration_body = json!({
@@ -5541,7 +5531,10 @@ async fn local_app_router_oauth_device_registration_completes_qr_session() {
     assert!(completion_body["data"]["session"]["authToken"]
         .as_str()
         .is_some());
-    assert_eq!(completion_body["data"]["session"]["user"]["username"], username);
+    assert_eq!(
+        completion_body["data"]["session"]["user"]["username"],
+        username
+    );
 
     let exchange_response = request_public_json(
         &app,
@@ -5552,7 +5545,11 @@ async fn local_app_router_oauth_device_registration_completes_qr_session() {
     .await;
     let exchange_status = exchange_response.status();
     let exchange_body = read_json(exchange_response).await;
-    assert_eq!(exchange_status, StatusCode::OK, "exchange failed: {exchange_body}");
+    assert_eq!(
+        exchange_status,
+        StatusCode::OK,
+        "exchange failed: {exchange_body}"
+    );
     assert_eq!(exchange_body["data"]["user"]["username"], username);
     assert!(exchange_body["data"]["authToken"].as_str().is_some());
 }
@@ -5627,8 +5624,7 @@ async fn local_app_router_oauth_device_scan_token_is_sufficient_and_scoped() {
         "scan-token completion failed: {completion_body}"
     );
     assert_eq!(
-        completion_body["data"]["status"],
-        "completed",
+        completion_body["data"]["status"], "completed",
         "completion payload: {completion_body}"
     );
 
@@ -5655,9 +5651,7 @@ async fn local_app_router_oauth_device_rejects_disabled_scan_mode() {
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
-        Body::from(
-            json!({ "purpose": "login", "qrMode": "official_account_oauth" }).to_string(),
-        ),
+        Body::from(json!({ "purpose": "login", "qrMode": "official_account_oauth" }).to_string()),
     )
     .await;
     let status = response.status();
@@ -5681,9 +5675,7 @@ async fn local_app_router_oauth_device_rejects_follow_only_mode_for_registration
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
-        Body::from(
-            json!({ "purpose": "register", "qrMode": "official_account" }).to_string(),
-        ),
+        Body::from(json!({ "purpose": "register", "qrMode": "official_account" }).to_string()),
     )
     .await;
     let status = response.status();

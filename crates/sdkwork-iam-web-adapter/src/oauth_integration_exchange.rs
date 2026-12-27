@@ -394,7 +394,12 @@ async fn load_deploy_bound_official_account_context(
 
     let expected_app_id = serde_json::from_str::<Value>(&metadata)
         .ok()
-        .and_then(|value| value.get("appId").and_then(Value::as_str).map(str::to_owned));
+        .and_then(|value| {
+            value
+                .get("appId")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
     if let Some(expected_app_id) = expected_app_id {
         if expected_app_id != provider_account_id {
             return Err(format!(

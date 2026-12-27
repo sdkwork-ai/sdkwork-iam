@@ -474,7 +474,9 @@ pub fn assess_installation(
             blocks: planes(&[("issuance", false), ("login", false), ("enable", true)]),
         });
     }
-    if installation.access_permissions.is_empty() && installation.access_permission_groups.is_empty() {
+    if installation.access_permissions.is_empty()
+        && installation.access_permission_groups.is_empty()
+    {
         defects.push(InstallationDefect {
             code: InstallationDefectCode::AccessPermissionsEmpty,
             message: format!(

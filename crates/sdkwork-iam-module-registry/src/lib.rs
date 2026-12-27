@@ -29,8 +29,8 @@ pub use discover::{
 pub use manifest::IamModuleManifest;
 pub use materialize::{
     ensure_department_closure_postgres, ensure_department_closure_postgres_tx,
-    materialize_postgres_catalog,
-    materialize_postgres_catalog_with_manifests, upsert_tenant_roles_postgres, MaterializeReport,
+    materialize_postgres_catalog, materialize_postgres_catalog_with_manifests,
+    upsert_tenant_roles_postgres, MaterializeReport,
 };
 #[cfg(feature = "sqlite")]
 pub use materialize::{

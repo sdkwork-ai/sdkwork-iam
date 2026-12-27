@@ -384,10 +384,7 @@ pub fn parse_login_binding_policy(value: &Value) -> Result<LoginBindingPolicy, S
     let Some(object) = value.as_object() else {
         return Err("loginBinding must be an object with a rules array".to_owned());
     };
-    let rules_value = object
-        .get("rules")
-        .cloned()
-        .unwrap_or_else(|| json!([]));
+    let rules_value = object.get("rules").cloned().unwrap_or_else(|| json!([]));
     if !rules_value.is_array() {
         return Err("loginBinding.rules must be an array".to_owned());
     }
@@ -412,7 +409,10 @@ pub fn parse_login_binding_policy(value: &Value) -> Result<LoginBindingPolicy, S
 }
 
 /// Returns the required channels for one phase, already normalized.
-pub fn required_login_binding_channels(policy: &AccountBindingPolicyDocument, phase: &str) -> Vec<String> {
+pub fn required_login_binding_channels(
+    policy: &AccountBindingPolicyDocument,
+    phase: &str,
+) -> Vec<String> {
     let Some(phase) = normalize_login_binding_phase(phase) else {
         return Vec::new();
     };
@@ -445,12 +445,15 @@ pub fn login_binding_channel_satisfied(
                 "wechat" | "wechat_mini_program" | "wechat_open"
             )
         }),
-        other => other.strip_prefix("oauth:").is_some_and(|required_provider| {
-            oauth_providers.iter().any(|provider| {
-                crate::oauth_provider_catalog::normalize_oauth_provider_code(provider).as_deref()
-                    == Some(required_provider)
-            })
-        }),
+        other => other
+            .strip_prefix("oauth:")
+            .is_some_and(|required_provider| {
+                oauth_providers.iter().any(|provider| {
+                    crate::oauth_provider_catalog::normalize_oauth_provider_code(provider)
+                        .as_deref()
+                        == Some(required_provider)
+                })
+            }),
     }
 }
 
@@ -1245,12 +1248,7 @@ mod tests {
 
     #[test]
     fn login_binding_channel_satisfaction_checks_verified_contacts_and_oauth_links() {
-        assert!(login_binding_channel_satisfied(
-            "phone",
-            true,
-            false,
-            &[]
-        ));
+        assert!(login_binding_channel_satisfied("phone", true, false, &[]));
         assert!(!login_binding_channel_satisfied(
             "phone",
             false,
@@ -1301,10 +1299,7 @@ mod tests {
         };
         let json = account_binding_policy_to_json(&policy);
         assert_eq!(json["loginBinding"]["rules"][0]["phase"], json!("login"));
-        assert_eq!(
-            json["loginBinding"]["rules"][0]["channel"],
-            json!("wechat")
-        );
+        assert_eq!(json["loginBinding"]["rules"][0]["channel"], json!("wechat"));
         assert_eq!(parse_account_binding_policy(&json), policy);
     }
 

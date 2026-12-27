@@ -123,7 +123,9 @@ async fn list_application_login_policies(
         Err(response) => return response,
     };
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let params = match list_page_params_or_error(&query) {
         Ok(params) => params,
@@ -168,7 +170,9 @@ async fn retrieve_application_login_policy(
         Err(response) => return response,
     };
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     match load_policy(pg, &tenant_id, &application_id).await {
         Ok(policy) => appbase_ok(json!({ "item": policy_to_json(&policy) })),
@@ -191,7 +195,9 @@ async fn update_application_login_policy(
         Err(response) => return response,
     };
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let request: ApplicationLoginPolicyUpdateRequest = match parse_body(&body) {
         Ok(request) => request,
@@ -301,7 +307,9 @@ async fn reset_application_login_policy(
         Err(response) => return response,
     };
     let Ok(pg) = postgres_pool_or_error(&state) else {
-        return postgres_pool_or_error(&state).err().expect("error response");
+        return postgres_pool_or_error(&state)
+            .err()
+            .expect("error response");
     };
     let expected_revision = match parse_expected_revision_query(&query) {
         Ok(value) => value,
@@ -390,8 +398,7 @@ fn merge_policy(
 fn validate_policy(policy: &ApplicationLoginPolicy) -> Result<(), String> {
     if !policy.personal_login_enabled && !policy.enterprise_login_enabled {
         return Err(
-            "at least one login channel (personal or enterprise) must stay enabled"
-                .to_owned(),
+            "at least one login channel (personal or enterprise) must stay enabled".to_owned(),
         );
     }
     // Registration channels must align with login channels for a dedicated-mode
@@ -510,16 +517,17 @@ fn policy_from_row(row: &sqlx::postgres::PgRow) -> ApplicationLoginPolicy {
             .unwrap_or_default(),
         personal_login_enabled: row.try_get("personal_login_enabled").unwrap_or(true),
         enterprise_login_enabled: row.try_get("enterprise_login_enabled").unwrap_or(true),
-        personal_registration_enabled: row
-            .try_get("personal_registration_enabled")
-            .unwrap_or(true),
+        personal_registration_enabled: row.try_get("personal_registration_enabled").unwrap_or(true),
         enterprise_registration_enabled: row
             .try_get("enterprise_registration_enabled")
             .unwrap_or(true),
         extensions: extensions.0,
         revision: row.try_get::<i64, _>("revision").unwrap_or(0),
         configured: true,
-        updated_by: row.try_get::<Option<String>, _>("updated_by").ok().flatten(),
+        updated_by: row
+            .try_get::<Option<String>, _>("updated_by")
+            .ok()
+            .flatten(),
         updated_at: row
             .try_get::<Option<String>, _>("updated_at_text")
             .ok()
@@ -629,7 +637,10 @@ mod tests {
         assert!(merged.enterprise_login_enabled);
         assert!(merged.personal_registration_enabled);
         assert!(!merged.enterprise_registration_enabled);
-        assert_eq!(merged.extensions["loginSecurity"]["mfaRequired"], json!(true));
+        assert_eq!(
+            merged.extensions["loginSecurity"]["mfaRequired"],
+            json!(true)
+        );
         assert_eq!(merged.application_id, "app-one");
     }
 

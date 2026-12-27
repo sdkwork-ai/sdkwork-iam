@@ -27,9 +27,7 @@ use std::sync::Arc;
 use crate::{
     contacts::*,
     directory::*,
-    login_binding::{
-        self, PendingLoginBinding, SessionPhase,
-    },
+    login_binding::{self, PendingLoginBinding, SessionPhase},
     oauth_wechat_payment::{
         handle_wechat_payment_oauth_callback, start_wechat_payment_oauth,
         start_wechat_payment_oauth_for_cashier,
@@ -405,9 +403,7 @@ async fn apply_oauth_target_policy_context(
     {
         return next.run(request).await;
     }
-    let Ok(Query(query)) =
-        Query::<HashMap<String, String>>::try_from_uri(request.uri())
-    else {
+    let Ok(Query(query)) = Query::<HashMap<String, String>>::try_from_uri(request.uri()) else {
         return next.run(request).await;
     };
     let Some(client_id) = query
@@ -555,8 +551,7 @@ async fn resolve_runtime_login_entry(
     let Ok(Some(authority_id)) = row.try_get::<Option<String>, _>("sso_authority_id") else {
         return unavailable();
     };
-    let Ok(Some(authority_revision)) = row
-        .try_get::<Option<i64>, _>("sso_authority_revision")
+    let Ok(Some(authority_revision)) = row.try_get::<Option<i64>, _>("sso_authority_revision")
     else {
         return unavailable();
     };
@@ -1608,8 +1603,14 @@ async fn create_login_binding_verification_code_request(
                 );
             }
         };
-    if !evaluation.required_channels.iter().any(|item| item == channel)
-        || !evaluation.missing_channels.iter().any(|item| item == channel)
+    if !evaluation
+        .required_channels
+        .iter()
+        .any(|item| item == channel)
+        || !evaluation
+            .missing_channels
+            .iter()
+            .any(|item| item == channel)
     {
         return login_binding_error_response(
             StatusCode::CONFLICT,
@@ -1731,9 +1732,7 @@ async fn finish_login_binding_session(
         );
     }
     let Ok(pg) = postgres_pool_or_error(state) else {
-        return postgres_pool_or_error(state)
-            .err()
-            .expect("error response");
+        return postgres_pool_or_error(state).err().expect("error response");
     };
     match create_authenticated_session_or_challenge(
         state,
@@ -2011,8 +2010,14 @@ async fn complete_login_binding_session(
                 .await;
             }
         };
-    if !evaluation.required_channels.iter().any(|item| item == channel)
-        || !evaluation.missing_channels.iter().any(|item| item == channel)
+    if !evaluation
+        .required_channels
+        .iter()
+        .any(|item| item == channel)
+        || !evaluation
+            .missing_channels
+            .iter()
+            .any(|item| item == channel)
     {
         return release_login_binding_ticket(
             pg,
@@ -2702,10 +2707,7 @@ async fn update_current_session(
     // the operator switched off cannot be entered by PATCHing an existing
     // session of the other channel.
     let switch_policy = state
-        .account_scope_policy_for_app(
-            &session.user.tenant_id,
-            ctx.app_id(),
-        )
+        .account_scope_policy_for_app(&session.user.tenant_id, ctx.app_id())
         .await;
     if wants_personal_login && !switch_policy.login_enabled(LoginAccountScope::Personal) {
         return account_scope_login_disabled_error(LoginAccountScope::Personal);
@@ -4540,23 +4542,19 @@ async fn create_oauth_authorization_url(
         };
         let binding_policy =
             effective_account_binding_policy(&state, pg, Some(&ticket.tenant_id)).await;
-        let evaluation = match login_binding::evaluate_login_binding(
-            pg,
-            &binding_policy,
-            &user,
-            ticket.phase,
-        )
-        .await
-        {
-            Ok(evaluation) => evaluation,
-            Err(error) => {
-                return login_binding_error_response(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "iam_login_binding_unavailable",
-                    &error,
-                );
-            }
-        };
+        let evaluation =
+            match login_binding::evaluate_login_binding(pg, &binding_policy, &user, ticket.phase)
+                .await
+            {
+                Ok(evaluation) => evaluation,
+                Err(error) => {
+                    return login_binding_error_response(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_login_binding_unavailable",
+                        &error,
+                    );
+                }
+            };
         let candidates = login_binding::binding_channels_for_oauth_provider(&provider);
         if !evaluation
             .missing_channels
@@ -4813,10 +4811,12 @@ async fn create_oauth_session(
     let current_user_id = binding_ticket
         .as_ref()
         .map(|(_, ticket)| ticket.user_id.as_str())
-        .or_else(|| current_session
-        .as_ref()
-        .filter(|session| session.user.tenant_id == tenant_id)
-        .map(|session| session.user.id.as_str()));
+        .or_else(|| {
+            current_session
+                .as_ref()
+                .filter(|session| session.user.tenant_id == tenant_id)
+                .map(|session| session.user.id.as_str())
+        });
 
     let environment = request_runtime_environment(&ctx);
     let policy = match effective_public_account_binding_policy_for_runtime_app(
@@ -4913,9 +4913,7 @@ async fn create_oauth_session(
     };
     if let Some((token, ticket)) = binding_ticket.as_ref() {
         match resolution {
-            crate::oauth_login::OAuthLoginResolution::User(user)
-                if user.id == ticket.user_id =>
-            {
+            crate::oauth_login::OAuthLoginResolution::User(user) if user.id == ticket.user_id => {
                 return finish_login_binding_session(&state, ticket.clone(), &user).await;
             }
             _ => {
@@ -6566,7 +6564,11 @@ async fn retrieve_runtime(
     if let Some(client_id) = requested_client_id {
         let pg = match pg_result.as_ref() {
             Ok(pg) => *pg,
-            Err(_) => return postgres_pool_or_error(&state).err().expect("error response"),
+            Err(_) => {
+                return postgres_pool_or_error(&state)
+                    .err()
+                    .expect("error response")
+            }
         };
         match sdkwork_iam_web_adapter::resolve_relying_party_client(
             pg,
@@ -6590,10 +6592,9 @@ async fn retrieve_runtime(
             let pg = *pg;
             let resolved_tenant_id = effective_tenant_id.clone();
 
-            let input = if let (Some(tenant_id), Some(app_id)) = (
-                resolved_tenant_id.as_deref(),
-                effective_app_id.as_deref(),
-            ) {
+            let input = if let (Some(tenant_id), Some(app_id)) =
+                (resolved_tenant_id.as_deref(), effective_app_id.as_deref())
+            {
                 sdkwork_iam_web_adapter::load_runtime_auth_metadata_input(
                     pg, tenant_id, app_id, &defaults,
                 )
@@ -6868,7 +6869,8 @@ async fn create_oauth_device_authorization(
     }
 
     let (qr_mode, mode_entry) =
-        match resolve_oauth_device_authorization_qr_mode(&state, &body, &tenant_id, &purpose).await {
+        match resolve_oauth_device_authorization_qr_mode(&state, &body, &tenant_id, &purpose).await
+        {
             Ok(mode) => mode,
             Err(error) => {
                 return appbase_error(
@@ -7191,14 +7193,11 @@ async fn resolve_oauth_device_authorization_qr_mode(
     }
     // A pinned default mode wins over the registry order.
     if let Some(pinned) = crate::scan_login::load_scan_login_default_mode(pg, tenant_id).await? {
-        if let Some(mode) = modes
-            .iter()
-            .find(|mode| {
-                mode.enabled
-                    && mode.qr_mode_value() == pinned
-                    && scan_login_mode_supports_purpose(mode, purpose)
-            })
-        {
+        if let Some(mode) = modes.iter().find(|mode| {
+            mode.enabled
+                && mode.qr_mode_value() == pinned
+                && scan_login_mode_supports_purpose(mode, purpose)
+        }) {
             return Ok((mode.qr_mode_value(), Some(mode.clone())));
         }
     }
@@ -7212,9 +7211,9 @@ async fn resolve_oauth_device_authorization_qr_mode(
         // it is never a registration mode. When the registry has enabled modes
         // but none supports registration, refuse instead of bypassing the
         // admin's disabled configuration with an implicit legacy `url` mode.
-        None if purpose == "register" && modes.iter().any(|mode| mode.enabled) => Err(
-            "no enabled scan login mode supports the register purpose".to_string(),
-        ),
+        None if purpose == "register" && modes.iter().any(|mode| mode.enabled) => {
+            Err("no enabled scan login mode supports the register purpose".to_string())
+        }
         None => Ok(("url".to_string(), None)),
     }
 }
@@ -7500,7 +7499,7 @@ async fn create_mini_program_scan_login_qr(
         tenant_id,
         &resource_account_id,
     )
-        .await?
+    .await?
     else {
         return Err("WeChat mini program integration is not configured".to_string());
     };
@@ -7999,9 +7998,10 @@ fn validate_qr_completion_credential(
     // `pollSecret` field. The session-exchange endpoint still requires the
     // desktop `pollSecret` itself and never accepts the scanner token.
     let candidates = [poll_secret.as_deref(), scan_token.as_deref()];
-    let matches_poll_secret = candidates.iter().flatten().any(|value| {
-        secure_compare_secrets(&session.poll_secret, value)
-    });
+    let matches_poll_secret = candidates
+        .iter()
+        .flatten()
+        .any(|value| secure_compare_secrets(&session.poll_secret, value));
     let matches_scan_token = candidates.iter().flatten().any(|value| {
         !session.scan_token.is_empty() && secure_compare_secrets(&session.scan_token, value)
     });
@@ -10424,8 +10424,9 @@ fn row_user_from_join(row: &sqlx::postgres::PgRow, user_id: &str, offset: usize)
 mod tests {
     use super::{
         decide_enterprise_login, directory_organization_scope,
-        login_eligible_organization_memberships, normalize_enterprise_organization_name,
-        mini_program_code_scene, sole_allowed_organization_id, EnterpriseLoginDecision,
+        login_eligible_organization_memberships, mini_program_code_scene,
+        normalize_enterprise_organization_name, sole_allowed_organization_id,
+        EnterpriseLoginDecision,
     };
     use crate::state::{LocalIamUser, LocalOrganizationMembership};
 

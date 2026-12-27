@@ -84,17 +84,28 @@ impl DynamicAuthorizationScopeSource for IamSessionAuthorizationScopeSource {
             return Ok(None);
         };
 
-        let mut context = crate::iam_session::iam_context_from_session_row(&row).ok_or_else(|| {
-            WebFrameworkError::forbidden("IAM session authorization subject is invalid")
-                .with_reason("iam-session-scope-invalid")
-        })?;
+        let mut context =
+            crate::iam_session::iam_context_from_session_row(&row).ok_or_else(|| {
+                WebFrameworkError::forbidden("IAM session authorization subject is invalid")
+                    .with_reason("iam-session-scope-invalid")
+            })?;
         let verified_organization: Option<String> = row.try_get(19).map_err(|error| {
-            WebFrameworkError::dependency_unavailable(format!("IAM organization scope is invalid: {error}"))
+            WebFrameworkError::dependency_unavailable(format!(
+                "IAM organization scope is invalid: {error}"
+            ))
         })?;
         if context.principal_kind == sdkwork_iam_context_service::IamPrincipalKind::User {
-            if !crate::iam_session::reconcile_session_authorization(self.pool.as_ref(), &mut context, verified_organization.as_deref()).await {
-                return Err(WebFrameworkError::forbidden("IAM session authorization could not be reconciled")
-                    .with_reason("iam-session-scope-unavailable"));
+            if !crate::iam_session::reconcile_session_authorization(
+                self.pool.as_ref(),
+                &mut context,
+                verified_organization.as_deref(),
+            )
+            .await
+            {
+                return Err(WebFrameworkError::forbidden(
+                    "IAM session authorization could not be reconciled",
+                )
+                .with_reason("iam-session-scope-unavailable"));
             }
         }
         let data_scope = context.data_scope;

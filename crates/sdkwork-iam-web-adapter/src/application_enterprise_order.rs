@@ -307,8 +307,10 @@ pub async fn resolve_enterprise_management_scope(
     // Department bindings never populated organization_ids, but the seat
     // filters bind the organization list for every scope kind; backfill it
     // from the bound departments' own organizations.
-    if matches!(scope.kind.as_str(), "department" | "department_and_children")
-        && scope.organization_ids.is_empty()
+    if matches!(
+        scope.kind.as_str(),
+        "department" | "department_and_children"
+    ) && scope.organization_ids.is_empty()
         && !scope.department_ids.is_empty()
     {
         scope.organization_ids = sqlx::query_scalar(
@@ -709,8 +711,12 @@ fn enterprise_reconcile_is_due(
     application_id: &str,
     include_login: bool,
 ) -> bool {
-    enterprise_reconcile_gate()
-        .is_due(&enterprise_reconcile_key(tenant_id, user_id, application_id, include_login))
+    enterprise_reconcile_gate().is_due(&enterprise_reconcile_key(
+        tenant_id,
+        user_id,
+        application_id,
+        include_login,
+    ))
 }
 
 fn enterprise_reconcile_record(
@@ -1260,9 +1266,7 @@ pub async fn subscribe_enterprise_order(
     }
     if enterprise_organization_id != "0"
         && scope.kind == "organization"
-        && !scope
-            .organization_ids
-            .contains(&enterprise_organization_id)
+        && !scope.organization_ids.contains(&enterprise_organization_id)
     {
         return Err(forbidden(
             "enterprise organization is outside the caller's organization scope",
@@ -1301,25 +1305,23 @@ pub async fn subscribe_enterprise_order(
         )));
     }
 
-    let enterprise_name: String = sqlx::query_scalar(
-        "SELECT COALESCE(NULLIF(name, ''), id) FROM iam_tenant WHERE id = $1",
-    )
-    .bind(enterprise_tenant_id)
-    .fetch_optional(pg)
-    .await
-    .map_err(|error| internal("load enterprise tenant name failed", error))?
-    .unwrap_or_else(|| enterprise_tenant_id.to_owned());
-    let contact_name: String = sqlx::query_scalar(
-        "SELECT display_name FROM iam_user WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(enterprise_tenant_id)
-    .bind(actor_id)
-    .fetch_optional(pg)
-    .await
-    .map_err(|error| internal("load subscriber contact failed", error))?
-    .map(|value: String| value.trim().to_owned())
-    .filter(|value| !value.is_empty())
-    .unwrap_or_else(|| enterprise_name.clone());
+    let enterprise_name: String =
+        sqlx::query_scalar("SELECT COALESCE(NULLIF(name, ''), id) FROM iam_tenant WHERE id = $1")
+            .bind(enterprise_tenant_id)
+            .fetch_optional(pg)
+            .await
+            .map_err(|error| internal("load enterprise tenant name failed", error))?
+            .unwrap_or_else(|| enterprise_tenant_id.to_owned());
+    let contact_name: String =
+        sqlx::query_scalar("SELECT display_name FROM iam_user WHERE tenant_id = $1 AND id = $2")
+            .bind(enterprise_tenant_id)
+            .bind(actor_id)
+            .fetch_optional(pg)
+            .await
+            .map_err(|error| internal("load subscriber contact failed", error))?
+            .map(|value: String| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| enterprise_name.clone());
     let contact_phone: String = sqlx::query_scalar(
         "SELECT COALESCE(phone, '') FROM iam_user WHERE tenant_id = $1 AND id = $2",
     )
@@ -1333,8 +1335,7 @@ pub async fn subscribe_enterprise_order(
 
     let order_id = prefixed_id("iaeord");
     let now = Utc::now();
-    let expires_at =
-        now + Months::new(u32::try_from(command.duration_months).unwrap_or(12));
+    let expires_at = now + Months::new(u32::try_from(command.duration_months).unwrap_or(12));
 
     let mut transaction = pg
         .begin()
@@ -3299,14 +3300,39 @@ mod tests {
         let tenant = "gate-tenant-wide";
         let app = "gate-app-wide";
 
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
+        assert!(enterprise_reconcile_is_due(
+            tenant,
+            "wide-user-a",
+            app,
+            false
+        ));
         enterprise_reconcile_record(tenant, "wide-user-a", app, false);
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app, false));
+        assert!(enterprise_reconcile_is_due(
+            tenant,
+            "wide-user-b",
+            app,
+            false
+        ));
         enterprise_reconcile_record(tenant, "wide-user-b", app, false);
-        assert!(!enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
+        assert!(!enterprise_reconcile_is_due(
+            tenant,
+            "wide-user-a",
+            app,
+            false
+        ));
 
         invalidate_enterprise_reconcile_gate_for_tenant(tenant);
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-a", app, false));
-        assert!(enterprise_reconcile_is_due(tenant, "wide-user-b", app, false));
+        assert!(enterprise_reconcile_is_due(
+            tenant,
+            "wide-user-a",
+            app,
+            false
+        ));
+        assert!(enterprise_reconcile_is_due(
+            tenant,
+            "wide-user-b",
+            app,
+            false
+        ));
     }
 }
