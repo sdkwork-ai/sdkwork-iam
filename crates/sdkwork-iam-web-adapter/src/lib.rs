@@ -13,8 +13,8 @@ mod application_registry;
 mod application_scope;
 mod authorization_policy;
 mod authorization_scope;
-mod dev_runtime;
 mod deploy_app_audience;
+mod dev_runtime;
 mod email_delivery;
 mod embedded_bootstrap;
 mod ephemeral_rate_limit;
@@ -79,20 +79,19 @@ pub use access_token_issue::{
 pub use account_binding_policy::{
     account_binding_policy_to_json, contact_binding_allowed, decide_oauth_account_association,
     decide_oauth_phone_association, default_account_binding_policy, load_account_binding_policy,
-    merge_account_binding_policy, oauth_account_association_channel,
-    oauth_account_association_enabled, oauth_binding_allowed, oauth_contact_binding_required,
-    oauth_login_allowed, oauth_phone_association_enabled, oauth_phone_binding_required,
-    parse_account_binding_policy, save_account_binding_policy, AccountBindingPolicyDocument,
+    login_binding_channel_satisfied, merge_account_binding_policy, normalize_login_binding_channel,
+    normalize_login_binding_policy, normalize_login_binding_rule,
+    oauth_account_association_channel, oauth_account_association_enabled, oauth_binding_allowed,
+    oauth_contact_binding_required, oauth_login_allowed, oauth_phone_association_enabled,
+    oauth_phone_binding_required, parse_account_binding_policy, parse_login_binding_policy,
+    required_login_binding_channels, save_account_binding_policy, AccountBindingPolicyDocument,
     AccountBindingPolicyOverrides, ContactBindingActionKind, ContactBindingPolicy,
-    login_binding_channel_satisfied, normalize_login_binding_channel, normalize_login_binding_policy,
-    normalize_login_binding_rule, parse_login_binding_policy, required_login_binding_channels,
-    LoginBindingPolicy, LoginBindingRule,
-    OauthAccountAssociationOutcome, OauthAssociationChannel, OauthBindingActionKind,
-    OauthBindingPolicy, OauthLoginAccountAssociationPolicy, OauthLoginPhoneAssociationPolicy,
-    OauthLoginPolicy, OauthPhoneAssociationOutcome, IAM_ACCOUNT_BINDING_POLICY_CODE,
+    LoginBindingPolicy, LoginBindingRule, OauthAccountAssociationOutcome, OauthAssociationChannel,
+    OauthBindingActionKind, OauthBindingPolicy, OauthLoginAccountAssociationPolicy,
+    OauthLoginPhoneAssociationPolicy, OauthLoginPolicy, OauthPhoneAssociationOutcome,
+    IAM_ACCOUNT_BINDING_POLICY_CODE,
 };
 pub use active_enterprise_seat::PostgresActiveEnterpriseSeatResolver;
-pub use deploy_app_audience::{validated_deploy_credential, IamDeployPairValidator, VerifiedDeployCredential};
 pub use alipay_signature::{
     build_signed_request, canonical_sign_content, load_alipay_private_key,
     parse_oauth_token_response, sign_request, AlipayOAuthToken, ALIPAY_GATEWAY,
@@ -154,8 +153,8 @@ pub use application_enterprise_seat_admin::{
 pub use application_registry::{
     bind_tenant_application_deploy_application_id, configured_deploy_application_id,
     derive_tenant_application_primary_domain_candidate, disable_tenant_application,
-    disable_tenant_application_by_deploy_application_id, enable_tenant_application,
-    effective_installation_access_permissions, ensure_access_permission_groups_resolvable,
+    disable_tenant_application_by_deploy_application_id, effective_installation_access_permissions,
+    enable_tenant_application, ensure_access_permission_groups_resolvable,
     ensure_platform_tenant_application, ensure_platform_tenant_application_with_deploy_application,
     ensure_tenant_application_runtime, expand_installation_access_permission_groups,
     intersect_permission_scopes, is_provision_attribute_error,
@@ -166,8 +165,8 @@ pub use application_registry::{
     resolve_tenant_application_by_deploy_application_id, tenant_application_instance_key,
     tenant_application_row_id, tenant_application_to_json, update_tenant_application,
     validate_access_permission_group_shape, validate_enabled_tenant_runtime_app,
-    EnsureTenantApplicationCommand, TenantApplication,
-    TenantApplicationProvisionCommand, TenantApplicationUpdateCommand, DEPLOY_APPLICATION_ID_ENV,
+    EnsureTenantApplicationCommand, TenantApplication, TenantApplicationProvisionCommand,
+    TenantApplicationUpdateCommand, DEPLOY_APPLICATION_ID_ENV,
     IAM_INSTALLATIONS_DISABLE_PERMISSION, IAM_INSTALLATIONS_ENABLE_PERMISSION,
     IAM_INSTALLATIONS_PROVISION_PERMISSION, IAM_INSTALLATIONS_RECONCILE_PERMISSION,
     IAM_INSTALLATIONS_UPDATE_PERMISSION, PLATFORM_INSTALLATION_ANCHOR,
@@ -180,6 +179,9 @@ pub use application_scope::{
 pub use authorization_policy::IamAuthorizationPolicy;
 pub use authorization_scope::{
     iam_authorization_scope_provider_from_env, IamSessionAuthorizationScopeSource,
+};
+pub use deploy_app_audience::{
+    validated_deploy_credential, IamDeployPairValidator, VerifiedDeployCredential,
 };
 pub use dev_runtime::allows_dev_authentication_fallback;
 pub use email_delivery::{
@@ -211,10 +213,10 @@ pub use iam_database_env::{
     resolve_iam_database_pool_from_env, resolve_iam_postgres_pool_from_env,
 };
 pub use iam_session::{
-    resolve_iam_app_context_from_access_token, resolve_iam_app_context_from_access_token_pool,
-    resolve_iam_app_context_from_auth_token, resolve_iam_app_context_from_dual_tokens,
-    resolve_iam_app_context_from_dual_tokens_pool, resolve_iam_app_context_from_oauth_bearer,
-    resolve_iam_app_context_from_oauth_bearer_pool, reconcile_session_authorization,
+    reconcile_session_authorization, resolve_iam_app_context_from_access_token,
+    resolve_iam_app_context_from_access_token_pool, resolve_iam_app_context_from_auth_token,
+    resolve_iam_app_context_from_dual_tokens, resolve_iam_app_context_from_dual_tokens_pool,
+    resolve_iam_app_context_from_oauth_bearer, resolve_iam_app_context_from_oauth_bearer_pool,
 };
 pub use installation_lifecycle::{
     canonical_environment_key, classify_installation_lifecycle_error,
@@ -223,19 +225,18 @@ pub use installation_lifecycle::{
     ensure_installation_environment_active, installation_credential_to_json,
     installation_environment_to_json, installation_lifecycle_error_detail,
     list_installation_credentials, list_installation_environments, normalize_environment_key,
-    normalize_origin,
-    parse_installation_credential_create_command, parse_installation_credential_policy_command,
-    parse_installation_credential_rotate_command, parse_installation_environment_upsert_command,
-    revoke_installation_credential, rotate_installation_credential,
-    update_installation_credential_policy, upsert_installation_environment, InstallationCredential,
-    InstallationCredentialCreateCommand, InstallationCredentialPage,
-    InstallationCredentialPolicyCommand, InstallationCredentialRotateCommand,
-    InstallationEnvironment, InstallationEnvironmentPage, InstallationEnvironmentUpsertCommand,
-    InstallationLifecycleErrorKind, CLIENT_STATUS_DISABLED, CLIENT_STATUS_ENABLED,
-    CLIENT_STATUS_PENDING_REVIEW, CLIENT_STATUS_REJECTED, INSTALLATION_CREDENTIAL_STATUS_ACTIVE,
-    INSTALLATION_CREDENTIAL_STATUS_RETIRED, INSTALLATION_CREDENTIAL_STATUS_ROTATED,
-    INSTALLATION_ENVIRONMENT_STATUS_ACTIVE, INSTALLATION_ENVIRONMENT_STATUS_DISABLED,
-    INSTALLATION_ENVIRONMENT_STATUS_PENDING,
+    normalize_origin, parse_installation_credential_create_command,
+    parse_installation_credential_policy_command, parse_installation_credential_rotate_command,
+    parse_installation_environment_upsert_command, revoke_installation_credential,
+    rotate_installation_credential, update_installation_credential_policy,
+    upsert_installation_environment, InstallationCredential, InstallationCredentialCreateCommand,
+    InstallationCredentialPage, InstallationCredentialPolicyCommand,
+    InstallationCredentialRotateCommand, InstallationEnvironment, InstallationEnvironmentPage,
+    InstallationEnvironmentUpsertCommand, InstallationLifecycleErrorKind, CLIENT_STATUS_DISABLED,
+    CLIENT_STATUS_ENABLED, CLIENT_STATUS_PENDING_REVIEW, CLIENT_STATUS_REJECTED,
+    INSTALLATION_CREDENTIAL_STATUS_ACTIVE, INSTALLATION_CREDENTIAL_STATUS_RETIRED,
+    INSTALLATION_CREDENTIAL_STATUS_ROTATED, INSTALLATION_ENVIRONMENT_STATUS_ACTIVE,
+    INSTALLATION_ENVIRONMENT_STATUS_DISABLED, INSTALLATION_ENVIRONMENT_STATUS_PENDING,
 };
 pub use installation_readiness::{
     assess_installation, installation_readiness_to_json, installation_reconcile_outcome_to_json,
@@ -866,7 +867,37 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
     }
-    IamWebRequestContextResolver::from_database_pool(iam_pool)
+    let resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone());
+    install_deploy_app_admission_defaults(&resolver, iam_pool.as_ref()).await;
+    resolver
+}
+
+/// Installs the process-wide default deploy application admission policy for
+/// any API host that did not define a custom one. Every independently deployed
+/// backend application therefore gets the same dual-token deploy anchor and
+/// deploy application lifecycle checks, the 15-minute cache refresh, and the
+/// owner-change cache invalidation without per-application boilerplate.
+async fn install_deploy_app_admission_defaults(
+    resolver: &IamWebRequestContextResolver,
+    pool: Option<&sdkwork_database_sqlx::DatabasePool>,
+) {
+    if sdkwork_web_core::process_deploy_admission_defaults().is_some() {
+        return;
+    }
+    let Some(postgres) = pool.and_then(|pool| pool.as_postgres()).cloned() else {
+        return;
+    };
+    let issuers = vec!["sdkwork-iam-local".to_owned()];
+    let verifier = IamDeployPairValidator::with_resolver(issuers.clone(), resolver.clone());
+    let environment =
+        format!("{:?}", resolve_web_environment_from_process_env()).to_ascii_lowercase();
+    let _ = sdkwork_web_bootstrap::install_process_postgres_deploy_admission(
+        postgres,
+        &environment,
+        issuers,
+        std::sync::Arc::new(verifier),
+    )
+    .await;
 }
 
 /// Builds the IAM resolver for one or more application audiences.
@@ -880,11 +911,28 @@ pub async fn iam_web_request_context_resolver_from_env_for_audiences(
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
     }
-    configure_iam_resolver_for_audiences(iam_pool, audiences)
+    let resolver = configure_iam_resolver_for_audiences(iam_pool.clone(), audiences)?;
+    install_deploy_app_admission_defaults(&resolver, iam_pool.as_ref()).await;
+    Ok(resolver)
 }
 
 /// Builds an audience-bound IAM resolver from the process-shared application pool.
 pub async fn iam_web_request_context_resolver_from_database_pool_for_audiences(
+    iam_pool: sdkwork_database_sqlx::DatabasePool,
+    audiences: &[&str],
+) -> Result<IamWebRequestContextResolver, String> {
+    if let Some(pg) = iam_pool.as_postgres() {
+        embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
+    }
+    let resolver = configure_iam_resolver_for_audiences(Some(iam_pool.clone()), audiences)?;
+    install_deploy_app_admission_defaults(&resolver, Some(&iam_pool)).await;
+    Ok(resolver)
+}
+
+/// Same as [`iam_web_request_context_resolver_from_database_pool_for_audiences`]
+/// for hosts that install their own deploy application admission policy (for
+/// example the platform cloud gateway with its dedicated cache/Redis config).
+pub async fn iam_web_request_context_resolver_from_database_pool_for_audiences_without_deploy_admission(
     iam_pool: sdkwork_database_sqlx::DatabasePool,
     audiences: &[&str],
 ) -> Result<IamWebRequestContextResolver, String> {
