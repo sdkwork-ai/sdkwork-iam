@@ -829,6 +829,27 @@ async fn enforce_rate_limit(
     }
 }
 
+/// Client-address component for anonymous pre-auth rate-limit buckets.
+///
+/// Public device-authorization calls have no session and no tenant; a single
+/// constant bucket let one client exhaust the allowance for every browser on
+/// the platform (the observed production `42901` burst). The gateway publishes
+/// the verified client address in the forwarded headers; hashing it keeps raw
+/// addresses out of ephemeral artifact keys.
+fn client_ip_rate_limit_key(headers: &HeaderMap) -> String {
+    let address = headers
+        .get("x-real-ip")
+        .or_else(|| headers.get("x-forwarded-for"))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    match address {
+        Some(address) => hash_token(address).chars().take(24).collect(),
+        None => "unknown".to_owned(),
+    }
+}
+
 async fn enforce_ephemeral_rate_limit(state: &LocalIamState, bucket: &str) -> Option<Response> {
     match crate::ephemeral_pool::check_rate_limit(
         &state.pool,
@@ -6790,8 +6811,14 @@ async fn create_oauth_device_authorization(
     if let Some(response) = reject_login_credential_headers(&headers) {
         return response;
     }
-    if let Some(response) =
-        enforce_ephemeral_rate_limit(&state, "oauth:device_authorization:create").await
+    if let Some(response) = enforce_ephemeral_rate_limit(
+        &state,
+        &format!(
+            "oauth:device_authorization:create:{}",
+            client_ip_rate_limit_key(&headers)
+        ),
+    )
+    .await
     {
         return response;
     }
@@ -8095,10 +8122,17 @@ async fn create_oauth_device_authorization_session_completion(
     State(state): State<LocalIamState>,
     Path(device_authorization_id): Path<String>,
     ctx: WebRequestContext,
+    headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Some(response) =
-        enforce_ephemeral_rate_limit(&state, "oauth:device_authorization:session_completion").await
+    if let Some(response) = enforce_ephemeral_rate_limit(
+        &state,
+        &format!(
+            "oauth:device_authorization:session_completion:{}",
+            client_ip_rate_limit_key(&headers)
+        ),
+    )
+    .await
     {
         return response;
     }
