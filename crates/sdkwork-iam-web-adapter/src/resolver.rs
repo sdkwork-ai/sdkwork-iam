@@ -172,6 +172,23 @@ impl IamDatabaseWebRequestContextResolver {
         )
     }
 
+    /// Applies the host process's production audience policy to an already
+    /// constructed database-backed resolver. In explicit development/test/demo
+    /// postures this is a no-op; pool-less test resolvers are left unchanged.
+    pub fn with_process_production_claim_policy(self) -> Result<Self, String> {
+        if self.iam_pool.is_none()
+            || !matches!(
+                crate::resolve_web_environment_from_process_env(),
+                sdkwork_web_core::WebEnvironment::Prod
+            )
+        {
+            return Ok(self);
+        }
+        let audiences = crate::resolve_process_iam_allowed_audiences()?;
+        let audience_refs = audiences.iter().map(String::as_str).collect::<Vec<_>>();
+        self.try_with_saas_production_claim_policy_for_audiences(&audience_refs)
+    }
+
     /// The audience allow-list is the host's own application identity. For a
     /// deployment access credential that identity is the installation's deploy
     /// application id (migration 0040), because the signed token's `app_id` and

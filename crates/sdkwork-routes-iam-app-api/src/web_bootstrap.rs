@@ -9,7 +9,9 @@ use crate::state::LocalIamState;
 
 pub(crate) fn wrap_router_with_web_framework(state: &LocalIamState, router: Router) -> Router {
     let pool = state.pool.as_postgres().cloned().map(std::sync::Arc::new);
-    let resolver = IamWebRequestContextResolver::new(pool);
+    let resolver = IamWebRequestContextResolver::new(pool)
+        .with_process_production_claim_policy()
+        .expect("IAM app-api production resolver claim policy");
     wrap_router_with_web_framework_resolver(router, resolver)
 }
 

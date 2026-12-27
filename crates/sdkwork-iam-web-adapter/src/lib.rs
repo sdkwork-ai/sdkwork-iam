@@ -556,7 +556,7 @@ impl sdkwork_web_core::DomainContextInjector for IamAppContextInjector {
 ///
 /// Public routes are resolved from `route_manifest` (`RouteAuth::Public`).
 /// `extra_public_path_prefixes` is for product infra paths only (`/health`, system metadata, etc.).
-fn resolve_web_environment_from_process_env() -> WebEnvironment {
+pub(crate) fn resolve_web_environment_from_process_env() -> WebEnvironment {
     // Single canonical authority (sdkwork-iam-bootstrap runtime_environment);
     // staging, unset, and unknown values keep the fail-closed prod posture.
     // Demo is an isolated showcase tier, not production-like: it gets the
@@ -867,25 +867,11 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
     }
-    let mut resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone());
-    if matches!(
-        resolve_web_environment_from_process_env(),
-        WebEnvironment::Prod
-    ) && iam_pool
-        .as_ref()
-        .and_then(|pool| pool.as_postgres())
-        .is_some()
-    {
-        let audiences = resolve_process_iam_allowed_audiences().unwrap_or_else(|message| {
-            panic!("IAM production resolver audience configuration failed: {message}")
+    let resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone())
+        .with_process_production_claim_policy()
+        .unwrap_or_else(|message| {
+            panic!("IAM production resolver claim policy failed: {message}")
         });
-        let audience_refs = audiences.iter().map(String::as_str).collect::<Vec<_>>();
-        resolver = resolver
-            .try_with_saas_production_claim_policy_for_audiences(&audience_refs)
-            .unwrap_or_else(|message| {
-                panic!("IAM production resolver claim policy failed: {message}")
-            });
-    }
     install_deploy_app_admission_defaults(&resolver, iam_pool.as_ref()).await;
     resolver
 }
@@ -897,7 +883,7 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
 /// installations in one process and publishes their allowed audiences through
 /// `SDKWORK_API_CLOUD_GATEWAY_IAM_ALLOWED_AUDIENCES`; route-level nested
 /// pipelines in that host must accept the same set as the gateway itself.
-fn resolve_process_iam_allowed_audiences() -> Result<Vec<String>, String> {
+pub(crate) fn resolve_process_iam_allowed_audiences() -> Result<Vec<String>, String> {
     if let Ok(raw) = std::env::var("SDKWORK_IAM_ALLOWED_AUDIENCES") {
         let audiences = raw
             .split(',')
