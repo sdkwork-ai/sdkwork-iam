@@ -7694,3 +7694,42 @@ WHERE code = 'org_enterprise_console_admin'
   AND role_class = 'tenant_custom';
 
 COMMIT;
+
+-- Reference/FK and tenant-scope supporting indexes (DATABASE_SPEC.md section 10.1,
+-- DB180; baseline parity with 0085_iam_reference_indexes).
+CREATE INDEX IF NOT EXISTS idx_iam_mfa_factor_tenant_scope
+    ON iam_mfa_factor (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_role_permission_permission_id
+    ON iam_role_permission (permission_id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_client_tenant_scope
+    ON iam_oauth_client (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_scope_profile_tenant_scope
+    ON iam_oauth_scope_profile (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_claim_mapping_tenant_scope
+    ON iam_oauth_claim_mapping (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_policy_tenant_scope
+    ON iam_oauth_policy (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_tenant_binding_tenant_scope
+    ON iam_oauth_tenant_binding (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_resource_authorization_tenant_scope
+    ON iam_oauth_resource_authorization (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_webhook_config_tenant_scope
+    ON iam_oauth_webhook_config (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_authorization_state_tenant_scope
+    ON iam_oauth_authorization_state (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_grant_tenant_scope
+    ON iam_oauth_grant (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_diagnostic_run_tenant_scope
+    ON iam_oauth_diagnostic_run (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_service_account_credential_service_account_id
+    ON iam_service_account_credential (service_account_id);
+CREATE INDEX IF NOT EXISTS idx_iam_service_account_credential_tenant_application_id
+    ON iam_service_account_credential (tenant_application_id);
+CREATE INDEX IF NOT EXISTS idx_iam_provider_credential_provider_account_id
+    ON iam_provider_credential (provider_account_id);
+CREATE INDEX IF NOT EXISTS idx_iam_application_installation_credential_installati_6dc79755
+    ON iam_application_installation_credential (installation_environment_id);
+CREATE INDEX IF NOT EXISTS idx_iam_oauth_channel_callback_event_tenant_scope
+    ON iam_oauth_channel_callback_event (tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_iam_application_enterprise_order_event_order_id
+    ON iam_application_enterprise_order_event (order_id);
