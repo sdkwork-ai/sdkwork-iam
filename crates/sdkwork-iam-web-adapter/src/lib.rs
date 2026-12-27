@@ -867,9 +867,67 @@ pub async fn iam_web_request_context_resolver_from_env() -> IamWebRequestContext
     if let Some(pg) = iam_pool.as_ref().and_then(|pool| pool.as_postgres()) {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
     }
-    let resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone());
+    let mut resolver = IamWebRequestContextResolver::from_database_pool(iam_pool.clone());
+    if matches!(
+        resolve_web_environment_from_process_env(),
+        WebEnvironment::Prod
+    ) && iam_pool
+        .as_ref()
+        .and_then(|pool| pool.as_postgres())
+        .is_some()
+    {
+        let audiences = resolve_process_iam_allowed_audiences().unwrap_or_else(|message| {
+            panic!("IAM production resolver audience configuration failed: {message}")
+        });
+        let audience_refs = audiences.iter().map(String::as_str).collect::<Vec<_>>();
+        resolver = resolver
+            .try_with_saas_production_claim_policy_for_audiences(&audience_refs)
+            .unwrap_or_else(|message| {
+                panic!("IAM production resolver claim policy failed: {message}")
+            });
+    }
     install_deploy_app_admission_defaults(&resolver, iam_pool.as_ref()).await;
     resolver
+}
+
+/// Resolves the production audience allow-list for env-based resolver factories.
+///
+/// Standalone deployments carry their deploy application anchor in
+/// `SDKWORK_DEPLOY_APPLICATION_ID`. An embedded platform gateway hosts many
+/// installations in one process and publishes their allowed audiences through
+/// `SDKWORK_API_CLOUD_GATEWAY_IAM_ALLOWED_AUDIENCES`; route-level nested
+/// pipelines in that host must accept the same set as the gateway itself.
+fn resolve_process_iam_allowed_audiences() -> Result<Vec<String>, String> {
+    if let Ok(raw) = std::env::var("SDKWORK_IAM_ALLOWED_AUDIENCES") {
+        let audiences = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|audience| !audience.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if !audiences.is_empty() {
+            return Ok(audiences);
+        }
+    }
+    match application_registry::configured_deploy_application_id() {
+        Ok(anchor) => Ok(vec![anchor]),
+        Err(deploy_error) => {
+            if let Ok(raw) = std::env::var("SDKWORK_API_CLOUD_GATEWAY_IAM_ALLOWED_AUDIENCES") {
+                let audiences = raw
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|audience| !audience.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                if !audiences.is_empty() {
+                    return Ok(audiences);
+                }
+            }
+            Err(format!(
+                "{deploy_error}; or set SDKWORK_API_CLOUD_GATEWAY_IAM_ALLOWED_AUDIENCES for an embedded platform gateway host"
+            ))
+        }
+    }
 }
 
 /// Installs the process-wide default deploy application admission policy for
@@ -998,20 +1056,7 @@ fn configure_iam_resolver_for_audiences_inner(
     }
 
     assert_production_hardening()?;
-    let audiences = audiences
-        .iter()
-        .map(|audience| audience.trim())
-        .filter(|audience| !audience.is_empty())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    let mut issuers = vec![iam_session::LOCAL_SESSION_TOKEN_ISSUER.to_owned()];
-    let oauth_issuer = iam_session::oauth_issuer_base_url();
-    if !issuers.contains(&oauth_issuer) {
-        issuers.push(oauth_issuer);
-    }
-    resolver.try_with_saas_production_claim_policy(
-        sdkwork_web_core::JwtProductionClaimPolicy::saas_production(issuers, audiences),
-    )
+    resolver.try_with_saas_production_claim_policy_for_audiences(audiences)
 }
 
 #[cfg(test)]

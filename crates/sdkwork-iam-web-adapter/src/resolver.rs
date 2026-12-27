@@ -137,6 +137,41 @@ impl IamDatabaseWebRequestContextResolver {
         Ok(self)
     }
 
+    /// Wires the production SaaS claim policy from this host's audience allow-list.
+    ///
+    /// The issuer allow-list contains the interactive session issuer plus the
+    /// configured OAuth issuer; audiences come from the host installation's
+    /// deploy application anchor(s). Hosts that construct a resolver outside
+    /// the env-aware factories must use this before installing a production
+    /// Web Framework layer, otherwise the capability reports
+    /// `ResolverProductionProfile::Unspecified` and deploy admission rejects
+    /// authenticated requests.
+    pub fn try_with_saas_production_claim_policy_for_audiences(
+        self,
+        audiences: &[&str],
+    ) -> Result<Self, String> {
+        let audiences = audiences
+            .iter()
+            .map(|audience| audience.trim())
+            .filter(|audience| !audience.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if audiences.is_empty() {
+            return Err(
+                "production IAM resolver requires at least one non-empty allowed audience"
+                    .to_owned(),
+            );
+        }
+        let mut issuers = vec![crate::iam_session::LOCAL_SESSION_TOKEN_ISSUER.to_owned()];
+        let oauth_issuer = crate::iam_session::oauth_issuer_base_url();
+        if !issuers.contains(&oauth_issuer) {
+            issuers.push(oauth_issuer);
+        }
+        self.try_with_saas_production_claim_policy(
+            JwtProductionClaimPolicy::saas_production(issuers, audiences),
+        )
+    }
+
     /// The audience allow-list is the host's own application identity. For a
     /// deployment access credential that identity is the installation's deploy
     /// application id (migration 0040), because the signed token's `app_id` and
@@ -785,6 +820,50 @@ mod tests {
             .is_some_and(|policy| policy.has_saas_issuer_audience_allowlist()));
         assert!(!resolver.uses_default_api_key_lookup());
         assert!(!resolver.uses_default_oauth_token_lookup());
+    }
+
+    #[tokio::test]
+    async fn production_claim_policy_for_audiences_marks_saas_profile() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://sdkwork@127.0.0.1/sdkwork")
+            .expect("lazy PostgreSQL pool");
+        let resolver = IamDatabaseWebRequestContextResolver::new(Some(Arc::new(pool)))
+            .try_with_saas_production_claim_policy_for_audiences(&[
+                " 390901974385561600 ",
+                "390901993998127104",
+            ])
+            .expect("production resolver");
+
+        assert_eq!(
+            ResolverProductionProfile::TenantBoundSaaS,
+            resolver.resolver_production_profile(),
+        );
+        let policy = resolver
+            .jwt_production_claim_policy()
+            .expect("production claim policy");
+        assert_eq!(
+            vec![
+                "390901974385561600".to_owned(),
+                "390901993998127104".to_owned(),
+            ],
+            policy.expected_audiences,
+        );
+        assert!(policy
+            .expected_issuers
+            .iter()
+            .any(|issuer| issuer == crate::iam_session::LOCAL_SESSION_TOKEN_ISSUER));
+    }
+
+    #[tokio::test]
+    async fn production_claim_policy_for_audiences_rejects_blank_allowlist() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://sdkwork@127.0.0.1/sdkwork")
+            .expect("lazy PostgreSQL pool");
+        let error = IamDatabaseWebRequestContextResolver::new(Some(Arc::new(pool)))
+            .try_with_saas_production_claim_policy_for_audiences(&[" ", ""])
+            .err()
+            .expect("blank audiences must fail closed");
+        assert!(error.contains("allowed audience"));
     }
 
     #[test]
