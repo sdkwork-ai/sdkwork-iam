@@ -900,6 +900,30 @@ async fn install_deploy_app_admission_defaults(
     .await;
 }
 
+/// Synchronous counterpart used by direct IAM resolver constructors that
+/// already hold a PostgreSQL pool.
+pub(crate) fn install_deploy_app_admission_defaults_sync(
+    resolver: &IamWebRequestContextResolver,
+    postgres: Option<sqlx::PgPool>,
+) {
+    if sdkwork_web_core::process_deploy_admission_defaults().is_some() {
+        return;
+    }
+    let Some(postgres) = postgres else {
+        return;
+    };
+    let issuers = vec!["sdkwork-iam-local".to_owned()];
+    let verifier = IamDeployPairValidator::with_resolver(issuers.clone(), resolver.clone());
+    let environment =
+        format!("{:?}", resolve_web_environment_from_process_env()).to_ascii_lowercase();
+    let _ = sdkwork_web_bootstrap::install_process_postgres_deploy_admission_sync(
+        postgres,
+        &environment,
+        issuers,
+        std::sync::Arc::new(verifier),
+    );
+}
+
 /// Builds the IAM resolver for one or more application audiences.
 ///
 /// Production uses tenant-bound signing keys, database-backed session revocation,
@@ -939,14 +963,33 @@ pub async fn iam_web_request_context_resolver_from_database_pool_for_audiences_w
     if let Some(pg) = iam_pool.as_postgres() {
         embedded_bootstrap::try_auto_provision_tenant_application(pg).await;
     }
-    configure_iam_resolver_for_audiences(Some(iam_pool), audiences)
+    configure_iam_resolver_for_audiences_without_deploy_admission(Some(iam_pool), audiences)
 }
 
 fn configure_iam_resolver_for_audiences(
     iam_pool: Option<sdkwork_database_sqlx::DatabasePool>,
     audiences: &[&str],
 ) -> Result<IamWebRequestContextResolver, String> {
-    let resolver = IamWebRequestContextResolver::from_database_pool(iam_pool);
+    configure_iam_resolver_for_audiences_inner(iam_pool, audiences, true)
+}
+
+fn configure_iam_resolver_for_audiences_without_deploy_admission(
+    iam_pool: Option<sdkwork_database_sqlx::DatabasePool>,
+    audiences: &[&str],
+) -> Result<IamWebRequestContextResolver, String> {
+    configure_iam_resolver_for_audiences_inner(iam_pool, audiences, false)
+}
+
+fn configure_iam_resolver_for_audiences_inner(
+    iam_pool: Option<sdkwork_database_sqlx::DatabasePool>,
+    audiences: &[&str],
+    install_deploy_admission: bool,
+) -> Result<IamWebRequestContextResolver, String> {
+    let resolver = if install_deploy_admission {
+        IamWebRequestContextResolver::from_database_pool(iam_pool)
+    } else {
+        IamWebRequestContextResolver::from_database_pool_without_process_deploy_admission(iam_pool)
+    };
     if !matches!(
         resolve_web_environment_from_process_env(),
         WebEnvironment::Prod
