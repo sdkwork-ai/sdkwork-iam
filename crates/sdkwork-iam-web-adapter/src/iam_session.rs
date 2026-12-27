@@ -430,10 +430,12 @@ async fn find_iam_context_from_dual_tokens(
     let principal_active = iam_session_principal_active("$3");
 
     let session_query = format!(
-        "SELECT {IAM_SESSION_CONTEXT_SELECT}, a.deploy_application_id AS deploy_anchor \
+        "SELECT {IAM_SESSION_CONTEXT_SELECT}, a.deploy_application_id AS deploy_anchor, \
+                a.app_id AS installation_app_id \
          FROM iam_session s {IAM_SESSION_CONTEXT_JOINS} \
          LEFT JOIN iam_application_installation a ON a.tenant_id = s.tenant_id \
-           AND a.app_id = s.app_id AND a.status = 'enabled' \
+           AND (a.deploy_application_id = s.app_id OR a.app_id = s.app_id) \
+           AND a.status = 'enabled' \
          WHERE s.auth_token_hash = $1 AND s.access_token_hash = $2 \
            AND s.revoked_at IS NULL \
            AND (s.expires_at::timestamptz <= 'epoch'::timestamptz \
@@ -449,7 +451,19 @@ async fn find_iam_context_from_dual_tokens(
     .await;
     let row = row.ok()??;
     let mut context = iam_context_from_session_row(&row)?;
-    if row.try_get::<Option<String>, _>("deploy_anchor").ok().flatten().is_none_or(|anchor| anchor != context.app_id) {
+    let deploy_anchor = row
+        .try_get::<Option<String>, _>("deploy_anchor")
+        .ok()
+        .flatten();
+    let installation_app_id = row
+        .try_get::<Option<String>, _>("installation_app_id")
+        .ok()
+        .flatten();
+    let installation_matches = match deploy_anchor.as_deref() {
+        Some(anchor) => anchor == context.app_id,
+        None => installation_app_id.as_deref() == Some(context.app_id.as_str()),
+    };
+    if !installation_matches {
         return None;
     }
     let row_scope = session_row_ownership_scope(&row);
