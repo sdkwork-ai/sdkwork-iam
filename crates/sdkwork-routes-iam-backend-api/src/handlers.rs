@@ -558,6 +558,11 @@ async fn provision_tenant_application_handler(
             );
         }
         Err(message) => {
+            tracing::error!(
+                error = %message,
+                wire_code = "iam_super_admin_auth_unavailable",
+                "bootstrap actor resolution failed while provisioning an installation"
+            );
             return appbase_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "iam_super_admin_auth_unavailable",
@@ -587,17 +592,73 @@ async fn provision_tenant_application_handler(
         Ok(application) => appbase_created(sdkwork_resource_json(tenant_application_to_json(
             &application,
         ))),
-        Err(message) if is_provision_attribute_error(&message) => appbase_error(
-            StatusCode::BAD_REQUEST,
-            "iam_installation_provision_invalid",
-            &message,
-        ),
-        Err(message) => appbase_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "iam_installation_provision_failed",
-            &message,
-        ),
+        Err(message) if is_provision_conflict_error(&message) => {
+            tracing::warn!(
+                error = %message,
+                wire_code = "iam_installation_provision_conflict",
+                tenant_id = %command.tenant_id,
+                "tenant application provisioning conflicted with an existing immutable binding"
+            );
+            appbase_error(
+                StatusCode::CONFLICT,
+                "iam_installation_provision_conflict",
+                &message,
+            )
+        }
+        Err(message)
+            if is_provision_attribute_error(&message)
+                || is_provision_validation_error(&message) =>
+        {
+            tracing::warn!(
+                error = %message,
+                wire_code = "iam_installation_provision_invalid",
+                tenant_id = %command.tenant_id,
+                "tenant application provisioning rejected invalid attributes"
+            );
+            appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_installation_provision_invalid",
+                &message,
+            )
+        }
+        Err(message) => {
+            tracing::error!(
+                error = %message,
+                wire_code = "iam_installation_provision_failed",
+                tenant_id = %command.tenant_id,
+                "tenant application provisioning failed"
+            );
+            appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_installation_provision_failed",
+                &message,
+            )
+        }
     }
+}
+
+/// Classifies provisioning failures that contradict an already-persisted
+/// installation identity or binding. These are caller-resolvable conflicts, not
+/// service outages.
+fn is_provision_conflict_error(message: &str) -> bool {
+    message.contains("already bound to deploy application")
+        || message.contains("must not overwrite the existing deploy application link")
+        || message.contains("is immutable")
+        || message.contains("is released to organization")
+        || message.contains("already registered by another tenant application")
+        || message.contains("duplicate key value violates unique constraint")
+}
+
+/// Classifies provisioning failures caused by invalid request attributes so they
+/// return a stable 4xx instead of a misleading 503.
+fn is_provision_validation_error(message: &str) -> bool {
+    message.contains("invalid tenant application appId")
+        || message.contains("accessPermissionGroups")
+        || message.contains("permission group")
+        || message.contains("runtimeConfig")
+        || message.contains("relyingParty")
+        || message.contains("redirectUri")
+        || message.contains("OAuth")
 }
 
 async fn update_tenant_application_handler(
