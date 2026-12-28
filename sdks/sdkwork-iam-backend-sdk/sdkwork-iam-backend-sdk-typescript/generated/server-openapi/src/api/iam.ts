@@ -1342,6 +1342,10 @@ export interface IamOrganizationMembershipsRosterListParams {
   organizationId?: string;
   departmentId?: string;
   includeDescendants?: boolean;
+  userId?: string;
+  userIds?: string[];
+  status?: 'all' | 'active' | 'inactive' | 'locked';
+  excludeDepartmentId?: string;
 }
 
 export class IamOrganizationMembershipsRosterApi {
@@ -1363,6 +1367,10 @@ export class IamOrganizationMembershipsRosterApi {
       { name: 'organization_id', value: params?.organizationId, style: 'form', explode: true, allowReserved: false },
       { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
       { name: 'include_descendants', value: params?.includeDescendants, style: 'form', explode: true, allowReserved: false },
+      { name: 'user_id', value: params?.userId, style: 'form', explode: true, allowReserved: false },
+      { name: 'user_ids', value: params?.userIds, style: 'form', explode: false, allowReserved: false },
+      { name: 'status', value: params?.status, style: 'form', explode: true, allowReserved: false },
+      { name: 'exclude_department_id', value: params?.excludeDepartmentId, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/organization_memberships/roster`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
@@ -1390,6 +1398,7 @@ export interface IamOrganizationMembershipsListParams {
   q?: string;
   organizationId?: string;
   departmentId?: string;
+  userId?: string;
 }
 
 export class IamOrganizationMembershipsApi {
@@ -1414,6 +1423,7 @@ export class IamOrganizationMembershipsApi {
       { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
       { name: 'organization_id', value: params?.organizationId, style: 'form', explode: true, allowReserved: false },
       { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
+      { name: 'user_id', value: params?.userId, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<{ items: IamOrganizationMembership[]; pageInfo: PageInfo; }>(appendQueryString(backendApiPath(`/iam/organization_memberships`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }

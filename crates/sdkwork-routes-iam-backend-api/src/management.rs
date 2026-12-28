@@ -2950,6 +2950,7 @@ async fn list_organization_memberships(
         }
     }
     let department_id = optional_query_value(&query, "department_id");
+    let user_id = optional_query_value(&query, "user_id");
 
     let Ok(params) = list_page_params_or_error(&query) else {
         return list_page_params_or_error(&query)
@@ -2973,6 +2974,7 @@ async fn list_organization_memberships(
                         AND da.organization_id = m.organization_id \
                         AND da.organization_membership_id = m.id \
                         AND da.department_id = $6 AND da.status = 'active')) \
+               AND ($7::text IS NULL OR m.user_id = $7) \
              ORDER BY m.joined_at DESC NULLS LAST, m.id \
              LIMIT $3 OFFSET $4"
         )))
@@ -2982,6 +2984,7 @@ async fn list_organization_memberships(
         .bind(params.offset)
         .bind(&search_pattern)
         .bind(&department_id)
+        .bind(&user_id)
         .fetch_all(pg)
         .await
     } else {
@@ -3000,6 +3003,7 @@ async fn list_organization_memberships(
                         AND da.organization_id = m.organization_id \
                         AND da.organization_membership_id = m.id \
                         AND da.department_id = $5 AND da.status = 'active')) \
+               AND ($6::text IS NULL OR m.user_id = $6) \
              ORDER BY m.joined_at DESC NULLS LAST, m.id \
              LIMIT $2 OFFSET $3"
         )))
@@ -3008,6 +3012,7 @@ async fn list_organization_memberships(
         .bind(params.offset)
         .bind(&search_pattern)
         .bind(&department_id)
+        .bind(&user_id)
         .fetch_all(pg)
         .await
     };
@@ -3047,13 +3052,28 @@ async fn list_departments(
     let search_pattern = list_search_pattern(&query);
     let rows = if let Some(organization_id) = organization_id.as_deref() {
         sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT id, tenant_id, organization_id, code, name, status, parent_department_id, \
-                    sort_order, department_kind, path, version, \
+            "SELECT d.id, d.tenant_id, d.organization_id, d.code, d.name, d.status, \
+                    d.parent_department_id, d.sort_order, d.department_kind, d.path, d.version, \
+                    (SELECT COUNT(DISTINCT da.organization_membership_id) \
+                       FROM iam_department_assignment da \
+                       JOIN iam_organization_membership m \
+                         ON m.tenant_id = da.tenant_id \
+                        AND m.id = da.organization_membership_id \
+                        AND m.organization_id = da.organization_id \
+                        AND m.status = 'active' \
+                      WHERE da.tenant_id = d.tenant_id \
+                        AND da.organization_id = d.organization_id \
+                        AND da.status = 'active' \
+                        AND (da.department_id = d.id OR da.department_id IN ( \
+                              SELECT c.descendant_department_id FROM iam_department_closure c \
+                               WHERE c.tenant_id = d.tenant_id \
+                                 AND c.organization_id = d.organization_id \
+                                 AND c.ancestor_department_id = d.id))) AS member_count, \
                     COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
-             FROM iam_department \
-             WHERE tenant_id = $1 AND organization_id = $2 AND status = 'active' \
-               AND ($5::text IS NULL OR LOWER(name) LIKE $5 OR LOWER(code) LIKE $5) \
-             ORDER BY sort_order, name, id \
+             FROM iam_department d \
+             WHERE d.tenant_id = $1 AND d.organization_id = $2 AND d.status = 'active' \
+               AND ($5::text IS NULL OR LOWER(d.name) LIKE $5 OR LOWER(d.code) LIKE $5) \
+             ORDER BY d.sort_order, d.name, d.id \
              LIMIT $3 OFFSET $4"
         )))
         .bind(&tenant_id)
@@ -3065,13 +3085,28 @@ async fn list_departments(
         .await
     } else {
         sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT id, tenant_id, organization_id, code, name, status, parent_department_id, \
-                    sort_order, department_kind, path, version, \
+            "SELECT d.id, d.tenant_id, d.organization_id, d.code, d.name, d.status, \
+                    d.parent_department_id, d.sort_order, d.department_kind, d.path, d.version, \
+                    (SELECT COUNT(DISTINCT da.organization_membership_id) \
+                       FROM iam_department_assignment da \
+                       JOIN iam_organization_membership m \
+                         ON m.tenant_id = da.tenant_id \
+                        AND m.id = da.organization_membership_id \
+                        AND m.organization_id = da.organization_id \
+                        AND m.status = 'active' \
+                      WHERE da.tenant_id = d.tenant_id \
+                        AND da.organization_id = d.organization_id \
+                        AND da.status = 'active' \
+                        AND (da.department_id = d.id OR da.department_id IN ( \
+                              SELECT c.descendant_department_id FROM iam_department_closure c \
+                               WHERE c.tenant_id = d.tenant_id \
+                                 AND c.organization_id = d.organization_id \
+                                 AND c.ancestor_department_id = d.id))) AS member_count, \
                     COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
-             FROM iam_department \
-             WHERE tenant_id = $1 AND status = 'active' \
-               AND ($4::text IS NULL OR LOWER(name) LIKE $4 OR LOWER(code) LIKE $4) \
-             ORDER BY sort_order, name, id \
+             FROM iam_department d \
+             WHERE d.tenant_id = $1 AND d.status = 'active' \
+               AND ($4::text IS NULL OR LOWER(d.name) LIKE $4 OR LOWER(d.code) LIKE $4) \
+             ORDER BY d.sort_order, d.name, d.id \
              LIMIT $2 OFFSET $3"
         )))
         .bind(&tenant_id)
@@ -3720,6 +3755,7 @@ fn department_row_to_json(row: &sqlx::postgres::PgRow) -> Value {
         "departmentId": row.get::<String, _>(0),
         "departmentKind": row.get::<String, _>(8),
         "id": row.get::<String, _>(0),
+        "memberCount": row.get::<i64, _>(11),
         "name": row.get::<String, _>(4),
         "organizationId": row.get::<String, _>(2),
         "parentDepartmentId": row.get::<Option<String>, _>(6),

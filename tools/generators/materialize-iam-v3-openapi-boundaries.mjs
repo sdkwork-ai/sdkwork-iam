@@ -948,6 +948,10 @@ function buildOperation(surface, route) {
               description:
                 'Target organization whose memberships are managed. Must be authorized for the caller; omitted falls back to the authenticated organization scope.',
             }),
+            queryParameter('user_id', {
+              type: 'string',
+              description: 'Exact user id filter for resolving one organization membership.',
+            }),
           ]
         : []),
       queryParameter('department_id', {
@@ -977,6 +981,32 @@ function buildOperation(surface, route) {
         type: 'boolean',
         default: true,
         description: 'Include members assigned to descendant departments of department_id.',
+      }),
+      queryParameter('user_id', {
+        type: 'string',
+        description: 'Exact user id filter for resolving one organization roster member.',
+      }),
+      {
+        ...queryParameter('user_ids', {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 200,
+          description:
+            'Comma-separated user ids to project only those roster members (at most 200).',
+        }),
+        style: 'form',
+        explode: false,
+      },
+      queryParameter('status', {
+        type: 'string',
+        enum: ['all', 'active', 'inactive', 'locked'],
+        description:
+          'Effective user account status filter. Omitted or all returns every active membership.',
+      }),
+      queryParameter('exclude_department_id', {
+        type: 'string',
+        description:
+          'Exclude members with an active department assignment to this department.',
       }),
     );
   }

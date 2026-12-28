@@ -21902,6 +21902,15 @@
             }
           },
           {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Exact user id filter for resolving one organization membership."
+            }
+          },
+          {
             "name": "department_id",
             "in": "query",
             "required": false,
@@ -22673,6 +22682,54 @@
               "type": "boolean",
               "default": true,
               "description": "Include members assigned to descendant departments of department_id."
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Exact user id filter for resolving one organization roster member."
+            }
+          },
+          {
+            "name": "user_ids",
+            "in": "query",
+            "required": false,
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "description": "Comma-separated user ids to project only those roster members (at most 200)."
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "inactive",
+                "locked"
+              ],
+              "description": "Effective user account status filter. Omitted or all returns every active membership."
+            }
+          },
+          {
+            "name": "exclude_department_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Exclude members with an active department assignment to this department."
             }
           }
         ],
