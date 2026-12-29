@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "accountTypes": {
+    "admin": {
+      "displayName": "Platform administrator",
+      "description": "Tenant-wide administrator with all platform permissions.",
+      "roles": [
+        "platform_super_admin",
+        "app_user"
+      ]
+    },
+    "operator": {
+      "displayName": "Platform operator",
+      "description": "Administrative operator for platform management surfaces.",
+      "roles": [
+        "platform_system_admin",
+        "app_user"
+      ]
+    },
+    "ops": {
+      "displayName": "Operations agent",
+      "description": "Operations support account for routine support workflows.",
+      "roles": [
+        "ops_support_agent",
+        "app_user"
+      ]
+    }
+  }
+}

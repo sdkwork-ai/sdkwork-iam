@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.component.spec",
+  "component": {
+    "name": "sdkwork-iam-account-operator",
+    "displayName": "SDKWork IAM Account Operator",
+    "type": "operator-cli",
+    "root": ".",
+    "domain": "iam",
+    "capability": "account-operations",
+    "languages": [
+      "javascript"
+    ],
+    "manifests": [
+      "iam-account.mjs",
+      "account-types.json",
+      "account-types.schema.json",
+      "README.md",
+      "specs/component.spec.json"
+    ],
+    "generated": false
+  },
+  "canonicalSpecs": [
+    {
+      "file": "IAM_SPEC.md",
+      "path": "../../../../../sdkwork-specs/IAM_SPEC.md"
+    },
+    {
+      "file": "SECURITY_SPEC.md",
+      "path": "../../../../../sdkwork-specs/SECURITY_SPEC.md",
+      "purpose": "Credential handling, session authentication, least privilege, and secure logging."
+    },
+    {
+      "file": "MODULE_BIN_SPEC.md",
+      "path": "../../../../../sdkwork-specs/MODULE_BIN_SPEC.md",
+      "purpose": "Deployment-owned server adapter and installation contract."
+    }
+  ],
+  "contracts": {
+    "publicExports": [
+      "iam-account.mjs#register",
+      "iam-account.mjs#reset-password",
+      "iam-account.mjs#assign-role",
+      "iam-account.mjs#list-account-types"
+    ],
+    "deploymentProfileSchemaVersion": 1,
+    "accountTypeCatalogSchemaVersion": 1,
+    "runtimeDependencies": [
+      "node>=20"
+    ],
+    "listeners": [],
+    "databaseWrites": false
+  },
+  "checks": [
+    {
+      "name": "focused-unit-tests",
+      "command": "node --test tools/operators/iam-account/iam-account.test.mjs"
+    }
+  ]
+}
