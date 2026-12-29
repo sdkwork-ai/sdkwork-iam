@@ -18,7 +18,7 @@ browser      -> hosted login (login / register / forgot password)
 browser      -> hosted success page (/oauth/desktop/launch)
 browser      -> deep link sdkwork-iam://auth/callback?code=...&state=...
 Electron     -> open-url (macOS) / second-instance (Windows/Linux)
-renderer     -> handleOpenUrl -> oauth.desktopSessions.create -> session
+renderer     -> handleOpenUrl -> oauth.sessionExchanges.create -> session
 ```
 
 ## Wiring (Electron main)

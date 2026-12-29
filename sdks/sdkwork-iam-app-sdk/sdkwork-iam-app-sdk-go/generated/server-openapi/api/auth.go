@@ -13,6 +13,26 @@ func NewAuthApi(client *sdkhttp.Client) *AuthApi {
     return &AuthApi{client: client}
 }
 
+// Binding Sessions create.
+func (a *AuthApi) BindingSessionsCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Request("POST", AppApiPath("/auth/binding_sessions"), body, nil, nil, "application/json", false, true)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Binding Sessions verification Code Requests create.
+func (a *AuthApi) BindingSessionsVerificationCodeRequestsCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Request("POST", AppApiPath("/auth/binding_sessions/verification_code_requests"), body, nil, nil, "application/json", false, true)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
 // Password Reset Requests create.
 func (a *AuthApi) PasswordResetRequestsCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
     raw, err := a.client.Request("POST", AppApiPath("/auth/password_reset_requests"), body, nil, nil, "application/json", false, true)

@@ -73,7 +73,7 @@ import {
   modelsSource,
   moduleNameOf,
   ohosTestSource,
-  operatorProfileExample,
+  developerProfileExample,
   packageBuildProfile,
   packageComponentSpec,
   packageModuleJson,
@@ -1466,7 +1466,7 @@ export function materializeArktsSurface({
     for (const kind of ['server', 'container']) {
       write(
         `config/${kind}/sdkwork-iam.${profileId}.toml.example`,
-        operatorProfileExample(surface, kind, profileId),
+        developerProfileExample(surface, kind, profileId),
       );
     }
   }

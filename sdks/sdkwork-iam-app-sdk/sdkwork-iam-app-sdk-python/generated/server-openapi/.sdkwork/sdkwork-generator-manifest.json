@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -40,7 +40,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "d3773a9c9a484502314f4885e07ae2024c9978d66b68dc3c1f8a59fe60a72195"
+      "sha256": "ccb7a0e2abeb42ef105210f6174c7d64240ac0bf8860df409679392b4c3dabbd"
     },
     {
       "path": "requirements.txt",
@@ -56,15 +56,15 @@
     },
     {
       "path": "sdkwork_iam_app_sdk/api/auth.py",
-      "sha256": "d59c5c61faf5c18d9ef7049930a04c7158d542a6e52b46f7aa30c0a0f11570a8"
+      "sha256": "dba15a3b26d62dcf536832f58087218c21430fb4e3082b7aa46ac422bb653f53"
     },
     {
       "path": "sdkwork_iam_app_sdk/api/iam.py",
-      "sha256": "22baba209849b812e8c77f2ce603ff98ec8cdb021c2b89c6776b30aa5f2197c6"
+      "sha256": "9bdc84dee889c65b443dc9e04cdfb221f901d4e0207aea17069e5756f817df9c"
     },
     {
       "path": "sdkwork_iam_app_sdk/api/oauth.py",
-      "sha256": "3570aca58e3c7a17ba9a28c5d9f2bd20bd5ce1d2a5c9f042676d9aa629b4d6dd"
+      "sha256": "134f5a9b7dba4986dce78b0f794788248b2cf6482fd19de714e1e6cc4abc5578"
     },
     {
       "path": "sdkwork_iam_app_sdk/api/system.py",
@@ -80,11 +80,11 @@
     },
     {
       "path": "sdkwork_iam_app_sdk/models/__init__.py",
-      "sha256": "62b43f56ba60db63290438de4f60ca557bebea074769bfdf2f76397232cf7c62"
+      "sha256": "a6ff50bbd51749d6316e38e3325223c97daa61907ca42386c30689bf03fc25e2"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/appbase_session_create_command.py",
-      "sha256": "ddc310d49037b76723f3c245dfb5a18a618eed2871a1fa48f69b8be525dd1e75"
+      "sha256": "a6ff4f7cea58da403e5b72b5836f311be6af425878b8f613950ed8933f4678c6"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/authorizations_completions_create_request.py",
@@ -101,14 +101,6 @@
     {
       "path": "sdkwork_iam_app_sdk/models/authorizations_create_response201.py",
       "sha256": "1a1eb23bace1bb22f90940ed8312b46d6dc893adf4be0748712ab786f51f2525"
-    },
-    {
-      "path": "sdkwork_iam_app_sdk/models/desktop_sessions_create_request.py",
-      "sha256": "c4d82a33efdb02271f3a4abd06367931dd9ee3008d65d1d90f34f9d483bf1bf2"
-    },
-    {
-      "path": "sdkwork_iam_app_sdk/models/desktop_sessions_create_response201.py",
-      "sha256": "fd3962954551da0d4e5263ff012a60858953eca7b0ce37bd3d9440a5a6a3de8f"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/field_error.py",
@@ -135,6 +127,14 @@
       "sha256": "8a6310116542be78043df331f44c27ee732e55b81e5baa9f4c1576ce6f68b827"
     },
     {
+      "path": "sdkwork_iam_app_sdk/models/iam_organization_membership_list_response.py",
+      "sha256": "d27600996a8e0d42bae3c70fe341e6e2d687730fe6f2ec3b456d4f65576a776e"
+    },
+    {
+      "path": "sdkwork_iam_app_sdk/models/iam_organization_membership.py",
+      "sha256": "5b0657a9e4989b0012f051d8c87f9ec78c4bd33b19e4d72b7f0c441c3cb325f4"
+    },
+    {
       "path": "sdkwork_iam_app_sdk/models/iam_persona_catalog_response.py",
       "sha256": "1a02fed03004ebbdb41220187fb877465e27a0bb289db14be1bef41a099a7e73"
     },
@@ -151,6 +151,14 @@
       "sha256": "2bc412591934a1ae15d74f95a5062e768b9109768f7b3e07d5c2cdc22526aa54"
     },
     {
+      "path": "sdkwork_iam_app_sdk/models/iam_role_binding_list_response.py",
+      "sha256": "6d6248533ee6c43bfff302a77282d816c31bb0e8db208c865c5c923076743472"
+    },
+    {
+      "path": "sdkwork_iam_app_sdk/models/iam_role_binding.py",
+      "sha256": "ed17a126a0897a727ab9800db359aa72e4f1164ef6bafb4e650742d88a02ba9f"
+    },
+    {
       "path": "sdkwork_iam_app_sdk/models/iam_user_persona_response.py",
       "sha256": "0377429b545ac1af29913df9c5dbd1b8ea1d026418254214be0bab5ea947fb8d"
     },
@@ -164,11 +172,11 @@
     },
     {
       "path": "sdkwork_iam_app_sdk/models/oauth_phone_binding_session_create_command.py",
-      "sha256": "6eb673f3812a386990b5a75432eba83d9d3c0d0f134ea7722e2100af1c6f7621"
+      "sha256": "cba7c5d594de5589eb2913d25ac281ec09a8c98058642f0633cd4a1b043f8d41"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/oauth_phone_binding_verification_code_request_command.py",
-      "sha256": "e7cd9ffef563a0f6fc096b8c0809456c834cfd8db6c61c1b5d74107a1e244f07"
+      "sha256": "1cfe3800b4dd65572b43b1e867d3e42a2db411688b0fe073daea799f054b8ae0"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/page_info.py",
@@ -207,12 +215,20 @@
       "sha256": "04999dbef6e10773d76f9d28fc5db40074609449a7b9f4ab915b177e73ad3353"
     },
     {
+      "path": "sdkwork_iam_app_sdk/models/session_exchanges_create_request.py",
+      "sha256": "0120570d4b1ee0891a8dfe945d3a9f5d0c068c30589b29e5a802b74cb401e9ab"
+    },
+    {
+      "path": "sdkwork_iam_app_sdk/models/session_exchanges_create_response201.py",
+      "sha256": "cf199fb76db56ac0cced5ccef03898c7732eee274c79fc6c3dbe9a9787fe35ee"
+    },
+    {
       "path": "sdkwork_iam_app_sdk/models/sessions_current_logout_request.py",
       "sha256": "ba7f480c1e84e653bdd14d4591fabd7cfce2064bd183b02f307c15ccaeb8d0de"
     },
     {
       "path": "sdkwork_iam_app_sdk/models/wechat_mini_program_session_create_command.py",
-      "sha256": "16354d8c47c4648ffb7daa7029f4b0c22cf9d7eeea18604d80a0bb1047ebd472"
+      "sha256": "2c43f0033f1b8994ac36d16ead3dec68d84a2944543d5ae1c070b25ca2d34851"
     },
     {
       "path": "sdkwork-sdk.json",

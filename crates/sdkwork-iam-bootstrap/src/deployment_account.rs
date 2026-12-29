@@ -1,7 +1,7 @@
 //! Deployment-time account administration for embedded IAM databases.
 //!
 //! The bootstrap seeds create the canonical subjects during first initialization. This
-//! module adds explicit, operator-invoked commands for the same subjects — create an
+//! module adds explicit, developer-invoked commands for the same subjects — create an
 //! account, reset its password and inspect its state — without running the whole module
 //! seed pipeline. Account kinds are declared once in [`deployment_account_descriptors`];
 //! adding a future subject (for example a billing administrator) means appending a
@@ -12,15 +12,20 @@ use argon2::Argon2;
 use chrono::Utc;
 use sqlx::PgPool;
 
-use crate::bootstrap_operator::{
+use crate::bootstrap_account::{
     bootstrap_credential_id, bootstrap_member_membership_id, bootstrap_member_tenant_member_id,
     bootstrap_owner_membership_id, bootstrap_tenant_member_id,
+    ensure_postgres_bootstrap_developer_role_bindings,
     ensure_postgres_bootstrap_manager_role_bindings,
-    ensure_postgres_bootstrap_operator_role_bindings,
     ensure_postgres_bootstrap_publisher_role_bindings, ensure_postgres_bootstrap_role_bindings,
-    hash_password, retire_postgres_legacy_manager_tenant_org_admin_binding,
+    ensure_postgres_bootstrap_tenant_role_codes, hash_password,
+    retire_postgres_legacy_manager_tenant_org_admin_binding,
 };
 use crate::{DEFAULT_IAM_ORGANIZATION_ID, DEFAULT_IAM_TENANT_ID};
+use sdkwork_iam_context_service::{
+    APP_USER_ROLE_CODE, OPEN_PLATFORM_DEVELOPER_ROLE_CODE, PLATFORM_CONTENT_OPERATOR_ROLE_CODE,
+    PLATFORM_FINANCE_ROLE_CODE, PLATFORM_OPS_ROLE_CODE,
+};
 
 /// Environment variable carrying the new password for `--account-create` and
 /// `--account-set-password`. It is intentionally not an argv option: process listings,
@@ -33,7 +38,11 @@ pub const DEPLOYMENT_ACCOUNT_PASSWORD_ENV: &str = "SDKWORK_DEPLOY_ACCOUNT_PASSWO
 pub enum DeploymentAccountBinding {
     Administrator,
     Manager,
-    Operator,
+    Developer,
+    OpenDeveloper,
+    Ops,
+    Finance,
+    ContentOperator,
     Publisher,
 }
 
@@ -73,14 +82,14 @@ pub fn deployment_account_descriptors() -> &'static [DeploymentAccountDescriptor
             binding: DeploymentAccountBinding::Manager,
         },
         DeploymentAccountDescriptor {
-            kind: "operator",
+            kind: "developer",
             user_id: "3",
-            username: "operator",
-            display_name: "Operations Administrator",
-            email: "operator@sdkwork.com",
+            username: "developer",
+            display_name: "System Developer",
+            email: "developer@sdkwork.com",
             tenant_member_kind: "member",
             organization_membership_kind: "member",
-            binding: DeploymentAccountBinding::Operator,
+            binding: DeploymentAccountBinding::Developer,
         },
         DeploymentAccountDescriptor {
             kind: "publisher",
@@ -91,6 +100,46 @@ pub fn deployment_account_descriptors() -> &'static [DeploymentAccountDescriptor
             tenant_member_kind: "member",
             organization_membership_kind: "member",
             binding: DeploymentAccountBinding::Publisher,
+        },
+        DeploymentAccountDescriptor {
+            kind: "open_developer",
+            user_id: "5",
+            username: "open_developer",
+            display_name: "Open Platform Developer",
+            email: "open_developer@sdkwork.com",
+            tenant_member_kind: "member",
+            organization_membership_kind: "member",
+            binding: DeploymentAccountBinding::OpenDeveloper,
+        },
+        DeploymentAccountDescriptor {
+            kind: "ops",
+            user_id: "6",
+            username: "ops",
+            display_name: "System Operations",
+            email: "ops@sdkwork.com",
+            tenant_member_kind: "member",
+            organization_membership_kind: "member",
+            binding: DeploymentAccountBinding::Ops,
+        },
+        DeploymentAccountDescriptor {
+            kind: "finance",
+            user_id: "7",
+            username: "finance",
+            display_name: "Finance Operator",
+            email: "finance@sdkwork.com",
+            tenant_member_kind: "member",
+            organization_membership_kind: "member",
+            binding: DeploymentAccountBinding::Finance,
+        },
+        DeploymentAccountDescriptor {
+            kind: "content_operator",
+            user_id: "8",
+            username: "content_operator",
+            display_name: "Content Operator",
+            email: "content_operator@sdkwork.com",
+            tenant_member_kind: "member",
+            organization_membership_kind: "member",
+            binding: DeploymentAccountBinding::ContentOperator,
         },
     ]
 }
@@ -327,11 +376,51 @@ pub async fn ensure_postgres_deployment_account(
             )
             .await
         }
-        DeploymentAccountBinding::Operator => {
-            ensure_postgres_bootstrap_operator_role_bindings(
+        DeploymentAccountBinding::Developer => {
+            ensure_postgres_bootstrap_developer_role_bindings(
                 pool,
                 DEFAULT_IAM_TENANT_ID,
                 &actual_user_id,
+                &now,
+            )
+            .await
+        }
+        DeploymentAccountBinding::OpenDeveloper => {
+            ensure_postgres_bootstrap_tenant_role_codes(
+                pool,
+                DEFAULT_IAM_TENANT_ID,
+                &actual_user_id,
+                &[OPEN_PLATFORM_DEVELOPER_ROLE_CODE, APP_USER_ROLE_CODE],
+                &now,
+            )
+            .await
+        }
+        DeploymentAccountBinding::Ops => {
+            ensure_postgres_bootstrap_tenant_role_codes(
+                pool,
+                DEFAULT_IAM_TENANT_ID,
+                &actual_user_id,
+                &[PLATFORM_OPS_ROLE_CODE, APP_USER_ROLE_CODE],
+                &now,
+            )
+            .await
+        }
+        DeploymentAccountBinding::Finance => {
+            ensure_postgres_bootstrap_tenant_role_codes(
+                pool,
+                DEFAULT_IAM_TENANT_ID,
+                &actual_user_id,
+                &[PLATFORM_FINANCE_ROLE_CODE, APP_USER_ROLE_CODE],
+                &now,
+            )
+            .await
+        }
+        DeploymentAccountBinding::ContentOperator => {
+            ensure_postgres_bootstrap_tenant_role_codes(
+                pool,
+                DEFAULT_IAM_TENANT_ID,
+                &actual_user_id,
+                &[PLATFORM_CONTENT_OPERATOR_ROLE_CODE, APP_USER_ROLE_CODE],
                 &now,
             )
             .await
@@ -474,11 +563,28 @@ mod tests {
             Some("admin")
         );
         assert_eq!(
-            resolve_deployment_account(" OPERATOR ").map(|descriptor| descriptor.username),
-            Some("operator")
+            resolve_deployment_account(" Developer ").map(|descriptor| descriptor.username),
+            Some("developer")
         );
+        assert_eq!(
+            resolve_deployment_account("OPEN_DEVELOPER").map(|descriptor| descriptor.username),
+            Some("open_developer")
+        );
+        assert_eq!(
+            resolve_deployment_account("ops").map(|descriptor| descriptor.username),
+            Some("ops")
+        );
+        assert_eq!(
+            resolve_deployment_account("finance").map(|descriptor| descriptor.username),
+            Some("finance")
+        );
+        assert_eq!(
+            resolve_deployment_account("content_operator").map(|descriptor| descriptor.username),
+            Some("content_operator")
+        );
+        assert!(resolve_deployment_account("operator").is_none());
         assert!(resolve_deployment_account("super-user").is_none());
-        assert_eq!(deployment_account_descriptors().len(), 4);
+        assert_eq!(deployment_account_descriptors().len(), 8);
     }
 
     #[test]
@@ -493,7 +599,7 @@ mod tests {
         assert_eq!(publisher.organization_membership_kind, "member");
         assert_eq!(publisher.binding, DeploymentAccountBinding::Publisher);
 
-        // The publisher's canonical id differs from admin/manager/operator, so its
+        // The publisher's canonical id differs from admin/manager/developer, so its
         // credential, membership and role binding rows can never collide with theirs.
         for other in deployment_account_descriptors() {
             if other.kind == "publisher" {
@@ -505,11 +611,11 @@ mod tests {
         }
 
         assert_eq!(
-            crate::bootstrap_operator::BOOTSTRAP_PUBLISHER_ROLE_CODES,
-            &[crate::bootstrap_operator::APP_PUBLISHER_ROLE_CODE]
+            crate::bootstrap_account::BOOTSTRAP_PUBLISHER_ROLE_CODES,
+            &[crate::bootstrap_account::APP_PUBLISHER_ROLE_CODE]
         );
         assert_eq!(
-            crate::bootstrap_operator::APP_PUBLISHER_ROLE_CODE,
+            crate::bootstrap_account::APP_PUBLISHER_ROLE_CODE,
             "app_publisher"
         );
     }

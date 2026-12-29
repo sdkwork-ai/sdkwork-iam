@@ -73,7 +73,7 @@ function parseArgs(argv) {
     } else if (arg === "--password" && argv[index + 1]) {
       options.password = argv[++index];
     } else if (
-      (arg === "--bootstrap-profile" || arg === "--operator-profile" || arg === "--super-admin-profile")
+      (arg === "--bootstrap-profile" || arg === "--developer-profile" || arg === "--super-admin-profile")
       && argv[index + 1]
     ) {
       options.bootstrapProfile = argv[++index];
@@ -148,9 +148,9 @@ async function main() {
   const manifestHash = hashManifestContent(manifestRaw);
   const envRecord = {
     ...process.env,
-    ...(options.authToken ? { SDKWORK_IAM_BOOTSTRAP_OPERATOR_AUTH_TOKEN: options.authToken } : {}),
-    ...(options.username ? { SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME: options.username } : {}),
-    ...(options.password ? { SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD: options.password } : {}),
+    ...(options.authToken ? { SDKWORK_IAM_BOOTSTRAP_DEVELOPER_AUTH_TOKEN: options.authToken } : {}),
+    ...(options.username ? { SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME: options.username } : {}),
+    ...(options.password ? { SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PASSWORD: options.password } : {}),
   };
   const lifecycleEnvironment = mapLifecycleForProfile(options.environment ?? envRecord.SDKWORK_ENV);
   const loadedProfile = await loadBootstrapAuthProfileFromHome({
@@ -186,8 +186,8 @@ async function main() {
     });
     throw new Error(
       `no IAM bootstrap auth credentials — write ${expectedPaths[0] ?? join(profileDir, `${candidates[0] ?? "development"}.json`)} `
-      + `(candidates: ${candidates.join(", ")}) or export SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME/`
-      + "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD",
+      + `(candidates: ${candidates.join(", ")}) or export SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME/`
+      + "SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PASSWORD",
     );
   }
 

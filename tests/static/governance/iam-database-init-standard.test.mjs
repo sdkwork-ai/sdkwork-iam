@@ -216,7 +216,9 @@ test("locale set checksums and versions track the seed content they declare", ()
     // initialization data.
     const hash = createHash("sha256");
     for (const file of localeSet.files) {
-      hash.update(fs.readFileSync(path.join(iamRoot, "database/seeds", file)));
+      const content = fs.readFileSync(path.join(iamRoot, "database/seeds", file), "utf8")
+        .replaceAll("\r\n", "\n");
+      hash.update(content, "utf8");
     }
     assert.equal(
       localeSet.checksum,
@@ -426,7 +428,7 @@ test("official-account migration orphan ledger is written by 0033 and retired by
 test("IAM database seed hooks always provision the bootstrap admin and gate only its credential", () => {
   const databaseModule = readText("crates/sdkwork-iam-database-host/src/iam_database_module.rs");
   const databaseHostLib = readText("crates/sdkwork-iam-database-host/src/lib.rs");
-  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_operator.rs");
+  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_account.rs");
 
   assert.match(databaseModule, /ensure_postgres_bootstrap_admin_user/u);
   assert.match(databaseHostLib, /ensure_postgres_bootstrap_admin_user/u);
@@ -441,29 +443,29 @@ test("IAM database seed hooks always provision the bootstrap admin and gate only
   assert.match(bootstrapOperator, /if let Some\(password\) = password\.as_deref\(\)/u);
 });
 
-test("IAM database seed hooks provision the operations administrator from its own password env", () => {
+test("IAM database seed hooks provision the system developer from its own password env", () => {
   const databaseModule = readText("crates/sdkwork-iam-database-host/src/iam_database_module.rs");
   const databaseHostLib = readText("crates/sdkwork-iam-database-host/src/lib.rs");
-  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_operator.rs");
+  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_account.rs");
 
   for (const source of [databaseModule, databaseHostLib]) {
-    assert.match(source, /ensure_postgres_bootstrap_operator_user/u);
+    assert.match(source, /ensure_postgres_bootstrap_developer_user/u);
   }
-  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_OPERATOR_USERNAME/u);
-  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_OPERATOR_EMAIL/u);
-  assert.match(bootstrapOperator, /PLATFORM_SYSTEM_ADMIN_ROLE_CODE/u);
-  assert.match(bootstrapOperator, /SDKWORK_IAM_OPERATOR_PASSWORD_ENV/u);
+  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_DEVELOPER_USERNAME/u);
+  assert.match(bootstrapOperator, /DEFAULT_BOOTSTRAP_DEVELOPER_EMAIL/u);
+  assert.match(bootstrapOperator, /PLATFORM_DEVELOPER_ROLE_CODE/u);
+  assert.match(bootstrapOperator, /SDKWORK_IAM_DEVELOPER_PASSWORD_ENV/u);
   // The operations administrator must never inherit the super-admin bootstrap secret.
   assert.doesNotMatch(
     bootstrapOperator,
-    /read_env_trimmed\(SDKWORK_IAM_OPERATOR_PASSWORD_ENV\)\s*\.or_else/u,
+    /read_env_trimmed\(SDKWORK_IAM_DEVELOPER_PASSWORD_ENV\)\s*\.or_else/u,
   );
 });
 
 test("IAM database seed hooks provision the application publisher from its own password env", () => {
   const databaseModule = readText("crates/sdkwork-iam-database-host/src/iam_database_module.rs");
   const databaseHostLib = readText("crates/sdkwork-iam-database-host/src/lib.rs");
-  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_operator.rs");
+  const bootstrapOperator = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_account.rs");
 
   for (const source of [databaseModule, databaseHostLib]) {
     assert.match(source, /ensure_postgres_bootstrap_publisher_user/u);
@@ -481,6 +483,75 @@ test("IAM database seed hooks provision the application publisher from its own p
   // deterministic role catalog rows.
   const commonSeed = readText("database/seeds/common/004_iam_role_catalog_seed.sql");
   assert.doesNotMatch(commonSeed, /argon2|SDKWORK_IAM_PUBLISHER_PASSWORD|publisher-secret/u);
+});
+
+test("default install initializes all system accounts with generated logged and audited passwords", () => {
+  const databaseModule = readText("crates/sdkwork-iam-database-host/src/iam_database_module.rs");
+  const databaseHostLib = readText("crates/sdkwork-iam-database-host/src/lib.rs");
+  const bootstrapAccount = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_account.rs");
+  const bootstrapCredentials = readText("crates/sdkwork-iam-bootstrap/src/bootstrap_credentials.rs");
+
+  for (const account of [
+    "admin",
+    "manager",
+    "developer",
+    "publisher",
+    "open_developer",
+    "ops",
+    "finance",
+    "content_operator",
+  ]) {
+    assert.match(
+      bootstrapAccount,
+      new RegExp(`ensure_postgres_bootstrap_${account}_user`, "u"),
+      `bootstrap must provision the ${account} system account`,
+    );
+  }
+  for (const source of [databaseModule, databaseHostLib]) {
+    for (const fn of [
+      "ensure_postgres_bootstrap_admin_user",
+      "ensure_postgres_bootstrap_manager_user",
+      "ensure_postgres_bootstrap_developer_user",
+      "ensure_postgres_bootstrap_publisher_user",
+      "ensure_postgres_bootstrap_open_developer_user",
+      "ensure_postgres_bootstrap_ops_user",
+      "ensure_postgres_bootstrap_finance_user",
+      "ensure_postgres_bootstrap_content_operator_user",
+    ]) {
+      assert.match(source, new RegExp(fn, "u"), `database bootstrap hook must call ${fn}`);
+    }
+  }
+
+  // Passwords are generated at initialization, not declared in seeds or source.
+  assert.match(bootstrapCredentials, /generate_bootstrap_password/u);
+  assert.match(bootstrapCredentials, /OsRng/u);
+  assert.match(bootstrapCredentials, /BOOTSTRAP_CREDENTIAL_LOG_FILE/u);
+  assert.match(bootstrapCredentials, /bootstrap-credentials\.log/u);
+  assert.match(bootstrapCredentials, /SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG/u);
+  assert.match(bootstrapCredentials, /mode\(0o600\)|from_mode\(0o600\)/u);
+  assert.match(bootstrapCredentials, /from_mode\(0o700\)/u);
+  assert.match(bootstrapCredentials, /iam\.bootstrap\.initial_credential/u);
+  assert.match(bootstrapCredentials, /iam\.bootstrap\.system_account\.provisioned/u);
+  assert.match(bootstrapCredentials, /iam_audit_event/u);
+  assert.match(bootstrapCredentials, /iam_security_event/u);
+  assert.match(bootstrapAccount, /finalize_postgres_bootstrap_account/u);
+  assert.match(bootstrapAccount, /SDKWORK_IAM_OPS_PASSWORD_ENV/u);
+  assert.match(bootstrapAccount, /SDKWORK_IAM_FINANCE_PASSWORD_ENV/u);
+  assert.match(bootstrapAccount, /SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV/u);
+  assert.match(bootstrapAccount, /SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV/u);
+
+  for (const seedFile of [
+    "database/seeds/common/001_bootstrap.sql",
+    "database/seeds/common/002_default_iam_subject.sql",
+    "database/seeds/common/003_iam_application_bootstrap_seed.sql",
+    "database/seeds/common/004_iam_role_catalog_seed.sql",
+    "database/seeds/common/005_iam_persona_catalog_seed.sql",
+    "database/seeds/oems/birdcoder/001_oem_bootstrap.sql",
+    "database/seeds/oems/aidaxuesheng/001_oem_bootstrap.sql",
+  ]) {
+    const seedSql = readText(seedFile);
+    assert.doesNotMatch(seedSql, /\$argon2|SDKWORK_IAM_.*PASSWORD|bootstrap-credentials/iu, `${seedFile} must not contain credentials`);
+  }
 });
 
 test("app_publisher role is declared in the manifest and seeded with localized labels", () => {
@@ -625,6 +696,11 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0079_iam_permission_groups.up.sql",
   "migrations/postgres/0080_iam_permission_group_epoch_guards.up.sql",
   "migrations/postgres/0081_iam_permission_group_replacement_fk.up.sql",
+  "migrations/postgres/0082_iam_application_sso_login_policy.up.sql",
+  "migrations/postgres/0083_iam_enterprise_order_live_per_organization.up.sql",
+  "migrations/postgres/0084_iam_organization_console_role_class_reconcile.up.sql",
+  "migrations/postgres/0086_iam_developer_account_identity.up.sql",
+  "migrations/postgres/0087_iam_commercial_platform_role_catalog.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
@@ -770,6 +846,115 @@ test("baseline carries no legacy application residue", () => {
     0,
     "baseline must not mention the retired iam_organization_member table",
   );
+});
+
+test("OEM seed sets cover every OEM catalog binding and match declared files/checksums", () => {
+  const catalog = JSON.parse(readText("etc/oem/oem.catalog.json"));
+  const seedManifest = JSON.parse(readText("database/seeds/seed.manifest.json"));
+  const oemKeys = Object.keys(catalog.oems);
+  assert.ok(oemKeys.length >= 2);
+  assert.deepEqual(Object.keys(seedManifest.oems ?? {}).sort(), [...oemKeys].sort());
+
+  for (const key of oemKeys) {
+    const oemSet = seedManifest.oems[key];
+    assert.match(oemSet.version, /^\d+\.\d+\.\d+$/u, `oems.${key}.version must be semantic`);
+    assert.ok(oemSet.files.length > 0, `oems.${key} must declare generated files`);
+    const hash = createHash("sha256");
+    for (const file of oemSet.files) {
+      assert.ok(file.startsWith(`oems/${key}/`), `oems.${key} file ${file} must stay under oems/${key}/`);
+      const absolute = path.join(iamRoot, "database/seeds", file);
+      assert.ok(fs.existsSync(absolute), `declared OEM seed file is missing: ${file}`);
+      hash.update(fs.readFileSync(absolute));
+    }
+    assert.equal(oemSet.checksum, `sha256:${hash.digest("hex")}`, `oems.${key} checksum drifted`);
+  }
+});
+
+test("OEM profile seeds follow the binding identity, capabilities, and locale split", () => {
+  const catalog = JSON.parse(readText("etc/oem/oem.catalog.json"));
+  const seedManifest = JSON.parse(readText("database/seeds/seed.manifest.json"));
+  const defaultProfile = seedManifest.profiles.operational;
+  const standardProfile = seedManifest.profiles.standard;
+
+  for (const key of Object.keys(catalog.oems)) {
+    const binding = JSON.parse(readText(`etc/oem/${catalog.oems[key].binding}`));
+    const production = binding.environments.production;
+    const capabilities = binding.capabilities ?? {};
+    const declaredFeatures = new Set(capabilities.features ?? []);
+    const declaredModules = new Set(capabilities.modules ?? []);
+    const declaredFiles = new Set(seedManifest.oems[key].files);
+
+    for (const profile of [defaultProfile, standardProfile]) {
+      const oemProfile = profile.oems?.[key];
+      assert.ok(oemProfile, `profile must declare oems.${key}`);
+      for (const entry of [...oemProfile.common, ...Object.values(oemProfile.locales ?? {}).flat()]) {
+        const file = typeof entry === "string" ? entry : entry.file;
+        assert.ok(declaredFiles.has(file), `${file} must be declared in oems.${key}.files`);
+        if (typeof entry === "object" && entry.requires) {
+          for (const requirement of entry.requires) {
+            if (requirement.startsWith("feature:")) {
+              assert.ok(
+                declaredFeatures.has(requirement.slice("feature:".length)),
+                `${key} profile requires undeclared feature ${requirement}`,
+              );
+            } else if (requirement.startsWith("module:")) {
+              const moduleId = requirement.slice("module:".length);
+              assert.ok(
+                declaredModules.size === 0 || declaredModules.has(moduleId),
+                `${key} profile requires undeclared module ${requirement}`,
+              );
+            } else {
+              assert.fail(`unsupported OEM seed requirement ${requirement}`);
+            }
+          }
+        }
+      }
+      for (const [locale, entries] of Object.entries(oemProfile.locales ?? {})) {
+        for (const entry of entries) {
+          const file = typeof entry === "string" ? entry : entry.file;
+          assert.ok(
+            file.startsWith(`oems/${key}/locales/${locale}/`),
+            `${key} locale seed ${file} must live under locales/${locale}/`,
+          );
+        }
+      }
+    }
+
+    const bootstrap = readText(`database/seeds/oems/${key}/001_oem_bootstrap.sql`);
+    assert.ok(bootstrap.includes(`'${production.tenantId}'`), `${key} bootstrap must use binding tenantId`);
+    assert.ok(
+      bootstrap.includes(binding.brand.displayName),
+      `${key} bootstrap must carry the binding display name`,
+    );
+    assert.ok(
+      bootstrap.includes(binding.brand.primaryDomain),
+      `${key} bootstrap must carry the binding primary domain`,
+    );
+    assert.ok(
+      bootstrap.includes(`"key":"${key}"`),
+      `${key} bootstrap must record the OEM key in installation metadata`,
+    );
+
+    for (const feature of declaredFeatures) {
+      const featureFile = `oems/${key}/010_oem_capability_${feature.replace(/[^a-z0-9]+/gu, "_")}.sql`;
+      if (fs.existsSync(path.join(iamRoot, "database/seeds", featureFile))) {
+        assert.ok(
+          defaultProfile.oems[key].common.some(
+            (entry) => typeof entry === "object" && entry.file === featureFile
+              && entry.requires?.includes(`feature:${feature}`),
+          ),
+          `${featureFile} must be capability-gated by feature:${feature}`,
+        );
+      }
+    }
+  }
+});
+
+test("OEM seed generator and checksum gate are wired into package scripts", () => {
+  const packageJson = JSON.parse(readText("package.json"));
+  assert.equal(packageJson.scripts?.["admin:iam-oem-seeds:generate"], "node tools/generate-oem-seed-sql.mjs");
+  assert.equal(packageJson.scripts?.["check:oem-seeds"], "node tools/generate-oem-seed-sql.mjs --check");
+  assert.match(packageJson.scripts?.["_sdkwork:check"] ?? "", /check:oem-seeds/u);
 });
 
 test("baseline folded-block ledger pins the known dangling upgrade path", () => {

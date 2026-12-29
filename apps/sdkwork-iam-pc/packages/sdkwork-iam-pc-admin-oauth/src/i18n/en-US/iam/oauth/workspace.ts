@@ -782,7 +782,7 @@ export const sdkworkIamOauthAdminMessages: SdkworkIamOauthAdminMessages = {
       tenantIdPlaceholder: "iamt-...",
     },
     loadButton: "Load relying party config",
-    notice: "Loads through the tenant-scoped iam.installations management list and saves through iam.installations.management.update, so an admin session needs no bootstrap operator credential. Leave client_id blank to use the app_id. A plaintext secret is hashed before storage; an argon2id hash is stored verbatim. Leave the secret blank on update to preserve the stored hash. An enabled registration on a disabled tenant application still fails closed (IAM_OAUTH_SPEC §4.2).",
+    notice: "Loads through the tenant-scoped iam.installations management list and saves through iam.installations.management.update, so an admin session needs no bootstrap developer credential. Leave client_id blank to use the app_id. A plaintext secret is hashed before storage; an argon2id hash is stored verbatim. Leave the secret blank on update to preserve the stored hash. An enabled registration on a disabled tenant application still fails closed (IAM_OAUTH_SPEC §4.2).",
     preserveHashNotice: "A client secret is already configured. Leave this field blank to preserve it.",
     preserveHashPlaceholder: "Leave blank to preserve stored secret",
     saveButton: "Save relying party config",

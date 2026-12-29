@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "544a469c2ac91a72048c944a9718166cf6b0da17b3be553ec98ab6119a657283"
+      "sha256": "94a3e7a37bcfd7706db9cf8b52c03dfa8ac0411b1017bf8ee7fe07618096d42f"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -48,15 +48,15 @@
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/api/AuthApi.java",
-      "sha256": "95aba39fadc2c6d01b853246e58d13ea7dd606c18f50437316090028f681706d"
+      "sha256": "f6ee2370fa1120750fef946571b0bd64662c4b4031e80480614ec724f38a735b"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/api/IamApi.java",
-      "sha256": "de9127cf06ab4de50fd1877b594b8f2e646b0c24147b1c0eb7e950bfe9712c64"
+      "sha256": "0f89f801180009a8d9e597a13c8f652470bf1d184516a391e569a83f9b7081f3"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/api/OauthApi.java",
-      "sha256": "ac7cb07d79351693ee5e089debef87bbe7725c471f2f8f2778a9ba683bb7ff55"
+      "sha256": "f1b825c3770621ae62ce7ff0ceee424809c309e347aacd19fa4662c332f41c04"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/api/package-info.java",
@@ -72,7 +72,7 @@
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/AppbaseSessionCreateCommand.java",
-      "sha256": "bc07baaa8b92e4740f8c7c8f25d98e05e977c37374a121bbc4120b32f4860d80"
+      "sha256": "a93811e7b19329673d2d1f5d59846989369eb43c021410c634238483553e75fe"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateRequest.java",
@@ -89,14 +89,6 @@
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse201.java",
       "sha256": "1ebb69543fb383c6106c0eafaf34dd6fc98d80777f3ae3fddf1ed2fae6b6bbd8"
-    },
-    {
-      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateRequest.java",
-      "sha256": "c8c81f0d24850e7c5a6ddef0550b5111e1fec3d719101b584613f7c2c0f93b53"
-    },
-    {
-      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse201.java",
-      "sha256": "29a6ee58f5ceb93e906271cd1d27b250e1bfbdbae0de9c3cbe3c4abce02c55c5"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/FieldError.java",
@@ -123,6 +115,14 @@
       "sha256": "ea391fff0d2e011b72f1a9dac8badefc28b5706e5f4c26e8479d880561e4ab97"
     },
     {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembership.java",
+      "sha256": "ef15f8f7056017f90676f9935c3a773e6ce608ec8005f8eff484f0a551d36649"
+    },
+    {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembershipListResponse.java",
+      "sha256": "644306998f42d1701b5806512f1bf1c2f2981fc68200414f99cd41ff24a496d6"
+    },
+    {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamPersonaCatalog.java",
       "sha256": "747b18388d3ae0e0f6b4f7a347510b0774a6f946919cf13103df53abf02f2aec"
     },
@@ -139,6 +139,14 @@
       "sha256": "dece7436ecf84448fdff31eb6f848d395edfa556257f7e065d9f79ebfd000da5"
     },
     {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBinding.java",
+      "sha256": "c2d83a3b16bf3571d5141907be4abb91e6cbed22c135ee6586b089e51fa6c71c"
+    },
+    {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBindingListResponse.java",
+      "sha256": "acb7213b79dfc9c0895d0f1095f68b37c24d356ef1141b9c1fc7082c231c9599"
+    },
+    {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/IamUserPersona.java",
       "sha256": "af2500f8688ee8fdcde4bb6d3111302f9c2ca6ed88c680b6ba1e36461a720729"
     },
@@ -152,11 +160,11 @@
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingSessionCreateCommand.java",
-      "sha256": "6522816ef3d7015cb6cbd4e4ee1f15219a8c9b93d2c41def41d088a2188c684e"
+      "sha256": "2d19e273dbf18baa9ec94176fc036a37beba56beea06cc4d1c97a17a470a43a0"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingVerificationCodeRequestCommand.java",
-      "sha256": "1454f00f140a6191af4d375244fd559581c1ccd41830c7c38a5ad2a20bb1c20e"
+      "sha256": "79f19d7e7ad7d11341903190316e0daa80ff4915067e8a33a0c21213883414f0"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/PageInfo.java",
@@ -195,12 +203,20 @@
       "sha256": "4065470dc993e9d4471e3289bf7df4e617de412ae2176a616374456af1fca607"
     },
     {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateRequest.java",
+      "sha256": "28d2ddb64d6d8bda090fb345eca98dc37bb68b3b9d90f6713e79c05a4805ebc7"
+    },
+    {
+      "path": "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateResponse201.java",
+      "sha256": "94474b9db8cb282f2496056cb89af0f1b79f234dec1bb5138fcf4b61c0021c11"
+    },
+    {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/SessionsCurrentLogoutRequest.java",
       "sha256": "2d7a63fdf69c903012e376ee4f61ae18abb117a4e9c7a9700b8629e6f4b56841"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/model/WechatMiniProgramSessionCreateCommand.java",
-      "sha256": "7046a5d788a13c9d129900c576e4dedd8ad1781542a98816f5b36ea575cdd8de"
+      "sha256": "c7f4f037440f7bf7bc21c67e7a80507fcc66541463851bd5bde7fb9365819dc8"
     },
     {
       "path": "src/main/java/com/sdkwork/iam/app/sdk/SdkworkAppClient.java",

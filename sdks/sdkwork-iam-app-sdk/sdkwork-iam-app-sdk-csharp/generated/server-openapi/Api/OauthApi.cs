@@ -80,14 +80,6 @@ namespace SDKWork.Iam.AppSdk.Api
         }
 
         /// <summary>
-        /// Desktop Sessions create.
-        /// </summary>
-        public async Task<SDKWork.Iam.AppSdk.Models.DesktopSessionsCreateResponse201?> DesktopSessionsCreateAsync(SDKWork.Iam.AppSdk.Models.DesktopSessionsCreateRequest body)
-        {
-            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.DesktopSessionsCreateResponse201>("POST", ApiPaths.AppPath("/oauth/desktop_sessions"), body, null, null, "application/json", true, false);
-        }
-
-        /// <summary>
         /// Device Authorizations create.
         /// </summary>
         public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> DeviceAuthorizationsCreateAsync(Dictionary<string, object> body)
@@ -160,6 +152,14 @@ namespace SDKWork.Iam.AppSdk.Api
         }
 
         /// <summary>
+        /// Login Follow Qr retrieve.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> LoginFollowQrRetrieveAsync()
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>("GET", ApiPaths.AppPath("/oauth/login_follow_qr"), null, null, null, null, false, true);
+        }
+
+        /// <summary>
         /// Mini Program Sessions create.
         /// </summary>
         public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> MiniProgramSessionsCreateAsync(SDKWork.Iam.AppSdk.Models.WechatMiniProgramSessionCreateCommand body)
@@ -213,6 +213,14 @@ namespace SDKWork.Iam.AppSdk.Api
                 new QueryParameterSpec("q", q, "form", true, false, null),
             });
             return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>("GET", ApiPaths.AppendQueryString(ApiPaths.AppPath("/oauth/scan_login_modes"), queryString), null, null, null, null, false, true);
+        }
+
+        /// <summary>
+        /// Session Exchanges create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SessionExchangesCreateResponse201?> SessionExchangesCreateAsync(SDKWork.Iam.AppSdk.Models.SessionExchangesCreateRequest body)
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SessionExchangesCreateResponse201>("POST", ApiPaths.AppPath("/oauth/session_exchanges"), body, null, null, "application/json", true, false);
         }
 
         /// <summary>

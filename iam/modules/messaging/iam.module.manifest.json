@@ -67,6 +67,46 @@
         "since": "1.0.0",
         "replacementCode": null,
         "group": "messaging.messaging_templates"
+      },
+      {
+        "code": "messaging.notifications.create",
+        "name": "Create messaging notifications",
+        "resource": "messaging.notifications",
+        "action": "create",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "messaging.messaging_notifications"
+      },
+      {
+        "code": "messaging.notifications.get",
+        "name": "Read messaging notifications",
+        "resource": "messaging.notifications",
+        "action": "get",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "messaging.messaging_notifications"
+      },
+      {
+        "code": "messaging.notifications.list",
+        "name": "List messaging notifications",
+        "resource": "messaging.notifications",
+        "action": "list",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "messaging.messaging_notifications"
+      },
+      {
+        "code": "messaging.notifications.post",
+        "name": "Send messaging notifications",
+        "resource": "messaging.notifications",
+        "action": "post",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "messaging.messaging_notifications"
       }
     ],
     "openapiAuthorities": [],
@@ -93,6 +133,15 @@
         "code": "messaging.messaging_templates",
         "name": "Templates",
         "description": "Permission bundle owned by messaging for templates",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      },
+      {
+        "code": "messaging.messaging_notifications",
+        "name": "Notifications",
+        "description": "Permission bundle owned by messaging for notifications",
         "kind": "feature",
         "status": "active",
         "since": "1.0.0",

@@ -11,7 +11,7 @@ Store credentials under `~/.sdkwork/iam-bootstrap/`:
 | `default.json` | fallback when no lifecycle file exists |
 | `standalone.development.json` | exact `SDKWORK_PROFILE_ID` match |
 
-Resolution order: `SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE` → lifecycle → profile id → `default` → legacy `super-admin` stem.
+Resolution order: `SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE` → lifecycle → profile id → `default` → legacy `super-admin` stem.
 
 Legacy fallback: `~/.sdkwork/users/*.json` (including `super-admin.json`).
 
@@ -21,12 +21,12 @@ When `SDKWORK_OEM_DOMAIN` is set, the loader reads only
 `~/.sdkwork/iam-bootstrap/<normalized-oem-domain>/<profile>.json` (for example
 `~/.sdkwork/iam-bootstrap/sdkwork.com/production.json`). It does not read the flat
 `iam-bootstrap/<profile>.json` file, `~/.sdkwork/users/`, or a sibling domain's directory. A missing
-domain-local operator profile fails closed; it never falls back to a shared credential or fixture.
+domain-local developer profile fails closed; it never falls back to a shared credential or fixture.
 The same directory contract is implemented by the Rust embedded IAM bootstrap loader.
 
 Canonical development identity: username `admin`, email `admin@sdkwork.com`. Store the password in the home profile, never in git.
 
-Environment overrides: `SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME`, `SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD` (legacy `SDKWORK_IAM_SUPER_ADMIN_*` aliases still work).
+Environment overrides: `SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME`, `SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PASSWORD` (legacy `SDKWORK_IAM_SUPER_ADMIN_*` aliases still work).
 
 Directory override: `SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR` (default `~/.sdkwork/iam-bootstrap`). Home resolution uses `%USERPROFILE%` on Windows (`HOMEDRIVE`+`HOMEPATH` fallback) and `$HOME` on Linux/macOS.
 

@@ -10,6 +10,26 @@ class AuthApi {
 
   AuthApi(this._client);
 
+  /// Binding Sessions create.
+  Future<SdkWorkResourceResponse?> bindingSessionsCreate(Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.request('POST', ApiPaths.appPath('/auth/binding_sessions'), body: payload, contentType: 'application/json', accessTokenOnly: true);
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
+  /// Binding Sessions verification Code Requests create.
+  Future<SdkWorkResourceResponse?> bindingSessionsVerificationCodeRequestsCreate(Map<String, dynamic> body) async {
+    final payload = body;
+    final response = await _client.request('POST', ApiPaths.appPath('/auth/binding_sessions/verification_code_requests'), body: payload, contentType: 'application/json', accessTokenOnly: true);
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SdkWorkResourceResponse.fromJson(map);
+    })();
+  }
+
   /// Password Reset Requests create.
   Future<SdkWorkResourceResponse?> passwordResetRequestsCreate(Map<String, dynamic> body) async {
     final payload = body;

@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+// Canonical `iam-account` server command entrypoint.
+// Loads the ESM implementation regardless of the extensionless filename.
+import('./iam-account.mjs')
+  .then(({ main }) => main(process.argv.slice(2)))
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((error) => {
+    process.stderr.write(`iam-account: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });

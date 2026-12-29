@@ -62,12 +62,6 @@ public class OauthApi {
         return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
     }
 
-    /** Desktop Sessions create. */
-    public DesktopSessionsCreateResponse201 desktopSessionsCreate(DesktopSessionsCreateRequest body) throws Exception {
-        Object raw = client.request("POST", ApiPaths.appPath("/oauth/desktop_sessions"), body, null, null, "application/json", true, false);
-        return client.convertValue(raw, new TypeReference<DesktopSessionsCreateResponse201>() {});
-    }
-
     /** Device Authorizations create. */
     public SdkWorkResourceResponse deviceAuthorizationsCreate(Map<String, Object> body) throws Exception {
         Object raw = client.request("POST", ApiPaths.appPath("/oauth/device_authorizations"), body, null, null, "application/json", true, false);
@@ -123,6 +117,12 @@ public class OauthApi {
         return null;
     }
 
+    /** Login Follow Qr retrieve. */
+    public SdkWorkResourceResponse loginFollowQrRetrieve() throws Exception {
+        Object raw = client.request("GET", ApiPaths.appPath("/oauth/login_follow_qr"), null, null, null, null, false, true);
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
     /** Mini Program Sessions create. */
     public SdkWorkResourceResponse miniProgramSessionsCreate(WechatMiniProgramSessionCreateCommand body) throws Exception {
         Object raw = client.request("POST", ApiPaths.appPath("/oauth/mini_program_sessions"), body, null, null, "application/json", false, true);
@@ -165,6 +165,12 @@ public class OauthApi {
         ));
         Object raw = client.request("GET", ApiPaths.appendQueryString(ApiPaths.appPath("/oauth/scan_login_modes"), query), null, null, null, null, false, true);
         return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+    }
+
+    /** Session Exchanges create. */
+    public SessionExchangesCreateResponse201 sessionExchangesCreate(SessionExchangesCreateRequest body) throws Exception {
+        Object raw = client.request("POST", ApiPaths.appPath("/oauth/session_exchanges"), body, null, null, "application/json", true, false);
+        return client.convertValue(raw, new TypeReference<SessionExchangesCreateResponse201>() {});
     }
 
     /** Sessions create. */

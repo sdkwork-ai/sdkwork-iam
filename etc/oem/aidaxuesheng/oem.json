@@ -21,6 +21,28 @@
       "appAccessTokenPath": "/app/v3/api/iam/app_access_tokens"
     }
   },
+  "capabilities": {
+    "modules": [
+      "iam-kernel",
+      "ai",
+      "apps",
+      "courses",
+      "edu",
+      "drive",
+      "messaging",
+      "integrations",
+      "ops",
+      "system",
+      "skills",
+      "mcp",
+      "appstore",
+      "agents",
+      "enterprise-settings"
+    ],
+    "features": [
+      "persona.education"
+    ]
+  },
   "environments": {
     "development": {
       "apiBaseUrl": "https://api-dev.aidaxuesheng.com",
@@ -75,20 +97,24 @@
   },
   "surfaces": {
     "sdkwork-iam-h5": {
-      "deployApplicationId": "390908704850972672",
-      "deployApplicationUuid": "f3c7e364-3cc5-4e7f-b819-598ca684b896"
+      "deployApplicationId": "396341157396746245",
+      "deployApplicationUuid": "95486eb6-251b-4b28-8d6e-b88e882acd68"
     },
     "sdkwork-iam-flutter-mobile": {
-      "deployApplicationId": "390908703424909312",
-      "deployApplicationUuid": "55825a3b-4583-4190-8f19-274a72b3680e"
+      "deployApplicationId": "396340651106504704",
+      "deployApplicationUuid": "3b051bda-6c55-4f09-9538-4f85a4c75e65"
     },
     "sdkwork-iam-mini-program": {
-      "deployApplicationId": "390908706549665792",
-      "deployApplicationUuid": "818e9eda-1dd7-4591-94b6-1117c4b4f178"
+      "deployApplicationId": "396341401673011201",
+      "deployApplicationUuid": "bf53392f-921e-4953-8454-0f438792bbf2"
     },
     "sdkwork-iam-harmony-mobile": {
-      "deployApplicationId": "390908705140379648",
-      "deployApplicationUuid": "779464d4-6887-4fdc-8320-991957675549"
+      "deployApplicationId": "396341280713478144",
+      "deployApplicationUuid": "187269a8-6807-43e9-b5e5-1ed2fe4ad8f5"
+    },
+    "sdkwork-iam-uniappx": {
+      "deployApplicationId": "396348257900433408",
+      "deployApplicationUuid": "c71f56ad-6c44-45ef-9bb9-98cdc2b95c0e"
     }
   },
   "tokens": {
@@ -98,7 +124,7 @@
     "ownershipScope": "TENANT"
   },
   "repository": {
-    "deployApplicationId": "390908703160668160",
-    "deployApplicationUuid": "1d0a87b4-85ca-4852-8ca8-c3b2774c2df0"
+    "deployApplicationId": "396340652507402240",
+    "deployApplicationUuid": "5ef7d8a1-94a9-489b-8f08-bde0fd93ec81"
   }
 }

@@ -27,6 +27,9 @@ final class AppbaseSessionCreateCommand
     /** Write-only password credential used by standard password login. */
     public ?string $password = null;
 
+    /** One-time verification code of the `phone_code`/`email_code` grants requested for the same `phone`/`email` target. Ignored by the password grant. */
+    public ?string $code = null;
+
     /** Opaque upstream credential used only by an external user-center session exchange. */
     public ?string $externalToken = null;
 
@@ -38,6 +41,9 @@ final class AppbaseSessionCreateCommand
 
     /** Verified organization id supplied by an external user-center session exchange when the upstream identity resolved an organization scope. */
     public ?string $organizationId = null;
+
+    /** Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type. */
+    public ?string $loginScope = null;
 
     /** Opaque client device identity. Sessions are replaced per application per device; omitting it keeps the legacy single-slot behaviour where only sessions without a device are revoked. */
     public ?string $deviceId = null;
@@ -62,6 +68,9 @@ final class AppbaseSessionCreateCommand
         $this->password = array_key_exists('password', $data)
             ? $data['password']
             : null;
+        $this->code = array_key_exists('code', $data)
+            ? $data['code']
+            : null;
         $this->externalToken = array_key_exists('externalToken', $data)
             ? $data['externalToken']
             : null;
@@ -73,6 +82,9 @@ final class AppbaseSessionCreateCommand
             : null;
         $this->organizationId = array_key_exists('organizationId', $data)
             ? $data['organizationId']
+            : null;
+        $this->loginScope = array_key_exists('loginScope', $data)
+            ? $data['loginScope']
             : null;
         $this->deviceId = array_key_exists('deviceId', $data)
             ? $data['deviceId']
@@ -93,10 +105,12 @@ final class AppbaseSessionCreateCommand
             'username' => $this->username,
             'phone' => $this->phone,
             'password' => $this->password,
+            'code' => $this->code,
             'externalToken' => $this->externalToken,
             'providerKey' => $this->providerKey,
             'tenantId' => $this->tenantId,
             'organizationId' => $this->organizationId,
+            'loginScope' => $this->loginScope,
             'deviceId' => $this->deviceId,
         ];
     }

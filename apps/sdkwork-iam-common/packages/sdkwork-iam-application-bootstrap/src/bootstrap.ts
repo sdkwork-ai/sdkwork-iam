@@ -203,7 +203,7 @@ async function executeProvisionPipeline(
  * creating a second installation.
  * @param input - pipeline input carrying the client, auth, and profile
  * @param command - validated provisioning command
- * @param profile - operator profile merged into the bootstrap body
+ * @param profile - developer profile merged into the bootstrap body
  * @returns the provisioning answer, with the anchor verified
  * @throws when the anchor is absent after the repair attempt or names another deployment
  */

@@ -28,13 +28,15 @@ func (a *IamApi) AppAccessTokensCreate(body sdktypes.IamAppAccessTokenCreateComm
 }
 
 // Department Assignments list.
-func (a *IamApi) DepartmentAssignmentsList(page *int, pageSize *int, cursor *string, sort *string, q *string) (sdktypes.SdkWorkListResponse, error) {
+func (a *IamApi) DepartmentAssignmentsList(page *int, pageSize *int, cursor *string, sort *string, q *string, departmentId *string, includeDescendants *bool) (sdktypes.SdkWorkListResponse, error) {
     query := BuildQueryString([]QueryParameterSpec{
         {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "cursor", Value: func() interface{} { if cursor == nil { return nil }; return *cursor }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "sort", Value: func() interface{} { if sort == nil { return nil }; return *sort }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "q", Value: func() interface{} { if q == nil { return nil }; return *q }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "department_id", Value: func() interface{} { if departmentId == nil { return nil }; return *departmentId }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "include_descendants", Value: func() interface{} { if includeDescendants == nil { return nil }; return *includeDescendants }(), Style: "form", Explode: true, AllowReserved: false},
     })
     raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/department_assignments"), query), nil, nil)
     if err != nil {
@@ -64,6 +66,117 @@ func (a *IamApi) DepartmentsList(page *int, pageSize *int, cursor *string, sort 
 // Departments tree retrieve.
 func (a *IamApi) DepartmentsTreeRetrieve() (sdktypes.SdkWorkResourceResponse, error) {
     raw, err := a.client.Get(AppApiPath("/iam/departments/tree"), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Enterprise Certification Profiles list.
+func (a *IamApi) EnterpriseCertificationProfilesList(page *int, pageSize *int, cursor *string, sort *string, q *string) (sdktypes.SdkWorkListResponse, error) {
+    query := BuildQueryString([]QueryParameterSpec{
+        {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "cursor", Value: func() interface{} { if cursor == nil { return nil }; return *cursor }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "sort", Value: func() interface{} { if sort == nil { return nil }; return *sort }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "q", Value: func() interface{} { if q == nil { return nil }; return *q }(), Style: "form", Explode: true, AllowReserved: false},
+    })
+    raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/enterprise_certification_profiles"), query), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkListResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkListResponse](raw)
+}
+
+// Enterprise Certification Evidence create.
+func (a *IamApi) EnterpriseCertificationEvidenceCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Post(AppApiPath("/iam/enterprise_certifications/evidence"), body, nil, nil, "application/json")
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Invite policy retrieve.
+func (a *IamApi) InvitePolicyRetrieve() (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Request("GET", AppApiPath("/iam/invite/policy"), nil, nil, nil, "", false, true)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Invites claim create.
+func (a *IamApi) InvitesClaimCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Post(AppApiPath("/iam/invites/claim"), body, nil, nil, "application/json")
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Invites me retrieve.
+func (a *IamApi) InvitesMeRetrieve() (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Get(AppApiPath("/iam/invites/me"), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Invites records list.
+func (a *IamApi) InvitesRecordsList(page *int, pageSize *int, cursor *string, sort *string, q *string) (sdktypes.SdkWorkListResponse, error) {
+    query := BuildQueryString([]QueryParameterSpec{
+        {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "cursor", Value: func() interface{} { if cursor == nil { return nil }; return *cursor }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "sort", Value: func() interface{} { if sort == nil { return nil }; return *sort }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "q", Value: func() interface{} { if q == nil { return nil }; return *q }(), Style: "form", Explode: true, AllowReserved: false},
+    })
+    raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/invites/records"), query), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkListResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkListResponse](raw)
+}
+
+// Invites rewards list.
+func (a *IamApi) InvitesRewardsList(page *int, pageSize *int, cursor *string, sort *string, q *string) (sdktypes.SdkWorkListResponse, error) {
+    query := BuildQueryString([]QueryParameterSpec{
+        {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "cursor", Value: func() interface{} { if cursor == nil { return nil }; return *cursor }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "sort", Value: func() interface{} { if sort == nil { return nil }; return *sort }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "q", Value: func() interface{} { if q == nil { return nil }; return *q }(), Style: "form", Explode: true, AllowReserved: false},
+    })
+    raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/invites/rewards"), query), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkListResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkListResponse](raw)
+}
+
+// Invites statistics retrieve.
+func (a *IamApi) InvitesStatisticsRetrieve() (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Get(AppApiPath("/iam/invites/statistics"), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Invites validate create.
+func (a *IamApi) InvitesValidateCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Request("POST", AppApiPath("/iam/invites/validate"), body, nil, nil, "application/json", false, true)
     if err != nil {
         var zero sdktypes.SdkWorkResourceResponse
         return zero, err
@@ -169,20 +282,21 @@ func (a *IamApi) OauthOfficialAccountsCustomMenusSync(officialAccountId string, 
 }
 
 // Organization Memberships list.
-func (a *IamApi) OrganizationMembershipsList(page *int, pageSize *int, cursor *string, sort *string, q *string) (sdktypes.SdkWorkListResponse, error) {
+func (a *IamApi) OrganizationMembershipsList(page *int, pageSize *int, cursor *string, sort *string, q *string, departmentId *string) (sdktypes.IamOrganizationMembershipListResponse, error) {
     query := BuildQueryString([]QueryParameterSpec{
         {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "cursor", Value: func() interface{} { if cursor == nil { return nil }; return *cursor }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "sort", Value: func() interface{} { if sort == nil { return nil }; return *sort }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "q", Value: func() interface{} { if q == nil { return nil }; return *q }(), Style: "form", Explode: true, AllowReserved: false},
+        {Name: "department_id", Value: func() interface{} { if departmentId == nil { return nil }; return *departmentId }(), Style: "form", Explode: true, AllowReserved: false},
     })
     raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/organization_memberships"), query), nil, nil)
     if err != nil {
-        var zero sdktypes.SdkWorkListResponse
+        var zero sdktypes.IamOrganizationMembershipListResponse
         return zero, err
     }
-    return decodeResult[sdktypes.SdkWorkListResponse](raw)
+    return decodeResult[sdktypes.IamOrganizationMembershipListResponse](raw)
 }
 
 // Organizations list.
@@ -200,6 +314,36 @@ func (a *IamApi) OrganizationsList(page *int, pageSize *int, cursor *string, sor
         return zero, err
     }
     return decodeResult[sdktypes.SdkWorkListResponse](raw)
+}
+
+// Organizations enterprise Certification retrieve.
+func (a *IamApi) OrganizationsEnterpriseCertificationRetrieve(organizationId string) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Get(AppApiPath(fmt.Sprintf("/iam/organizations/%s/enterprise_certification", SerializePathParameter(organizationId, PathParameterSpec{Name: "organizationId", Style: "simple", Explode: false}))), nil, nil)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Organizations enterprise Certification create.
+func (a *IamApi) OrganizationsEnterpriseCertificationCreate(organizationId string, body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Post(AppApiPath(fmt.Sprintf("/iam/organizations/%s/enterprise_certification", SerializePathParameter(organizationId, PathParameterSpec{Name: "organizationId", Style: "simple", Explode: false}))), body, nil, nil, "application/json")
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
+// Organizations enterprise Certification resubmissions create.
+func (a *IamApi) OrganizationsEnterpriseCertificationResubmissionsCreate(organizationId string, body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Post(AppApiPath(fmt.Sprintf("/iam/organizations/%s/enterprise_certification/resubmissions", SerializePathParameter(organizationId, PathParameterSpec{Name: "organizationId", Style: "simple", Explode: false}))), body, nil, nil, "application/json")
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
 }
 
 // Organizations members list.
@@ -275,7 +419,7 @@ func (a *IamApi) PositionsList(page *int, pageSize *int, cursor *string, sort *s
 }
 
 // Role Bindings list.
-func (a *IamApi) RoleBindingsList(page *int, pageSize *int, cursor *string, sort *string, q *string, roleId *string, principalKind *string, principalId *string, scopeKind *string, scopeId *string) (sdktypes.SdkWorkListResponse, error) {
+func (a *IamApi) RoleBindingsList(page *int, pageSize *int, cursor *string, sort *string, q *string, roleId *string, principalKind *string, principalId *string, scopeKind *string, scopeId *string) (sdktypes.IamRoleBindingListResponse, error) {
     query := BuildQueryString([]QueryParameterSpec{
         {Name: "page", Value: func() interface{} { if page == nil { return nil }; return *page }(), Style: "form", Explode: true, AllowReserved: false},
         {Name: "page_size", Value: func() interface{} { if pageSize == nil { return nil }; return *pageSize }(), Style: "form", Explode: true, AllowReserved: false},
@@ -290,10 +434,10 @@ func (a *IamApi) RoleBindingsList(page *int, pageSize *int, cursor *string, sort
     })
     raw, err := a.client.Get(AppendQueryString(AppApiPath("/iam/role_bindings"), query), nil, nil)
     if err != nil {
-        var zero sdktypes.SdkWorkListResponse
+        var zero sdktypes.IamRoleBindingListResponse
         return zero, err
     }
-    return decodeResult[sdktypes.SdkWorkListResponse](raw)
+    return decodeResult[sdktypes.IamRoleBindingListResponse](raw)
 }
 
 // Users current retrieve.

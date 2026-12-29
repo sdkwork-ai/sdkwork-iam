@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -32,11 +32,11 @@
     },
     {
       "path": "lib/sdkwork/app_sdk.rb",
-      "sha256": "1fd97a040a075b3e6a14574b1d15c156b07f738bcf90fee04f9bedd37a582c35"
+      "sha256": "378459ab16cf54ab0a461624b8c2972b8acb9110ccbabe2c51cba5897e9d0150"
     },
     {
       "path": "lib/sdkwork/app_sdk/api/auth.rb",
-      "sha256": "7090a46717708ab25fdaa739475bf2c7490d2c981f433af9850d3a3911d8b7b1"
+      "sha256": "e4332678b7a4c8983d1aa9aa059938880b8b7b7e7dcf6d6fbd89c8431177c8b8"
     },
     {
       "path": "lib/sdkwork/app_sdk/api/base_api.rb",
@@ -44,11 +44,11 @@
     },
     {
       "path": "lib/sdkwork/app_sdk/api/iam.rb",
-      "sha256": "2de78d664e722f97791cbf87e5aae4964edac96fd8b900b008046599a9d7e442"
+      "sha256": "0d67027b7b8415399d7b1f425e359839a90feedc8394f3b185f60fb57ccb0ad3"
     },
     {
       "path": "lib/sdkwork/app_sdk/api/oauth.rb",
-      "sha256": "004ce2d2eb30498b69010d668c19fba1cd19021c2aa35aed4f068450865ce0e0"
+      "sha256": "7419f75c20a38ed0cd1a0cfed2a0f2c0bc38cfc19eef98f2295a400ca74cf5c7"
     },
     {
       "path": "lib/sdkwork/app_sdk/api/system.rb",
@@ -64,7 +64,7 @@
     },
     {
       "path": "lib/sdkwork/app_sdk/models/appbase_session_create_command.rb",
-      "sha256": "f1ca04ce1decec4bf6d5256a6f48fbdd6b71e9bc57558d73a280db8227debc26"
+      "sha256": "a6d101d1006b7667f9ee9b259bf81aea30def8c8fdeaae86a159d9ade3252272"
     },
     {
       "path": "lib/sdkwork/app_sdk/models/authorizations_completions_create_request.rb",
@@ -81,14 +81,6 @@
     {
       "path": "lib/sdkwork/app_sdk/models/authorizations_create_response201.rb",
       "sha256": "3a35302a9efb38f2cf13aa0a50a29e5c8098a1c639edbcdbdae6d07eb9c906a2"
-    },
-    {
-      "path": "lib/sdkwork/app_sdk/models/desktop_sessions_create_request.rb",
-      "sha256": "60862ee4c5bce22f19dbf68e73745d3875e6e9fa2485817e53b55884ce036016"
-    },
-    {
-      "path": "lib/sdkwork/app_sdk/models/desktop_sessions_create_response201.rb",
-      "sha256": "06a79edf7c5e46179d9a63cb2e2b57b083ea6475bb713f328d24e24104b86ab5"
     },
     {
       "path": "lib/sdkwork/app_sdk/models/field_error.rb",
@@ -115,6 +107,14 @@
       "sha256": "8a3b7f6007e97552bfa55a98e473561aea2a0c5c1237c3e43a61af29fba86c4e"
     },
     {
+      "path": "lib/sdkwork/app_sdk/models/iam_organization_membership_list_response.rb",
+      "sha256": "796159edcffecd48cb08a3bafbaaf75250fedd86a23548a30c68d7e8cbdee269"
+    },
+    {
+      "path": "lib/sdkwork/app_sdk/models/iam_organization_membership.rb",
+      "sha256": "5ec3e3b3aec6fb77bf2e7e5ff47a31970ac52416f45a804cafc2dda93999ce45"
+    },
+    {
       "path": "lib/sdkwork/app_sdk/models/iam_persona_catalog_response.rb",
       "sha256": "d46ab2dabae22d241054285753a9e1be10d30d9dc97d531b341efe7f916c5280"
     },
@@ -131,6 +131,14 @@
       "sha256": "0005f301fe76c45b8c0cdcf549256dbd731aaa2d1292f50d76d91eb6f60ba58a"
     },
     {
+      "path": "lib/sdkwork/app_sdk/models/iam_role_binding_list_response.rb",
+      "sha256": "1b36057df5855364454c40c45de37629765ff1f177464e67b9ac7968b319f45a"
+    },
+    {
+      "path": "lib/sdkwork/app_sdk/models/iam_role_binding.rb",
+      "sha256": "9c996d91ea36828ecdac4e7bf2eeb5569d34230f563d3a2ee5f56aeca7c424f6"
+    },
+    {
       "path": "lib/sdkwork/app_sdk/models/iam_user_persona_response.rb",
       "sha256": "60f148351fea518eca1292304c628af2131eff27fc3a6cac82ee4fa6ba4d8e66"
     },
@@ -144,11 +152,11 @@
     },
     {
       "path": "lib/sdkwork/app_sdk/models/oauth_phone_binding_session_create_command.rb",
-      "sha256": "8710c7e243d59dc9fc99eb80ff36d513164c7ae673ec812ff4b0dad13de456d9"
+      "sha256": "5b480097246b0008229eccaac437bdbe7924d26da10d72d4937643a77d00c819"
     },
     {
       "path": "lib/sdkwork/app_sdk/models/oauth_phone_binding_verification_code_request_command.rb",
-      "sha256": "484e3275f9fc8d0bc58bd276a9ad5631a2b499573b073e21ce47d8f51e1776ce"
+      "sha256": "65b435fe9fec254a1fdefd8be67194e4eb208799647432e86883a64ffaf56fd2"
     },
     {
       "path": "lib/sdkwork/app_sdk/models/page_info.rb",
@@ -187,12 +195,20 @@
       "sha256": "3988ba1c31c588cc823d8848631f55c913f451dcd62bc2e50e68eebffbb86d50"
     },
     {
+      "path": "lib/sdkwork/app_sdk/models/session_exchanges_create_request.rb",
+      "sha256": "977f627737d63a5e40d846400a5a1cad1e5c4ba69bb0a096582520ffb0696add"
+    },
+    {
+      "path": "lib/sdkwork/app_sdk/models/session_exchanges_create_response201.rb",
+      "sha256": "a5add97259d3ef88d5a986d71369cdd70f9087edc0d95ded09a45d6ca9cff0c0"
+    },
+    {
       "path": "lib/sdkwork/app_sdk/models/sessions_current_logout_request.rb",
       "sha256": "99879bb9389daf2612602eb4c776387e17766875db9ae0e28d73671cfb2c2a20"
     },
     {
       "path": "lib/sdkwork/app_sdk/models/wechat_mini_program_session_create_command.rb",
-      "sha256": "2d02ff2e4aa2242307cbf49b958c7f309e155239a4f60d470bca9517cc72066b"
+      "sha256": "6cfa56c9e0438a734aadfdcf4c54e35230c7df15bc9e012739b4b30923082f8e"
     },
     {
       "path": "lib/sdkwork/app_sdk/sdk_config.rb",
@@ -208,7 +224,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "aff55b194b88efe6883f289110d1790928ef084211329f731421518b89274c9c"
+      "sha256": "5fdc49f624fa68cf226f050ddba474ad7f49bb6f51b4b20b7b52670226f53ddc"
     },
     {
       "path": "sdkwork-iam-app-sdk.gemspec",

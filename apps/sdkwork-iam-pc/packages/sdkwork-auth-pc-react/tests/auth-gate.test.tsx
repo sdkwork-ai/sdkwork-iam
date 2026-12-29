@@ -1,10 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   MemoryRouter,
   Route,
   Routes,
   useLocation,
+  useNavigate,
 } from "react-router-dom";
 import { SdkworkI18nProvider } from "@sdkwork/i18n-pc-react";
 import { SdkworkThemeProvider } from "@sdkwork/ui-pc-react/theme";
@@ -19,6 +20,11 @@ import {
 function LocationProbe() {
   const location = useLocation();
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
+}
+
+function NavigateProbe({ to }: { readonly to: string }) {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(to)}>navigate</button>;
 }
 
 function createDeferred<T>() {
@@ -213,7 +219,7 @@ describe("SdkworkAuthGate", () => {
       }),
     ).toBeInTheDocument();
 
-    expect(getCurrentSession).toHaveBeenCalledTimes(2);
+    expect(getCurrentSession).toHaveBeenCalledTimes(1);
     expect(getVerificationPolicy).toHaveBeenCalledTimes(1);
     expect(listScanLoginModes).toHaveBeenCalledTimes(1);
 
@@ -231,9 +237,67 @@ describe("SdkworkAuthGate", () => {
     await waitFor(() => {
       expect(controller.getState().isBusy).toBe(false);
     });
-    expect(getCurrentSession).toHaveBeenCalledTimes(2);
+    expect(getCurrentSession).toHaveBeenCalledTimes(1);
     expect(getVerificationPolicy).toHaveBeenCalledTimes(1);
     expect(listScanLoginModes).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-read the current session on route changes after bootstrap", async () => {
+    const getCurrentSession = vi.fn().mockResolvedValue({
+      accessToken: "access-token-1",
+      authToken: "auth-token-1",
+      refreshToken: "refresh-token-1",
+      user: {
+        displayName: "Sdkwork Operator",
+        id: "1",
+        username: "sdkwork",
+      },
+    });
+    const controller = createSdkworkAuthController({
+      service: {
+        getCurrentSession,
+        getCurrentUser: vi.fn().mockResolvedValue(null),
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/overview"]}>
+        <Routes>
+          <Route
+            path="*"
+            element={(
+              <>
+                <LocationProbe />
+                <NavigateProbe to="/models" />
+                <SdkworkAuthGate
+                  authBasePath="/auth"
+                  controller={controller}
+                  homePath="/home"
+                  protectedPrefixes={["/"]}
+                >
+                  <div data-testid="protected-surface">protected</div>
+                </SdkworkAuthGate>
+              </>
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("protected-surface")).toBeTruthy();
+    expect(getCurrentSession).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "navigate" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("location").textContent).toBe("/models");
+    });
+    expect(getCurrentSession).toHaveBeenCalledTimes(1);
+
+    // An explicit later bootstrap (authorization refresh) still re-reads once.
+    await act(async () => {
+      await controller.bootstrap();
+    });
+    expect(getCurrentSession).toHaveBeenCalledTimes(2);
   });
 
   it("renders protected children after authenticated bootstrap", async () => {

@@ -285,6 +285,25 @@ export interface SdkworkIamH5SendVerificationCodeInput {
   verifyType: SdkworkIamH5VerifyType;
 }
 
+/** App surfaces accepted by the first-party SDKWork OAuth redirect flow. */
+export type SdkworkIamH5SdkworkOAuthSurface = "web" | "h5" | "desktop" | "ios" | "android";
+
+/** Inputs for starting the first-party SDKWork OAuth authorization redirect. */
+export interface SdkworkIamH5SdkworkOAuthBeginInput {
+  authorizeBaseUrl: string;
+  clientId: string;
+  redirectUri: string;
+  scopes?: readonly string[];
+  surface?: SdkworkIamH5SdkworkOAuthSurface;
+  flowTtlMs?: number;
+}
+
+/** Inputs for redeeming a first-party SDKWork OAuth callback. */
+export interface SdkworkIamH5SdkworkOAuthCompleteInput {
+  href?: string;
+  deviceId?: string;
+}
+
 export interface CreateSdkworkIamH5AuthControllerInput {
   service: SdkworkIamService;
   /** Optional verification-code client injected by the host (fail-closed when absent). */
@@ -293,6 +312,8 @@ export interface CreateSdkworkIamH5AuthControllerInput {
 
 export interface SdkworkIamH5AuthController {
   beginOAuthAuthorization(input: SdkworkIamH5BeginOAuthAuthorizationInput): Promise<void>;
+  beginSdkworkOAuthAuthorization(input: SdkworkIamH5SdkworkOAuthBeginInput): Promise<{ authorizeUrl: string }>;
+  completeSdkworkOAuthCallback(input?: SdkworkIamH5SdkworkOAuthCompleteInput): Promise<SdkworkIamH5LoginResult>;
   completeScanLogin(input: {
     pollSecret?: string;
     scanToken?: string;

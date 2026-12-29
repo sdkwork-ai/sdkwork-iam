@@ -7,7 +7,9 @@ namespace SDKWork\\Iam\\AppSdk\Api;
 use SDKWork\\Iam\\AppSdk\Models\IamAppAccessTokenCreateCommand;
 use SDKWork\\Iam\\AppSdk\Models\IamAppAccessTokenResponse;
 use SDKWork\\Iam\\AppSdk\Models\IamOrganizationMemberListResponse;
+use SDKWork\\Iam\\AppSdk\Models\IamOrganizationMembershipListResponse;
 use SDKWork\\Iam\\AppSdk\Models\IamPersonaCatalogResponse;
+use SDKWork\\Iam\\AppSdk\Models\IamRoleBindingListResponse;
 use SDKWork\\Iam\\AppSdk\Models\IamUserPersonaResponse;
 use SDKWork\\Iam\\AppSdk\Models\IamUserPersonaUpdateCommand;
 use SDKWork\\Iam\\AppSdk\Models\SdkWorkListResponse;
@@ -27,7 +29,7 @@ final class IamApi extends BaseApi
     }
 
     /** Department Assignments list. */
-    public function departmentAssignmentsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null): ?SdkWorkListResponse
+    public function departmentAssignmentsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null, ?string $departmentId = null, ?bool $includeDescendants = null): ?SdkWorkListResponse
     {
         $path = '/app/v3/api/iam/department_assignments';
         $query = $this->buildQueryString([
@@ -36,6 +38,8 @@ final class IamApi extends BaseApi
             new QueryParameterSpec('cursor', $cursor, 'form', true, false, null),
             new QueryParameterSpec('sort', $sort, 'form', true, false, null),
             new QueryParameterSpec('q', $q, 'form', true, false, null),
+            new QueryParameterSpec('department_id', $departmentId, 'form', true, false, null),
+            new QueryParameterSpec('include_descendants', $includeDescendants, 'form', true, false, null),
         ]);
         $path = $this->appendQueryString($path, $query);
         $result = $this->client->request('GET', $path, []);
@@ -63,6 +67,114 @@ final class IamApi extends BaseApi
     {
         $path = '/app/v3/api/iam/departments/tree';
         $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Enterprise Certification Profiles list. */
+    public function enterpriseCertificationProfilesList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null): ?SdkWorkListResponse
+    {
+        $path = '/app/v3/api/iam/enterprise_certification_profiles';
+        $query = $this->buildQueryString([
+            new QueryParameterSpec('page', $page, 'form', true, false, null),
+            new QueryParameterSpec('page_size', $pageSize, 'form', true, false, null),
+            new QueryParameterSpec('cursor', $cursor, 'form', true, false, null),
+            new QueryParameterSpec('sort', $sort, 'form', true, false, null),
+            new QueryParameterSpec('q', $q, 'form', true, false, null),
+        ]);
+        $path = $this->appendQueryString($path, $query);
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+    }
+
+    /** Enterprise Certification Evidence create. */
+    public function enterpriseCertificationEvidenceCreate(array $body): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/enterprise_certifications/evidence';
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Invite policy retrieve. */
+    public function invitePolicyRetrieve(): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/invite/policy';
+        $result = $this->client->request('GET', $path, [
+            'accessTokenOnly' => true,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Invites claim create. */
+    public function invitesClaimCreate(array $body): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/invites/claim';
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Invites me retrieve. */
+    public function invitesMeRetrieve(): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/invites/me';
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Invites records list. */
+    public function invitesRecordsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null): ?SdkWorkListResponse
+    {
+        $path = '/app/v3/api/iam/invites/records';
+        $query = $this->buildQueryString([
+            new QueryParameterSpec('page', $page, 'form', true, false, null),
+            new QueryParameterSpec('page_size', $pageSize, 'form', true, false, null),
+            new QueryParameterSpec('cursor', $cursor, 'form', true, false, null),
+            new QueryParameterSpec('sort', $sort, 'form', true, false, null),
+            new QueryParameterSpec('q', $q, 'form', true, false, null),
+        ]);
+        $path = $this->appendQueryString($path, $query);
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+    }
+
+    /** Invites rewards list. */
+    public function invitesRewardsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null): ?SdkWorkListResponse
+    {
+        $path = '/app/v3/api/iam/invites/rewards';
+        $query = $this->buildQueryString([
+            new QueryParameterSpec('page', $page, 'form', true, false, null),
+            new QueryParameterSpec('page_size', $pageSize, 'form', true, false, null),
+            new QueryParameterSpec('cursor', $cursor, 'form', true, false, null),
+            new QueryParameterSpec('sort', $sort, 'form', true, false, null),
+            new QueryParameterSpec('q', $q, 'form', true, false, null),
+        ]);
+        $path = $this->appendQueryString($path, $query);
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+    }
+
+    /** Invites statistics retrieve. */
+    public function invitesStatisticsRetrieve(): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/invites/statistics';
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Invites validate create. */
+    public function invitesValidateCreate(array $body): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/iam/invites/validate';
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'accessTokenOnly' => true,
+            'json' => $payload,
+        ]);
         return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
     }
 
@@ -162,7 +274,7 @@ final class IamApi extends BaseApi
     }
 
     /** Organization Memberships list. */
-    public function organizationMembershipsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null): ?SdkWorkListResponse
+    public function organizationMembershipsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null, ?string $departmentId = null): ?IamOrganizationMembershipListResponse
     {
         $path = '/app/v3/api/iam/organization_memberships';
         $query = $this->buildQueryString([
@@ -171,10 +283,11 @@ final class IamApi extends BaseApi
             new QueryParameterSpec('cursor', $cursor, 'form', true, false, null),
             new QueryParameterSpec('sort', $sort, 'form', true, false, null),
             new QueryParameterSpec('q', $q, 'form', true, false, null),
+            new QueryParameterSpec('department_id', $departmentId, 'form', true, false, null),
         ]);
         $path = $this->appendQueryString($path, $query);
         $result = $this->client->request('GET', $path, []);
-        return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+        return is_array($result) ? IamOrganizationMembershipListResponse::fromArray($result) : null;
     }
 
     /** Organizations list. */
@@ -191,6 +304,36 @@ final class IamApi extends BaseApi
         $path = $this->appendQueryString($path, $query);
         $result = $this->client->request('GET', $path, []);
         return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+    }
+
+    /** Organizations enterprise Certification retrieve. */
+    public function organizationsEnterpriseCertificationRetrieve(string $organizationId): ?SdkWorkResourceResponse
+    {
+        $path = $this->interpolatePath('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification', ['organizationId' => $this->serializePathParameter($organizationId, new PathParameterSpec('organizationId', 'simple', false))]);
+        $result = $this->client->request('GET', $path, []);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Organizations enterprise Certification create. */
+    public function organizationsEnterpriseCertificationCreate(string $organizationId, array $body): ?SdkWorkResourceResponse
+    {
+        $path = $this->interpolatePath('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification', ['organizationId' => $this->serializePathParameter($organizationId, new PathParameterSpec('organizationId', 'simple', false))]);
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Organizations enterprise Certification resubmissions create. */
+    public function organizationsEnterpriseCertificationResubmissionsCreate(string $organizationId, array $body): ?SdkWorkResourceResponse
+    {
+        $path = $this->interpolatePath('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification/resubmissions', ['organizationId' => $this->serializePathParameter($organizationId, new PathParameterSpec('organizationId', 'simple', false))]);
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
     }
 
     /** Organizations members list. */
@@ -259,7 +402,7 @@ final class IamApi extends BaseApi
     }
 
     /** Role Bindings list. */
-    public function roleBindingsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null, ?string $roleId = null, ?string $principalKind = null, ?string $principalId = null, ?string $scopeKind = null, ?string $scopeId = null): ?SdkWorkListResponse
+    public function roleBindingsList(?int $page = null, ?int $pageSize = null, ?string $cursor = null, ?string $sort = null, ?string $q = null, ?string $roleId = null, ?string $principalKind = null, ?string $principalId = null, ?string $scopeKind = null, ?string $scopeId = null): ?IamRoleBindingListResponse
     {
         $path = '/app/v3/api/iam/role_bindings';
         $query = $this->buildQueryString([
@@ -276,7 +419,7 @@ final class IamApi extends BaseApi
         ]);
         $path = $this->appendQueryString($path, $query);
         $result = $this->client->request('GET', $path, []);
-        return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+        return is_array($result) ? IamRoleBindingListResponse::fromArray($result) : null;
     }
 
     /** Users current retrieve. */

@@ -25,6 +25,29 @@
       "appAccessTokenPath": "/app/v3/api/iam/app_access_tokens"
     }
   },
+  "capabilities": {
+    "modules": [
+      "iam-kernel",
+      "ai",
+      "apps",
+      "courses",
+      "commerce",
+      "drive",
+      "messaging",
+      "integrations",
+      "ops",
+      "system",
+      "skills",
+      "mcp",
+      "appstore",
+      "agents",
+      "plugins",
+      "birdcoder"
+    ],
+    "features": [
+      "persona.developer"
+    ]
+  },
   "environments": {
     "development": {
       "apiBaseUrl": "https://api-dev.birdcoder.com",
@@ -93,6 +116,10 @@
     "sdkwork-iam-harmony-mobile": {
       "deployApplicationId": "390900703633084416",
       "deployApplicationUuid": "becc1221-36bd-444b-82b5-49bb6ae3ac72"
+    },
+    "sdkwork-iam-uniappx": {
+      "deployApplicationId": "396349651831230464",
+      "deployApplicationUuid": "1b83882f-c737-4ec5-b7a9-b58a59fea5f4"
     }
   },
   "tokens": {

@@ -56,7 +56,7 @@ function createRuntime(host: SdkworkDesktopAuthHostPort, flowStore: ReturnType<t
   const onSession = vi.fn(async (_session: unknown) => {});
   const runtime = createSdkworkIamDesktopAuthRuntime({
     appId: "sdkwork-iam",
-    appSdkClient: { oauth: { desktopSessions: { create: createSession } } } as never,
+    appSdkClient: { oauth: { sessionExchanges: { create: createSession } } } as never,
     authorizeBaseUrl: "https://iam.example.com",
     flowStore,
     host,
@@ -203,7 +203,7 @@ describe("cold-start redemption after the app restarted", () => {
     const host = createHost(`${REDIRECT_URI}?code=late-code&state=expired-state`);
     const runtime = createSdkworkIamDesktopAuthRuntime({
       appId: "sdkwork-iam",
-      appSdkClient: { oauth: { desktopSessions: { create: vi.fn() } } } as never,
+      appSdkClient: { oauth: { sessionExchanges: { create: vi.fn() } } } as never,
       authorizeBaseUrl: "https://iam.example.com",
       flowStore: createBrowserSdkworkDesktopAuthFlowStore(storage, () => 2_000),
       host: host.host,

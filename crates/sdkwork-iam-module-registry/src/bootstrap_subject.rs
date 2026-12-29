@@ -31,12 +31,20 @@ pub const DEFAULT_BOOTSTRAP_MANAGER_DISPLAY_NAME: &str = "Manager";
 pub const DEFAULT_BOOTSTRAP_MANAGER_EMAIL: &str = "manager@sdkwork.com";
 pub const DEFAULT_BOOTSTRAP_MANAGER_ORGANIZATION_MEMBERSHIP_ID: &str = "100006";
 
-/// Operations administrator subject: the backend operations account that is neither the
-/// platform super admin (`admin`) nor the organization manager (`manager`).
-pub const DEFAULT_BOOTSTRAP_OPERATOR_USER_ID: &str = "3";
-pub const DEFAULT_BOOTSTRAP_OPERATOR_USERNAME: &str = "operator";
-pub const DEFAULT_BOOTSTRAP_OPERATOR_DISPLAY_NAME: &str = "Operations Administrator";
-pub const DEFAULT_BOOTSTRAP_OPERATOR_EMAIL: &str = "operator@sdkwork.com";
+/// Built-in system developer subject: the platform engineering account that
+/// operates every application and bootstrap capability. Historical `operator`
+/// deployments converge to this identity; it is never the generic runtime user.
+pub const DEFAULT_BOOTSTRAP_DEVELOPER_USER_ID: &str = "3";
+pub const DEFAULT_BOOTSTRAP_DEVELOPER_USERNAME: &str = "developer";
+pub const DEFAULT_BOOTSTRAP_DEVELOPER_DISPLAY_NAME: &str = "System Developer";
+pub const DEFAULT_BOOTSTRAP_DEVELOPER_EMAIL: &str = "developer@sdkwork.com";
+
+/// Open-platform developer subject: may operate only applications owned by this
+/// account and never tenant-wide applications.
+pub const DEFAULT_BOOTSTRAP_OPEN_DEVELOPER_USER_ID: &str = "5";
+pub const DEFAULT_BOOTSTRAP_OPEN_DEVELOPER_USERNAME: &str = "open_developer";
+pub const DEFAULT_BOOTSTRAP_OPEN_DEVELOPER_DISPLAY_NAME: &str = "Open Platform Developer";
+pub const DEFAULT_BOOTSTRAP_OPEN_DEVELOPER_EMAIL: &str = "open_developer@sdkwork.com";
 
 /// Application publisher subject: the canonical release-workflow account that publishes
 /// application download-catalog data through the Deployments backend.
@@ -44,3 +52,22 @@ pub const DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID: &str = "4";
 pub const DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME: &str = "publisher";
 pub const DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME: &str = "App Publisher";
 pub const DEFAULT_BOOTSTRAP_PUBLISHER_EMAIL: &str = "publisher@sdkwork.com";
+
+/// System operations subject: maintains runtime, audit and deployment operations.
+pub const DEFAULT_BOOTSTRAP_OPS_USER_ID: &str = "6";
+pub const DEFAULT_BOOTSTRAP_OPS_USERNAME: &str = "ops";
+pub const DEFAULT_BOOTSTRAP_OPS_DISPLAY_NAME: &str = "System Operations";
+pub const DEFAULT_BOOTSTRAP_OPS_EMAIL: &str = "ops@sdkwork.com";
+
+/// Finance operator subject: manages finance, order settlement, payment channels
+/// and invoices without platform administration rights.
+pub const DEFAULT_BOOTSTRAP_FINANCE_USER_ID: &str = "7";
+pub const DEFAULT_BOOTSTRAP_FINANCE_USERNAME: &str = "finance";
+pub const DEFAULT_BOOTSTRAP_FINANCE_DISPLAY_NAME: &str = "Finance Operator";
+pub const DEFAULT_BOOTSTRAP_FINANCE_EMAIL: &str = "finance@sdkwork.com";
+
+/// Content operator subject: enters and edits content, catalog and app metadata.
+pub const DEFAULT_BOOTSTRAP_CONTENT_OPERATOR_USER_ID: &str = "8";
+pub const DEFAULT_BOOTSTRAP_CONTENT_OPERATOR_USERNAME: &str = "content_operator";
+pub const DEFAULT_BOOTSTRAP_CONTENT_OPERATOR_DISPLAY_NAME: &str = "Content Operator";
+pub const DEFAULT_BOOTSTRAP_CONTENT_OPERATOR_EMAIL: &str = "content_operator@sdkwork.com";

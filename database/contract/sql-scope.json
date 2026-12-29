@@ -104,7 +104,7 @@
   },
   "exceptions": [
     {
-      "file": "crates/sdkwork-iam-bootstrap/src/bootstrap_operator.rs",
+      "file": "crates/sdkwork-iam-bootstrap/src/bootstrap_account.rs",
       "table": "iam_organization_membership",
       "verbs": [
         "SELECT"

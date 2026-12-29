@@ -31,6 +31,7 @@ Root SDKWork standards remain authoritative. Local component specs can narrow or
 - `pnpm run check:pnpm-scripts`
 - `pnpm run check:structure`
 - `pnpm run check:database`
+- `pnpm run check:oem-seeds`
 - `pnpm run check:iam-application-bootstrap`
 - `pnpm run check:app-composition`
 - `pnpm run check:api-envelope`

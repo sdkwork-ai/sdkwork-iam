@@ -28,6 +28,10 @@ pub struct AppbaseSessionCreateCommand {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
 
+    /// One-time verification code of the `phone_code`/`email_code` grants requested for the same `phone`/`email` target. Ignored by the password grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+
     /// Opaque upstream credential used only by an external user-center session exchange.
     #[serde(rename = "externalToken")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,6 +51,11 @@ pub struct AppbaseSessionCreateCommand {
     #[serde(rename = "organizationId")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization_id: Option<String>,
+
+    /// Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type.
+    #[serde(rename = "loginScope")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_scope: Option<String>,
 
     /// Opaque client device identity. Sessions are replaced per application per device; omitting it keeps the legacy single-slot behaviour where only sessions without a device are revoked.
     #[serde(rename = "deviceId")]

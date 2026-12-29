@@ -23,7 +23,7 @@ desktop app (Electron/Tauri)
      sdkwork-iam://auth/callback?code=...&state=...
   4. handleOpenUrl(url)
        validates scheme/path/state/expiry, then redeems the code through
-       the generated app SDK: oauth.desktopSessions.create
+       the generated app SDK: oauth.sessionExchanges.create (surface: "desktop")
        -> standard SdkworkAuthSession (authToken + accessToken + refreshToken)
 ```
 

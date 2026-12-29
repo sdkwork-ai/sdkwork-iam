@@ -55,6 +55,33 @@ describe("sdkwork-auth-pc-react controller", () => {
     });
   });
 
+  it("shares one in-flight current-session read across concurrent bootstrap calls", async () => {
+    let resolveSession: ((value: unknown) => void) | undefined;
+    const getCurrentSession = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveSession = resolve;
+      }))
+      .mockResolvedValue({ accessToken: "a", authToken: "b" });
+    const controller = createSdkworkAuthController({
+      service: {
+        getCurrentSession: getCurrentSession as never,
+        getCurrentUser: vi.fn().mockResolvedValue(null),
+      },
+    });
+
+    const first = controller.bootstrap();
+    const second = controller.bootstrap();
+    expect(getCurrentSession).toHaveBeenCalledTimes(1);
+    expect(second).toBe(first);
+
+    resolveSession?.({ accessToken: "a", authToken: "b" });
+    await Promise.all([first, second]);
+    expect(controller.getState().isAuthenticated).toBe(true);
+
+    await controller.bootstrap();
+    expect(getCurrentSession).toHaveBeenCalledTimes(2);
+  });
+
   it("resets to anonymous when the session expires without a remote call", async () => {
     const service = {
       getCurrentSession: vi.fn().mockResolvedValue(null),

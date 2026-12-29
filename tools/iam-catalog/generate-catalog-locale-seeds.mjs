@@ -188,7 +188,9 @@ function permissionSeedSql(permissions, labels, version) {
 function localeSetChecksum(files) {
   const hash = createHash('sha256');
   for (const file of files) {
-    hash.update(readFileSync(path.join(IAM_ROOT, 'database/seeds', file)));
+    const content = readFileSync(path.join(IAM_ROOT, 'database/seeds', file), 'utf8')
+      .replaceAll('\r\n', '\n');
+    hash.update(content, 'utf8');
   }
   return `sha256:${hash.digest('hex')}`;
 }

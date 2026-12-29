@@ -1611,6 +1611,10 @@ function SdkworkAuthPageContent({
   }, [desktopBrowserLogin]);
 
   useEffect(() => {
+    if (controller.getState().isBootstrapped) {
+      setBootstrapSettled(true);
+      return undefined;
+    }
     let disposed = false;
     void controller.bootstrap()
       // A failed bootstrap reports through the controller's own `lastError`

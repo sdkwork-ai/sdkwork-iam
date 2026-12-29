@@ -13,6 +13,7 @@ environment:
 dependencies:
   sdkwork_iam_flutter_mobile_core:
     path: ../sdkwork_iam_flutter_mobile_core
+  crypto: ^3.0.7
   flutter:
     sdk: flutter
   flutter_localizations:

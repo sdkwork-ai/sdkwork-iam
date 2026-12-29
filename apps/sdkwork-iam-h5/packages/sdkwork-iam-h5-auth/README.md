@@ -40,6 +40,19 @@ runtime application has an official-account binding, IAM adds the binding's
   verification scenes; without a client the flow fails closed with an
   actionable error rather than pretending a code was sent.
 
+## SDKWork first-party OAuth redirect
+
+For first-party SDKWork-driven authorization, `createSdkworkIamH5OAuthRedirect`
+builds a PKCE S256 authorize URL and persists the pending flow (verifier and
+state only) under `sdkwork.iam.h5.sdkworkOAuthFlow.v1`;
+`completeSdkworkIamH5OAuthRedirect` validates the callback state and redeems the
+code through the unified `oauth.sessionExchanges.create` operation with the app
+surface (`h5`/`web` for browser shells, `ios`/`android` for native wrappers).
+The controller exposes the same flow as `beginSdkworkOAuthAuthorization` and
+`completeSdkworkOAuthCallback`, and clears the callback query parameters after
+processing. Hosts bind durable storage for the pending flow when the WebView can
+be recreated between authorization and callback.
+
 ## Login account-scope policy
 
 The controller exposes `getAccountScopePolicy()` over the generated IAM app

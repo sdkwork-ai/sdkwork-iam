@@ -12,19 +12,19 @@
   "mode": "apply",
   "hasChanges": true,
   "hasDestructiveChanges": false,
-  "changeFingerprint": "59cea75ba74e17f8044c26f629b6dcdf31b2cf4e9584b5b0754f4a99084c0a83",
+  "changeFingerprint": "054837692b6055f2c1de0a43d388a78c3b79bfac298202d0d7aa7664fd9216f1",
   "changeImpact": {
     "schemaVersion": 1,
     "areas": [
       "api-surface",
-      "models",
-      "documentation"
+      "models"
     ],
     "details": [
       {
         "area": "api-surface",
         "paths": [
-          "lib/src/api/iam.dart"
+          "lib/src/api/auth.dart",
+          "lib/src/api/oauth.dart"
         ]
       },
       {
@@ -32,16 +32,10 @@
         "paths": [
           "lib/src/models.dart"
         ]
-      },
-      {
-        "area": "documentation",
-        "paths": [
-          "README.md"
-        ]
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+    "summary": "Detected impact areas: api-surface, models. Verification is required."
   },
   "executionDecision": {
     "schemaVersion": 1,
@@ -62,7 +56,7 @@
         "id": "verify-check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-flutter\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -81,13 +75,13 @@
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-flutter\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -131,13 +125,13 @@
     "skippedUnchangedGeneratedFiles": 17,
     "deletedGeneratedFiles": 0,
     "changeSummaryPath": ".sdkwork/sdkwork-generator-changes.json",
-    "changeFingerprint": "59cea75ba74e17f8044c26f629b6dcdf31b2cf4e9584b5b0754f4a99084c0a83",
+    "changeFingerprint": "054837692b6055f2c1de0a43d388a78c3b79bfac298202d0d7aa7664fd9216f1",
     "changes": {
       "createdGeneratedFiles": [],
       "updatedGeneratedFiles": [
-        "lib/src/api/iam.dart",
-        "lib/src/models.dart",
-        "README.md"
+        "lib/src/api/auth.dart",
+        "lib/src/api/oauth.dart",
+        "lib/src/models.dart"
       ],
       "unchangedGeneratedFiles": [
         "bin/publish-core.mjs",
@@ -147,8 +141,7 @@
         "lib/app_client.dart",
         "lib/sdkwork_iam_app_sdk.dart",
         "lib/src/api/api.dart",
-        "lib/src/api/auth.dart",
-        "lib/src/api/oauth.dart",
+        "lib/src/api/iam.dart",
         "lib/src/api/paths.dart",
         "lib/src/api/response_helpers.dart",
         "lib/src/api/system.dart",
@@ -156,6 +149,7 @@
         "LICENSE",
         "pubspec_overrides.yaml",
         "pubspec.yaml",
+        "README.md",
         "sdkwork-sdk.json"
       ],
       "deletedGeneratedFiles": [],
@@ -169,14 +163,14 @@
       "schemaVersion": 1,
       "areas": [
         "api-surface",
-        "models",
-        "documentation"
+        "models"
       ],
       "details": [
         {
           "area": "api-surface",
           "paths": [
-            "lib/src/api/iam.dart"
+            "lib/src/api/auth.dart",
+            "lib/src/api/oauth.dart"
           ]
         },
         {
@@ -184,27 +178,21 @@
           "paths": [
             "lib/src/models.dart"
           ]
-        },
-        {
-          "area": "documentation",
-          "paths": [
-            "README.md"
-          ]
         }
       ],
       "requiresVerification": true,
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+      "summary": "Detected impact areas: api-surface, models. Verification is required."
     },
     "verificationPlan": {
       "shouldRun": true,
       "runPhase": "now",
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+      "summary": "Detected impact areas: api-surface, models. Verification is required. Run the required verification commands now against the generated SDK output.",
       "steps": [
         {
           "id": "check",
           "title": "Unified package check",
           "required": true,
-          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-flutter\\generated\\server-openapi",
           "command": "node",
           "args": [

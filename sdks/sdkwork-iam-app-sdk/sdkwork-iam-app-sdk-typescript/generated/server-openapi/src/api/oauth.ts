@@ -1,7 +1,7 @@
 import { appApiPath } from './paths';
 import type { ApiRequestOptions, HttpClient } from '../http/client';
 
-import type { AppbaseOperationCommand, AppbaseSessionCreateCommand, AuthorizationsCompletionsCreateRequest, AuthorizationsCreateRequest, DesktopSessionsCreateRequest, OauthPhoneBindingSessionCreateCommand, OauthPhoneBindingVerificationCodeRequestCommand, SdkWorkPageData, WechatMiniProgramSessionCreateCommand } from '../types';
+import type { AppbaseOperationCommand, AppbaseSessionCreateCommand, AuthorizationsCompletionsCreateRequest, AuthorizationsCreateRequest, OauthPhoneBindingSessionCreateCommand, OauthPhoneBindingVerificationCodeRequestCommand, SdkWorkPageData, SessionExchangesCreateRequest, WechatMiniProgramSessionCreateCommand } from '../types';
 
 
 export class OauthSessionsApi {
@@ -15,6 +15,20 @@ export class OauthSessionsApi {
 /** Sessions create. */
   async create(body: AppbaseSessionCreateCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
     return this.client.request<Record<string, unknown>>(appApiPath(`/oauth/sessions`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', accessTokenOnly: true, sdkworkUnwrapKind: 'item' });
+  }
+}
+
+export class OauthSessionExchangesApi {
+  private client: HttpClient;
+
+  constructor(client: HttpClient) {
+    this.client = client;
+  }
+
+
+/** Session Exchanges create. */
+  async create(body: SessionExchangesCreateRequest, requestOptions?: ApiRequestOptions): Promise<{ accessToken: string; authToken: string; refreshToken?: string; sessionId?: string; context?: Record<string, unknown>; user?: Record<string, unknown>; }> {
+    return this.client.request<{ accessToken: string; authToken: string; refreshToken?: string; sessionId?: string; context?: Record<string, unknown>; user?: Record<string, unknown>; }>(appApiPath(`/oauth/session_exchanges`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', skipAuth: true, sdkworkUnwrapKind: 'item' });
   }
 }
 
@@ -251,20 +265,6 @@ export class OauthDeviceAuthorizationsApi {
   }
 }
 
-export class OauthDesktopSessionsApi {
-  private client: HttpClient;
-
-  constructor(client: HttpClient) {
-    this.client = client;
-  }
-
-
-/** Desktop Sessions create. */
-  async create(body: DesktopSessionsCreateRequest, requestOptions?: ApiRequestOptions): Promise<{ accessToken: string; authToken: string; refreshToken?: string; sessionId?: string; context?: Record<string, unknown>; user?: Record<string, unknown>; }> {
-    return this.client.request<{ accessToken: string; authToken: string; refreshToken?: string; sessionId?: string; context?: Record<string, unknown>; user?: Record<string, unknown>; }>(appApiPath(`/oauth/desktop_sessions`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'POST' as any, body, contentType: 'application/json', skipAuth: true, sdkworkUnwrapKind: 'item' });
-  }
-}
-
 export class OauthCallbacksApi {
   private client: HttpClient;
 
@@ -367,7 +367,6 @@ export class OauthApi {
   public readonly authorizationUrls: OauthAuthorizationUrlsApi;
   public readonly authorizations: OauthAuthorizationsApi;
   public readonly callbacks: OauthCallbacksApi;
-  public readonly desktopSessions: OauthDesktopSessionsApi;
   public readonly deviceAuthorizations: OauthDeviceAuthorizationsApi;
   public readonly grants: OauthGrantsApi;
   public readonly loginFollowQr: OauthLoginFollowQrApi;
@@ -375,6 +374,7 @@ export class OauthApi {
   public readonly phoneBindingSessions: OauthPhoneBindingSessionsApi;
   public readonly providers: OauthProvidersApi;
   public readonly scanLoginModes: OauthScanLoginModesApi;
+  public readonly sessionExchanges: OauthSessionExchangesApi;
   public readonly sessions: OauthSessionsApi;
 
   constructor(client: HttpClient) {
@@ -382,7 +382,6 @@ export class OauthApi {
     this.authorizationUrls = new OauthAuthorizationUrlsApi(client);
     this.authorizations = new OauthAuthorizationsApi(client);
     this.callbacks = new OauthCallbacksApi(client);
-    this.desktopSessions = new OauthDesktopSessionsApi(client);
     this.deviceAuthorizations = new OauthDeviceAuthorizationsApi(client);
     this.grants = new OauthGrantsApi(client);
     this.loginFollowQr = new OauthLoginFollowQrApi(client);
@@ -390,6 +389,7 @@ export class OauthApi {
     this.phoneBindingSessions = new OauthPhoneBindingSessionsApi(client);
     this.providers = new OauthProvidersApi(client);
     this.scanLoginModes = new OauthScanLoginModesApi(client);
+    this.sessionExchanges = new OauthSessionExchangesApi(client);
     this.sessions = new OauthSessionsApi(client);
   }
 

@@ -22,6 +22,10 @@ from .iam_user_persona_response import IamUserPersonaResponse
 from .iam_user_persona_update_command import IamUserPersonaUpdateCommand
 from .iam_organization_member import IamOrganizationMember
 from .iam_organization_member_list_response import IamOrganizationMemberListResponse
+from .iam_organization_membership import IamOrganizationMembership
+from .iam_organization_membership_list_response import IamOrganizationMembershipListResponse
+from .iam_role_binding import IamRoleBinding
+from .iam_role_binding_list_response import IamRoleBindingListResponse
 from .wechat_mini_program_session_create_command import WechatMiniProgramSessionCreateCommand
 from .oauth_phone_binding_session_create_command import OauthPhoneBindingSessionCreateCommand
 from .oauth_phone_binding_verification_code_request_command import OauthPhoneBindingVerificationCodeRequestCommand
@@ -31,7 +35,7 @@ from .authorizations_create_request import AuthorizationsCreateRequest
 from .authorizations_create_response201 import AuthorizationsCreateResponse201
 from .authorizations_completions_create_request import AuthorizationsCompletionsCreateRequest
 from .authorizations_completions_create_response201 import AuthorizationsCompletionsCreateResponse201
-from .desktop_sessions_create_request import DesktopSessionsCreateRequest
-from .desktop_sessions_create_response201 import DesktopSessionsCreateResponse201
+from .session_exchanges_create_request import SessionExchangesCreateRequest
+from .session_exchanges_create_response201 import SessionExchangesCreateResponse201
 
-__all__ = ['SdkWorkApiResponse', 'SdkWorkResourceData', 'SdkWorkPageData', 'SdkWorkCommandData', 'PageInfo', 'ProblemDetail', 'FieldError', 'SdkWorkResourceResponse', 'SdkWorkListResponse', 'SdkWorkCommandResponse', 'IamAppAccessTokenCreateCommand', 'IamAppAccessToken', 'IamAppAccessTokenResponse', 'IamPersonaRole', 'IamPersonaInterest', 'IamPersonaCatalog', 'IamUserPersona', 'IamPersonaCatalogResponse', 'IamUserPersonaResponse', 'IamUserPersonaUpdateCommand', 'IamOrganizationMember', 'IamOrganizationMemberListResponse', 'WechatMiniProgramSessionCreateCommand', 'OauthPhoneBindingSessionCreateCommand', 'OauthPhoneBindingVerificationCodeRequestCommand', 'AppbaseSessionCreateCommand', 'SessionsCurrentLogoutRequest', 'AuthorizationsCreateRequest', 'AuthorizationsCreateResponse201', 'AuthorizationsCompletionsCreateRequest', 'AuthorizationsCompletionsCreateResponse201', 'DesktopSessionsCreateRequest', 'DesktopSessionsCreateResponse201']
+__all__ = ['SdkWorkApiResponse', 'SdkWorkResourceData', 'SdkWorkPageData', 'SdkWorkCommandData', 'PageInfo', 'ProblemDetail', 'FieldError', 'SdkWorkResourceResponse', 'SdkWorkListResponse', 'SdkWorkCommandResponse', 'IamAppAccessTokenCreateCommand', 'IamAppAccessToken', 'IamAppAccessTokenResponse', 'IamPersonaRole', 'IamPersonaInterest', 'IamPersonaCatalog', 'IamUserPersona', 'IamPersonaCatalogResponse', 'IamUserPersonaResponse', 'IamUserPersonaUpdateCommand', 'IamOrganizationMember', 'IamOrganizationMemberListResponse', 'IamOrganizationMembership', 'IamOrganizationMembershipListResponse', 'IamRoleBinding', 'IamRoleBindingListResponse', 'WechatMiniProgramSessionCreateCommand', 'OauthPhoneBindingSessionCreateCommand', 'OauthPhoneBindingVerificationCodeRequestCommand', 'AppbaseSessionCreateCommand', 'SessionsCurrentLogoutRequest', 'AuthorizationsCreateRequest', 'AuthorizationsCreateResponse201', 'AuthorizationsCompletionsCreateRequest', 'AuthorizationsCompletionsCreateResponse201', 'SessionExchangesCreateRequest', 'SessionExchangesCreateResponse201']

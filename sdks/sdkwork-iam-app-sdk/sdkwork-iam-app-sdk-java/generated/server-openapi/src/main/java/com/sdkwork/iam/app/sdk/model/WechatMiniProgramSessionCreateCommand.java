@@ -7,6 +7,7 @@ public class WechatMiniProgramSessionCreateCommand {
     private String providerCode;
     private String surfaceCode;
     private String deviceId;
+    private String loginScope;
 
     public String getJsCode() {
         return this.jsCode;
@@ -46,5 +47,13 @@ public class WechatMiniProgramSessionCreateCommand {
 
     public void setDeviceId(String deviceId) {
         this.deviceId = deviceId;
+    }
+
+    public String getLoginScope() {
+        return this.loginScope;
+    }
+
+    public void setLoginScope(String loginScope) {
+        this.loginScope = loginScope;
     }
 }

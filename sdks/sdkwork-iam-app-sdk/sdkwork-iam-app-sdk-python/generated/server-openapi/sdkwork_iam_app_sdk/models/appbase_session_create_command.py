@@ -12,8 +12,10 @@ class AppbaseSessionCreateCommand:
     username: Optional[str] = None
     phone: Optional[str] = None
     password: Optional[str] = None
+    code: Optional[str] = None
     external_token: Optional[str] = None
     provider_key: Optional[str] = None
     tenant_id: Optional[str] = None
     organization_id: Optional[str] = None
+    login_scope: Optional[str] = None
     device_id: Optional[str] = None

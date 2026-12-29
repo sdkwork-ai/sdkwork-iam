@@ -15,13 +15,15 @@ class IamApi(private val client: HttpClient) {
     }
 
     /** Department Assignments list. */
-    suspend fun departmentAssignmentsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null): SdkWorkListResponse? {
+    suspend fun departmentAssignmentsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null, departmentId: String? = null, includeDescendants: Boolean? = null): SdkWorkListResponse? {
         val query = buildQueryString(listOf(
             QueryParameterSpec("page", page, "form", true, false, null),
             QueryParameterSpec("page_size", pageSize, "form", true, false, null),
             QueryParameterSpec("cursor", cursor, "form", true, false, null),
             QueryParameterSpec("sort", sort, "form", true, false, null),
-            QueryParameterSpec("q", q, "form", true, false, null)
+            QueryParameterSpec("q", q, "form", true, false, null),
+            QueryParameterSpec("department_id", departmentId, "form", true, false, null),
+            QueryParameterSpec("include_descendants", includeDescendants, "form", true, false, null)
         ))
         val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/department_assignments"), query))
         return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
@@ -43,6 +45,81 @@ class IamApi(private val client: HttpClient) {
     /** Departments tree retrieve. */
     suspend fun departmentsTreeRetrieve(): SdkWorkResourceResponse? {
         val raw = client.get(ApiPaths.appPath("/iam/departments/tree"))
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Enterprise Certification Profiles list. */
+    suspend fun enterpriseCertificationProfilesList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null): SdkWorkListResponse? {
+        val query = buildQueryString(listOf(
+            QueryParameterSpec("page", page, "form", true, false, null),
+            QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            QueryParameterSpec("sort", sort, "form", true, false, null),
+            QueryParameterSpec("q", q, "form", true, false, null)
+        ))
+        val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/enterprise_certification_profiles"), query))
+        return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+    }
+
+    /** Enterprise Certification Evidence create. */
+    suspend fun enterpriseCertificationEvidenceCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.post(ApiPaths.appPath("/iam/enterprise_certifications/evidence"), body, null, null, "application/json")
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Invite policy retrieve. */
+    suspend fun invitePolicyRetrieve(): SdkWorkResourceResponse? {
+        val raw = client.request("GET", ApiPaths.appPath("/iam/invite/policy"), null, null, null, null, false, true)
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Invites claim create. */
+    suspend fun invitesClaimCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.post(ApiPaths.appPath("/iam/invites/claim"), body, null, null, "application/json")
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Invites me retrieve. */
+    suspend fun invitesMeRetrieve(): SdkWorkResourceResponse? {
+        val raw = client.get(ApiPaths.appPath("/iam/invites/me"))
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Invites records list. */
+    suspend fun invitesRecordsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null): SdkWorkListResponse? {
+        val query = buildQueryString(listOf(
+            QueryParameterSpec("page", page, "form", true, false, null),
+            QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            QueryParameterSpec("sort", sort, "form", true, false, null),
+            QueryParameterSpec("q", q, "form", true, false, null)
+        ))
+        val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/records"), query))
+        return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+    }
+
+    /** Invites rewards list. */
+    suspend fun invitesRewardsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null): SdkWorkListResponse? {
+        val query = buildQueryString(listOf(
+            QueryParameterSpec("page", page, "form", true, false, null),
+            QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            QueryParameterSpec("sort", sort, "form", true, false, null),
+            QueryParameterSpec("q", q, "form", true, false, null)
+        ))
+        val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/rewards"), query))
+        return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+    }
+
+    /** Invites statistics retrieve. */
+    suspend fun invitesStatisticsRetrieve(): SdkWorkResourceResponse? {
+        val raw = client.get(ApiPaths.appPath("/iam/invites/statistics"))
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Invites validate create. */
+    suspend fun invitesValidateCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.request("POST", ApiPaths.appPath("/iam/invites/validate"), body, null, null, "application/json", false, true)
         return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
     }
 
@@ -107,16 +184,17 @@ class IamApi(private val client: HttpClient) {
     }
 
     /** Organization Memberships list. */
-    suspend fun organizationMembershipsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null): SdkWorkListResponse? {
+    suspend fun organizationMembershipsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null, departmentId: String? = null): IamOrganizationMembershipListResponse? {
         val query = buildQueryString(listOf(
             QueryParameterSpec("page", page, "form", true, false, null),
             QueryParameterSpec("page_size", pageSize, "form", true, false, null),
             QueryParameterSpec("cursor", cursor, "form", true, false, null),
             QueryParameterSpec("sort", sort, "form", true, false, null),
-            QueryParameterSpec("q", q, "form", true, false, null)
+            QueryParameterSpec("q", q, "form", true, false, null),
+            QueryParameterSpec("department_id", departmentId, "form", true, false, null)
         ))
         val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organization_memberships"), query))
-        return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+        return client.convertValue(raw, object : TypeReference<IamOrganizationMembershipListResponse>() {})
     }
 
     /** Organizations list. */
@@ -130,6 +208,24 @@ class IamApi(private val client: HttpClient) {
         ))
         val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organizations"), query))
         return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+    }
+
+    /** Organizations enterprise Certification retrieve. */
+    suspend fun organizationsEnterpriseCertificationRetrieve(organizationId: String): SdkWorkResourceResponse? {
+        val raw = client.get(ApiPaths.appPath("/iam/organizations/${serializePathParameter(organizationId, PathParameterSpec("organizationId", "simple", false))}/enterprise_certification"))
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Organizations enterprise Certification create. */
+    suspend fun organizationsEnterpriseCertificationCreate(organizationId: String, body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.post(ApiPaths.appPath("/iam/organizations/${serializePathParameter(organizationId, PathParameterSpec("organizationId", "simple", false))}/enterprise_certification"), body, null, null, "application/json")
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Organizations enterprise Certification resubmissions create. */
+    suspend fun organizationsEnterpriseCertificationResubmissionsCreate(organizationId: String, body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.post(ApiPaths.appPath("/iam/organizations/${serializePathParameter(organizationId, PathParameterSpec("organizationId", "simple", false))}/enterprise_certification/resubmissions"), body, null, null, "application/json")
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
     }
 
     /** Organizations members list. */
@@ -185,7 +281,7 @@ class IamApi(private val client: HttpClient) {
     }
 
     /** Role Bindings list. */
-    suspend fun roleBindingsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null, roleId: String? = null, principalKind: String? = null, principalId: String? = null, scopeKind: String? = null, scopeId: String? = null): SdkWorkListResponse? {
+    suspend fun roleBindingsList(page: Int? = null, pageSize: Int? = null, cursor: String? = null, sort: String? = null, q: String? = null, roleId: String? = null, principalKind: String? = null, principalId: String? = null, scopeKind: String? = null, scopeId: String? = null): IamRoleBindingListResponse? {
         val query = buildQueryString(listOf(
             QueryParameterSpec("page", page, "form", true, false, null),
             QueryParameterSpec("page_size", pageSize, "form", true, false, null),
@@ -199,7 +295,7 @@ class IamApi(private val client: HttpClient) {
             QueryParameterSpec("scope_id", scopeId, "form", true, false, null)
         ))
         val raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/role_bindings"), query))
-        return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+        return client.convertValue(raw, object : TypeReference<IamRoleBindingListResponse>() {})
     }
 
     /** Users current retrieve. */

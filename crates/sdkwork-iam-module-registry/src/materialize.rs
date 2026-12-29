@@ -19,9 +19,11 @@ use crate::bootstrap_subject::{
     DEFAULT_IAM_TENANT_NAME,
 };
 use crate::discover::{
-    discover_registry_modules, discover_registry_modules_with_manifests, load_registry_config,
-    merge_discovered,
+    discover_registry_modules, discover_registry_modules_with_manifests_and_capabilities,
+    load_registry_config, merge_discovered,
 };
+#[cfg(feature = "sqlite")]
+use crate::discover::discover_registry_modules_with_manifests;
 use crate::manifest::DepartmentTemplate;
 use crate::validate::validate_catalog;
 
@@ -105,32 +107,128 @@ pub async fn materialize_postgres_catalog_with_manifests(
     profile: &str,
     additional_manifest_paths: &[std::path::PathBuf],
 ) -> Result<MaterializeReport, String> {
+    materialize_postgres_catalog_with_options(
+        pool,
+        app_root,
+        profile,
+        additional_manifest_paths,
+        None,
+        None,
+    )
+    .await
+}
+
+/// Materialize the IAM catalog for an OEM capability set.
+///
+/// `module_capabilities` restricts discovery to the declared module set plus
+/// its dependency closure (an absent/empty list keeps the repository default);
+/// `tenant_id` selects the tenant that receives the materialized roles.
+pub async fn materialize_postgres_catalog_for_oem(
+    pool: &PgPool,
+    app_root: Option<&Path>,
+    profile: &str,
+    module_capabilities: Option<&[String]>,
+    tenant_id: Option<&str>,
+) -> Result<MaterializeReport, String> {
+    materialize_postgres_catalog_with_options(
+        pool,
+        app_root,
+        profile,
+        &[],
+        module_capabilities,
+        tenant_id,
+    )
+    .await
+}
+
+pub async fn materialize_postgres_catalog_for_capabilities(
+    pool: &PgPool,
+    app_root: Option<&Path>,
+    profile: &str,
+    module_capabilities: Option<&[String]>,
+) -> Result<MaterializeReport, String> {
+    materialize_postgres_catalog_for_oem(pool, app_root, profile, module_capabilities, None).await
+}
+
+pub async fn materialize_postgres_catalog_with_manifests_and_capabilities(
+    pool: &PgPool,
+    app_root: Option<&Path>,
+    profile: &str,
+    additional_manifest_paths: &[std::path::PathBuf],
+    module_capabilities: Option<&[String]>,
+) -> Result<MaterializeReport, String> {
+    materialize_postgres_catalog_with_manifests_for_oem(
+        pool,
+        app_root,
+        profile,
+        additional_manifest_paths,
+        module_capabilities,
+        None,
+    )
+    .await
+}
+
+/// Materialize the IAM catalog with consumer manifests under an OEM scope:
+/// `module_capabilities` restricts the shipped module set and `tenant_id`
+/// selects the tenant that receives the materialized roles.
+pub async fn materialize_postgres_catalog_with_manifests_for_oem(
+    pool: &PgPool,
+    app_root: Option<&Path>,
+    profile: &str,
+    additional_manifest_paths: &[std::path::PathBuf],
+    module_capabilities: Option<&[String]>,
+    tenant_id: Option<&str>,
+) -> Result<MaterializeReport, String> {
+    materialize_postgres_catalog_with_options(
+        pool,
+        app_root,
+        profile,
+        additional_manifest_paths,
+        module_capabilities,
+        tenant_id,
+    )
+    .await
+}
+
+async fn materialize_postgres_catalog_with_options(
+    pool: &PgPool,
+    app_root: Option<&Path>,
+    profile: &str,
+    additional_manifest_paths: &[std::path::PathBuf],
+    module_capabilities: Option<&[String]>,
+    tenant_id: Option<&str>,
+) -> Result<MaterializeReport, String> {
     let root = resolve_app_root(app_root);
     let config = load_registry_config(&root)?;
-    let modules =
-        discover_registry_modules_with_manifests(&root, &config, additional_manifest_paths)?;
+    let modules = discover_registry_modules_with_manifests_and_capabilities(
+        &root,
+        &config,
+        additional_manifest_paths,
+        module_capabilities,
+    )?;
     validate_catalog(&modules)?;
     let merged = merge_discovered(&modules);
+    let tenant_id = tenant_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_IAM_TENANT_ID);
 
     let mut tx = pool
         .begin()
         .await
         .map_err(|error| format!("begin materialize transaction failed: {error}"))?;
 
-    upsert_postgres_default_subject(&mut tx).await?;
-    ensure_organization_closure_postgres(
-        &mut tx,
-        DEFAULT_IAM_TENANT_ID,
-        DEFAULT_IAM_ORGANIZATION_ID,
-    )
-    .await?;
+    upsert_postgres_default_subject(&mut tx, tenant_id).await?;
+    ensure_organization_closure_postgres(&mut tx, tenant_id, DEFAULT_IAM_ORGANIZATION_ID)
+        .await?;
     upsert_postgres_permission_groups(&mut tx, &merged).await?;
     upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
     retire_depleted_postgres_permission_groups(&mut tx).await?;
     retire_depleted_postgres_permission_resources(&mut tx).await?;
-    upsert_postgres_roles(&mut tx, DEFAULT_IAM_TENANT_ID, &merged).await?;
-    upsert_postgres_role_exclusions(&mut tx, DEFAULT_IAM_TENANT_ID, &modules).await?;
-    let directory_node_count = materialize_directory_postgres(&mut tx, profile, &modules).await?;
+    upsert_postgres_roles(&mut tx, tenant_id, &merged).await?;
+    upsert_postgres_role_exclusions(&mut tx, tenant_id, &modules).await?;
+    let directory_node_count =
+        materialize_directory_postgres(&mut tx, profile, &modules, tenant_id).await?;
     upsert_registry_metadata_postgres(&mut tx, profile, &merged, directory_node_count).await?;
 
     tx.commit()
@@ -204,6 +302,7 @@ fn role_surface(surface: &IamRoleSurface) -> &'static str {
 
 async fn upsert_postgres_default_subject(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: &str,
 ) -> Result<(), String> {
     sqlx::query(
         r#"
@@ -212,7 +311,7 @@ async fn upsert_postgres_default_subject(
         ON CONFLICT(id) DO UPDATE SET code = excluded.code, name = excluded.name, status = excluded.status, updated_at = CURRENT_TIMESTAMP
         "#,
     )
-    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(tenant_id)
     .bind(DEFAULT_IAM_TENANT_CODE)
     .bind(DEFAULT_IAM_TENANT_NAME)
     .execute(&mut **tx)
@@ -234,7 +333,7 @@ async fn upsert_postgres_default_subject(
         "#,
     )
     .bind(DEFAULT_IAM_ORGANIZATION_ID)
-    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(tenant_id)
     .bind(DEFAULT_IAM_ORGANIZATION_CODE)
     .bind(DEFAULT_IAM_ORGANIZATION_NAME)
     .bind(DEFAULT_IAM_ORGANIZATION_PATH)
@@ -908,13 +1007,13 @@ async fn materialize_directory_postgres(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     profile: &str,
     modules: &[crate::discover::DiscoveredModule],
+    tenant_id: &str,
 ) -> Result<usize, String> {
     if profile == "minimal" {
         return Ok(0);
     }
 
     let mut node_count = 0usize;
-    let tenant_id = DEFAULT_IAM_TENANT_ID;
     let now = Utc::now();
 
     for module in modules {

@@ -795,7 +795,12 @@ impl LocalIamConfig {
                 "SDKWORK_IAM_RATE_LIMIT_WINDOW_SECONDS",
                 60,
             ),
-            rate_limit_max_requests: env_parse::<u32>("SDKWORK_IAM_RATE_LIMIT_MAX_REQUESTS", 10),
+            // One credential is minted per token-bearing surface; a workspace
+            // initialization legitimately issues hundreds in a short burst.
+            // Keep a threshold (not "unlimited") but high enough that a normal
+            // sync does not starve on the bucket. Deployments can still lower
+            // it through the same environment variable.
+            rate_limit_max_requests: env_parse::<u32>("SDKWORK_IAM_RATE_LIMIT_MAX_REQUESTS", 1000),
             email_verification_required: env_parse(
                 "SDKWORK_IAM_EMAIL_VERIFICATION_REQUIRED",
                 false,

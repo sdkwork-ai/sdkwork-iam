@@ -7,4 +7,5 @@ type WechatMiniProgramSessionCreateCommand struct {
 	ProviderCode string `json:"providerCode"`
 	SurfaceCode string `json:"surfaceCode"`
 	DeviceId string `json:"deviceId"`
+	LoginScope string `json:"loginScope"`
 }

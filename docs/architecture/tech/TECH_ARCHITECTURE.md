@@ -101,6 +101,7 @@ CI (`.github/workflows/iam-quality-gate.yml`) runs `pnpm check`, `pnpm test:gove
 
 ## 8. Related Docs
 
+- [TECH-default-role-and-user-system.md](TECH-default-role-and-user-system.md)
 - [docs/README.md](../../README.md)
 - [docs/IAM_INTEGRATION.md](../../IAM_INTEGRATION.md)
 - [../sdkwork-specs/IAM_SPEC.md](../../../sdkwork-specs/IAM_SPEC.md)

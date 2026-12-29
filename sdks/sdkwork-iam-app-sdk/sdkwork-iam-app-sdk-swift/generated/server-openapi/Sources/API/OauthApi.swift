@@ -49,11 +49,6 @@ public class OauthApi {
         return try await client.request("POST", ApiPaths.appPath("/oauth/callbacks/\(serializePathParameter(providerCode, PathParameterSpec(name: "providerCode", style: "simple", explode: false)))"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
     }
 
-    /// Desktop Sessions create.
-    public func desktopSessionsCreate(body: DesktopSessionsCreateRequest) async throws -> DesktopSessionsCreateResponse201? {
-        return try await client.request("POST", ApiPaths.appPath("/oauth/desktop_sessions"), body: body, params: nil, headers: nil, contentType: "application/json", skipAuth: true, responseType: DesktopSessionsCreateResponse201.self)
-    }
-
     /// Device Authorizations create.
     public func deviceAuthorizationsCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
         return try await client.request("POST", ApiPaths.appPath("/oauth/device_authorizations"), body: body, params: nil, headers: nil, contentType: "application/json", skipAuth: true, responseType: SdkWorkResourceResponse.self)
@@ -101,6 +96,11 @@ public class OauthApi {
         _ = try await client.delete(ApiPaths.appPath("/oauth/grants/\(serializePathParameter(grantId, PathParameterSpec(name: "grantId", style: "simple", explode: false)))"))
     }
 
+    /// Login Follow Qr retrieve.
+    public func loginFollowQrRetrieve() async throws -> SdkWorkResourceResponse? {
+        return try await client.request("GET", ApiPaths.appPath("/oauth/login_follow_qr"), body: nil, params: nil, headers: nil, accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
+    }
+
     /// Mini Program Sessions create.
     public func miniProgramSessionsCreate(body: WechatMiniProgramSessionCreateCommand) async throws -> SdkWorkResourceResponse? {
         return try await client.request("POST", ApiPaths.appPath("/oauth/mini_program_sessions"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
@@ -138,6 +138,11 @@ public class OauthApi {
             QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
         ])
         return try await client.request("GET", ApiPaths.appendQueryString(ApiPaths.appPath("/oauth/scan_login_modes"), query), body: nil, params: nil, headers: nil, accessTokenOnly: true, responseType: SdkWorkListResponse.self)
+    }
+
+    /// Session Exchanges create.
+    public func sessionExchangesCreate(body: SessionExchangesCreateRequest) async throws -> SessionExchangesCreateResponse201? {
+        return try await client.request("POST", ApiPaths.appPath("/oauth/session_exchanges"), body: body, params: nil, headers: nil, contentType: "application/json", skipAuth: true, responseType: SessionExchangesCreateResponse201.self)
     }
 
     /// Sessions create.

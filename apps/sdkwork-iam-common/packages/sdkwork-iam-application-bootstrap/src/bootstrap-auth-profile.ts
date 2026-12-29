@@ -14,9 +14,9 @@ export const SDKWORK_IAM_BOOTSTRAP_LEGACY_USERS_DIR_NAME = "users";
 export const SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_ENV = "SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR";
 
 /** Environment variable selecting a profile file stem (without `.json`). */
-export const SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV = "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE";
+export const SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE_ENV = "SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE";
 
-/** Environment variable selecting the OEM domain whose operator directory applies. */
+/** Environment variable selecting the OEM domain whose developer directory applies. */
 export const SDKWORK_OEM_DOMAIN_ENV = "SDKWORK_OEM_DOMAIN";
 
 /** Options for {@link resolveBootstrapAuthProfileCandidates}. */
@@ -85,7 +85,7 @@ export function resolveBootstrapAuthProfileCandidates(
 
   const explicit = firstNonEmpty(
     options.profileName,
-    env[SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV],
+    env[SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE_ENV],
     env.SDKWORK_SUPER_ADMIN_PROFILE,
   );
   if (explicit !== undefined) candidates.push(explicit);
@@ -136,7 +136,7 @@ export function resolveBootstrapAuthProfilePaths(
     options.oemDomain ?? options.env?.[SDKWORK_OEM_DOMAIN_ENV] ?? env[SDKWORK_OEM_DOMAIN_ENV],
   );
   if (oemDomain !== undefined) {
-    // An OEM-selected process must never fall back to a shared flat operator
+    // An OEM-selected process must never fall back to a shared flat developer
     // profile or the legacy users directory. Isolation by domain is the point.
     for (const stem of stems) {
       paths.push(joinSdkworkPath(platform, bootstrapDir, oemDomain, `${stem}.json`));
@@ -237,7 +237,7 @@ function normalizeOemDomain(value: string | undefined): string | undefined {
     || !/^[a-z0-9.-]+$/u.test(normalized)
   ) {
     throw new Error(
-      `SDKWORK_OEM_DOMAIN ${JSON.stringify(raw)} is not a valid OEM domain for the operator profile directory`,
+      `SDKWORK_OEM_DOMAIN ${JSON.stringify(raw)} is not a valid OEM domain for the developer profile directory`,
     );
   }
   return normalized;

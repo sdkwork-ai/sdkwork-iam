@@ -32,6 +32,8 @@ export interface SdkworkDesktopAuthHostPort {
 export interface SdkworkDesktopBrowserLoginDescriptor {
   appId: string;
   redirectUri: string;
+  /** Native client surface sent on the unified session exchange (default `desktop`). */
+  surface?: "desktop" | "ios" | "android";
   /** IAM issuer base, e.g. `https://iam.example.com`. */
   authorizeBaseUrl?: string;
   /** Full authorize endpoint override; wins over `authorizeBaseUrl`. */
@@ -83,12 +85,12 @@ export type SdkworkDesktopAuthCallback =
       state?: string;
     };
 
-/** Command body for `oauth.desktopSessions.create`. */
+/** Command body for the unified `oauth.sessionExchanges.create` exchange. */
 export type SdkworkDesktopSessionExchangeCommand = Record<string, unknown>;
 
 /**
  * Exchange port bound to the generated `@sdkwork/iam-app-sdk`
- * `oauth.desktopSessions.create` resource at composition time.
+ * `oauth.sessionExchanges.create` resource at composition time.
  */
 export type SdkworkDesktopSessionExchangePort = (
   command: SdkworkDesktopSessionExchangeCommand,
@@ -165,16 +167,16 @@ export interface SdkworkDesktopBridgeShape {
 }
 
 /**
- * Binds a generated app SDK client to the desktop session-exchange port.
- * The call goes through `oauth.desktopSessions.create` — never raw HTTP.
+ * Binds a generated app SDK client to the session-exchange port.
+ * The call goes through `oauth.sessionExchanges.create` — never raw HTTP.
  */
 export function bindSdkworkDesktopSessionExchange(
   client: IamAppSdkClient,
 ): SdkworkDesktopSessionExchangePort {
-  const create = client.oauth?.desktopSessions?.create;
+  const create = client.oauth?.sessionExchanges?.create;
   if (typeof create !== "function") {
     throw new Error(
-      "The generated app SDK client does not expose oauth.desktopSessions.create; regenerate the SDK from the app-api authority.",
+      "The generated app SDK client does not expose oauth.sessionExchanges.create; regenerate the SDK from the app-api authority.",
     );
   }
   return (command) => Promise.resolve(create(command));

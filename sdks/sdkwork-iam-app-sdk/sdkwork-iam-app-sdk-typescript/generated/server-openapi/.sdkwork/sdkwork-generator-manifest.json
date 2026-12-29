@@ -68,7 +68,7 @@
     },
     {
       "path": "src/api/oauth.ts",
-      "sha256": "c39e6b85d8f2313a79a5d4711fea3e03afa5fcd0cdcd8d212104679559987696"
+      "sha256": "231c283f10499c338c16f45fe6fdf144a3b068d77821b991c4af221796aa78a2"
     },
     {
       "path": "src/api/paths.ts",
@@ -84,7 +84,7 @@
     },
     {
       "path": "src/http/client.ts",
-      "sha256": "f0e93f51af678aadaf96d3e4b26e2224cb5f551b3f4651980630bbe1c7f1ceac"
+      "sha256": "6c57a21ccb6093c5ed07b49bbe7f7bfef29dc23bbaef6f0c7430b00391227e56"
     },
     {
       "path": "src/http/index.ts",
@@ -125,14 +125,6 @@
     {
       "path": "src/types/common.ts",
       "sha256": "d2506be8c4bdbe8e7059393467e6e71d75ef1d8c018dbf997bb0ab2a77b6c7b6"
-    },
-    {
-      "path": "src/types/desktop-sessions-create-request.ts",
-      "sha256": "296fbfcdbe2d4314373b5f887ad4f5c46e564f789a8c4668ade0f5087ebe0fb1"
-    },
-    {
-      "path": "src/types/desktop-sessions-create-response201.ts",
-      "sha256": "7d4834c1cacf8a5fe21a361fcaf73cec0bbe26bbcc90f89916cd240082f1a10a"
     },
     {
       "path": "src/types/field-error.ts",
@@ -208,7 +200,7 @@
     },
     {
       "path": "src/types/index.ts",
-      "sha256": "fa7c88964bdad5d1c508b17678cc4e67328091a511ea66c8e8b17716387e75a8"
+      "sha256": "7be774c20dfbb0596008a8ac7ad3e8455a2f2c1d4101e1469f3b5a787933b9c0"
     },
     {
       "path": "src/types/oauth-phone-binding-session-create-command.ts",
@@ -257,6 +249,14 @@
     {
       "path": "src/types/sdk-work-resource-response.ts",
       "sha256": "89c05f5549bef773335245f56f61ca1a6959978726799391d584a6bd25d12fdc"
+    },
+    {
+      "path": "src/types/session-exchanges-create-request.ts",
+      "sha256": "2a1a2fe2633b6c15e947c2c887ad637214de6db853d25a76f3f114c3d1930872"
+    },
+    {
+      "path": "src/types/session-exchanges-create-response201.ts",
+      "sha256": "9286309c275e12bf4363eae83b54f5883553fc1d9ac0c8041fa89fb6caa90ad4"
     },
     {
       "path": "src/types/sessions-current-logout-request.ts",

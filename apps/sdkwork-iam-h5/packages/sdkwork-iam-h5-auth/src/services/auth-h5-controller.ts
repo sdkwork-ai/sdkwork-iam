@@ -6,6 +6,11 @@ import {
 } from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
 import { isBlank, trim } from "@sdkwork/utils";
+import {
+  clearSdkworkIamH5OAuthCallbackUrl,
+  completeSdkworkIamH5OAuthRedirect,
+  createSdkworkIamH5OAuthRedirect,
+} from "./sdkwork-oauth-redirect";
 
 import type {
   CreateSdkworkIamH5AuthControllerInput,
@@ -25,6 +30,8 @@ import type {
   SdkworkIamH5OAuthScope,
   SdkworkIamH5MiniProgramLoginInput,
   SdkworkIamH5OAuthProvider,
+  SdkworkIamH5SdkworkOAuthBeginInput,
+  SdkworkIamH5SdkworkOAuthCompleteInput,
   SdkworkIamH5RegisterInput,
   SdkworkIamH5ResetPasswordInput,
   SdkworkIamH5ScanLoginContext,
@@ -489,6 +496,43 @@ export function createSdkworkIamH5AuthController(
         state: oauthState,
       });
       return authUrl;
+    },
+    beginSdkworkOAuthAuthorization: async (input: SdkworkIamH5SdkworkOAuthBeginInput) => {
+      setState({ challenge: undefined, lastError: undefined, oauthChallenge: undefined, status: "loading" });
+      try {
+        const { authorizeUrl } = await createSdkworkIamH5OAuthRedirect({
+          authorizeBaseUrl: input.authorizeBaseUrl,
+          clientId: input.clientId,
+          ...(input.flowTtlMs === undefined ? {} : { flowTtlMs: input.flowTtlMs }),
+          redirectUri: input.redirectUri,
+          ...(input.scopes === undefined ? {} : { scopes: input.scopes }),
+          ...(input.surface === undefined ? {} : { surface: input.surface }),
+        });
+        setState({ lastError: undefined, status: "idle" });
+        return { authorizeUrl };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "SDKWork OAuth authorization failed";
+        setState({ lastError: message, status: "error" });
+        throw error;
+      }
+    },
+    completeSdkworkOAuthCallback: async (input: SdkworkIamH5SdkworkOAuthCompleteInput = {}) => {
+      setState({ challenge: undefined, lastError: undefined, oauthChallenge: undefined, status: "loading" });
+      const href = input.href ?? (typeof window === "undefined" ? "" : window.location.href);
+      try {
+        const session = await completeSdkworkIamH5OAuthRedirect({
+          ...(input.deviceId === undefined ? {} : { deviceId: input.deviceId }),
+          href,
+          service,
+        });
+        return { kind: "session", session: completeSession(session) };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "SDKWork OAuth login failed";
+        setState({ lastError: message, status: "error" });
+        throw error;
+      } finally {
+        clearSdkworkIamH5OAuthCallbackUrl();
+      }
     },
     beginOAuthAuthorization: async (input: SdkworkIamH5BeginOAuthAuthorizationInput) => {
       if (typeof window === "undefined") {

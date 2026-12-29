@@ -8,6 +8,28 @@ module Sdkwork
   module AppSdk
     module Api
       class AuthApi < BaseApi
+          # Binding Sessions create.
+          def binding_sessions_create(body: nil)
+            path = '/app/v3/api/auth/binding_sessions'
+            payload = body
+            options = {}
+            options[:access_token_only] = true
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Binding Sessions verification Code Requests create.
+          def binding_sessions_verification_code_requests_create(body: nil)
+            path = '/app/v3/api/auth/binding_sessions/verification_code_requests'
+            payload = body
+            options = {}
+            options[:access_token_only] = true
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
           # Password Reset Requests create.
           def password_reset_requests_create(body: nil)
             path = '/app/v3/api/auth/password_reset_requests'

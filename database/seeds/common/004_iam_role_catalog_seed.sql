@@ -6,7 +6,7 @@
 -- `crates/sdkwork-iam-module-registry/src/materialize.rs`, where every character outside
 -- `[a-z0-9]` is replaced by `-`.
 --
--- Coverage: the eight immutable platform standard roles owned by `iam-kernel` (surface
+-- Coverage: the thirty-four immutable platform standard roles owned by `iam-kernel` (surface
 -- `app` / `organization` / `platform`, `role_class = platform_standard`), plus every
 -- domain standard role declared under `roles.domainStandardRoles` in
 -- `iam/modules/<moduleId>/iam.module.manifest.json` for the modules enabled in
@@ -28,7 +28,7 @@
 -- `002_iam_role_labels.sql` owns `en-US`, both selected by `standard = 1` so no
 -- locale seed pins a tenant literal. `name` below is the catalog's canonical
 -- fallback label, shown only when the requested locale has no map entry and for
--- tenant-created roles, whose `name` is operator-entered account data rather
+-- tenant-created roles, whose `name` is developer-entered account data rather
 -- than seeded copy. Adding or activating a locale therefore needs no schema
 -- change and no edit to this file.
 --
@@ -62,6 +62,30 @@ VALUES
   ('iam-role-100001-org-team-seat-admin', '100001', 'org_team_seat_admin', 'Team Seat Administrator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-platform-system-admin', '100001', 'platform_system_admin', 'Platform System Admin', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-platform-super-admin', '100001', 'platform_super_admin', 'Platform Super Admin', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-developer', '100001', 'platform_developer', 'System Developer', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-open-platform-developer', '100001', 'open_platform_developer', 'Open Platform Developer', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-ops', '100001', 'platform_ops', 'System Operations', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-finance', '100001', 'platform_finance', 'Finance Operator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-content-operator', '100001', 'platform_content_operator', 'Content Operator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-app-creator', '100001', 'app_creator', 'App Creator', 'active', 'platform_standard', 'iam-kernel', 'app', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-app-guest', '100001', 'app_guest', 'App Guest', 'active', 'platform_standard', 'iam-kernel', 'app', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-merchant-admin', '100001', 'org_merchant_admin', 'Organization Merchant Admin', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-commerce-operator', '100001', 'org_commerce_operator', 'Organization Commerce Operator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-marketing-operator', '100001', 'org_marketing_operator', 'Organization Marketing Operator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-customer-service', '100001', 'org_customer_service', 'Organization Customer Service', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-content-creator', '100001', 'org_content_creator', 'Organization Content Creator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-live-host', '100001', 'org_live_host', 'Organization Live Host', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-moderator', '100001', 'org_moderator', 'Organization Moderator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-ai-operator', '100001', 'org_ai_operator', 'Organization AI Operator', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-org-data-analyst', '100001', 'org_data_analyst', 'Organization Data Analyst', 'active', 'platform_standard', 'iam-kernel', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-security-admin', '100001', 'platform_security_admin', 'Platform Security Admin', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-auditor', '100001', 'platform_auditor', 'Platform Auditor', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-support', '100001', 'platform_support', 'Platform Support', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-commerce-operator', '100001', 'platform_commerce_operator', 'Platform Commerce Operator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-media-operator', '100001', 'platform_media_operator', 'Platform Media Operator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-moderator', '100001', 'platform_moderator', 'Platform Moderator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-ai-operator', '100001', 'platform_ai_operator', 'Platform AI Operator', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+  ('iam-role-100001-platform-data-analyst', '100001', 'platform_data_analyst', 'Platform Data Analyst', 'active', 'platform_standard', 'iam-kernel', 'platform', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-course-learner', '100001', 'course_learner', 'Course Learner', 'active', 'domain_standard', 'courses', 'application', 1, 1, 'user', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-course-instructor', '100001', 'course_instructor', 'Course Instructor', 'active', 'domain_standard', 'courses', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
   ('iam-role-100001-course-assistant', '100001', 'course_assistant', 'Course Teaching Assistant', 'active', 'domain_standard', 'courses', 'organization', 1, 1, 'organization_membership', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),

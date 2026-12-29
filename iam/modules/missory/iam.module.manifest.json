@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.iam.module",
+  "moduleId": "missory",
+  "domain": "missory",
+  "owner": "sdkwork-missory",
+  "displayName": "missory module",
+  "catalogVersion": "1.0.0",
+  "permissions": {
+    "catalog": [
+      {
+        "code": "missory.personal-data.owner",
+        "name": "Own missory personal data",
+        "resource": "missory.personal-data",
+        "action": "owner",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementCode": null,
+        "group": "missory.missory_personal_data"
+      }
+    ],
+    "openapiAuthorities": [],
+    "groups": [
+      {
+        "code": "missory.missory_personal_data",
+        "name": "Personal data",
+        "description": "Permission bundle owned by missory for personal data",
+        "kind": "feature",
+        "status": "active",
+        "since": "1.0.0",
+        "replacementGroup": null
+      }
+    ]
+  },
+  "roles": {
+    "domainStandardRoles": [],
+    "roleGrantExtensions": [
+      {
+        "roleCode": "app_user",
+        "patterns": [
+          "missory.personal-data.owner"
+        ]
+      }
+    ],
+    "roleExclusions": []
+  },
+  "directory": {
+    "organizationTemplates": [],
+    "departmentTemplates": [],
+    "positionTemplates": [],
+    "membershipTemplates": []
+  },
+  "policyConditions": {
+    "supportedAttributes": []
+  },
+  "oauthScopeMappings": [],
+  "dependencies": {
+    "requiresModules": [
+      "iam-kernel"
+    ]
+  }
+}

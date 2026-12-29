@@ -1988,53 +1988,50 @@ class AuthorizationsCompletionsCreateResponse201 {
   }
 }
 
-class DesktopSessionsCreateRequest {
+class SessionExchangesCreateRequest {
   final String clientId;
   final String authorizationCode;
-  final String codeVerifier;
+  final String? codeVerifier;
   final String redirectUri;
+  final String? surface;
   final String? clientSecret;
   final String? deviceId;
 
-  DesktopSessionsCreateRequest({
+  SessionExchangesCreateRequest({
     required this.clientId,
     required this.authorizationCode,
-    required this.codeVerifier,
+    this.codeVerifier,
     required this.redirectUri,
+    this.surface,
     this.clientSecret,
     this.deviceId
   });
 
-  factory DesktopSessionsCreateRequest.fromJson(Map<String, dynamic> json) {
-    return DesktopSessionsCreateRequest(
+  factory SessionExchangesCreateRequest.fromJson(Map<String, dynamic> json) {
+    return SessionExchangesCreateRequest(
       clientId: (() {
         final value = json['clientId']?.toString();
         if (value == null) {
-          throw FormatException('DesktopSessionsCreateRequest.clientId is required');
+          throw FormatException('SessionExchangesCreateRequest.clientId is required');
         }
         return value;
       })(),
       authorizationCode: (() {
         final value = json['authorizationCode']?.toString();
         if (value == null) {
-          throw FormatException('DesktopSessionsCreateRequest.authorizationCode is required');
+          throw FormatException('SessionExchangesCreateRequest.authorizationCode is required');
         }
         return value;
       })(),
-      codeVerifier: (() {
-        final value = json['codeVerifier']?.toString();
-        if (value == null) {
-          throw FormatException('DesktopSessionsCreateRequest.codeVerifier is required');
-        }
-        return value;
-      })(),
+      codeVerifier: json['codeVerifier']?.toString(),
       redirectUri: (() {
         final value = json['redirectUri']?.toString();
         if (value == null) {
-          throw FormatException('DesktopSessionsCreateRequest.redirectUri is required');
+          throw FormatException('SessionExchangesCreateRequest.redirectUri is required');
         }
         return value;
       })(),
+      surface: json['surface']?.toString(),
       clientSecret: json['clientSecret']?.toString(),
       deviceId: json['deviceId']?.toString()
     );
@@ -2046,43 +2043,44 @@ class DesktopSessionsCreateRequest {
       'authorizationCode': authorizationCode,
       'codeVerifier': codeVerifier,
       'redirectUri': redirectUri,
+      'surface': surface,
       'clientSecret': clientSecret,
       'deviceId': deviceId,
     };
   }
 }
 
-class DesktopSessionsCreateResponse201 {
+class SessionExchangesCreateResponse201 {
   final int code;
   final String traceId;
   final Map<String, dynamic> data;
 
-  DesktopSessionsCreateResponse201({
+  SessionExchangesCreateResponse201({
     required this.code,
     required this.traceId,
     required this.data
   });
 
-  factory DesktopSessionsCreateResponse201.fromJson(Map<String, dynamic> json) {
-    return DesktopSessionsCreateResponse201(
+  factory SessionExchangesCreateResponse201.fromJson(Map<String, dynamic> json) {
+    return SessionExchangesCreateResponse201(
       code: (() {
         final value = json['code'];
         if (value is! int) {
-          throw FormatException('DesktopSessionsCreateResponse201.code is required');
+          throw FormatException('SessionExchangesCreateResponse201.code is required');
         }
         return value;
       })(),
       traceId: (() {
         final value = json['traceId']?.toString();
         if (value == null) {
-          throw FormatException('DesktopSessionsCreateResponse201.traceId is required');
+          throw FormatException('SessionExchangesCreateResponse201.traceId is required');
         }
         return value;
       })(),
       data: (() {
         final map = _sdkworkAsMap(json['data']);
         if (map == null) {
-          throw FormatException('DesktopSessionsCreateResponse201.data is required');
+          throw FormatException('SessionExchangesCreateResponse201.data is required');
         }
         return map;
       })()

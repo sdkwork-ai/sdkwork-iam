@@ -44,8 +44,13 @@ export function SdkworkAuthGate({
   const authState = useSdkworkAuthControllerState(controller);
   const [bootstrapping, setBootstrapping] = useState(!authState.isBootstrapped);
   const onAuthRoute = isAuthRoute(routes, location.pathname);
+  const needsBootstrap = !authState.isBootstrapped;
 
   useEffect(() => {
+    if (!needsBootstrap) {
+      setBootstrapping(false);
+      return undefined;
+    }
     let cancelled = false;
     setBootstrapping(true);
     void controller.bootstrap().finally(() => {
@@ -56,7 +61,7 @@ export function SdkworkAuthGate({
     return () => {
       cancelled = true;
     };
-  }, [controller, location.pathname, location.search]);
+  }, [controller, needsBootstrap]);
 
   const redirectTarget = resolveAuthRedirectTarget(
     new URLSearchParams(location.search).get("redirect"),

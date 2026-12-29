@@ -11,3 +11,4 @@ class WechatMiniProgramSessionCreateCommand:
     provider_code: Optional[str] = None
     surface_code: Optional[str] = None
     device_id: Optional[str] = None
+    login_scope: Optional[str] = None

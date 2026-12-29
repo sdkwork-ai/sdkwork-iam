@@ -11,5 +11,6 @@ namespace SDKWork.Iam.AppSdk.Models
         public string? ProviderCode { get; set; }
         public string? SurfaceCode { get; set; }
         public string? DeviceId { get; set; }
+        public string? LoginScope { get; set; }
     }
 }

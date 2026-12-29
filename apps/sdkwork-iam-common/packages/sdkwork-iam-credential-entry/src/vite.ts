@@ -179,7 +179,7 @@ function describeCredentialEntryProfile(environment: string, profileId: string |
  * renderers to carry only the committed public application token, and
  * `IAM_APPLICATION_BOOTSTRAP_SPEC.md` section 5.4.5 requires packaging to embed
  * it byte-identically. Rejecting everything else is what keeps a private
- * operator credential or a real session token from ever reaching a browser
+ * developer credential or a real session token from ever reaching a browser
  * artifact.
  * @param token - candidate token.
  * @param options - expected lifecycle and optional application identity.

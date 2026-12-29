@@ -163,6 +163,10 @@ export function createSdkworkAuthController(
     : baseService;
   const listeners = new Set<() => void>();
   let state: SdkworkAuthControllerState = resolveInitialControllerState(options.initialState);
+  // Concurrent bootstrap callers (auth gate, auth page, nested routes) share
+  // one current-session read. A settled bootstrap still allows an explicit
+  // later refresh to re-read the authoritative session.
+  let bootstrapRequest: Promise<SdkworkAuthControllerState> | null = null;
 
   function emit(): void {
     for (const listener of listeners) {
@@ -219,8 +223,11 @@ export function createSdkworkAuthController(
 
   return {
     applySession,
-    async bootstrap() {
-      return runAction(async () => {
+    bootstrap() {
+      if (bootstrapRequest !== null) {
+        return bootstrapRequest;
+      }
+      const request = runAction(async () => {
         const session = await service.getCurrentSession();
         if (session && !isSdkworkAuthSession(session)) {
           throw new Error("Valid IAM auth session is required.");
@@ -232,6 +239,14 @@ export function createSdkworkAuthController(
         });
         return state;
       });
+      bootstrapRequest = request;
+      const clearRequest = () => {
+        if (bootstrapRequest === request) {
+          bootstrapRequest = null;
+        }
+      };
+      void request.then(clearRequest, clearRequest);
+      return request;
     },
     async checkLoginQrCodeStatus(sessionKey, options) {
       return runAction(async () => {

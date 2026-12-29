@@ -16,6 +16,18 @@ impl AuthApi {
         Self { client }
     }
 
+    /// Binding Sessions create.
+    pub async fn binding_sessions_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/auth/binding_sessions".to_string());
+        self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), false, true).await
+    }
+
+    /// Binding Sessions verification Code Requests create.
+    pub async fn binding_sessions_verification_code_requests_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/auth/binding_sessions/verification_code_requests".to_string());
+        self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), false, true).await
+    }
+
     /// Password Reset Requests create.
     pub async fn password_reset_requests_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
         let path = app_path(&"/auth/password_reset_requests".to_string());

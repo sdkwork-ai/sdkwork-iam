@@ -11,6 +11,27 @@ Specs: IAM_SPEC.md, TECH_ARCHITECTURE.md, SECURITY_SPEC.md
 - Set `SDKWORK_IM_ENVIRONMENT=production` (or `SDKWORK_IM_ENVIRONMENT=development` only for local dev) so `assert_production_hardening()` and dev shortcuts follow the intended posture.
 - Configure `SDKWORK_DATABASE_URL` or the unified cloud-router PostgreSQL profile.
 
+## Initial system accounts and credentials
+
+Default database initialization provisions the canonical system accounts declared by
+`sdkwork-iam-bootstrap` (`admin`, `manager`, `developer`, `open_developer`, `ops`,
+`finance`, `content_operator`, `publisher`) with their declared role bindings.
+
+- Passwords are generated at initialization time with a CSPRNG and never exist in SQL
+  seeds, tracked manifests, or source files.
+- When no explicit `SDKWORK_IAM_<ACCOUNT>_PASSWORD` override is configured, the generated
+  password is appended once to the restricted local file `bootstrap-credentials.log`
+  under `SDKWORK_IAM_LOG_DIR` (default `~/.sdkwork/iam/logs/`) or the explicit
+  `SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG` path. POSIX permissions are `0600` in a `0700`
+  directory. Read it on the local host during installation, change every password on
+  first login, and restrict/remove the file after handover.
+- The database stores only the Argon2id hash. Standard logs, API responses, and
+  `iam_audit_event` / `iam_security_event` payloads never contain the password or hash;
+  audit and security events record only account kind, username, roles, and whether the
+  credential was generated/logged.
+- Re-running initialization never rotates an existing password or writes another
+  credential-log line.
+
 ## Gateway surfaces
 
 The IAM gateway assembly merges three async surfaces:

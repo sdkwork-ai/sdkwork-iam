@@ -1,6 +1,7 @@
 import 'package:sdkwork_iam_flutter_mobile_core/sdkwork_iam_flutter_mobile_core.dart';
 
 import 'login_context.dart';
+import 'sdkwork_oauth_redirect.dart';
 
 class IamFlutterMobileAuthSession {
   const IamFlutterMobileAuthSession({
@@ -56,6 +57,9 @@ typedef IamFlutterMobileOAuthSessionCreator = Future<Map<String, dynamic>>
   Map<String, String> body,
 );
 
+typedef IamFlutterMobileSdkworkOAuthSessionCreator
+    = Future<Map<String, dynamic>> Function(Map<String, dynamic> body);
+
 typedef IamFlutterMobileAuthLogout = Future<void> Function();
 
 sealed class IamFlutterMobileLoginResult {
@@ -83,10 +87,15 @@ class IamFlutterMobileAuthSessionController {
     IamFlutterMobileLoginContextSelectionCreator? createLoginContextSelection,
     IamFlutterMobileOAuthSessionCreator? createOAuthSession,
     IamFlutterMobileOAuthSessionCreator? createMiniProgramSession,
+    IamFlutterMobileSdkworkOAuthSessionCreator? createSdkworkOAuthSession,
+    IamFlutterOAuthFlowStore? sdkworkOAuthFlowStore,
   })  : _createSession = createSession,
         _createLoginContextSelection = createLoginContextSelection,
         _createOAuthSession = createOAuthSession,
         _createMiniProgramSession = createMiniProgramSession,
+        _createSdkworkOAuthSession = createSdkworkOAuthSession,
+        _sdkworkOAuthFlowStore =
+            sdkworkOAuthFlowStore ?? IamFlutterInMemoryOAuthFlowStore(),
         _logout = logout;
 
   final IamFlutterMobileAuthSessionCreator _createSession;
@@ -94,6 +103,9 @@ class IamFlutterMobileAuthSessionController {
       _createLoginContextSelection;
   final IamFlutterMobileOAuthSessionCreator? _createOAuthSession;
   final IamFlutterMobileOAuthSessionCreator? _createMiniProgramSession;
+  final IamFlutterMobileSdkworkOAuthSessionCreator?
+      _createSdkworkOAuthSession;
+  final IamFlutterOAuthFlowStore _sdkworkOAuthFlowStore;
   final IamFlutterMobileAuthLogout _logout;
 
   IamFlutterMobileAuthSession? _session;
@@ -159,6 +171,52 @@ class IamFlutterMobileAuthSessionController {
     _challenge = null;
     _session = parseIamFlutterMobileAuthSession(payload);
     return _session!;
+  }
+
+  /// Starts a first-party SDKWork OAuth authorization-code redirect.
+  Future<IamFlutterOAuthRedirectRequest> beginSdkworkOAuth({
+    required String authorizeBaseUrl,
+    required String clientId,
+    required String redirectUri,
+    List<String>? scopes,
+    String surface = 'h5',
+    Duration flowTtl = const Duration(minutes: 5),
+    DateTime Function()? clock,
+  }) {
+    return createIamFlutterOAuthRedirect(
+      authorizeBaseUrl: authorizeBaseUrl,
+      clientId: clientId,
+      redirectUri: redirectUri,
+      scopes: scopes,
+      surface: surface,
+      flowStore: _sdkworkOAuthFlowStore,
+      flowTtl: flowTtl,
+      clock: clock,
+    );
+  }
+
+  /// Redeems a SDKWork OAuth callback with the unified session exchange.
+  Future<IamFlutterMobileAuthSession> completeSdkworkOAuth({
+    required String href,
+    String? deviceId,
+    DateTime Function()? clock,
+  }) async {
+    final IamFlutterMobileSdkworkOAuthSessionCreator? creator =
+        _createSdkworkOAuthSession;
+    if (creator == null) {
+      throw StateError('SDKWork OAuth session exchange is not configured');
+    }
+    final IamFlutterMobileAuthSession session =
+        await completeIamFlutterOAuthRedirect(
+      href: href,
+      exchange: creator,
+      flowStore: _sdkworkOAuthFlowStore,
+      deviceId: deviceId,
+      clock: clock,
+    );
+    _challenge = null;
+    _session = session;
+    return session;
   }
 
   Future<IamFlutterMobileAuthSession> selectPersonalLogin(

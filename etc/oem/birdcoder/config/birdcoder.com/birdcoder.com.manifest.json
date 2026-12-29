@@ -4,7 +4,7 @@
   "oem": {
     "key": "birdcoder",
     "domain": "birdcoder.com",
-    "bindingSha256": "869c7b97b970b4602164871b605f864274d8d08efb503c28f0cb4b2a41254fd6",
+    "bindingSha256": "b0b430d0dd44707a5fc73ebd9bd9ea1c968f95517e84cb44dbf52d46535bdc48",
     "bindingPath": "etc/oem/birdcoder/oem.json"
   },
   "files": [
@@ -173,7 +173,7 @@
       "format": "harmony-native",
       "profileId": "cloud.demo",
       "runtimeTarget": "harmony-native",
-      "sha256": "21ef1c65d86fd43a10aef95857f5d507b30a1b97b1330db7cf6fe9583c0cd18a",
+      "sha256": "1f2db7bcf677e4b23d5fc71a8a806c943179455f9e0952ea884a5218977d8a62",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -181,7 +181,7 @@
       "format": "harmony-native",
       "profileId": "cloud.development",
       "runtimeTarget": "harmony-native",
-      "sha256": "97b481a407e8b1fb509d5942ab2aa93a8a9c0ecda75c533aafe6a5a75e4f6e2f",
+      "sha256": "54179cd2f4b7278528221a2f7d52d63f047bd034b5fc8f535e9ef89258a5d056",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -189,7 +189,7 @@
       "format": "harmony-native",
       "profileId": "cloud.production",
       "runtimeTarget": "harmony-native",
-      "sha256": "5a80cfa8c625c1e58b9642e57099e8753f0948f8bf1b3b58ddbacde688f4ba94",
+      "sha256": "e814678e17143df965c5d7b451486b24bdb7cc2eececdfe477e0d2078cb42af0",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -197,7 +197,7 @@
       "format": "harmony-native",
       "profileId": "cloud.staging",
       "runtimeTarget": "harmony-native",
-      "sha256": "4abb2a5bd828f7b4a9b7e0a278f50de85f66127d4e27780de9b24ff3852867fe",
+      "sha256": "59653ec882f549fa38d755f3b5bcc46c50c4b2f819fc91a527dc7792997fee5b",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -205,7 +205,7 @@
       "format": "harmony-native",
       "profileId": "cloud.test",
       "runtimeTarget": "harmony-native",
-      "sha256": "2b2c81dfe011c0ab7e363e77639395f356ba7d75866071806c031669194e512b",
+      "sha256": "23ac0c5fbfb717c42d1b3384df4a2aadf0bb35e54f3bfff63bf1b828443f225d",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -213,7 +213,7 @@
       "format": "harmony-native",
       "profileId": "standalone.demo",
       "runtimeTarget": "harmony-native",
-      "sha256": "5e87680e6d1c633418197bba55a8d0f353fefbc8c3c95d94415c4b5f1f9af29b",
+      "sha256": "c62e1a60584b746b550e36048ba29b2dc22c99cbae4f801d547d95d57afc2891",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -221,7 +221,7 @@
       "format": "harmony-native",
       "profileId": "standalone.development",
       "runtimeTarget": "harmony-native",
-      "sha256": "19909a702053cb29ff605b63f3617c737bde93e1e52baca7d0be44ab5bc0886c",
+      "sha256": "99e454b1d17e4b3afcf70b2b33b2639b3debb9621a34d72527cb4625234d55b8",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -229,7 +229,7 @@
       "format": "harmony-native",
       "profileId": "standalone.production",
       "runtimeTarget": "harmony-native",
-      "sha256": "f061961d2f86520a04e45770c2da3a2498a2241bb26b558324e5f6662fe0239b",
+      "sha256": "b7aa72d61f7377eb5c4c7df05ee0f5ffa6ce838164b88fbe13f46e85ab5cc773",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -237,7 +237,7 @@
       "format": "harmony-native",
       "profileId": "standalone.staging",
       "runtimeTarget": "harmony-native",
-      "sha256": "2ad70a1cbc683510963d48a2981ade894d2d70a337cc7a311eb83fe01ac4807c",
+      "sha256": "f921a9841dd80811bc681ec5ab972e929b8dcf17c138d767f08b533ada133f2a",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -245,7 +245,7 @@
       "format": "harmony-native",
       "profileId": "standalone.test",
       "runtimeTarget": "harmony-native",
-      "sha256": "7cf4d6bb1912d9acacaa215b4714282db73cc1c5aa39b9ab02ff10c5bdf9bef5",
+      "sha256": "fd4fecd1ed6bb0d397895560016d5cb3eaae255eb9275e25822a3d4e5547b322",
       "surfaceId": "sdkwork-iam-harmony-mobile"
     },
     {
@@ -327,6 +327,86 @@
       "runtimeTarget": "mini-program",
       "sha256": "1af0426b434b4563fc1b3c7056cd08376431f56b9c7ea9b43af2cd71dc1e609d",
       "surfaceId": "sdkwork-iam-mini-program"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.cloud.demo.json",
+      "format": "json-runtime",
+      "profileId": "cloud.demo",
+      "runtimeTarget": "android-native",
+      "sha256": "8197efd8c5d64e3d487726bf830bca8a6b88144de4b6ef69e3ea397075ebec78",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.cloud.development.json",
+      "format": "json-runtime",
+      "profileId": "cloud.development",
+      "runtimeTarget": "android-native",
+      "sha256": "465c73e38c1df8d8ba1c21bf830305873194c6ad41113cd518a47d399ae312b3",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.cloud.production.json",
+      "format": "json-runtime",
+      "profileId": "cloud.production",
+      "runtimeTarget": "android-native",
+      "sha256": "630ed8be300d7f1937fc4e925e41eeea86658b67aba2257e591f8b368d105e3d",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.cloud.staging.json",
+      "format": "json-runtime",
+      "profileId": "cloud.staging",
+      "runtimeTarget": "android-native",
+      "sha256": "df6d4aaf56726a207774c242378eb389fe392bcec78501da41bd4b564fd8b0f8",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.cloud.test.json",
+      "format": "json-runtime",
+      "profileId": "cloud.test",
+      "runtimeTarget": "android-native",
+      "sha256": "f5b3665ba03b4ce57691e9537cbeb1e4781f1c4bd54d72e31d5e7b59029a593f",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.standalone.demo.json",
+      "format": "json-runtime",
+      "profileId": "standalone.demo",
+      "runtimeTarget": "android-native",
+      "sha256": "5b9d3d015ec7f2f52fad30819b305c2d81d420317b56a11bfb4e55414825f137",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.standalone.development.json",
+      "format": "json-runtime",
+      "profileId": "standalone.development",
+      "runtimeTarget": "android-native",
+      "sha256": "5f3e45d929a598b7bd3c3f47060257066adb006cca20ce75c343481e1a6bb626",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.standalone.production.json",
+      "format": "json-runtime",
+      "profileId": "standalone.production",
+      "runtimeTarget": "android-native",
+      "sha256": "7f8c22ff5cb6fcdbfadca4b24f8c745156667af8543fe635af2e05d122dcd4f3",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.standalone.staging.json",
+      "format": "json-runtime",
+      "profileId": "standalone.staging",
+      "runtimeTarget": "android-native",
+      "sha256": "4c4f645f12c9a066ae356b4eb4a0a5199c05ebc0443e93f7a83d2c37171d6e87",
+      "surfaceId": "sdkwork-iam-uniappx"
+    },
+    {
+      "file": "birdcoder.com.sdkwork-iam-uniappx.standalone.test.json",
+      "format": "json-runtime",
+      "profileId": "standalone.test",
+      "runtimeTarget": "android-native",
+      "sha256": "6f7530df0936e2fc4c0a51af3264f149f986c7dc088cb5e8134be004bc4a40be",
+      "surfaceId": "sdkwork-iam-uniappx"
     }
   ]
 }

@@ -68,11 +68,13 @@
     "dev:cloud": "pnpm exec sdkwork-app dev --deployment-profile cloud",
     "_sdkwork:build": "node scripts/sdkwork-command.mjs build",
     "_sdkwork:test": "node scripts/run-iam-standard-contracts.mjs",
-    "_sdkwork:check": "pnpm run check:pnpm-scripts && pnpm run check:structure && pnpm run check:deployment-descriptors && pnpm run check:database && pnpm run check:iam-application-bootstrap && pnpm run check:app-composition && pnpm run check:api-envelope && pnpm run check:pagination && pnpm run check:gateway-assembly && pnpm run check:iam-client-parity",
-    "_sdkwork:verify": "pnpm run check:pnpm-scripts && pnpm run check:structure && pnpm run check:database && pnpm run check:iam-application-bootstrap && pnpm run check:app-composition && pnpm run check:api-envelope && pnpm run check:pagination && pnpm run check:gateway-assembly && pnpm run check:iam-client-parity && pnpm run typecheck && pnpm run api:materialize && pnpm run test:governance-node && pnpm run test:rust-workspace && pnpm check:cors-standard",
+    "_sdkwork:check": "pnpm run check:pnpm-scripts && pnpm run check:structure && pnpm run check:deployment-descriptors && pnpm run check:database && pnpm run check:oem-seeds && pnpm run check:iam-application-bootstrap && pnpm run check:app-composition && pnpm run check:api-envelope && pnpm run check:pagination && pnpm run check:gateway-assembly && pnpm run check:iam-client-parity",
+    "_sdkwork:verify": "pnpm run check:pnpm-scripts && pnpm run check:structure && pnpm run check:database && pnpm run check:oem-seeds && pnpm run check:iam-application-bootstrap && pnpm run check:app-composition && pnpm run check:api-envelope && pnpm run check:pagination && pnpm run check:gateway-assembly && pnpm run check:iam-client-parity && pnpm run typecheck && pnpm run api:materialize && pnpm run test:governance-node && pnpm run test:rust-workspace && pnpm check:cors-standard",
     "_sdkwork:clean": "node scripts/sdkwork-command.mjs clean",
     "check:release-access-token:require-anchor": "node ../sdkwork-specs/tools/check-release-access-token-env.mjs --root . --require-anchor",
     "check:iam-catalog-locale-seeds": "node tools/iam-catalog/generate-catalog-locale-seeds.mjs --check",
+    "admin:iam-oem-seeds:generate": "node tools/generate-oem-seed-sql.mjs",
+    "check:oem-seeds": "node tools/generate-oem-seed-sql.mjs --check",
     "check:sql-scope": "node scripts/check-sql-tenant-scope.mjs --root ."
   },
   "devDependencies": {

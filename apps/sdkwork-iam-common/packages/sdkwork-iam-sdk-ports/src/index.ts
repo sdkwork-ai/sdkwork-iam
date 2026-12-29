@@ -155,7 +155,7 @@ export interface IamAppOAuthResourceClient {
       create?: IamSdkMethod;
     };
   };
-  desktopSessions?: {
+  sessionExchanges?: {
     create?: IamSdkMethod;
   };
   scanLoginModes?: {

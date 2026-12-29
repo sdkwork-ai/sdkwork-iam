@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "2ff38b199f3b1f2dd6efbfc71324b07d6f3e5c946858e093bd819cfb5fac01dc"
+      "sha256": "e8a413e458ebf5690ffd7c57ca44b7cf89af4cee9a32320f60eb5054c4bf0c07"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -52,15 +52,15 @@
     },
     {
       "path": "Sources/API/AuthApi.swift",
-      "sha256": "15badbc9b52708f804bb199ee921dafe767008288c4e70a0c6aa0df95f4bd799"
+      "sha256": "8cb97eb9ecb8c9ff0a8c19c2a883e1160ced603d260bfda58ba852d4cfa80ab6"
     },
     {
       "path": "Sources/API/IamApi.swift",
-      "sha256": "2618abb96279cc03576a01a3e2776e9ef44cfd607c843a6116fdd95f56879f47"
+      "sha256": "c251838fadf627766fe64cc50129a725d805bccad7951b29ac6384ecece026ba"
     },
     {
       "path": "Sources/API/OauthApi.swift",
-      "sha256": "ebe6b5692bd6763bb2ffb209e3bd2f5c8a5b727f0b7e5fba1081614054c8042f"
+      "sha256": "1238f28e16abbb56a3f73f742d731e7b7524e3be4981d3842a528468456d71bc"
     },
     {
       "path": "Sources/API/SystemApi.swift",
@@ -72,7 +72,7 @@
     },
     {
       "path": "Sources/Models.swift",
-      "sha256": "8c938549a9b044cb71599ea720f69b7ebe46052f65e8608e4b1f215f9f2909bb"
+      "sha256": "fd5e2ade6c8e162a5c4b73e0f31d73b2c28b8c618a3c2afc9fc8f8484e2d4e24"
     },
     {
       "path": "Sources/SdkworkAppClient.swift",

@@ -1,6 +1,6 @@
 package com.sdkwork.iam.app.sdk
 
 data class SdkWorkPageData(
-    val items: List<Map<String, Any>>? = null,
-    val pageInfo: PageInfo? = null
+    val items: List<Map<String, Any>>,
+    val pageInfo: PageInfo
 )

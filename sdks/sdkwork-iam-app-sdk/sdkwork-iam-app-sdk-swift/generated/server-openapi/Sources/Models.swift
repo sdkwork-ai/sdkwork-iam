@@ -342,34 +342,134 @@ public struct IamOrganizationMemberListResponse: Codable {
     }
 }
 
+public struct IamOrganizationMembership: Codable {
+    public let id: String?
+    public let userId: String?
+    public let membershipId: String?
+    public let organizationId: String?
+    public let tenantId: String?
+    public let membershipKind: String?
+    public let status: String?
+    public let username: String?
+    public let displayName: String?
+    public let email: String?
+    public let phone: String?
+
+
+    public init(id: String? = nil, userId: String? = nil, membershipId: String? = nil, organizationId: String? = nil, tenantId: String? = nil, membershipKind: String? = nil, status: String? = nil, username: String? = nil, displayName: String? = nil, email: String? = nil, phone: String? = nil) {
+        self.id = id
+        self.userId = userId
+        self.membershipId = membershipId
+        self.organizationId = organizationId
+        self.tenantId = tenantId
+        self.membershipKind = membershipKind
+        self.status = status
+        self.username = username
+        self.displayName = displayName
+        self.email = email
+        self.phone = phone
+    }
+}
+
+public struct IamOrganizationMembershipListResponse: Codable {
+    public let code: Int?
+    public let data: Any?
+    public let traceId: String?
+
+
+    public init(code: Int? = nil, data: Any? = nil, traceId: String? = nil) {
+        self.code = code
+        self.data = data
+        self.traceId = traceId
+    }
+}
+
+public struct IamRoleBinding: Codable {
+    public let id: String?
+    public let tenantId: String?
+    public let organizationId: String?
+    public let roleId: String?
+    public let roleCode: String?
+    public let principalKind: String?
+    public let principalId: String?
+    public let principalDisplayName: String?
+    public let principalUsername: String?
+    public let scopeKind: String?
+    public let scopeId: String?
+    public let effect: String?
+    public let status: String?
+    public let dataScopeKind: String?
+    public let effectiveFrom: String?
+    public let effectiveTo: String?
+
+
+    public init(id: String? = nil, tenantId: String? = nil, organizationId: String? = nil, roleId: String? = nil, roleCode: String? = nil, principalKind: String? = nil, principalId: String? = nil, principalDisplayName: String? = nil, principalUsername: String? = nil, scopeKind: String? = nil, scopeId: String? = nil, effect: String? = nil, status: String? = nil, dataScopeKind: String? = nil, effectiveFrom: String? = nil, effectiveTo: String? = nil) {
+        self.id = id
+        self.tenantId = tenantId
+        self.organizationId = organizationId
+        self.roleId = roleId
+        self.roleCode = roleCode
+        self.principalKind = principalKind
+        self.principalId = principalId
+        self.principalDisplayName = principalDisplayName
+        self.principalUsername = principalUsername
+        self.scopeKind = scopeKind
+        self.scopeId = scopeId
+        self.effect = effect
+        self.status = status
+        self.dataScopeKind = dataScopeKind
+        self.effectiveFrom = effectiveFrom
+        self.effectiveTo = effectiveTo
+    }
+}
+
+public struct IamRoleBindingListResponse: Codable {
+    public let code: Int?
+    public let data: Any?
+    public let traceId: String?
+
+
+    public init(code: Int? = nil, data: Any? = nil, traceId: String? = nil) {
+        self.code = code
+        self.data = data
+        self.traceId = traceId
+    }
+}
+
 public struct WechatMiniProgramSessionCreateCommand: Codable {
     public let jsCode: String?
     public let phoneCode: String?
     public let providerCode: String?
     public let surfaceCode: String?
     public let deviceId: String?
+    public let loginScope: String?
 
 
-    public init(jsCode: String? = nil, phoneCode: String? = nil, providerCode: String? = nil, surfaceCode: String? = nil, deviceId: String? = nil) {
+    public init(jsCode: String? = nil, phoneCode: String? = nil, providerCode: String? = nil, surfaceCode: String? = nil, deviceId: String? = nil, loginScope: String? = nil) {
         self.jsCode = jsCode
         self.phoneCode = phoneCode
         self.providerCode = providerCode
         self.surfaceCode = surfaceCode
         self.deviceId = deviceId
+        self.loginScope = loginScope
     }
 }
 
 public struct OauthPhoneBindingSessionCreateCommand: Codable {
     public let continuationToken: String?
+    public let channel: String?
     public let phone: String?
+    public let email: String?
     public let verificationCode: String?
     public let surfaceCode: String?
     public let deviceId: String?
 
 
-    public init(continuationToken: String? = nil, phone: String? = nil, verificationCode: String? = nil, surfaceCode: String? = nil, deviceId: String? = nil) {
+    public init(continuationToken: String? = nil, channel: String? = nil, phone: String? = nil, email: String? = nil, verificationCode: String? = nil, surfaceCode: String? = nil, deviceId: String? = nil) {
         self.continuationToken = continuationToken
+        self.channel = channel
         self.phone = phone
+        self.email = email
         self.verificationCode = verificationCode
         self.surfaceCode = surfaceCode
         self.deviceId = deviceId
@@ -378,12 +478,16 @@ public struct OauthPhoneBindingSessionCreateCommand: Codable {
 
 public struct OauthPhoneBindingVerificationCodeRequestCommand: Codable {
     public let continuationToken: String?
+    public let channel: String?
     public let phone: String?
+    public let email: String?
 
 
-    public init(continuationToken: String? = nil, phone: String? = nil) {
+    public init(continuationToken: String? = nil, channel: String? = nil, phone: String? = nil, email: String? = nil) {
         self.continuationToken = continuationToken
+        self.channel = channel
         self.phone = phone
+        self.email = email
     }
 }
 
@@ -394,24 +498,28 @@ public struct AppbaseSessionCreateCommand: Codable {
     public let username: String?
     public let phone: String?
     public let password: String?
+    public let code: String?
     public let externalToken: String?
     public let providerKey: String?
     public let tenantId: String?
     public let organizationId: String?
+    public let loginScope: String?
     public let deviceId: String?
 
 
-    public init(grantType: String? = nil, account: String? = nil, email: String? = nil, username: String? = nil, phone: String? = nil, password: String? = nil, externalToken: String? = nil, providerKey: String? = nil, tenantId: String? = nil, organizationId: String? = nil, deviceId: String? = nil) {
+    public init(grantType: String? = nil, account: String? = nil, email: String? = nil, username: String? = nil, phone: String? = nil, password: String? = nil, code: String? = nil, externalToken: String? = nil, providerKey: String? = nil, tenantId: String? = nil, organizationId: String? = nil, loginScope: String? = nil, deviceId: String? = nil) {
         self.grantType = grantType
         self.account = account
         self.email = email
         self.username = username
         self.phone = phone
         self.password = password
+        self.code = code
         self.externalToken = externalToken
         self.providerKey = providerKey
         self.tenantId = tenantId
         self.organizationId = organizationId
+        self.loginScope = loginScope
         self.deviceId = deviceId
     }
 }
@@ -479,26 +587,28 @@ public struct AuthorizationsCompletionsCreateResponse201: Codable {
     }
 }
 
-public struct DesktopSessionsCreateRequest: Codable {
+public struct SessionExchangesCreateRequest: Codable {
     public let clientId: String?
     public let authorizationCode: String?
     public let codeVerifier: String?
     public let redirectUri: String?
+    public let surface: String?
     public let clientSecret: String?
     public let deviceId: String?
 
 
-    public init(clientId: String? = nil, authorizationCode: String? = nil, codeVerifier: String? = nil, redirectUri: String? = nil, clientSecret: String? = nil, deviceId: String? = nil) {
+    public init(clientId: String? = nil, authorizationCode: String? = nil, codeVerifier: String? = nil, redirectUri: String? = nil, surface: String? = nil, clientSecret: String? = nil, deviceId: String? = nil) {
         self.clientId = clientId
         self.authorizationCode = authorizationCode
         self.codeVerifier = codeVerifier
         self.redirectUri = redirectUri
+        self.surface = surface
         self.clientSecret = clientSecret
         self.deviceId = deviceId
     }
 }
 
-public struct DesktopSessionsCreateResponse201: Codable {
+public struct SessionExchangesCreateResponse201: Codable {
     public let code: Int?
     public let traceId: String?
     public let data: [String: Any]?

@@ -16,7 +16,7 @@ browser   -> hosted login (login / register / forgot password)
 browser   -> hosted success page (/oauth/desktop/launch)
 browser   -> deep link sdkwork-iam://auth/callback?code=...&state=...
 Tauri     -> deep-link plugin event / getCurrent
-renderer  -> handleOpenUrl -> oauth.desktopSessions.create -> session
+renderer  -> handleOpenUrl -> oauth.sessionExchanges.create -> session
 ```
 
 ## Renderer wiring
@@ -36,4 +36,4 @@ The `@tauri-apps/*` plugin handles are passed in explicitly (structural
 typing) so this package stays free of host globals and feature code never
 imports plugin APIs directly. The Rust-side contract lives in the
 `sdkwork-iam-tauri-host` crate (`iam_desktop_browser_login_contract`,
-`assert_desktop_session_route_registered`).
+`assert_session_exchange_route_registered`).

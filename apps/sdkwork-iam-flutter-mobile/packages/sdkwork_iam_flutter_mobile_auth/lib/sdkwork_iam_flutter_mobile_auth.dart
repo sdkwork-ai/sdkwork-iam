@@ -7,6 +7,7 @@ library sdkwork_iam_flutter_mobile_auth;
 // view-model manifest is exported; the physical path constants live in
 // `src/routes/route_manifest.dart`.
 export 'src/auth_session_controller.dart';
+export 'src/sdkwork_oauth_redirect.dart';
 export 'src/login_context.dart';
 export 'src/routes/route_manifest.dart';
 export 'src/controllers/auth_controller.dart';

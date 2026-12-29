@@ -4,8 +4,9 @@
 //! browser at the OAuth authorize endpoint (public client + PKCE S256), the
 //! user completes login/registration/password reset on the hosted web surface,
 //! the browser lands on the hosted login-success page, and the deeplink hands
-//! `code` + `state` back to this app. The app redeems the code through
-//! `POST /app/v3/api/oauth/desktop_sessions` for a standard dual-token session.
+//! `code` + `state` back to this app. The app redeems the code through the
+//! unified `POST /app/v3/api/oauth/session_exchanges` (`surface: "desktop"`)
+//! for a standard dual-token session.
 //!
 //! This module is the typed contract every native host adapter implements; it
 //! owns only names and shapes, never tokens or business authorization.
@@ -30,12 +31,12 @@ pub const HOSTED_DESKTOP_LAUNCH_PATH: &str = "/oauth/desktop/launch";
 /// Open-api authorization endpoint path (IAM as OAuth authorization server).
 pub const OAUTH_AUTHORIZE_PATH: &str = "/iam/v3/oauth/authorize";
 
-/// App-api endpoint that redeems the PKCE-bound authorization code for a
-/// standard dual-token IAM session.
-pub const DESKTOP_SESSION_EXCHANGE_PATH: &str = "/app/v3/api/oauth/desktop_sessions";
+/// Unified app-api endpoint that redeems a PKCE-bound authorization code for a
+/// standard dual-token IAM session across web, desktop, and mobile surfaces.
+pub const SESSION_EXCHANGE_PATH: &str = "/app/v3/api/oauth/session_exchanges";
 
-/// Operation id of the desktop session exchange in the app-api manifest.
-pub const DESKTOP_SESSION_OPERATION_ID: &str = "desktopSessions.create";
+/// Operation id of the unified session exchange in the app-api manifest.
+pub const SESSION_EXCHANGE_OPERATION_ID: &str = "sessionExchanges.create";
 
 /// Bridge method names from the desktop bridge protocol
 /// (`DESKTOP_APP_ARCHITECTURE_SPEC.md` section 5.6). Host adapters implement
@@ -95,12 +96,12 @@ impl IamDesktopBrowserLoginContract {
         )
     }
 
-    /// App-api session exchange endpoint for the redeem leg.
-    pub fn desktop_session_endpoint(&self, app_api_base_url: &str) -> String {
+    /// App-api unified session exchange endpoint for the redeem leg.
+    pub fn session_exchange_endpoint(&self, app_api_base_url: &str) -> String {
         format!(
             "{}/{}",
             app_api_base_url.trim_end_matches('/'),
-            DESKTOP_SESSION_EXCHANGE_PATH.trim_start_matches('/')
+            SESSION_EXCHANGE_PATH.trim_start_matches('/')
         )
     }
 }
@@ -152,20 +153,20 @@ pub fn normalize_deep_link_scheme(app_key: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-/// Asserts the app-api manifest still exposes the anonymous desktop session
-/// exchange the native redeem leg depends on. A host built against a manifest
-/// without this route would fail at login time instead of build time.
-pub fn assert_desktop_session_route_registered() -> Result<(), String> {
+/// Asserts the app-api manifest still exposes the anonymous session exchange
+/// the native redeem leg depends on. A host built against a manifest without
+/// this route would fail at login time instead of build time.
+pub fn assert_session_exchange_route_registered() -> Result<(), String> {
     let registered = app_routes().iter().any(|route| {
-        route.operation_id == DESKTOP_SESSION_OPERATION_ID
-            && route.path == DESKTOP_SESSION_EXCHANGE_PATH
+        route.operation_id == SESSION_EXCHANGE_OPERATION_ID
+            && route.path == SESSION_EXCHANGE_PATH
             && route.auth.is_anonymous()
     });
     if registered {
         Ok(())
     } else {
         Err(format!(
-            "app-api manifest must register anonymous {DESKTOP_SESSION_OPERATION_ID} at {DESKTOP_SESSION_EXCHANGE_PATH}"
+            "app-api manifest must register anonymous {SESSION_EXCHANGE_OPERATION_ID} at {SESSION_EXCHANGE_PATH}"
         ))
     }
 }
@@ -212,13 +213,13 @@ mod tests {
             "https://web.example.com/oauth/desktop/launch",
         );
         assert_eq!(
-            contract.desktop_session_endpoint("https://iam.sdkwork.local"),
-            "https://iam.sdkwork.local/app/v3/api/oauth/desktop_sessions",
+            contract.session_exchange_endpoint("https://iam.sdkwork.local"),
+            "https://iam.sdkwork.local/app/v3/api/oauth/session_exchanges",
         );
     }
 
     #[test]
-    fn app_api_manifest_registers_anonymous_desktop_session_exchange() {
-        assert_eq!(assert_desktop_session_route_registered(), Ok(()));
+    fn app_api_manifest_registers_anonymous_session_exchange() {
+        assert_eq!(assert_session_exchange_route_registered(), Ok(()));
     }
 }

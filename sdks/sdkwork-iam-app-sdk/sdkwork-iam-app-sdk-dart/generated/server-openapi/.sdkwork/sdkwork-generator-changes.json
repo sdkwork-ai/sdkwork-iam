@@ -9,15 +9,14 @@
     "protocol": "http",
     "packageName": "sdkwork_iam_app_sdk"
   },
-  "changeFingerprint": "a3bb6eae0f66df433002caa6f4b4fd64b4c8561b04e8b4d9bb0c91e3570fa9df",
+  "changeFingerprint": "1b4a5c89c56a9545913297bc200735a4cb6f6c6f1267da918c00b449ce0120d4",
   "changes": {
     "createdGeneratedFiles": [],
     "updatedGeneratedFiles": [
       "bin/publish-core.mjs",
-      "lib/src/api/iam.dart",
+      "lib/src/api/auth.dart",
       "lib/src/api/oauth.dart",
-      "lib/src/models.dart",
-      "README.md"
+      "lib/src/models.dart"
     ],
     "unchangedGeneratedFiles": [
       "analysis_options.yaml",
@@ -27,7 +26,7 @@
       "lib/app_client.dart",
       "lib/sdkwork_iam_app_sdk.dart",
       "lib/src/api/api.dart",
-      "lib/src/api/auth.dart",
+      "lib/src/api/iam.dart",
       "lib/src/api/paths.dart",
       "lib/src/api/response_helpers.dart",
       "lib/src/api/system.dart",
@@ -35,6 +34,7 @@
       "lib/src/http/sdk_config.dart",
       "LICENSE",
       "pubspec.yaml",
+      "README.md",
       "sdkwork-sdk.json"
     ],
     "deletedGeneratedFiles": [],
@@ -43,10 +43,7 @@
       "custom/README.md"
     ],
     "backedUpFiles": [
-      "lib/src/api/iam.dart",
-      "lib/src/api/oauth.dart",
-      "lib/src/models.dart",
-      "README.md"
+      "bin/publish-core.mjs"
     ]
   },
   "impact": {
@@ -54,14 +51,13 @@
     "areas": [
       "api-surface",
       "models",
-      "publish-workflow",
-      "documentation"
+      "publish-workflow"
     ],
     "details": [
       {
         "area": "api-surface",
         "paths": [
-          "lib/src/api/iam.dart",
+          "lib/src/api/auth.dart",
           "lib/src/api/oauth.dart"
         ]
       },
@@ -76,27 +72,21 @@
         "paths": [
           "bin/publish-core.mjs"
         ]
-      },
-      {
-        "area": "documentation",
-        "paths": [
-          "README.md"
-        ]
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
+    "summary": "Detected impact areas: api-surface, models, publish-workflow. Verification is required."
   },
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models, publish-workflow. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-dart\\generated\\server-openapi",
         "command": "node",
         "args": [

@@ -94,16 +94,6 @@ func (a *OauthApi) CallbacksCreate(providerCode string, body sdktypes.AppbaseOpe
     return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
 }
 
-// Desktop Sessions create.
-func (a *OauthApi) DesktopSessionsCreate(body sdktypes.DesktopSessionsCreateRequest) (sdktypes.DesktopSessionsCreateResponse201, error) {
-    raw, err := a.client.Request("POST", AppApiPath("/oauth/desktop_sessions"), body, nil, nil, "application/json", true, false)
-    if err != nil {
-        var zero sdktypes.DesktopSessionsCreateResponse201
-        return zero, err
-    }
-    return decodeResult[sdktypes.DesktopSessionsCreateResponse201](raw)
-}
-
 // Device Authorizations create.
 func (a *OauthApi) DeviceAuthorizationsCreate(body sdktypes.AppbaseOperationCommand) (sdktypes.SdkWorkResourceResponse, error) {
     raw, err := a.client.Request("POST", AppApiPath("/oauth/device_authorizations"), body, nil, nil, "application/json", true, false)
@@ -191,6 +181,16 @@ func (a *OauthApi) GrantsDelete(grantId string) (struct{}, error) {
     return decodeResult[struct{}](raw)
 }
 
+// Login Follow Qr retrieve.
+func (a *OauthApi) LoginFollowQrRetrieve() (sdktypes.SdkWorkResourceResponse, error) {
+    raw, err := a.client.Request("GET", AppApiPath("/oauth/login_follow_qr"), nil, nil, nil, "", false, true)
+    if err != nil {
+        var zero sdktypes.SdkWorkResourceResponse
+        return zero, err
+    }
+    return decodeResult[sdktypes.SdkWorkResourceResponse](raw)
+}
+
 // Mini Program Sessions create.
 func (a *OauthApi) MiniProgramSessionsCreate(body sdktypes.WechatMiniProgramSessionCreateCommand) (sdktypes.SdkWorkResourceResponse, error) {
     raw, err := a.client.Request("POST", AppApiPath("/oauth/mini_program_sessions"), body, nil, nil, "application/json", false, true)
@@ -253,6 +253,16 @@ func (a *OauthApi) ScanLoginModesList(page *int, pageSize *int, cursor *string, 
         return zero, err
     }
     return decodeResult[sdktypes.SdkWorkListResponse](raw)
+}
+
+// Session Exchanges create.
+func (a *OauthApi) SessionExchangesCreate(body sdktypes.SessionExchangesCreateRequest) (sdktypes.SessionExchangesCreateResponse201, error) {
+    raw, err := a.client.Request("POST", AppApiPath("/oauth/session_exchanges"), body, nil, nil, "application/json", true, false)
+    if err != nil {
+        var zero sdktypes.SessionExchangesCreateResponse201
+        return zero, err
+    }
+    return decodeResult[sdktypes.SessionExchangesCreateResponse201](raw)
 }
 
 // Sessions create.

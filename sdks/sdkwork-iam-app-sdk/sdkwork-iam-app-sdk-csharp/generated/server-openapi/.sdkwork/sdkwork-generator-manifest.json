@@ -20,15 +20,15 @@
     },
     {
       "path": "Api/AuthApi.cs",
-      "sha256": "b55a428af658348353fd5318d2c68b287600997bf598a25aeaab011a3c6b7e52"
+      "sha256": "3a5cddba2db990ec1b731838e657757a96bc79b585e16843699eb9f59411505a"
     },
     {
       "path": "Api/IamApi.cs",
-      "sha256": "0c6b95c8ccf3d170cff988595744a37024f7a6293b26750dee96512a0832870f"
+      "sha256": "a079955fc3ecba8f8f7145c4f41f11b45f9d35769e6f2579eeec2e7a9977e0a7"
     },
     {
       "path": "Api/OauthApi.cs",
-      "sha256": "ebf30cefadea9ecb3eec9ee71f74a49f1dea127ec8d7904c67b1233c52f93a9f"
+      "sha256": "a07fdcf10e46725c148de2a5871813d7665877be4d464a3acd4fe2c3fcb051ba"
     },
     {
       "path": "Api/SystemApi.cs",
@@ -36,7 +36,7 @@
     },
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -60,7 +60,7 @@
     },
     {
       "path": "Models/AppbaseSessionCreateCommand.cs",
-      "sha256": "78494e1837c9750f268d7edddb300425eb69994ae92c9b8d1474c1dcea4b8f2c"
+      "sha256": "7b996fc44cab2fd983172b3e5210b53ae6bf297fbd4a047e93da8cbd70214c00"
     },
     {
       "path": "Models/AuthorizationsCompletionsCreateRequest.cs",
@@ -77,14 +77,6 @@
     {
       "path": "Models/AuthorizationsCreateResponse201.cs",
       "sha256": "e276686826f0ddcbf5957a51d8acc1ebce21d6326b0e20fda5bb1a2b8535e0ca"
-    },
-    {
-      "path": "Models/DesktopSessionsCreateRequest.cs",
-      "sha256": "9708c5cdb4fff6d84892a210dfe9ebde6b899e26497d79d117f83b41fcb9f995"
-    },
-    {
-      "path": "Models/DesktopSessionsCreateResponse201.cs",
-      "sha256": "1f66e8aa5b532245bc63837c6154993d334d4ce8bbee77471936561bc1b699c0"
     },
     {
       "path": "Models/FieldError.cs",
@@ -111,6 +103,14 @@
       "sha256": "76426a2da66ac99197fab1a55b2e91a2282e114c1f7516eb07b331914f6b3660"
     },
     {
+      "path": "Models/IamOrganizationMembership.cs",
+      "sha256": "b70a53bcd3c621c80931c9ad2ce4846df675fe5b07ccec1df14cee2d1f89934e"
+    },
+    {
+      "path": "Models/IamOrganizationMembershipListResponse.cs",
+      "sha256": "7ed6dea0b7d52995b574806a3a2c2d65dbfbc65d4d4dd5ef07db4a92b54d62d3"
+    },
+    {
       "path": "Models/IamPersonaCatalog.cs",
       "sha256": "f14cf54012718bc2e834d58ef7c4e7b467f901fb749685391e4915eacf2ad534"
     },
@@ -127,6 +127,14 @@
       "sha256": "4ac2f59f9ec23ab525e73269bb3478baa949e0444c857f72e38f70ead01db381"
     },
     {
+      "path": "Models/IamRoleBinding.cs",
+      "sha256": "8d5cc1112afd1ffbb75f22953744ab653907ac1b09c763b5405aa37450978723"
+    },
+    {
+      "path": "Models/IamRoleBindingListResponse.cs",
+      "sha256": "41fd30b5442fb3223d490bf0760bffe66afc47c1ccd73d9e09671ad925f99ae7"
+    },
+    {
       "path": "Models/IamUserPersona.cs",
       "sha256": "0fc781d1d96f3512340f3e15023d722fc5ab5ee5d3a7f7b30a53fe583e061243"
     },
@@ -140,11 +148,11 @@
     },
     {
       "path": "Models/OauthPhoneBindingSessionCreateCommand.cs",
-      "sha256": "3d7e1cf6875ddf6ea8e39de434760451717c2117599f1dc34e9e452d92ed0925"
+      "sha256": "5c2a76dc61f85b3cbeee812587e44624ce466e776af68cbf3559df899f1752be"
     },
     {
       "path": "Models/OauthPhoneBindingVerificationCodeRequestCommand.cs",
-      "sha256": "b438cd21084101a3cc4e779e272945260083a07e1a5d7d50729714368d3807e0"
+      "sha256": "a51aa1b520487e76c22faac1e2db9b36f01dc9ffa527f50d98ba54c6da2395ab"
     },
     {
       "path": "Models/PageInfo.cs",
@@ -183,16 +191,24 @@
       "sha256": "a5b62bbc8c1c5bd24c50bcc46043fa7818853b3156dce063a096d5775364aa92"
     },
     {
+      "path": "Models/SessionExchangesCreateRequest.cs",
+      "sha256": "e1e164e295058a54d9563c84c0834da40cbf5f4214df2a3534c482364ca233d3"
+    },
+    {
+      "path": "Models/SessionExchangesCreateResponse201.cs",
+      "sha256": "4fb95a3c4be86192f563fcd6a44cd652d3b4ab0ddbdbef4a769798914c6bf0b1"
+    },
+    {
       "path": "Models/SessionsCurrentLogoutRequest.cs",
       "sha256": "2a32c7b58cfe3de718b954765560b299585ee185453e73e86d25a0767a1e98b1"
     },
     {
       "path": "Models/WechatMiniProgramSessionCreateCommand.cs",
-      "sha256": "ee2f6947f4de2e6a64be2d2f9cdbe25b348e2acf05084d466a4157c05954bcfc"
+      "sha256": "50ac6eb94a965c28d5b163e767b21af5f52d7bde00cf7e19a79618039c56d29d"
     },
     {
       "path": "README.md",
-      "sha256": "682e89ef5439fc6c4ed4a0e1d8ceb234f9b8f9c72e8d08195d5dd7fdb4dd8034"
+      "sha256": "8aa596efd1956c374615592ddd6b6019e4624a0baf3fe5fcf48dfc85225a89a2"
     },
     {
       "path": "sdkwork-sdk.json",

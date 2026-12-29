@@ -1,7 +1,7 @@
 package com.sdkwork.iam.app.sdk
 
 data class IamPersonaCatalog(
-    val version: String? = null,
-    val roles: List<IamPersonaRole>? = null,
-    val interests: List<IamPersonaInterest>? = null
+    val version: String,
+    val roles: List<IamPersonaRole>,
+    val interests: List<IamPersonaInterest>
 )

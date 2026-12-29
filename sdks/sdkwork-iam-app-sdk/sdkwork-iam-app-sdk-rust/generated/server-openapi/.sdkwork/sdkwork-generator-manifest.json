@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "356dc84d5a8cd1dc642685429d53945a0fc873eef5c41dd0995356be81bb28f9"
+      "sha256": "8d88653783ee18267a1db4c59ccbe2added4077f88a68581becde4465f35c805"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -44,7 +44,7 @@
     },
     {
       "path": "src/api/auth.rs",
-      "sha256": "53c68602bccb9633875a4d2fd7a8d26dd8261f93b13222e83511675a7e1bfa9e"
+      "sha256": "9ec5a76f1cdf52c697a360bf2e98d9c9d7bd98810095d073ac896f1182885e07"
     },
     {
       "path": "src/api/base.rs",
@@ -52,7 +52,7 @@
     },
     {
       "path": "src/api/iam.rs",
-      "sha256": "991ef8bd2d7f2af00195df97e4c0be41a657101d84676fd373de2fe53d5b3ce3"
+      "sha256": "39def74cb155333d58c8dcb20db1d737d02ec4d9de186fe3c00716755d7cf09d"
     },
     {
       "path": "src/api/mod.rs",
@@ -60,7 +60,7 @@
     },
     {
       "path": "src/api/oauth.rs",
-      "sha256": "a1c5a46a9b53beaec52f640b1f82444fbda17caa9ec74b190abd7f01d529ee8d"
+      "sha256": "fd6406579fa4b0d1ffab5036dc69c61f041e08286a9d9a7397e9c664815f3d48"
     },
     {
       "path": "src/api/paths.rs",
@@ -88,7 +88,7 @@
     },
     {
       "path": "src/models/appbase_session_create_command.rs",
-      "sha256": "e4ba7de68590b0ad12e068f5c1248c61fc0dd4287f0442e33ce807e06447d346"
+      "sha256": "773f77fd44c81593135ec89a388864ca289f64a46b56a34340bf2a7355c6af56"
     },
     {
       "path": "src/models/authorizations_completions_create_request.rs",
@@ -109,14 +109,6 @@
     {
       "path": "src/models/common.rs",
       "sha256": "fce0239d85066b1c42435ab8c96676ea2d5300e5dcb87c52fd3e33d29a603a5e"
-    },
-    {
-      "path": "src/models/desktop_sessions_create_request.rs",
-      "sha256": "c1cc72e2d09a57f71f9c83ce6773201dd9a3416a3e2f06be79298790b6f528ac"
-    },
-    {
-      "path": "src/models/desktop_sessions_create_response201.rs",
-      "sha256": "f3309bad8c49edd6ec6d3be083cf48a69acb69177546a3c12ce79ac29569119a"
     },
     {
       "path": "src/models/field_error.rs",
@@ -143,6 +135,14 @@
       "sha256": "6fba57c6ebdf8546a28c9e999bb85469920c17a432dcd17397f93ba52075fc0b"
     },
     {
+      "path": "src/models/iam_organization_membership_list_response.rs",
+      "sha256": "6dcc186ff23de49d05b3e10f8214eeb3d69cc367483ae801ac83ee5c9faef4f0"
+    },
+    {
+      "path": "src/models/iam_organization_membership.rs",
+      "sha256": "fa47e41fb8ff3d53f41fd6c4f50a2155b3a05433f63760c8c5fce3423af66e08"
+    },
+    {
       "path": "src/models/iam_persona_catalog_response.rs",
       "sha256": "2d8daa97cba7ed729d907ba419e2039af13ae897a597f9a65c24d338e6e563ed"
     },
@@ -159,6 +159,14 @@
       "sha256": "e76a03ef5dcb163c838e4a4b1c697df6a0689d5dd9610ad83016d25ba97ae69d"
     },
     {
+      "path": "src/models/iam_role_binding_list_response.rs",
+      "sha256": "fd2d01115ece3087c6ebc54a3f173bdf783815009af9d17a8845a028ff69a4b5"
+    },
+    {
+      "path": "src/models/iam_role_binding.rs",
+      "sha256": "d5325ac43c2d8f82adfd27f384684e442fe1d1cfb9f0035d61e54e9a16d63eb8"
+    },
+    {
       "path": "src/models/iam_user_persona_response.rs",
       "sha256": "724431e83d2b355d89f6532563cbd97d47abb09bc1a4a487807bb533e6ce83f9"
     },
@@ -172,15 +180,15 @@
     },
     {
       "path": "src/models/mod.rs",
-      "sha256": "0eac83114c9da4a3a5b02a4af9a248c2f7943accacce7562d7f57b3b1f10bf02"
+      "sha256": "f939c7e2e0c881f09c226a84002c1275698c910b1a2fa0963590406b568dfc8c"
     },
     {
       "path": "src/models/oauth_phone_binding_session_create_command.rs",
-      "sha256": "649b6d906a61fb3a46d5e29427154955ecec933f42a970fb6c2458ab4f1069cc"
+      "sha256": "40cf9dce87296a9ec623c35683ead711fd3fef3740ac6605f534371c0829d476"
     },
     {
       "path": "src/models/oauth_phone_binding_verification_code_request_command.rs",
-      "sha256": "9bf61a97dd4c7d3ed40e38317838a1bd46bbb4946ffb54ff028fee3de59ce465"
+      "sha256": "1036de9a7e1507987e285654dbbb0a0323a969cf20117f63ddfbdc190636a3ee"
     },
     {
       "path": "src/models/page_info.rs",
@@ -219,12 +227,20 @@
       "sha256": "a16ff12f0418a861ef9a744a53676071b75f036536d35a0f310c9f875025a203"
     },
     {
+      "path": "src/models/session_exchanges_create_request.rs",
+      "sha256": "1a20e5ec89ac6ef06922fddfddb9e61040be0ce84457e083b84cdbff00575dc3"
+    },
+    {
+      "path": "src/models/session_exchanges_create_response201.rs",
+      "sha256": "bc9cd9ba342f03390b7995bafcfab7667e775bdb90c4fa3566738f59d9b32ed5"
+    },
+    {
       "path": "src/models/sessions_current_logout_request.rs",
       "sha256": "3591c62e38fc82e14e9ce5e3d45cc95f7e536c8bf86e2aff7fd8086f0e58ef35"
     },
     {
       "path": "src/models/wechat_mini_program_session_create_command.rs",
-      "sha256": "2f35f4c39ca48b1ccf5d969c02488e563beabc16566ecab41a58449bb318d907"
+      "sha256": "283f75ca8938e463c4557c2172d195eaa1663ad98618231cd48dac53f76ea5b1"
     }
   ],
   "scaffoldFiles": [

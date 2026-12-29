@@ -23,14 +23,17 @@ pub use bootstrap_subject::{
     DEFAULT_IAM_TENANT_SQL_ID,
 };
 pub use discover::{
-    discover_modules, discover_modules_with_manifests, load_registry_config, merge_discovered,
-    DiscoveredModule,
+    discover_modules, discover_modules_with_manifests, discover_registry_modules_with_manifests_and_capabilities,
+    enabled_module_ids_for_capabilities, load_registry_config, merge_discovered, DiscoveredModule,
 };
 pub use manifest::IamModuleManifest;
 pub use materialize::{
     ensure_department_closure_postgres, ensure_department_closure_postgres_tx,
-    materialize_postgres_catalog, materialize_postgres_catalog_with_manifests,
-    upsert_tenant_roles_postgres, MaterializeReport,
+    materialize_postgres_catalog, materialize_postgres_catalog_for_capabilities,
+    materialize_postgres_catalog_for_oem, materialize_postgres_catalog_with_manifests,
+    materialize_postgres_catalog_with_manifests_and_capabilities,
+    materialize_postgres_catalog_with_manifests_for_oem, upsert_tenant_roles_postgres,
+    MaterializeReport,
 };
 #[cfg(feature = "sqlite")]
 pub use materialize::{
@@ -51,6 +54,28 @@ mod federation_tests {
 
     fn app_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn capability_module_filter_selects_declared_modules_and_dependency_closure() {
+        use crate::discover::{enabled_module_ids_for_capabilities, load_registry_config};
+
+        let root = app_root();
+        let config = load_registry_config(&root).expect("registry config");
+        let filtered = enabled_module_ids_for_capabilities(
+            &root,
+            &config,
+            Some(&["iam-kernel".to_string(), "courses".to_string()]),
+        )
+        .expect("capability filter");
+        assert!(filtered.contains(&"iam-kernel".to_string()));
+        assert!(filtered.contains(&"courses".to_string()));
+        assert!(!filtered.contains(&"ai".to_string()));
+        assert!(!filtered.contains(&"iot".to_string()));
+
+        let defaulted = enabled_module_ids_for_capabilities(&root, &config, None)
+            .expect("default modules");
+        assert!(defaulted.len() > filtered.len());
     }
 
     #[test]

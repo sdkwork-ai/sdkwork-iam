@@ -512,7 +512,25 @@ export function createSdkworkIamRuntimeAuthService(
     })();
   });
 
-  async function getCurrentSession(): Promise<SdkworkAuthSession | null> {
+  let currentSessionRequest: Promise<SdkworkAuthSession | null> | null = null;
+  let currentUserRequest: Promise<SdkworkAuthUser | null> | null = null;
+
+  function getCurrentSession(): Promise<SdkworkAuthSession | null> {
+    if (currentSessionRequest !== null) {
+      return currentSessionRequest;
+    }
+    const request = loadCurrentSession();
+    currentSessionRequest = request;
+    const clear = () => {
+      if (currentSessionRequest === request) {
+        currentSessionRequest = null;
+      }
+    };
+    void request.then(clear, clear);
+    return request;
+  }
+
+  async function loadCurrentSession(): Promise<SdkworkAuthSession | null> {
     const runtime = await readRuntime();
     const storedSession = await readStoredSession(runtime);
     if (runtime.tokenStore?.get && !hasStoredSession(storedSession)) {
@@ -531,7 +549,22 @@ export function createSdkworkIamRuntimeAuthService(
     }
   }
 
-  async function getCurrentUser(): Promise<SdkworkAuthUser | null> {
+  function getCurrentUser(): Promise<SdkworkAuthUser | null> {
+    if (currentUserRequest !== null) {
+      return currentUserRequest;
+    }
+    const request = loadCurrentUser();
+    currentUserRequest = request;
+    const clear = () => {
+      if (currentUserRequest === request) {
+        currentUserRequest = null;
+      }
+    };
+    void request.then(clear, clear);
+    return request;
+  }
+
+  async function loadCurrentUser(): Promise<SdkworkAuthUser | null> {
     const runtime = await readRuntime();
     const storedSession = await readStoredSession(runtime);
     if (runtime.tokenStore?.get && !hasStoredSession(storedSession)) {

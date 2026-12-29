@@ -120,6 +120,7 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
   const oauthPhoneBindingSessions = toRecord(oauth.phoneBindingSessions);
   const oauthPhoneBindingVerificationCodeRequests = toRecord(oauthPhoneBindingSessions.verificationCodeRequests);
   const oauthSessions = toRecord(oauth.sessions);
+  const oauthSessionExchanges = toRecord(oauth.sessionExchanges);
   const oauthAuthorizations = toRecord(oauth.authorizations);
   const oauthAuthorizationCompletions = toRecord(oauthAuthorizations.completions);
   const oauthAccountLinks = toRecord(oauth.accountLinks);
@@ -268,6 +269,9 @@ export function createIamAppSdkAdapter(client: unknown): IamAppSdkClient {
       },
       sessions: {
         create: standardResourceMethod(oauthSessions, "create", "appbaseApp.oauth.sessions.create"),
+      },
+      sessionExchanges: {
+        create: standardResourceMethod(oauthSessionExchanges, "create", "appbaseApp.oauth.sessionExchanges.create"),
       },
       scanLoginModes: {
         list: standardResourceMethod(oauthScanLoginModes, "list", "appbaseApp.oauth.scanLoginModes.list"),

@@ -8,10 +8,12 @@ public class AppbaseSessionCreateCommand {
     private String username;
     private String phone;
     private String password;
+    private String code;
     private String externalToken;
     private String providerKey;
     private String tenantId;
     private String organizationId;
+    private String loginScope;
     private String deviceId;
 
     public String getGrantType() {
@@ -62,6 +64,14 @@ public class AppbaseSessionCreateCommand {
         this.password = password;
     }
 
+    public String getCode() {
+        return this.code;
+    }
+
+    public void setCode(String code) {
+        this.code = code;
+    }
+
     public String getExternalToken() {
         return this.externalToken;
     }
@@ -92,6 +102,14 @@ public class AppbaseSessionCreateCommand {
 
     public void setOrganizationId(String organizationId) {
         this.organizationId = organizationId;
+    }
+
+    public String getLoginScope() {
+        return this.loginScope;
+    }
+
+    public void setLoginScope(String loginScope) {
+        this.loginScope = loginScope;
     }
 
     public String getDeviceId() {

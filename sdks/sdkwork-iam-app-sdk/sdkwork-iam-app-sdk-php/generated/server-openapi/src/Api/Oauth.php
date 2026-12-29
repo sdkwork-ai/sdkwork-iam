@@ -9,12 +9,12 @@ use SDKWork\\Iam\\AppSdk\Models\AuthorizationsCompletionsCreateRequest;
 use SDKWork\\Iam\\AppSdk\Models\AuthorizationsCompletionsCreateResponse201;
 use SDKWork\\Iam\\AppSdk\Models\AuthorizationsCreateRequest;
 use SDKWork\\Iam\\AppSdk\Models\AuthorizationsCreateResponse201;
-use SDKWork\\Iam\\AppSdk\Models\DesktopSessionsCreateRequest;
-use SDKWork\\Iam\\AppSdk\Models\DesktopSessionsCreateResponse201;
 use SDKWork\\Iam\\AppSdk\Models\OauthPhoneBindingSessionCreateCommand;
 use SDKWork\\Iam\\AppSdk\Models\OauthPhoneBindingVerificationCodeRequestCommand;
 use SDKWork\\Iam\\AppSdk\Models\SdkWorkListResponse;
 use SDKWork\\Iam\\AppSdk\Models\SdkWorkResourceResponse;
+use SDKWork\\Iam\\AppSdk\Models\SessionExchangesCreateRequest;
+use SDKWork\\Iam\\AppSdk\Models\SessionExchangesCreateResponse201;
 use SDKWork\\Iam\\AppSdk\Models\WechatMiniProgramSessionCreateCommand;
 
 final class OauthApi extends BaseApi
@@ -98,18 +98,6 @@ final class OauthApi extends BaseApi
             'json' => $payload,
         ]);
         return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
-    }
-
-    /** Desktop Sessions create. */
-    public function desktopSessionsCreate(array|DesktopSessionsCreateRequest $body): ?DesktopSessionsCreateResponse201
-    {
-        $path = '/app/v3/api/oauth/desktop_sessions';
-        $payload = $body instanceof DesktopSessionsCreateRequest ? $body->toArray() : $body;
-        $result = $this->client->request('POST', $path, [
-            'skipAuth' => true,
-            'json' => $payload,
-        ]);
-        return is_array($result) ? DesktopSessionsCreateResponse201::fromArray($result) : null;
     }
 
     /** Device Authorizations create. */
@@ -206,6 +194,16 @@ final class OauthApi extends BaseApi
         return $result;
     }
 
+    /** Login Follow Qr retrieve. */
+    public function loginFollowQrRetrieve(): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/oauth/login_follow_qr';
+        $result = $this->client->request('GET', $path, [
+            'accessTokenOnly' => true,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
     /** Mini Program Sessions create. */
     public function miniProgramSessionsCreate(array|WechatMiniProgramSessionCreateCommand $body): ?SdkWorkResourceResponse
     {
@@ -276,6 +274,18 @@ final class OauthApi extends BaseApi
             'accessTokenOnly' => true,
         ]);
         return is_array($result) ? SdkWorkListResponse::fromArray($result) : null;
+    }
+
+    /** Session Exchanges create. */
+    public function sessionExchangesCreate(array|SessionExchangesCreateRequest $body): ?SessionExchangesCreateResponse201
+    {
+        $path = '/app/v3/api/oauth/session_exchanges';
+        $payload = $body instanceof SessionExchangesCreateRequest ? $body->toArray() : $body;
+        $result = $this->client->request('POST', $path, [
+            'skipAuth' => true,
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SessionExchangesCreateResponse201::fromArray($result) : null;
     }
 
     /** Sessions create. */

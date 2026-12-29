@@ -101,6 +101,21 @@ export interface IamRefreshSessionInput {
   refreshToken?: string;
 }
 
+/** Surface values accepted by the unified first-party OAuth session exchange. */
+export type IamOAuthSessionSurface = "web" | "h5" | "desktop" | "ios" | "android";
+
+/** Unified exchange of a browser/native OAuth authorization code for an IAM session. */
+export interface IamOAuthSessionExchangeInput {
+  clientId: string;
+  authorizationCode: string;
+  redirectUri: string;
+  codeVerifier?: string;
+  clientSecret?: string;
+  surface?: IamOAuthSessionSurface;
+  deviceId?: string;
+  [key: string]: unknown;
+}
+
 export interface IamWechatMiniProgramSessionCreateInput {
   jsCode: string;
   /** `getPhoneNumber` grant code. WeChat verified the SIM, so the resulting
@@ -245,6 +260,9 @@ export interface SdkworkIamService {
     };
     sessions: {
       create(body: Record<string, unknown>): Promise<IamSessionResult>;
+    };
+    sessionExchanges: {
+      create(body: IamOAuthSessionExchangeInput): Promise<IamSession>;
     };
     accountLinks: {
       delete(accountLinkId: string): Promise<unknown>;
@@ -804,6 +822,20 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
           }
           await input.clearSession?.();
           return handleSession(value, input);
+        },
+      },
+      sessionExchanges: {
+        create: async (body) => {
+          await input.clearSession?.();
+          return handleSession(
+            await callResourceMethod(
+              appOauth?.sessionExchanges,
+              "create",
+              "appbaseAppClient.oauth.sessionExchanges.create",
+              body,
+            ),
+            input,
+          );
         },
       },
       accountLinks: {

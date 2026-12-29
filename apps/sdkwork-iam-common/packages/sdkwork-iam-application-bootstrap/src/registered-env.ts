@@ -157,7 +157,7 @@ export async function writeRegisteredBootstrapCredential(
 export { buildBootstrapAccessTokenEnvFileContents, looksLikeLocalFixtureJwt };
 
 /**
- * Token of one env-file body, for callers that still parse operator input.
+ * Token of one env-file body, for callers that still parse developer input.
  * @param contents - env-file text.
  * @returns the token, or `undefined`.
  */

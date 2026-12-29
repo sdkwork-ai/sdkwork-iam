@@ -13,13 +13,15 @@ public class IamApi {
     }
 
     /// Department Assignments list.
-    public func departmentAssignmentsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil) async throws -> SdkWorkListResponse? {
+    public func departmentAssignmentsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil, departmentId: String? = nil, includeDescendants: Bool? = nil) async throws -> SdkWorkListResponse? {
         let query = buildQueryString([
             QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "cursor", value: cursor, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "sort", value: sort, style: "form", explode: true, allowReserved: false, contentType: nil),
-            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
+            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "department_id", value: departmentId, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "include_descendants", value: includeDescendants, style: "form", explode: true, allowReserved: false, contentType: nil)
         ])
         return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/department_assignments"), query), responseType: SdkWorkListResponse.self)
     }
@@ -39,6 +41,72 @@ public class IamApi {
     /// Departments tree retrieve.
     public func departmentsTreeRetrieve() async throws -> SdkWorkResourceResponse? {
         return try await client.get(ApiPaths.appPath("/iam/departments/tree"), responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Enterprise Certification Profiles list.
+    public func enterpriseCertificationProfilesList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil) async throws -> SdkWorkListResponse? {
+        let query = buildQueryString([
+            QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "cursor", value: cursor, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "sort", value: sort, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
+        ])
+        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/enterprise_certification_profiles"), query), responseType: SdkWorkListResponse.self)
+    }
+
+    /// Enterprise Certification Evidence create.
+    public func enterpriseCertificationEvidenceCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.post(ApiPaths.appPath("/iam/enterprise_certifications/evidence"), body: body, params: nil, headers: nil, contentType: "application/json", responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Invite policy retrieve.
+    public func invitePolicyRetrieve() async throws -> SdkWorkResourceResponse? {
+        return try await client.request("GET", ApiPaths.appPath("/iam/invite/policy"), body: nil, params: nil, headers: nil, accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Invites claim create.
+    public func invitesClaimCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.post(ApiPaths.appPath("/iam/invites/claim"), body: body, params: nil, headers: nil, contentType: "application/json", responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Invites me retrieve.
+    public func invitesMeRetrieve() async throws -> SdkWorkResourceResponse? {
+        return try await client.get(ApiPaths.appPath("/iam/invites/me"), responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Invites records list.
+    public func invitesRecordsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil) async throws -> SdkWorkListResponse? {
+        let query = buildQueryString([
+            QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "cursor", value: cursor, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "sort", value: sort, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
+        ])
+        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/records"), query), responseType: SdkWorkListResponse.self)
+    }
+
+    /// Invites rewards list.
+    public func invitesRewardsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil) async throws -> SdkWorkListResponse? {
+        let query = buildQueryString([
+            QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "cursor", value: cursor, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "sort", value: sort, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
+        ])
+        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/rewards"), query), responseType: SdkWorkListResponse.self)
+    }
+
+    /// Invites statistics retrieve.
+    public func invitesStatisticsRetrieve() async throws -> SdkWorkResourceResponse? {
+        return try await client.get(ApiPaths.appPath("/iam/invites/statistics"), responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Invites validate create.
+    public func invitesValidateCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.request("POST", ApiPaths.appPath("/iam/invites/validate"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
     }
 
     /// Oauth official Account Settings retrieve.
@@ -94,15 +162,16 @@ public class IamApi {
     }
 
     /// Organization Memberships list.
-    public func organizationMembershipsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil) async throws -> SdkWorkListResponse? {
+    public func organizationMembershipsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil, departmentId: String? = nil) async throws -> IamOrganizationMembershipListResponse? {
         let query = buildQueryString([
             QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "cursor", value: cursor, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "sort", value: sort, style: "form", explode: true, allowReserved: false, contentType: nil),
-            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
+            QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil),
+            QueryParameterSpec(name: "department_id", value: departmentId, style: "form", explode: true, allowReserved: false, contentType: nil)
         ])
-        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organization_memberships"), query), responseType: SdkWorkListResponse.self)
+        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organization_memberships"), query), responseType: IamOrganizationMembershipListResponse.self)
     }
 
     /// Organizations list.
@@ -115,6 +184,21 @@ public class IamApi {
             QueryParameterSpec(name: "q", value: q, style: "form", explode: true, allowReserved: false, contentType: nil)
         ])
         return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organizations"), query), responseType: SdkWorkListResponse.self)
+    }
+
+    /// Organizations enterprise Certification retrieve.
+    public func organizationsEnterpriseCertificationRetrieve(organizationId: String) async throws -> SdkWorkResourceResponse? {
+        return try await client.get(ApiPaths.appPath("/iam/organizations/\(serializePathParameter(organizationId, PathParameterSpec(name: "organizationId", style: "simple", explode: false)))/enterprise_certification"), responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Organizations enterprise Certification create.
+    public func organizationsEnterpriseCertificationCreate(organizationId: String, body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.post(ApiPaths.appPath("/iam/organizations/\(serializePathParameter(organizationId, PathParameterSpec(name: "organizationId", style: "simple", explode: false)))/enterprise_certification"), body: body, params: nil, headers: nil, contentType: "application/json", responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Organizations enterprise Certification resubmissions create.
+    public func organizationsEnterpriseCertificationResubmissionsCreate(organizationId: String, body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.post(ApiPaths.appPath("/iam/organizations/\(serializePathParameter(organizationId, PathParameterSpec(name: "organizationId", style: "simple", explode: false)))/enterprise_certification/resubmissions"), body: body, params: nil, headers: nil, contentType: "application/json", responseType: SdkWorkResourceResponse.self)
     }
 
     /// Organizations members list.
@@ -165,7 +249,7 @@ public class IamApi {
     }
 
     /// Role Bindings list.
-    public func roleBindingsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil, roleId: String? = nil, principalKind: String? = nil, principalId: String? = nil, scopeKind: String? = nil, scopeId: String? = nil) async throws -> SdkWorkListResponse? {
+    public func roleBindingsList(page: Int? = nil, pageSize: Int? = nil, cursor: String? = nil, sort: String? = nil, q: String? = nil, roleId: String? = nil, principalKind: String? = nil, principalId: String? = nil, scopeKind: String? = nil, scopeId: String? = nil) async throws -> IamRoleBindingListResponse? {
         let query = buildQueryString([
             QueryParameterSpec(name: "page", value: page, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "page_size", value: pageSize, style: "form", explode: true, allowReserved: false, contentType: nil),
@@ -178,7 +262,7 @@ public class IamApi {
             QueryParameterSpec(name: "scope_kind", value: scopeKind, style: "form", explode: true, allowReserved: false, contentType: nil),
             QueryParameterSpec(name: "scope_id", value: scopeId, style: "form", explode: true, allowReserved: false, contentType: nil)
         ])
-        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/role_bindings"), query), responseType: SdkWorkListResponse.self)
+        return try await client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/role_bindings"), query), responseType: IamRoleBindingListResponse.self)
     }
 
     /// Users current retrieve.

@@ -12,12 +12,13 @@
   "mode": "apply",
   "hasChanges": true,
   "hasDestructiveChanges": true,
-  "changeFingerprint": "a0a6bb19988a77cd0f8d4264e37a1fc8a9ba5320e8c1cd52c2f863e66f0fcaf6",
+  "changeFingerprint": "935916533cfe7dc4d619021fcf430f0ee6949de9f7a8ee52c2e06dfbea69ba93",
   "changeImpact": {
     "schemaVersion": 1,
     "areas": [
       "api-surface",
       "models",
+      "publish-workflow",
       "documentation"
     ],
     "details": [
@@ -32,15 +33,24 @@
       {
         "area": "models",
         "paths": [
-          "src/Models/AuthorizationsCompletionsCreateResponse.php",
-          "src/Models/AuthorizationsCompletionsCreateResponse201.php",
-          "src/Models/AuthorizationsCreateResponse.php",
-          "src/Models/AuthorizationsCreateResponse201.php",
-          "src/Models/DesktopSessionsCreateResponse.php",
+          "src/Models/AppbaseSessionCreateCommand.php",
+          "src/Models/DesktopSessionsCreateRequest.php",
           "src/Models/DesktopSessionsCreateResponse201.php",
-          "src/Models/IamAppAccessToken.php",
-          "src/Models/IamAppAccessTokenCreateCommand.php",
-          "src/Models/IamAppAccessTokenResponse.php"
+          "src/Models/IamOrganizationMembership.php",
+          "src/Models/IamOrganizationMembershipListResponse.php",
+          "src/Models/IamRoleBinding.php",
+          "src/Models/IamRoleBindingListResponse.php",
+          "src/Models/OauthPhoneBindingSessionCreateCommand.php",
+          "src/Models/OauthPhoneBindingVerificationCodeRequestCommand.php",
+          "src/Models/SessionExchangesCreateRequest.php",
+          "src/Models/SessionExchangesCreateResponse201.php",
+          "src/Models/WechatMiniProgramSessionCreateCommand.php"
+        ]
+      },
+      {
+        "area": "publish-workflow",
+        "paths": [
+          "bin/publish-core.mjs"
         ]
       },
       {
@@ -51,7 +61,7 @@
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
   },
   "executionDecision": {
     "schemaVersion": 1,
@@ -74,7 +84,7 @@
         "id": "verify-check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-php\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -93,13 +103,13 @@
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-php\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -129,8 +139,8 @@
     "localVersions": []
   },
   "stats": {
-    "totalFiles": 50,
-    "models": 33,
+    "totalFiles": 54,
+    "models": 37,
     "apis": 4,
     "types": 0
   },
@@ -138,29 +148,33 @@
   "syncSummary": {
     "dryRun": false,
     "controlPlaneEnabled": true,
-    "writtenFiles": 10,
+    "writtenFiles": 15,
     "skippedScaffoldFiles": 1,
-    "skippedUnchangedGeneratedFiles": 39,
-    "deletedGeneratedFiles": 3,
+    "skippedUnchangedGeneratedFiles": 38,
+    "deletedGeneratedFiles": 2,
     "changeSummaryPath": ".sdkwork/sdkwork-generator-changes.json",
-    "changeFingerprint": "a0a6bb19988a77cd0f8d4264e37a1fc8a9ba5320e8c1cd52c2f863e66f0fcaf6",
+    "changeFingerprint": "935916533cfe7dc4d619021fcf430f0ee6949de9f7a8ee52c2e06dfbea69ba93",
     "changes": {
       "createdGeneratedFiles": [
-        "src/Models/AuthorizationsCompletionsCreateResponse201.php",
-        "src/Models/AuthorizationsCreateResponse201.php",
-        "src/Models/DesktopSessionsCreateResponse201.php",
-        "src/Models/IamAppAccessToken.php",
-        "src/Models/IamAppAccessTokenCreateCommand.php",
-        "src/Models/IamAppAccessTokenResponse.php"
+        "src/Models/IamOrganizationMembership.php",
+        "src/Models/IamOrganizationMembershipListResponse.php",
+        "src/Models/IamRoleBinding.php",
+        "src/Models/IamRoleBindingListResponse.php",
+        "src/Models/SessionExchangesCreateRequest.php",
+        "src/Models/SessionExchangesCreateResponse201.php"
       ],
       "updatedGeneratedFiles": [
+        "bin/publish-core.mjs",
         "README.md",
         "src/Api/Auth.php",
         "src/Api/Iam.php",
-        "src/Api/Oauth.php"
+        "src/Api/Oauth.php",
+        "src/Models/AppbaseSessionCreateCommand.php",
+        "src/Models/OauthPhoneBindingSessionCreateCommand.php",
+        "src/Models/OauthPhoneBindingVerificationCodeRequestCommand.php",
+        "src/Models/WechatMiniProgramSessionCreateCommand.php"
       ],
       "unchangedGeneratedFiles": [
-        "bin/publish-core.mjs",
         "bin/publish.ps1",
         "bin/publish.sh",
         "CHANGELOG.md",
@@ -170,11 +184,14 @@
         "src/Api/BaseApi.php",
         "src/Api/System.php",
         "src/Http/HttpClient.php",
-        "src/Models/AppbaseSessionCreateCommand.php",
         "src/Models/AuthorizationsCompletionsCreateRequest.php",
+        "src/Models/AuthorizationsCompletionsCreateResponse201.php",
         "src/Models/AuthorizationsCreateRequest.php",
-        "src/Models/DesktopSessionsCreateRequest.php",
+        "src/Models/AuthorizationsCreateResponse201.php",
         "src/Models/FieldError.php",
+        "src/Models/IamAppAccessToken.php",
+        "src/Models/IamAppAccessTokenCreateCommand.php",
+        "src/Models/IamAppAccessTokenResponse.php",
         "src/Models/IamOrganizationMember.php",
         "src/Models/IamOrganizationMemberListResponse.php",
         "src/Models/IamPersonaCatalog.php",
@@ -184,8 +201,6 @@
         "src/Models/IamUserPersona.php",
         "src/Models/IamUserPersonaResponse.php",
         "src/Models/IamUserPersonaUpdateCommand.php",
-        "src/Models/OauthPhoneBindingSessionCreateCommand.php",
-        "src/Models/OauthPhoneBindingVerificationCodeRequestCommand.php",
         "src/Models/PageInfo.php",
         "src/Models/ProblemDetail.php",
         "src/Models/SdkWorkApiResponse.php",
@@ -196,14 +211,12 @@
         "src/Models/SdkWorkResourceData.php",
         "src/Models/SdkWorkResourceResponse.php",
         "src/Models/SessionsCurrentLogoutRequest.php",
-        "src/Models/WechatMiniProgramSessionCreateCommand.php",
         "src/SdkConfig.php",
         "src/SdkworkAppClient.php"
       ],
       "deletedGeneratedFiles": [
-        "src/Models/AuthorizationsCompletionsCreateResponse.php",
-        "src/Models/AuthorizationsCreateResponse.php",
-        "src/Models/DesktopSessionsCreateResponse.php"
+        "src/Models/DesktopSessionsCreateRequest.php",
+        "src/Models/DesktopSessionsCreateResponse201.php"
       ],
       "scaffoldedFiles": [],
       "preservedScaffoldFiles": [
@@ -216,6 +229,7 @@
       "areas": [
         "api-surface",
         "models",
+        "publish-workflow",
         "documentation"
       ],
       "details": [
@@ -230,15 +244,24 @@
         {
           "area": "models",
           "paths": [
-            "src/Models/AuthorizationsCompletionsCreateResponse.php",
-            "src/Models/AuthorizationsCompletionsCreateResponse201.php",
-            "src/Models/AuthorizationsCreateResponse.php",
-            "src/Models/AuthorizationsCreateResponse201.php",
-            "src/Models/DesktopSessionsCreateResponse.php",
+            "src/Models/AppbaseSessionCreateCommand.php",
+            "src/Models/DesktopSessionsCreateRequest.php",
             "src/Models/DesktopSessionsCreateResponse201.php",
-            "src/Models/IamAppAccessToken.php",
-            "src/Models/IamAppAccessTokenCreateCommand.php",
-            "src/Models/IamAppAccessTokenResponse.php"
+            "src/Models/IamOrganizationMembership.php",
+            "src/Models/IamOrganizationMembershipListResponse.php",
+            "src/Models/IamRoleBinding.php",
+            "src/Models/IamRoleBindingListResponse.php",
+            "src/Models/OauthPhoneBindingSessionCreateCommand.php",
+            "src/Models/OauthPhoneBindingVerificationCodeRequestCommand.php",
+            "src/Models/SessionExchangesCreateRequest.php",
+            "src/Models/SessionExchangesCreateResponse201.php",
+            "src/Models/WechatMiniProgramSessionCreateCommand.php"
+          ]
+        },
+        {
+          "area": "publish-workflow",
+          "paths": [
+            "bin/publish-core.mjs"
           ]
         },
         {
@@ -249,18 +272,18 @@
         }
       ],
       "requiresVerification": true,
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+      "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
     },
     "verificationPlan": {
       "shouldRun": true,
       "runPhase": "now",
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+      "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
       "steps": [
         {
           "id": "check",
           "title": "Unified package check",
           "required": true,
-          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-php\\generated\\server-openapi",
           "command": "node",
           "args": [

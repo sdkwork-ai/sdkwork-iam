@@ -102,7 +102,7 @@ export interface IamApplicationBootstrapProvisionInput {
 /**
  * Wire body of `POST /backend/v3/api/iam/tenant_applications`.
  *
- * Carries the bootstrap-body operator credentials in the same object, so an
+ * Carries the bootstrap-body developer credentials in the same object, so an
  * index signature admits `authToken`/`username`/`email`/`phone`/`password`
  * without widening every field to `unknown`.
  */
@@ -318,7 +318,7 @@ export interface SdkworkAppManifest {
     serviceId?: string;
     /** Loopback bind address the dev runner uses; manifest metadata only. */
     defaultBind?: string;
-    /** Operator profile the bootstrap authenticates as; manifest metadata only. */
+    /** Developer profile the bootstrap authenticates as; manifest metadata only. */
     profileKey?: string;
     accessTokenPermissionScope?: string[];
     accessPermissionGroups?: string[];

@@ -3,16 +3,16 @@
 //! The app factory needs three ways to initialize a credential, and one endpoint
 //! serves all of them because the installation's release scope decides the rule:
 //!
-//! - **Tenant admin** (`platform_system_admin`/`platform_super_admin`, or any
-//!   tenant-scope `iam.app_tokens.admin`) initializes any `TENANT` or
-//!   `ORGANIZATION` installation of its tenant.
-//! - **Organization member with the capability** initializes an `ORGANIZATION`
-//!   installation of that organization: the capability is resolved **for that
-//!   organization** (`iam.app_tokens.admin` through the `org_admin` `iam.*` grant),
-//!   so an organization grant can never be reused for a tenant-level credential.
-//! - **The owner of a self-registered application** (`USER` installation)
-//!   initializes its own credential; nobody else can, because that installation's
-//!   isolation key ends in the owner's user id.
+//! - **System developer** (`platform_developer`, and the break-glass
+//!   `platform_super_admin`) initializes any `TENANT`, `ORGANIZATION` or `USER`
+//!   installation of its tenant after holding the required capability at tenant
+//!   scope or supplying the organization-scoped administrative capability.
+//! - **Open-platform developer** (`open_platform_developer`) initializes only a
+//!   `USER` installation whose `owner_user_id` is its own user id.
+//! - **Organization admin** initializes an `ORGANIZATION` installation of that
+//!   organization: `iam.app_tokens.admin` is resolved **for that organization**
+//!   through the `org_admin` `iam.*` grant, so an organization grant can never
+//!   be reused for a tenant-level credential.
 //!
 //! The credential itself is minted by the single issuance path in
 //! [`crate::access_token_issue`] — signed with the tenant signing key, persisted as
@@ -26,7 +26,10 @@
 //! - the module reads IAM-owned tables only. Resolving a deployment slug into its
 //!   anchor is the deploy module's job (`sdkwork-deploy-app-token`).
 
-use sdkwork_iam_context_service::Environment;
+use sdkwork_iam_context_service::{
+    Environment, OPEN_PLATFORM_DEVELOPER_ROLE_CODE, PLATFORM_DEVELOPER_ROLE_CODE,
+    PLATFORM_SUPER_ADMIN_ROLE_CODE,
+};
 use sqlx::PgPool;
 
 use crate::access_token_issue::{
@@ -118,11 +121,11 @@ impl std::error::Error for AppTokenExchangeError {}
 
 /// Administrative issuance capability.
 ///
-/// Held by the platform admin roles (`platform_system_admin`, `platform_super_admin`,
-/// since both include `iam.*`) **and** by the organization admin role when its
-/// binding is organization-scoped. It authorizes initializing a credential for an
-/// `ORGANIZATION` installation of an organization the caller belongs to, and is one
-/// of the accepted capabilities for a `TENANT` installation.
+/// Held by the system developer role (`platform_developer`) and the break-glass
+/// super-admin role (`platform_super_admin`) **and** by the organization admin role
+/// when its binding is organization-scoped. It authorizes initializing a credential
+/// for an `ORGANIZATION` installation of an organization the caller belongs to, and
+/// is one of the accepted capabilities for a `TENANT` installation.
 ///
 /// A `USER` installation remains owner-only regardless of this capability: that
 /// installation's isolation key ends in its owner's user id, so administrative
@@ -545,14 +548,15 @@ enum IssuanceScope {
 /// caller's permissions **at that scope**, so an organization grant can never be
 /// reused for a tenant-level credential:
 ///
-/// - `USER`: the installation owner alone (its isolation key ends in the owner's
-///   user id, so even a platform administrator must not impersonate it);
-/// - `TENANT`: active tenant membership plus `iam.app_tokens.create` **or**
-///   `iam.app_tokens.admin` in the tenant-scope grants;
+/// - `USER`: a system developer (any user-owned installation of its tenant) or
+///   the open-platform developer that owns the installation (`owner_user_id`
+///   equal to its user id). A plain tenant member never qualifies;
+/// - `TENANT`: active tenant membership, a system-developer role at tenant scope,
+///   and `iam.app_tokens.create` **or** `iam.app_tokens.admin` in the
+///   tenant-scope grants;
 /// - `ORGANIZATION`: active membership of that organization plus
-///   `iam.app_tokens.admin` resolved for that organization (organization admins hold
-///   it through their `iam.*` role grant; a platform admin holds it through the
-///   tenant binding).
+///   `iam.app_tokens.admin` resolved for that organization, or a system developer
+///   holding the tenant-scope capability.
 /// @param pg - IAM PostgreSQL pool.
 /// @param actor - authenticated caller.
 /// @param installation - resolved installation.
@@ -568,16 +572,45 @@ pub async fn ensure_actor_may_issue(
             "application was not found in the caller's tenant".to_string(),
         ));
     }
+    ensure_active_tenant_membership(pg, &actor.tenant_id, &actor.user_id).await?;
+    let system_developer_roles = [PLATFORM_DEVELOPER_ROLE_CODE, PLATFORM_SUPER_ADMIN_ROLE_CODE];
+    let is_system_developer =
+        actor_has_active_tenant_role(pg, actor, &system_developer_roles).await?;
     match installation.ownership_scope {
         ApplicationOwnershipScope::User => {
+            // A system developer operates every application of the tenant,
+            // including USER-owned applications. An open-platform developer may
+            // initialize only an application associated with its own user id.
+            if is_system_developer {
+                return Ok(());
+            }
+            if !actor_has_active_tenant_role(pg, actor, &[OPEN_PLATFORM_DEVELOPER_ROLE_CODE])
+                .await?
+            {
+                return Err(AppTokenExchangeError::Denied(
+                    "application access tokens for a USER application require the system \
+                     developer role or the open_platform_developer role"
+                        .to_string(),
+                ));
+            }
             ensure_subject_owns_installation(installation, &actor.user_id)
         }
         ApplicationOwnershipScope::Tenant => {
-            ensure_active_tenant_membership(pg, &actor.tenant_id, &actor.user_id).await?;
+            if !is_system_developer {
+                return Err(AppTokenExchangeError::Denied(
+                    "application access tokens for a TENANT application require the system \
+                     developer role"
+                        .to_string(),
+                ));
+            }
             let granted = resolve_scope_capabilities(pg, actor, None).await?;
             require_capability(IssuanceScope::Tenant, &granted)
         }
         ApplicationOwnershipScope::Organization => {
+            if is_system_developer {
+                let granted = resolve_scope_capabilities(pg, actor, None).await?;
+                return require_capability(IssuanceScope::Tenant, &granted);
+            }
             ensure_active_organization_membership(
                 pg,
                 &actor.tenant_id,
@@ -590,6 +623,36 @@ pub async fn ensure_actor_may_issue(
             require_capability(IssuanceScope::Organization, &granted)
         }
     }
+}
+
+/// Returns true when the user holds one of the canonical developer roles at
+/// tenant scope. Organization/department-scoped bindings never satisfy this
+/// platform capability.
+async fn actor_has_active_tenant_role(
+    pg: &PgPool,
+    actor: &AccessTokenActor,
+    role_codes: &[&str],
+) -> Result<bool, AppTokenExchangeError> {
+    let codes: Vec<String> = role_codes.iter().map(|code| (*code).to_owned()).collect();
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS ( \
+           SELECT 1 FROM iam_role_binding b \
+           JOIN iam_role r ON r.id = b.role_id AND r.tenant_id = b.tenant_id AND r.status = 'active' \
+           WHERE b.tenant_id = $1 AND b.principal_kind = 'user' AND b.principal_id = $2 \
+             AND b.status = 'active' AND b.effect = 'allow' \
+             AND b.scope_kind = 'tenant' \
+             AND r.code = ANY($3) \
+         )",
+    )
+    .bind(&actor.tenant_id)
+    .bind(&actor.user_id)
+    .bind(&codes)
+    .fetch_one(pg)
+    .await
+    .map_err(|error| AppTokenExchangeError::Internal(format!(
+        "resolve developer role bindings failed: {error}"
+    )))?;
+    Ok(exists)
 }
 
 /// Resolves the caller's effective capability codes at one scope.
@@ -897,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn owner_gate_is_owner_only_even_for_an_operator() {
+    fn owner_gate_is_owner_only_for_the_open_platform_lane() {
         let app = installation(ApplicationOwnershipScope::User);
         assert!(ensure_subject_owns_installation(&app, "7").is_ok());
         assert!(matches!(

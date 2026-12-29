@@ -26,7 +26,7 @@ namespace SDKWork.Iam.AppSdk.Api
         /// <summary>
         /// Department Assignments list.
         /// </summary>
-        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> DepartmentAssignmentsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null)
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> DepartmentAssignmentsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null, string? departmentId = null, bool? includeDescendants = null)
         {
             var queryString = BuildQueryString(new[]
             {
@@ -35,6 +35,8 @@ namespace SDKWork.Iam.AppSdk.Api
                 new QueryParameterSpec("cursor", cursor, "form", true, false, null),
                 new QueryParameterSpec("sort", sort, "form", true, false, null),
                 new QueryParameterSpec("q", q, "form", true, false, null),
+                new QueryParameterSpec("department_id", departmentId, "form", true, false, null),
+                new QueryParameterSpec("include_descendants", includeDescendants, "form", true, false, null),
             });
             return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/department_assignments"), queryString));
         }
@@ -61,6 +63,102 @@ namespace SDKWork.Iam.AppSdk.Api
         public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> DepartmentsTreeRetrieveAsync()
         {
             return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath("/iam/departments/tree"));
+        }
+
+        /// <summary>
+        /// Enterprise Certification Profiles list.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> EnterpriseCertificationProfilesListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null)
+        {
+            var queryString = BuildQueryString(new[]
+            {
+                new QueryParameterSpec("page", page, "form", true, false, null),
+                new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+                new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+                new QueryParameterSpec("sort", sort, "form", true, false, null),
+                new QueryParameterSpec("q", q, "form", true, false, null),
+            });
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/enterprise_certification_profiles"), queryString));
+        }
+
+        /// <summary>
+        /// Enterprise Certification Evidence create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> EnterpriseCertificationEvidenceCreateAsync(Dictionary<string, object> body)
+        {
+            return await _client.PostAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath("/iam/enterprise_certifications/evidence"), body, null, null, "application/json");
+        }
+
+        /// <summary>
+        /// Invite policy retrieve.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> InvitePolicyRetrieveAsync()
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>("GET", ApiPaths.AppPath("/iam/invite/policy"), null, null, null, null, false, true);
+        }
+
+        /// <summary>
+        /// Invites claim create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> InvitesClaimCreateAsync(Dictionary<string, object> body)
+        {
+            return await _client.PostAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath("/iam/invites/claim"), body, null, null, "application/json");
+        }
+
+        /// <summary>
+        /// Invites me retrieve.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> InvitesMeRetrieveAsync()
+        {
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath("/iam/invites/me"));
+        }
+
+        /// <summary>
+        /// Invites records list.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> InvitesRecordsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null)
+        {
+            var queryString = BuildQueryString(new[]
+            {
+                new QueryParameterSpec("page", page, "form", true, false, null),
+                new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+                new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+                new QueryParameterSpec("sort", sort, "form", true, false, null),
+                new QueryParameterSpec("q", q, "form", true, false, null),
+            });
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/invites/records"), queryString));
+        }
+
+        /// <summary>
+        /// Invites rewards list.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> InvitesRewardsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null)
+        {
+            var queryString = BuildQueryString(new[]
+            {
+                new QueryParameterSpec("page", page, "form", true, false, null),
+                new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+                new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+                new QueryParameterSpec("sort", sort, "form", true, false, null),
+                new QueryParameterSpec("q", q, "form", true, false, null),
+            });
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/invites/rewards"), queryString));
+        }
+
+        /// <summary>
+        /// Invites statistics retrieve.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> InvitesStatisticsRetrieveAsync()
+        {
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath("/iam/invites/statistics"));
+        }
+
+        /// <summary>
+        /// Invites validate create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> InvitesValidateCreateAsync(Dictionary<string, object> body)
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>("POST", ApiPaths.AppPath("/iam/invites/validate"), body, null, null, "application/json", false, true);
         }
 
         /// <summary>
@@ -146,7 +244,7 @@ namespace SDKWork.Iam.AppSdk.Api
         /// <summary>
         /// Organization Memberships list.
         /// </summary>
-        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> OrganizationMembershipsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null)
+        public async Task<SDKWork.Iam.AppSdk.Models.IamOrganizationMembershipListResponse?> OrganizationMembershipsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null, string? departmentId = null)
         {
             var queryString = BuildQueryString(new[]
             {
@@ -155,8 +253,9 @@ namespace SDKWork.Iam.AppSdk.Api
                 new QueryParameterSpec("cursor", cursor, "form", true, false, null),
                 new QueryParameterSpec("sort", sort, "form", true, false, null),
                 new QueryParameterSpec("q", q, "form", true, false, null),
+                new QueryParameterSpec("department_id", departmentId, "form", true, false, null),
             });
-            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/organization_memberships"), queryString));
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.IamOrganizationMembershipListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/organization_memberships"), queryString));
         }
 
         /// <summary>
@@ -173,6 +272,30 @@ namespace SDKWork.Iam.AppSdk.Api
                 new QueryParameterSpec("q", q, "form", true, false, null),
             });
             return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/organizations"), queryString));
+        }
+
+        /// <summary>
+        /// Organizations enterprise Certification retrieve.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> OrganizationsEnterpriseCertificationRetrieveAsync(string organizationId)
+        {
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath($"/iam/organizations/{SerializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false))}/enterprise_certification"));
+        }
+
+        /// <summary>
+        /// Organizations enterprise Certification create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> OrganizationsEnterpriseCertificationCreateAsync(string organizationId, Dictionary<string, object> body)
+        {
+            return await _client.PostAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath($"/iam/organizations/{SerializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false))}/enterprise_certification"), body, null, null, "application/json");
+        }
+
+        /// <summary>
+        /// Organizations enterprise Certification resubmissions create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> OrganizationsEnterpriseCertificationResubmissionsCreateAsync(string organizationId, Dictionary<string, object> body)
+        {
+            return await _client.PostAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>(ApiPaths.AppPath($"/iam/organizations/{SerializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false))}/enterprise_certification/resubmissions"), body, null, null, "application/json");
         }
 
         /// <summary>
@@ -243,7 +366,7 @@ namespace SDKWork.Iam.AppSdk.Api
         /// <summary>
         /// Role Bindings list.
         /// </summary>
-        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse?> RoleBindingsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null, string? roleId = null, string? principalKind = null, string? principalId = null, string? scopeKind = null, string? scopeId = null)
+        public async Task<SDKWork.Iam.AppSdk.Models.IamRoleBindingListResponse?> RoleBindingsListAsync(int? page = null, int? pageSize = null, string? cursor = null, string? sort = null, string? q = null, string? roleId = null, string? principalKind = null, string? principalId = null, string? scopeKind = null, string? scopeId = null)
         {
             var queryString = BuildQueryString(new[]
             {
@@ -258,7 +381,7 @@ namespace SDKWork.Iam.AppSdk.Api
                 new QueryParameterSpec("scope_kind", scopeKind, "form", true, false, null),
                 new QueryParameterSpec("scope_id", scopeId, "form", true, false, null),
             });
-            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.SdkWorkListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/role_bindings"), queryString));
+            return await _client.GetAsync<SDKWork.Iam.AppSdk.Models.IamRoleBindingListResponse>(ApiPaths.AppendQueryString(ApiPaths.AppPath("/iam/role_bindings"), queryString));
         }
 
         /// <summary>

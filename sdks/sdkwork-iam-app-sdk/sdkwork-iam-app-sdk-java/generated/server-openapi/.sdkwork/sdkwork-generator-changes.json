@@ -9,24 +9,28 @@
     "protocol": "http",
     "packageName": "com.sdkwork:sdkwork-iam-app-sdk"
   },
-  "changeFingerprint": "15671fc192fced641d43af3317d7e28040f936bc21e9bbc1ded378a46641a5f0",
+  "changeFingerprint": "b67ef1b1ad227a5c20b133249e92ebad5f2b43724fa4f6de779e284d62ad1198",
   "changes": {
     "createdGeneratedFiles": [
-      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateResponse201.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse201.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse201.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessToken.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenCreateCommand.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenResponse.java"
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembership.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembershipListResponse.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBinding.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBindingListResponse.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateRequest.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateResponse201.java"
     ],
     "updatedGeneratedFiles": [
+      "bin/publish-core.mjs",
       "README.md",
       "src/main/java/com/sdkwork/iam/app/sdk/api/AuthApi.java",
       "src/main/java/com/sdkwork/iam/app/sdk/api/IamApi.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/api/OauthApi.java"
+      "src/main/java/com/sdkwork/iam/app/sdk/api/OauthApi.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/AppbaseSessionCreateCommand.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingSessionCreateCommand.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingVerificationCodeRequestCommand.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/WechatMiniProgramSessionCreateCommand.java"
     ],
     "unchangedGeneratedFiles": [
-      "bin/publish-core.mjs",
       "bin/publish.ps1",
       "bin/publish.sh",
       "CHANGELOG.md",
@@ -37,11 +41,14 @@
       "src/main/java/com/sdkwork/iam/app/sdk/api/package-info.java",
       "src/main/java/com/sdkwork/iam/app/sdk/api/SystemApi.java",
       "src/main/java/com/sdkwork/iam/app/sdk/http/HttpClient.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/AppbaseSessionCreateCommand.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateRequest.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateResponse201.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateRequest.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateRequest.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse201.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/FieldError.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessToken.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenCreateCommand.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenResponse.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMember.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMemberListResponse.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamPersonaCatalog.java",
@@ -51,8 +58,6 @@
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamUserPersona.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamUserPersonaResponse.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/IamUserPersonaUpdateCommand.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingSessionCreateCommand.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingVerificationCodeRequestCommand.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/PageInfo.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/ProblemDetail.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/SdkWorkApiResponse.java",
@@ -63,13 +68,11 @@
       "src/main/java/com/sdkwork/iam/app/sdk/model/SdkWorkResourceData.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/SdkWorkResourceResponse.java",
       "src/main/java/com/sdkwork/iam/app/sdk/model/SessionsCurrentLogoutRequest.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/WechatMiniProgramSessionCreateCommand.java",
       "src/main/java/com/sdkwork/iam/app/sdk/SdkworkAppClient.java"
     ],
     "deletedGeneratedFiles": [
-      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateResponse.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse.java",
-      "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse.java"
+      "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateRequest.java",
+      "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse201.java"
     ],
     "scaffoldedFiles": [],
     "preservedScaffoldFiles": [
@@ -82,6 +85,7 @@
     "areas": [
       "api-surface",
       "models",
+      "publish-workflow",
       "documentation"
     ],
     "details": [
@@ -96,15 +100,24 @@
       {
         "area": "models",
         "paths": [
-          "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateResponse.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCompletionsCreateResponse201.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/AuthorizationsCreateResponse201.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/AppbaseSessionCreateCommand.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateRequest.java",
           "src/main/java/com/sdkwork/iam/app/sdk/model/DesktopSessionsCreateResponse201.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessToken.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenCreateCommand.java",
-          "src/main/java/com/sdkwork/iam/app/sdk/model/IamAppAccessTokenResponse.java"
+          "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembership.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/IamOrganizationMembershipListResponse.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBinding.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/IamRoleBindingListResponse.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingSessionCreateCommand.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/OauthPhoneBindingVerificationCodeRequestCommand.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateRequest.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/SessionExchangesCreateResponse201.java",
+          "src/main/java/com/sdkwork/iam/app/sdk/model/WechatMiniProgramSessionCreateCommand.java"
+        ]
+      },
+      {
+        "area": "publish-workflow",
+        "paths": [
+          "bin/publish-core.mjs"
         ]
       },
       {
@@ -115,18 +128,18 @@
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
   },
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-java\\generated\\server-openapi",
         "command": "node",
         "args": [

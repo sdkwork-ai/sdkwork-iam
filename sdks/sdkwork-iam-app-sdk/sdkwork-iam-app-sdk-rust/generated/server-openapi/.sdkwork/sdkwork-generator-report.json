@@ -12,12 +12,13 @@
   "mode": "apply",
   "hasChanges": true,
   "hasDestructiveChanges": true,
-  "changeFingerprint": "bead5424a14a056458464e19b5f833db1221b85eefaef99c6e3700d0cbb9bd9c",
+  "changeFingerprint": "7a3c86c2e13f293afcaf8ff6ecafaf00080650d860ed6a80b85fa98df1bdca72",
   "changeImpact": {
     "schemaVersion": 1,
     "areas": [
       "api-surface",
       "models",
+      "publish-workflow",
       "documentation"
     ],
     "details": [
@@ -32,16 +33,25 @@
       {
         "area": "models",
         "paths": [
-          "src/models/authorizations_completions_create_response.rs",
-          "src/models/authorizations_completions_create_response201.rs",
-          "src/models/authorizations_create_response.rs",
-          "src/models/authorizations_create_response201.rs",
-          "src/models/desktop_sessions_create_response.rs",
+          "src/models/appbase_session_create_command.rs",
+          "src/models/desktop_sessions_create_request.rs",
           "src/models/desktop_sessions_create_response201.rs",
-          "src/models/iam_app_access_token_create_command.rs",
-          "src/models/iam_app_access_token_response.rs",
-          "src/models/iam_app_access_token.rs",
-          "src/models/mod.rs"
+          "src/models/iam_organization_membership_list_response.rs",
+          "src/models/iam_organization_membership.rs",
+          "src/models/iam_role_binding_list_response.rs",
+          "src/models/iam_role_binding.rs",
+          "src/models/mod.rs",
+          "src/models/oauth_phone_binding_session_create_command.rs",
+          "src/models/oauth_phone_binding_verification_code_request_command.rs",
+          "src/models/session_exchanges_create_request.rs",
+          "src/models/session_exchanges_create_response201.rs",
+          "src/models/wechat_mini_program_session_create_command.rs"
+        ]
+      },
+      {
+        "area": "publish-workflow",
+        "paths": [
+          "bin/publish-core.mjs"
         ]
       },
       {
@@ -52,7 +62,7 @@
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
   },
   "executionDecision": {
     "schemaVersion": 1,
@@ -75,7 +85,7 @@
         "id": "verify-check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -93,7 +103,7 @@
         "id": "verify-build",
         "title": "Unified package build",
         "required": true,
-        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, documentation.",
+        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -112,13 +122,13 @@
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -136,7 +146,7 @@
         "id": "build",
         "title": "Unified package build",
         "required": true,
-        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, documentation.",
+        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, publish-workflow, documentation.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -166,39 +176,43 @@
     "localVersions": []
   },
   "stats": {
-    "totalFiles": 55,
-    "models": 33,
+    "totalFiles": 59,
+    "models": 37,
     "apis": 4,
-    "types": 35
+    "types": 39
   },
   "warnings": [],
   "syncSummary": {
     "dryRun": false,
     "controlPlaneEnabled": true,
-    "writtenFiles": 11,
+    "writtenFiles": 16,
     "skippedScaffoldFiles": 1,
-    "skippedUnchangedGeneratedFiles": 43,
-    "deletedGeneratedFiles": 3,
+    "skippedUnchangedGeneratedFiles": 42,
+    "deletedGeneratedFiles": 2,
     "changeSummaryPath": ".sdkwork/sdkwork-generator-changes.json",
-    "changeFingerprint": "bead5424a14a056458464e19b5f833db1221b85eefaef99c6e3700d0cbb9bd9c",
+    "changeFingerprint": "7a3c86c2e13f293afcaf8ff6ecafaf00080650d860ed6a80b85fa98df1bdca72",
     "changes": {
       "createdGeneratedFiles": [
-        "src/models/authorizations_completions_create_response201.rs",
-        "src/models/authorizations_create_response201.rs",
-        "src/models/desktop_sessions_create_response201.rs",
-        "src/models/iam_app_access_token_create_command.rs",
-        "src/models/iam_app_access_token_response.rs",
-        "src/models/iam_app_access_token.rs"
+        "src/models/iam_organization_membership_list_response.rs",
+        "src/models/iam_organization_membership.rs",
+        "src/models/iam_role_binding_list_response.rs",
+        "src/models/iam_role_binding.rs",
+        "src/models/session_exchanges_create_request.rs",
+        "src/models/session_exchanges_create_response201.rs"
       ],
       "updatedGeneratedFiles": [
+        "bin/publish-core.mjs",
         "README.md",
         "src/api/auth.rs",
         "src/api/iam.rs",
         "src/api/oauth.rs",
-        "src/models/mod.rs"
+        "src/models/appbase_session_create_command.rs",
+        "src/models/mod.rs",
+        "src/models/oauth_phone_binding_session_create_command.rs",
+        "src/models/oauth_phone_binding_verification_code_request_command.rs",
+        "src/models/wechat_mini_program_session_create_command.rs"
       ],
       "unchangedGeneratedFiles": [
-        "bin/publish-core.mjs",
         "bin/publish.ps1",
         "bin/publish.sh",
         "Cargo.toml",
@@ -213,12 +227,15 @@
         "src/http/client.rs",
         "src/http/mod.rs",
         "src/lib.rs",
-        "src/models/appbase_session_create_command.rs",
         "src/models/authorizations_completions_create_request.rs",
+        "src/models/authorizations_completions_create_response201.rs",
         "src/models/authorizations_create_request.rs",
+        "src/models/authorizations_create_response201.rs",
         "src/models/common.rs",
-        "src/models/desktop_sessions_create_request.rs",
         "src/models/field_error.rs",
+        "src/models/iam_app_access_token_create_command.rs",
+        "src/models/iam_app_access_token_response.rs",
+        "src/models/iam_app_access_token.rs",
         "src/models/iam_organization_member_list_response.rs",
         "src/models/iam_organization_member.rs",
         "src/models/iam_persona_catalog_response.rs",
@@ -228,8 +245,6 @@
         "src/models/iam_user_persona_response.rs",
         "src/models/iam_user_persona_update_command.rs",
         "src/models/iam_user_persona.rs",
-        "src/models/oauth_phone_binding_session_create_command.rs",
-        "src/models/oauth_phone_binding_verification_code_request_command.rs",
         "src/models/page_info.rs",
         "src/models/problem_detail.rs",
         "src/models/sdk_work_api_response.rs",
@@ -239,13 +254,11 @@
         "src/models/sdk_work_page_data.rs",
         "src/models/sdk_work_resource_data.rs",
         "src/models/sdk_work_resource_response.rs",
-        "src/models/sessions_current_logout_request.rs",
-        "src/models/wechat_mini_program_session_create_command.rs"
+        "src/models/sessions_current_logout_request.rs"
       ],
       "deletedGeneratedFiles": [
-        "src/models/authorizations_completions_create_response.rs",
-        "src/models/authorizations_create_response.rs",
-        "src/models/desktop_sessions_create_response.rs"
+        "src/models/desktop_sessions_create_request.rs",
+        "src/models/desktop_sessions_create_response201.rs"
       ],
       "scaffoldedFiles": [],
       "preservedScaffoldFiles": [
@@ -258,6 +271,7 @@
       "areas": [
         "api-surface",
         "models",
+        "publish-workflow",
         "documentation"
       ],
       "details": [
@@ -272,16 +286,25 @@
         {
           "area": "models",
           "paths": [
-            "src/models/authorizations_completions_create_response.rs",
-            "src/models/authorizations_completions_create_response201.rs",
-            "src/models/authorizations_create_response.rs",
-            "src/models/authorizations_create_response201.rs",
-            "src/models/desktop_sessions_create_response.rs",
+            "src/models/appbase_session_create_command.rs",
+            "src/models/desktop_sessions_create_request.rs",
             "src/models/desktop_sessions_create_response201.rs",
-            "src/models/iam_app_access_token_create_command.rs",
-            "src/models/iam_app_access_token_response.rs",
-            "src/models/iam_app_access_token.rs",
-            "src/models/mod.rs"
+            "src/models/iam_organization_membership_list_response.rs",
+            "src/models/iam_organization_membership.rs",
+            "src/models/iam_role_binding_list_response.rs",
+            "src/models/iam_role_binding.rs",
+            "src/models/mod.rs",
+            "src/models/oauth_phone_binding_session_create_command.rs",
+            "src/models/oauth_phone_binding_verification_code_request_command.rs",
+            "src/models/session_exchanges_create_request.rs",
+            "src/models/session_exchanges_create_response201.rs",
+            "src/models/wechat_mini_program_session_create_command.rs"
+          ]
+        },
+        {
+          "area": "publish-workflow",
+          "paths": [
+            "bin/publish-core.mjs"
           ]
         },
         {
@@ -292,18 +315,18 @@
         }
       ],
       "requiresVerification": true,
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required."
+      "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required."
     },
     "verificationPlan": {
       "shouldRun": true,
       "runPhase": "now",
-      "summary": "Detected impact areas: api-surface, models, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
+      "summary": "Detected impact areas: api-surface, models, publish-workflow, documentation. Verification is required. Run the required verification commands now against the generated SDK output.",
       "steps": [
         {
           "id": "check",
           "title": "Unified package check",
           "required": true,
-          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, documentation.",
+          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, publish-workflow, documentation.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
           "command": "node",
           "args": [
@@ -321,7 +344,7 @@
           "id": "build",
           "title": "Unified package build",
           "required": true,
-          "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, documentation.",
+          "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, publish-workflow, documentation.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-rust\\generated\\server-openapi",
           "command": "node",
           "args": [

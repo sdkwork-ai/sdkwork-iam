@@ -194,7 +194,7 @@ async function collectRoutes() {
       .map((constructor) => escapeRegExp(constructor))
       .join('|');
     const routePattern = new RegExp(
-      `(?:${constructors})\\s*\\(\\s*HttpMethod::(Get|Post|Patch|Put|Delete)\\s*,\\s*"([^"]+)"\\s*,\\s*"([^"]+)"\\s*,\\s*"([^"]+)"\\s*,?\\s*\\)`,
+      `(?:${constructors})\\s*\\(\\s*HttpMethod::(Get|Post|Patch|Put|Delete)\\s*,\\s*"([^"]+)"\\s*,\\s*"([^"]+)"\\s*,\\s*"([^"]+)"\\s*,?\\s*\\)(?:\\s*\\.with_required_permission\\(\\s*"([^"]+)"\\s*\\))?`,
       'g',
     );
 
@@ -206,6 +206,7 @@ async function collectRoutes() {
         path: match[2],
         tag: toLowerCamel(match[3]),
         operationId: match[4],
+        requiredPermission: match[5] ?? '',
         routeKind: resolveRouteKind(match[0]),
       });
     }
@@ -477,7 +478,7 @@ function buildOperation(surface, route) {
     'x-sdkwork-server-request-id': true,
   };
 
-  const permission = resolveIamBackendOperationPermission(route.operationId);
+  const permission = route.requiredPermission || resolveIamBackendOperationPermission(route.operationId);
   if (permission) {
     operation['x-sdkwork-permission'] = permission;
   }
@@ -660,7 +661,7 @@ function buildOperation(surface, route) {
     };
   }
 
-  if (route.operationId === 'desktopSessions.create') {
+  if (route.operationId === 'sessionExchanges.create') {
     operation.requestBody = {
       required: true,
       content: {
@@ -668,9 +669,9 @@ function buildOperation(surface, route) {
           schema: {
             type: 'object',
             additionalProperties: false,
-            required: ['clientId', 'authorizationCode', 'codeVerifier', 'redirectUri'],
+            required: ['clientId', 'authorizationCode', 'redirectUri'],
             description:
-              'Native-app exchange of a deep-link authorization code for a dual-token session.',
+              'Unified browser/native exchange of an OAuth authorization code for a dual-token IAM session.',
             properties: {
               clientId: { type: 'string' },
               authorizationCode: { type: 'string' },
@@ -679,7 +680,13 @@ function buildOperation(surface, route) {
                 type: 'string',
                 format: 'uri',
                 description:
-                  'Registered native redirect URI; the code must have been issued for a desktop surface (custom scheme or loopback).',
+                  'Registered redirect URI for the client surface; the authorization code must have been issued for this exact redirect URI.',
+              },
+              surface: {
+                type: 'string',
+                enum: ['web', 'h5', 'desktop', 'ios', 'android'],
+                description:
+                  'Client application surface. The server validates it against the redirect URI; browser surfaces require HTTP(S) redirects and native surfaces accept custom-scheme, loopback, or HTTPS universal/app-link redirects.',
               },
               clientSecret: { type: 'string', format: 'password' },
               deviceId: {
@@ -697,7 +704,7 @@ function buildOperation(surface, route) {
     };
     delete operation.responses[201];
     operation.responses[200] = {
-      description: 'Dual-token desktop session installed by the native app.',
+      description: 'Dual-token application session installed by the client.',
       content: {
         'application/json': {
           schema: {
@@ -1210,12 +1217,12 @@ function buildOperation(surface, route) {
   if (
     route.operationId === 'authorizations.create' ||
     route.operationId === 'authorizations.completions.create' ||
-    route.operationId === 'desktopSessions.create'
+    route.operationId === 'sessionExchanges.create'
   ) {
     promoteCreateResponse(
       operation,
-      route.operationId === 'desktopSessions.create'
-        ? 'Dual-token desktop session installed by the native app.'
+      route.operationId === 'sessionExchanges.create'
+        ? 'Dual-token application session installed by the client.'
         : 'Created',
     );
   }

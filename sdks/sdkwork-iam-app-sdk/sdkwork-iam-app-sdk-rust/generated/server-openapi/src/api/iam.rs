@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use reqwest::Method;
+
 use crate::api::paths::app_path;
 use crate::api::paths::append_query_string;
 use crate::http::{SdkworkError, SdkworkHttpClient};
@@ -22,13 +24,15 @@ impl IamApi {
     }
 
     /// Department Assignments list.
-    pub async fn department_assignments_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+    pub async fn department_assignments_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>, department_id: Option<&str>, include_descendants: Option<bool>) -> Result<SdkWorkPageData, SdkworkError> {
         let query = build_query_string(&[
             QueryParameterSpec::new("page", page, "form", true, false, None),
             QueryParameterSpec::new("page_size", page_size, "form", true, false, None),
             QueryParameterSpec::new("cursor", cursor, "form", true, false, None),
             QueryParameterSpec::new("sort", sort, "form", true, false, None),
             QueryParameterSpec::new("q", q, "form", true, false, None),
+            QueryParameterSpec::new("department_id", department_id, "form", true, false, None),
+            QueryParameterSpec::new("include_descendants", include_descendants, "form", true, false, None),
         ]);
         let path = append_query_string(app_path(&"/iam/department_assignments".to_string()), &query);
         self.client.get(&path, None, None).await
@@ -51,6 +55,81 @@ impl IamApi {
     pub async fn departments_tree_retrieve(&self) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
         let path = app_path(&"/iam/departments/tree".to_string());
         self.client.get(&path, None, None).await
+    }
+
+    /// Enterprise Certification Profiles list.
+    pub async fn enterprise_certification_profiles_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+        let query = build_query_string(&[
+            QueryParameterSpec::new("page", page, "form", true, false, None),
+            QueryParameterSpec::new("page_size", page_size, "form", true, false, None),
+            QueryParameterSpec::new("cursor", cursor, "form", true, false, None),
+            QueryParameterSpec::new("sort", sort, "form", true, false, None),
+            QueryParameterSpec::new("q", q, "form", true, false, None),
+        ]);
+        let path = append_query_string(app_path(&"/iam/enterprise_certification_profiles".to_string()), &query);
+        self.client.get(&path, None, None).await
+    }
+
+    /// Enterprise Certification Evidence create.
+    pub async fn enterprise_certification_evidence_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/enterprise_certifications/evidence".to_string());
+        self.client.post(&path, Some(body), None, None, Some("application/json")).await
+    }
+
+    /// Invite policy retrieve.
+    pub async fn invite_policy_retrieve(&self) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/invite/policy".to_string());
+        self.client.request_method(Method::GET, &path, Option::<&serde_json::Value>::None, None, None, None, false, true).await
+    }
+
+    /// Invites claim create.
+    pub async fn invites_claim_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/invites/claim".to_string());
+        self.client.post(&path, Some(body), None, None, Some("application/json")).await
+    }
+
+    /// Invites me retrieve.
+    pub async fn invites_me_retrieve(&self) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/invites/me".to_string());
+        self.client.get(&path, None, None).await
+    }
+
+    /// Invites records list.
+    pub async fn invites_records_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+        let query = build_query_string(&[
+            QueryParameterSpec::new("page", page, "form", true, false, None),
+            QueryParameterSpec::new("page_size", page_size, "form", true, false, None),
+            QueryParameterSpec::new("cursor", cursor, "form", true, false, None),
+            QueryParameterSpec::new("sort", sort, "form", true, false, None),
+            QueryParameterSpec::new("q", q, "form", true, false, None),
+        ]);
+        let path = append_query_string(app_path(&"/iam/invites/records".to_string()), &query);
+        self.client.get(&path, None, None).await
+    }
+
+    /// Invites rewards list.
+    pub async fn invites_rewards_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+        let query = build_query_string(&[
+            QueryParameterSpec::new("page", page, "form", true, false, None),
+            QueryParameterSpec::new("page_size", page_size, "form", true, false, None),
+            QueryParameterSpec::new("cursor", cursor, "form", true, false, None),
+            QueryParameterSpec::new("sort", sort, "form", true, false, None),
+            QueryParameterSpec::new("q", q, "form", true, false, None),
+        ]);
+        let path = append_query_string(app_path(&"/iam/invites/rewards".to_string()), &query);
+        self.client.get(&path, None, None).await
+    }
+
+    /// Invites statistics retrieve.
+    pub async fn invites_statistics_retrieve(&self) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/invites/statistics".to_string());
+        self.client.get(&path, None, None).await
+    }
+
+    /// Invites validate create.
+    pub async fn invites_validate_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/iam/invites/validate".to_string());
+        self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), false, true).await
     }
 
     /// Oauth official Account Settings retrieve.
@@ -115,13 +194,14 @@ impl IamApi {
     }
 
     /// Organization Memberships list.
-    pub async fn organization_memberships_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+    pub async fn organization_memberships_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>, department_id: Option<&str>) -> Result<serde_json::Value, SdkworkError> {
         let query = build_query_string(&[
             QueryParameterSpec::new("page", page, "form", true, false, None),
             QueryParameterSpec::new("page_size", page_size, "form", true, false, None),
             QueryParameterSpec::new("cursor", cursor, "form", true, false, None),
             QueryParameterSpec::new("sort", sort, "form", true, false, None),
             QueryParameterSpec::new("q", q, "form", true, false, None),
+            QueryParameterSpec::new("department_id", department_id, "form", true, false, None),
         ]);
         let path = append_query_string(app_path(&"/iam/organization_memberships".to_string()), &query);
         self.client.get(&path, None, None).await
@@ -138,6 +218,24 @@ impl IamApi {
         ]);
         let path = append_query_string(app_path(&"/iam/organizations".to_string()), &query);
         self.client.get(&path, None, None).await
+    }
+
+    /// Organizations enterprise Certification retrieve.
+    pub async fn organizations_enterprise_certification_retrieve(&self, organization_id: &str) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&format!("/iam/organizations/{}/enterprise_certification", serialize_path_parameter(organization_id, PathParameterSpec::new("organizationId", "simple", false))));
+        self.client.get(&path, None, None).await
+    }
+
+    /// Organizations enterprise Certification create.
+    pub async fn organizations_enterprise_certification_create(&self, organization_id: &str, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&format!("/iam/organizations/{}/enterprise_certification", serialize_path_parameter(organization_id, PathParameterSpec::new("organizationId", "simple", false))));
+        self.client.post(&path, Some(body), None, None, Some("application/json")).await
+    }
+
+    /// Organizations enterprise Certification resubmissions create.
+    pub async fn organizations_enterprise_certification_resubmissions_create(&self, organization_id: &str, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&format!("/iam/organizations/{}/enterprise_certification/resubmissions", serialize_path_parameter(organization_id, PathParameterSpec::new("organizationId", "simple", false))));
+        self.client.post(&path, Some(body), None, None, Some("application/json")).await
     }
 
     /// Organizations members list.
@@ -193,7 +291,7 @@ impl IamApi {
     }
 
     /// Role Bindings list.
-    pub async fn role_bindings_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>, role_id: Option<&str>, principal_kind: Option<&str>, principal_id: Option<&str>, scope_kind: Option<&str>, scope_id: Option<&str>) -> Result<SdkWorkPageData, SdkworkError> {
+    pub async fn role_bindings_list(&self, page: Option<i64>, page_size: Option<i64>, cursor: Option<&str>, sort: Option<&str>, q: Option<&str>, role_id: Option<&str>, principal_kind: Option<&str>, principal_id: Option<&str>, scope_kind: Option<&str>, scope_id: Option<&str>) -> Result<serde_json::Value, SdkworkError> {
         let query = build_query_string(&[
             QueryParameterSpec::new("page", page, "form", true, false, None),
             QueryParameterSpec::new("page_size", page_size, "form", true, false, None),

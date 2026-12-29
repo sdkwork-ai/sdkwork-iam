@@ -22,6 +22,21 @@ export {
   storeOAuthFlowContext,
 } from "./services/auth-h5-controller";
 export {
+  clearSdkworkIamH5OAuthCallbackUrl,
+  completeSdkworkIamH5OAuthRedirect,
+  createBrowserSdkworkIamH5OAuthFlowStore,
+  createSdkworkIamH5OAuthRedirect,
+  parseSdkworkIamH5OAuthCallback,
+  SDKWORK_IAM_H5_OAUTH_FLOW_STORAGE_KEY,
+  type CompleteSdkworkIamH5OAuthRedirectInput,
+  type CreateSdkworkIamH5OAuthRedirectInput,
+  type SdkworkIamH5OAuthCallbackParams,
+  type SdkworkIamH5OAuthFlowStorage,
+  type SdkworkIamH5OAuthFlowStore,
+  type SdkworkIamH5OAuthPendingFlow,
+  type SdkworkIamH5OAuthSurface,
+} from "./services/sdkwork-oauth-redirect";
+export {
   SDKWORK_IAM_H5_AUTH_I18N_CATALOG,
   SDKWORK_IAM_H5_AUTH_I18N_NAMESPACE,
   assertSdkworkIamH5AuthI18nCatalogParity,

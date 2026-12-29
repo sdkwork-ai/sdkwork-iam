@@ -23,7 +23,7 @@ import { SdkworkDesktopAuthError } from "./errors.ts";
  * 3. `handleOpenUrl()` (also wired automatically to host deep-link events and
  *    the cold-start initial URL) validates the callback against the pending
  *    flow and redeems the code through the generated SDK's
- *    `oauth.desktopSessions.create` for a standard dual-token session.
+ *    `oauth.sessionExchanges.create` for a standard dual-token session.
  *
  * The controller owns flow state only; the returned session is committed by
  * the product's auth runtime (session bridge / token manager).
@@ -236,6 +236,7 @@ export function createSdkworkIamDesktopAuthController(
           codeVerifier: pending.codeVerifier,
           ...(options.deviceId?.trim() ? { deviceId: options.deviceId.trim() } : {}),
           redirectUri: pending.redirectUri,
+          surface: options.descriptor.surface ?? "desktop",
         });
       } catch (error) {
         // The authorization code is single-use: once the server has consumed

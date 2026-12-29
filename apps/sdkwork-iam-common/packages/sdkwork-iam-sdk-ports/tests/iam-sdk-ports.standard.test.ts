@@ -99,6 +99,12 @@ describe("SDKWork IAM SDK port contracts", () => {
         registrations: {
           create: vi.fn(),
         },
+        bindingSessions: {
+          create: vi.fn(),
+          verificationCodeRequests: {
+            create: vi.fn(),
+          },
+        },
         sessions: {
           create: vi.fn(),
           loginContextSelection: {
@@ -209,6 +215,12 @@ describe("SDKWork IAM SDK port contracts", () => {
         passwordResets: new OperationResource(),
         verificationCodeRequests: new OperationResource(),
         registrations: new OperationResource(),
+        bindingSessions: {
+          create: new OperationResource().create,
+          verificationCodeRequests: {
+            create: new OperationResource().create,
+          },
+        },
         sessions: {
           create: new OperationResource().create,
           loginContextSelection: {
@@ -658,6 +670,9 @@ function createAppOAuthResources(createResource?: () => object) {
       }),
     }),
     sessions: Object.assign(resource(), {
+      create: vi.fn(),
+    }),
+    sessionExchanges: Object.assign(resource(), {
       create: vi.fn(),
     }),
     accountLinks: Object.assign(resource(), {

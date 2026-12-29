@@ -7,6 +7,16 @@ public class AuthApi {
         self.client = client
     }
 
+    /// Binding Sessions create.
+    public func bindingSessionsCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.request("POST", ApiPaths.appPath("/auth/binding_sessions"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
+    }
+
+    /// Binding Sessions verification Code Requests create.
+    public func bindingSessionsVerificationCodeRequestsCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
+        return try await client.request("POST", ApiPaths.appPath("/auth/binding_sessions/verification_code_requests"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)
+    }
+
     /// Password Reset Requests create.
     public func passwordResetRequestsCreate(body: [String: Any]) async throws -> SdkWorkResourceResponse? {
         return try await client.request("POST", ApiPaths.appPath("/auth/password_reset_requests"), body: body, params: nil, headers: nil, contentType: "application/json", accessTokenOnly: true, responseType: SdkWorkResourceResponse.self)

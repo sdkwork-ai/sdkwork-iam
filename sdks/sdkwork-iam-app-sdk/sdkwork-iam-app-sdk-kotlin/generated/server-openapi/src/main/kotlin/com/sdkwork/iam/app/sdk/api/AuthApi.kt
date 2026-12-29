@@ -8,6 +8,18 @@ import com.sdkwork.iam.app.sdk.http.HttpClient
 
 class AuthApi(private val client: HttpClient) {
 
+    /** Binding Sessions create. */
+    suspend fun bindingSessionsCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.request("POST", ApiPaths.appPath("/auth/binding_sessions"), body, null, null, "application/json", false, true)
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
+    /** Binding Sessions verification Code Requests create. */
+    suspend fun bindingSessionsVerificationCodeRequestsCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
+        val raw = client.request("POST", ApiPaths.appPath("/auth/binding_sessions/verification_code_requests"), body, null, null, "application/json", false, true)
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
     /** Password Reset Requests create. */
     suspend fun passwordResetRequestsCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
         val raw = client.request("POST", ApiPaths.appPath("/auth/password_reset_requests"), body, null, null, "application/json", false, true)

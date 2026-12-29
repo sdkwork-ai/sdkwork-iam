@@ -44,7 +44,7 @@
     },
     {
       "path": "lib/src/api/auth.dart",
-      "sha256": "43b3f5b0846b40b341a66bf4f25915251fc5b7d40e05e2b4f49f4100d135d91d"
+      "sha256": "f4cd6db5439e47858fb62749f82d0d18c8c803661c3409fe0d2cecb2f626dae0"
     },
     {
       "path": "lib/src/api/iam.dart",
@@ -52,7 +52,7 @@
     },
     {
       "path": "lib/src/api/oauth.dart",
-      "sha256": "288f72b694af32da002d7968d524ceec16c0f3e0d4efecc7c7583aba00409490"
+      "sha256": "7bfab1ef3d25a9721625bf39ab33660b8857eed602c3b4392527fdaadb27c85b"
     },
     {
       "path": "lib/src/api/paths.dart",
@@ -76,7 +76,7 @@
     },
     {
       "path": "lib/src/models.dart",
-      "sha256": "6adb554b82440e9c713811cc410243067e677ac8c0b7b0e61819928c6e9585aa"
+      "sha256": "62869002d2aeb77d0f58e8cefe4747819274088ccac8322ebdc27802e9e1af78"
     },
     {
       "path": "LICENSE",

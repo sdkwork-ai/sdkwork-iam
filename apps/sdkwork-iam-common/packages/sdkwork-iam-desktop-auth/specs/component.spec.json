@@ -71,7 +71,7 @@
       "package.json#scripts.test"
     ],
     "sdkClients": [
-      "oauth.desktopSessions.create via SdkworkDesktopSessionExchangePort"
+      "oauth.sessionExchanges.create via SdkworkDesktopSessionExchangePort"
     ],
     "events": [],
     "configKeys": [
@@ -82,7 +82,7 @@
   "integration": {
     "authority": "Root SDKWork specs remain authoritative. Local specs may extend but must not contradict them.",
     "dependencyPolicy": "Consumers integrate through public package exports, declared runtime entrypoints, generated SDK clients, or documented adapters only. Native hosts implement SdkworkDesktopAuthHostPort; this package never imports host SDKs.",
-    "sdkPolicy": "Session redemption goes through the generated app SDK resource oauth.desktopSessions.create; no raw HTTP and no manual auth headers.",
+    "sdkPolicy": "Session redemption goes through the generated app SDK resource oauth.sessionExchanges.create with the native surface; no raw HTTP and no manual auth headers.",
     "languagePolicy": "Language-specific packages follow their native manifest and build tools while preserving the same component contract."
   },
   "verification": {

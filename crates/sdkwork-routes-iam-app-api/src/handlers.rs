@@ -303,8 +303,8 @@ fn build_sdkwork_iam_app_api_core_router(state: LocalIamState) -> Router {
             post(complete_oauth_authorization),
         )
         .route(
-            "/app/v3/api/oauth/desktop_sessions",
-            post(create_desktop_session),
+            "/app/v3/api/oauth/session_exchanges",
+            post(create_oauth_session_exchange),
         )
         .route(
             "/app/v3/api/iam/users/current",
@@ -6355,14 +6355,14 @@ async fn complete_oauth_authorization(
     }
 }
 
-/// Desktop browser-login session bootstrap (Electron/Tauri and other native
-/// hosts): the desktop app opens the system browser at the OAuth authorize
-/// endpoint, the user completes login/registration/password reset on the
-/// hosted web surface, and the browser hands `code` + `state` back through a
-/// deeplink. This endpoint redeems that PKCE-bound authorization code for a
-/// standard dual-token IAM session, so the desktop runtime consumes the same
-/// `SdkworkAuthSession` shape as every other login surface.
-async fn create_desktop_session(
+/// Unified browser/native OAuth session exchange: Web, desktop, and mobile
+/// clients open the OAuth authorize endpoint, complete login on the hosted
+/// web surface, and return `code` + `state` to their redirect URI. This
+/// endpoint redeems that PKCE-bound authorization code for a standard
+/// dual-token IAM session; the optional `surface` parameter identifies the
+/// app surface (`web`, `h5`, `desktop`, `ios`, `android`) and is validated
+/// against the registered redirect URI.
+async fn create_oauth_session_exchange(
     State(state): State<LocalIamState>,
     Json(body): Json<Value>,
 ) -> Response {
@@ -6400,6 +6400,15 @@ async fn create_desktop_session(
             "OAuth redirectUri is required",
         );
     };
+    let surface = optional_string(body.get("surface"))
+        .or_else(|| optional_string(body.get("surfaceKind")))
+        .or_else(|| optional_string(body.get("surface_kind")));
+    if let Err(error) = sdkwork_iam_web_adapter::validate_session_exchange_surface(
+        surface.as_deref(),
+        &redirect_uri,
+    ) {
+        return appbase_error(StatusCode::BAD_REQUEST, "iam_oauth_surface_invalid", &error);
+    }
     let code_verifier = optional_string(body.get("codeVerifier"))
         .or_else(|| optional_string(body.get("code_verifier")));
     let client_secret = optional_string(body.get("clientSecret"))
@@ -6420,7 +6429,7 @@ async fn create_desktop_session(
     if let Some(response) = enforce_rate_limit(
         &state,
         LOCAL_EPHEMERAL_SCOPE,
-        &format!("oauth:desktop_session:{}", canonical_identity(&client_id)),
+        &format!("oauth:session_exchange:{}", canonical_identity(&client_id)),
     )
     .await
     {
@@ -6455,7 +6464,7 @@ async fn create_desktop_session(
         Err(error) => {
             return appbase_error(
                 StatusCode::BAD_REQUEST,
-                "iam_oauth_desktop_session_exchange_failed",
+                "iam_oauth_session_exchange_failed",
                 &error,
             );
         }
@@ -6468,7 +6477,7 @@ async fn create_desktop_session(
     else {
         return appbase_error(
             StatusCode::UNAUTHORIZED,
-            "iam_oauth_desktop_session_exchange_failed",
+            "iam_oauth_session_exchange_failed",
             "OAuth authorization code owner is not an active user",
         );
     };

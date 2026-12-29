@@ -1,5 +1,5 @@
-//! End-to-end coverage for the desktop browser-login redeem leg:
-//! `POST /app/v3/api/oauth/desktop_sessions` (`oauth.desktopSessions.create`).
+//! End-to-end coverage for the browser/native OAuth session exchange:
+//! `POST /app/v3/api/oauth/session_exchanges` (`oauth.sessionExchanges.create`).
 //!
 //! Run with `--test-threads=1`: every test owns the shared IAM env mutex and
 //! the same database; parallel execution blocks the runtime while one test
@@ -50,8 +50,8 @@ const DESKTOP_E2E_DEPLOY_APPLICATION_ID: &str = "deploy_desktop_e2e_partner";
 const DESKTOP_E2E_USERNAME: &str = "desktop-e2e@sdkwork-iam.test";
 const DESKTOP_E2E_PASSWORD: &str = "DesktopE2e#2026";
 const DESKTOP_E2E_REDIRECT_URI: &str = "sdkwork-iam://auth/callback";
-/// Web redirect registered for the same client: its codes must never become a
-/// desktop session (RFC 8252 surface binding).
+/// Web redirect registered for the same client, exercised through the same
+/// unified session exchange with `surface: "web"`.
 const DESKTOP_E2E_WEB_REDIRECT_URI: &str = "https://desktop-e2e.sdkwork.test/oauth/callback";
 
 fn lock_local_iam_env() -> std::sync::MutexGuard<'static, ()> {
@@ -298,7 +298,8 @@ async fn redeem_desktop_session(
         "clientId": DESKTOP_E2E_CLIENT_APP_ID,
         "authorizationCode": authorization_code,
         "codeVerifier": code_verifier,
-        "redirectUri": redirect_uri
+        "redirectUri": redirect_uri,
+        "surface": if redirect_uri.starts_with("https://") { "web" } else { "desktop" }
     });
     if let Some(device_id) = device_id {
         command["deviceId"] = Value::String(device_id.to_string());
@@ -308,13 +309,13 @@ async fn redeem_desktop_session(
         .oneshot(
             Request::builder()
                 .method(Method::POST)
-                .uri("/app/v3/api/oauth/desktop_sessions")
+                .uri("/app/v3/api/oauth/session_exchanges")
                 .header("content-type", "application/json")
                 .body(Body::from(command.to_string()))
                 .unwrap(),
         )
         .await
-        .expect("desktop session request");
+        .expect("session exchange request");
     let status = response.status();
     (status, read_json(response).await)
 }
@@ -2028,10 +2029,10 @@ async fn hosted_login_body_without_grant_type_creates_a_session() {
     );
 }
 
-/// RFC 8252 surface binding: a code issued for a web redirect must not be
-/// redeemable as a desktop session, even with a valid PKCE verifier.
+/// The unified exchange supports browser redirect surfaces: a code issued for
+/// an HTTPS web redirect redeems with `surface: "web"`.
 #[tokio::test]
-async fn desktop_session_exchange_rejects_a_web_surface_code() {
+async fn session_exchange_redeems_a_web_surface_code() {
     let _env_guard = lock_local_iam_env();
     configure_desktop_e2e_env();
     let app = build_desktop_e2e_app().await;
@@ -2063,26 +2064,75 @@ async fn desktop_session_exchange_rejects_a_web_surface_code() {
         .await
         .expect("complete web-surface authorization state");
 
-    let (status, body) = redeem_desktop_session(
-        &app,
-        &completion.authorization_code,
-        &verifier,
-        DESKTOP_E2E_WEB_REDIRECT_URI,
-        None,
-    )
-    .await;
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/app/v3/api/oauth/session_exchanges")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "clientId": DESKTOP_E2E_CLIENT_APP_ID,
+                        "authorizationCode": completion.authorization_code,
+                        "codeVerifier": verifier,
+                        "redirectUri": DESKTOP_E2E_WEB_REDIRECT_URI,
+                        "surface": "web"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("web session exchange request");
+    let status = response.status();
+    let body = read_json(response).await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "a web-surface code must not become a desktop session: {}",
+        StatusCode::CREATED,
+        "a web-surface code must redeem through the unified exchange: {}",
         serde_json::to_string(&body).unwrap_or_default()
     );
     assert!(
-        serde_json::to_string(&body)
-            .unwrap_or_default()
-            .contains("desktop redirect surface"),
-        "the rejection must name the surface binding: {}",
+        body.pointer("/data/item/accessToken")
+            .and_then(Value::as_str)
+            .is_some(),
+        "the web exchange must return a dual-token session: {}",
         serde_json::to_string(&body).unwrap_or_default()
+    );
+
+    // A browser surface cannot use a native custom-scheme redirect of the
+    // same registered client; the server validates the surface against the
+    // redirect URI before consuming a code.
+    let mismatch = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/app/v3/api/oauth/session_exchanges")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "clientId": DESKTOP_E2E_CLIENT_APP_ID,
+                        "authorizationCode": "unused-code",
+                        "codeVerifier": "unused-verifier-with-sufficient-length",
+                        "redirectUri": DESKTOP_E2E_REDIRECT_URI,
+                        "surface": "web"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .expect("mismatched surface request");
+    assert_eq!(mismatch.status(), StatusCode::BAD_REQUEST);
+    let mismatch_body = read_json(mismatch).await;
+    assert!(
+        serde_json::to_string(&mismatch_body)
+            .unwrap_or_default()
+            .contains("web surfaces require"),
+        "the rejection must name the surface validation: {}",
+        serde_json::to_string(&mismatch_body).unwrap_or_default()
     );
 }
 

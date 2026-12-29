@@ -12,7 +12,7 @@ Applications consume IAM through `sdkwork-iam` crates, packages, and generated
 SDK clients. Platform shell, runtime bootstrap, and non-IAM foundation
 capabilities remain in `sdkwork-appbase`.
 
-Plugin manifests and operator wiring live under `.sdkwork/plugins/`.
+Plugin manifests and developer wiring live under `.sdkwork/plugins/`.
 
 This workspace does not replace:
 
@@ -110,7 +110,7 @@ when a session's `login_scope` and `organization_id` already contradict each
 other. `USER` is never inferred.
 
 Provisioning accepts `ownershipScope` (default `TENANT`) and `ownerUserId`
-(required for `USER`, rejected otherwise) on both operator and bootstrap
+(required for `USER`, rejected otherwise) on both developer and bootstrap
 provisioning; the OpenAPI authority and generated SDKs carry both fields.
 
 Live-PostgreSQL coverage:
@@ -181,8 +181,8 @@ audit event, not a replay cache. It is seeded as its own code
 without holding the general installation-update boundary; every write is audited
 as `iam.installation.reconciled` with the anchor transition.
 
-The repair lane stays operator-facing. Reconcile is a bootstrap-body operation
-that requires an IAM operator credential, so a public client can never bind its
+The repair lane stays developer-facing. Reconcile is a bootstrap-body operation
+that requires an IAM developer credential, so a public client can never bind its
 own installation; an application-side self-repair is deliberately not exposed and
 would need its own app-plane operation plus a deployment flag before any client
 could call it.

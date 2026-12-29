@@ -18,12 +18,36 @@ class AuthApi:
 
     def __init__(self, client: HttpClient):
         self._client = client
+        self.binding_sessions = AuthBindingSessionsApi(client)
         self.password_reset_requests = AuthPasswordResetRequestsApi(client)
         self.password_resets = AuthPasswordResetsApi(client)
         self.registrations = AuthRegistrationsApi(client)
         self.sessions = AuthSessionsApi(client)
         self.verification_code_requests = AuthVerificationCodeRequestsApi(client)
 
+
+class AuthBindingSessionsApi:
+    """auth auth.binding_sessions API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+        self.verification_code_requests = AuthBindingSessionsVerificationCodeRequestsApi(client)
+
+
+    def create(self, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Binding Sessions create."""
+        return self._client.post(f"/app/v3/api/auth/binding_sessions", json=body, access_token_only=True)
+
+class AuthBindingSessionsVerificationCodeRequestsApi:
+    """auth auth.binding_sessions.verification_code_requests API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def create(self, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Binding Sessions verification Code Requests create."""
+        return self._client.post(f"/app/v3/api/auth/binding_sessions/verification_code_requests", json=body, access_token_only=True)
 
 class AuthPasswordResetRequestsApi:
     """auth auth.password_reset_requests API client."""

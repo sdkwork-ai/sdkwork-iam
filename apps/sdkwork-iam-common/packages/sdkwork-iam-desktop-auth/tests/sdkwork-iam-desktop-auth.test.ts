@@ -214,11 +214,30 @@ describe("controller", () => {
         authorizationCode: "one-time-code",
         clientId: "sdkwork-iam",
         redirectUri: REDIRECT_URI,
+        surface: "desktop",
       }),
     );
     expect(exchange.mock.calls[0][0].codeVerifier).toBeTruthy();
     expect(controller.isWaiting()).toBe(false);
     expect(waitingListener).toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it("uses a configured native surface on the redeem command", async () => {
+    const hostHarness = createHostHarness();
+    const exchange = vi.fn(async () => SESSION);
+    const controller = createSdkworkIamDesktopAuthController({
+      descriptor: { ...DESCRIPTOR, surface: "ios" },
+      exchangeDesktopSession: exchange,
+      flowStore: createInMemorySdkworkDesktopAuthFlowStore(),
+      host: hostHarness.host,
+    });
+    await controller.beginLogin();
+    const state = new URL(hostHarness.dispatchedUrls[0]).searchParams.get("state");
+    await controller.handleOpenUrl(`${REDIRECT_URI}?code=ios-code&state=${state}`);
+    expect(exchange).toHaveBeenCalledWith(
+      expect.objectContaining({ authorizationCode: "ios-code", surface: "ios" }),
+    );
     controller.dispose();
   });
 
@@ -400,11 +419,11 @@ describe("browser fallback host", () => {
 });
 
 describe("sdk binding", () => {
-  it("binds the generated oauth.desktopSessions.create resource", async () => {
+  it("binds the generated oauth.sessionExchanges.create resource", async () => {
     const create = vi.fn(async (command: unknown) => command);
     const exchange = bindSdkworkDesktopSessionExchange({
       oauth: {
-        desktopSessions: {
+        sessionExchanges: {
           create,
         },
       },
@@ -413,8 +432,8 @@ describe("sdk binding", () => {
     expect(create).toHaveBeenCalledWith({ authorizationCode: "abc" });
   });
 
-  it("refuses clients without the desktopSessions resource", () => {
-    expect(() => bindSdkworkDesktopSessionExchange({})).toThrowError(/desktopSessions/);
+  it("refuses clients without the sessionExchanges resource", () => {
+    expect(() => bindSdkworkDesktopSessionExchange({})).toThrowError(/sessionExchanges/);
   });
 });
 
@@ -492,7 +511,7 @@ describe("runtime factory", () => {
     );
     const appSdkClient = {
       oauth: {
-        desktopSessions: {
+        sessionExchanges: {
           create: createSession,
         },
       },
@@ -529,7 +548,7 @@ describe("runtime factory", () => {
       const runtime = createSdkworkIamDesktopAuthRuntime({
         appId: "sdkwork-iam",
         appSdkClient: {
-          oauth: { desktopSessions: { create: vi.fn() } },
+          oauth: { sessionExchanges: { create: vi.fn() } },
         } as never,
         authorizeBaseUrl: "https://iam.example.com",
         flowTtlMs: 1000,

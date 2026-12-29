@@ -1,4 +1,6 @@
-pub mod bootstrap_operator;
+pub mod bootstrap_account;
+pub mod bootstrap_credentials;
+/// Deprecated compatibility module; use [`bootstrap_account`].
 pub mod constants;
 pub mod deployment_account;
 pub mod iam_entity_ids;
@@ -13,21 +15,39 @@ pub mod role_catalog;
 pub mod runtime_environment;
 pub mod tenant_signing_key;
 
-pub use bootstrap_operator::{
-    ensure_postgres_bootstrap_admin_user, ensure_postgres_bootstrap_manager_user,
-    ensure_postgres_bootstrap_operator_user, ensure_postgres_bootstrap_publisher_user,
-    resolve_bootstrap_admin_password_from_env, resolve_bootstrap_manager_password_from_env,
-    resolve_bootstrap_operator_password_from_env, resolve_bootstrap_publisher_password_from_env,
-    BootstrapAdminUserOutcome, BootstrapManagerUserOutcome, BootstrapOperatorUserOutcome,
-    BootstrapPublisherUserOutcome, APP_PUBLISHER_ROLE_CODE, BOOTSTRAP_OPERATOR_ROLE_CODES,
-    BOOTSTRAP_PUBLISHER_ROLE_CODES, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
-    SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPERATOR_PASSWORD_ENV,
-    SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
+pub use bootstrap_account::{
+    ensure_postgres_bootstrap_admin_user, ensure_postgres_bootstrap_content_operator_user,
+    ensure_postgres_bootstrap_developer_user, ensure_postgres_bootstrap_finance_user,
+    ensure_postgres_bootstrap_manager_user, ensure_postgres_bootstrap_open_developer_user,
+    ensure_postgres_bootstrap_ops_user, ensure_postgres_bootstrap_publisher_user,
+    resolve_bootstrap_admin_password_from_env,
+    resolve_bootstrap_content_operator_password_from_env,
+    resolve_bootstrap_developer_password_from_env, resolve_bootstrap_explicit_password_for_kind,
+    resolve_bootstrap_finance_password_from_env, resolve_bootstrap_manager_password_from_env,
+    resolve_bootstrap_open_developer_password_from_env, resolve_bootstrap_ops_password_from_env,
+    resolve_bootstrap_publisher_password_from_env, BootstrapAdminUserOutcome,
+    BootstrapDeveloperUserOutcome, BootstrapManagerUserOutcome, BootstrapPublisherUserOutcome,
+    BootstrapSystemAccountOutcome, APP_PUBLISHER_ROLE_CODE, BOOTSTRAP_ADMIN_ROLE_CODES,
+    BOOTSTRAP_CONTENT_OPERATOR_ROLE_CODES, BOOTSTRAP_DEVELOPER_ROLE_CODES,
+    BOOTSTRAP_FINANCE_ROLE_CODES, BOOTSTRAP_MANAGER_ROLE_CODES,
+    BOOTSTRAP_OPEN_DEVELOPER_ROLE_CODES, BOOTSTRAP_OPS_ROLE_CODES, BOOTSTRAP_PUBLISHER_ROLE_CODES,
+    SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV,
+    SDKWORK_IAM_DEVELOPER_PASSWORD_ENV, SDKWORK_IAM_FINANCE_PASSWORD_ENV,
+    SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV,
+    SDKWORK_IAM_OPS_PASSWORD_ENV, SDKWORK_IAM_PUBLISHER_PASSWORD_ENV,
+    SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
 };
 #[cfg(feature = "sqlite")]
-pub use bootstrap_operator::{
-    ensure_sqlite_bootstrap_admin_user, ensure_sqlite_bootstrap_manager_user,
-    ensure_sqlite_bootstrap_operator_user, ensure_sqlite_bootstrap_publisher_user,
+pub use bootstrap_account::{
+    ensure_sqlite_bootstrap_admin_user, ensure_sqlite_bootstrap_developer_user,
+    ensure_sqlite_bootstrap_manager_user, ensure_sqlite_bootstrap_publisher_user,
+};
+pub use bootstrap_credentials::{
+    append_bootstrap_credential_log, finalize_postgres_bootstrap_account,
+    generate_bootstrap_password, prepare_bootstrap_credential_log, record_bootstrap_account_audit,
+    resolve_bootstrap_credential_log_path, BootstrapCredentialLogEntry,
+    BOOTSTRAP_CREDENTIAL_LOG_FILE, SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV,
+    SDKWORK_IAM_LOG_DIR_ENV,
 };
 pub use constants::*;
 pub use deployment_account::{

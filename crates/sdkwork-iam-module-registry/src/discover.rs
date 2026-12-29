@@ -96,6 +96,46 @@ pub fn enabled_module_ids(
     Ok(ids.into_iter().collect())
 }
 
+/// Resolves the module id set for an OEM capability declaration.
+///
+/// An absent or empty capability list keeps the repository default enabled set.
+/// A declared list selects exactly those module manifests plus their transitive
+/// `dependencies.requiresModules` closure, so an OEM capability set can never
+/// reference a missing dependency or materialize a partial graph.
+pub fn enabled_module_ids_for_capabilities(
+    app_root: &Path,
+    config: &IamRegistryConfig,
+    capability_modules: Option<&[String]>,
+) -> Result<Vec<String>, String> {
+    let Some(filter) = capability_modules.filter(|modules| !modules.is_empty()) else {
+        return enabled_module_ids(app_root, config);
+    };
+    let modules_root = app_root.join("iam/modules");
+    let mut ids = BTreeSet::new();
+    let mut pending: Vec<String> = filter.to_vec();
+    while let Some(module_id) = pending.pop() {
+        if !ids.insert(module_id.clone()) {
+            continue;
+        }
+        let manifest_path = modules_root
+            .join(&module_id)
+            .join("iam.module.manifest.json");
+        let raw = std::fs::read_to_string(&manifest_path).map_err(|error| {
+            format!(
+                "OEM capability module {module_id} has no readable manifest at {manifest_path:?}: {error}"
+            )
+        })?;
+        let manifest = IamModuleManifest::from_json(&raw)
+            .map_err(|error| format!("parse module manifest {module_id} failed: {error}"))?;
+        for dependency in &manifest.dependencies.requires_modules {
+            if !ids.contains(dependency) {
+                pending.push(dependency.clone());
+            }
+        }
+    }
+    Ok(ids.into_iter().collect())
+}
+
 /// Discovers the materializable modules for a registry config: every shipped
 /// manifest plus the explicit enable list, minus optional modules that were not
 /// explicitly enabled.
@@ -115,6 +155,18 @@ pub fn discover_registry_modules_with_manifests(
     additional_manifest_paths: &[PathBuf],
 ) -> Result<Vec<DiscoveredModule>, String> {
     let ids = enabled_module_ids(app_root, config)?;
+    discover_modules_with_manifests(app_root, &ids, additional_manifest_paths)
+}
+
+/// [`discover_registry_modules_with_manifests`] with an optional OEM module
+/// capability filter (`DATABASE_FRAMEWORK_SPEC.md` section 8.5).
+pub fn discover_registry_modules_with_manifests_and_capabilities(
+    app_root: &Path,
+    config: &IamRegistryConfig,
+    additional_manifest_paths: &[PathBuf],
+    capability_modules: Option<&[String]>,
+) -> Result<Vec<DiscoveredModule>, String> {
+    let ids = enabled_module_ids_for_capabilities(app_root, config, capability_modules)?;
     discover_modules_with_manifests(app_root, &ids, additional_manifest_paths)
 }
 

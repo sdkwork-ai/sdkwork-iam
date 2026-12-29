@@ -20,13 +20,15 @@ public class IamApi {
     }
 
     /** Department Assignments list. */
-    public SdkWorkListResponse departmentAssignmentsList(Integer page, Integer pageSize, String cursor, String sort, String q) throws Exception {
+    public SdkWorkListResponse departmentAssignmentsList(Integer page, Integer pageSize, String cursor, String sort, String q, String departmentId, Boolean includeDescendants) throws Exception {
         String query = buildQueryString(List.of(
             new QueryParameterSpec("page", page, "form", true, false, null),
             new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
             new QueryParameterSpec("cursor", cursor, "form", true, false, null),
             new QueryParameterSpec("sort", sort, "form", true, false, null),
-            new QueryParameterSpec("q", q, "form", true, false, null)
+            new QueryParameterSpec("q", q, "form", true, false, null),
+            new QueryParameterSpec("department_id", departmentId, "form", true, false, null),
+            new QueryParameterSpec("include_descendants", includeDescendants, "form", true, false, null)
         ));
         Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/department_assignments"), query));
         return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
@@ -48,6 +50,81 @@ public class IamApi {
     /** Departments tree retrieve. */
     public SdkWorkResourceResponse departmentsTreeRetrieve() throws Exception {
         Object raw = client.get(ApiPaths.appPath("/iam/departments/tree"));
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Enterprise Certification Profiles list. */
+    public SdkWorkListResponse enterpriseCertificationProfilesList(Integer page, Integer pageSize, String cursor, String sort, String q) throws Exception {
+        String query = buildQueryString(List.of(
+            new QueryParameterSpec("page", page, "form", true, false, null),
+            new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            new QueryParameterSpec("sort", sort, "form", true, false, null),
+            new QueryParameterSpec("q", q, "form", true, false, null)
+        ));
+        Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/enterprise_certification_profiles"), query));
+        return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+    }
+
+    /** Enterprise Certification Evidence create. */
+    public SdkWorkResourceResponse enterpriseCertificationEvidenceCreate(Map<String, Object> body) throws Exception {
+        Object raw = client.post(ApiPaths.appPath("/iam/enterprise_certifications/evidence"), body, null, null, "application/json");
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Invite policy retrieve. */
+    public SdkWorkResourceResponse invitePolicyRetrieve() throws Exception {
+        Object raw = client.request("GET", ApiPaths.appPath("/iam/invite/policy"), null, null, null, null, false, true);
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Invites claim create. */
+    public SdkWorkResourceResponse invitesClaimCreate(Map<String, Object> body) throws Exception {
+        Object raw = client.post(ApiPaths.appPath("/iam/invites/claim"), body, null, null, "application/json");
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Invites me retrieve. */
+    public SdkWorkResourceResponse invitesMeRetrieve() throws Exception {
+        Object raw = client.get(ApiPaths.appPath("/iam/invites/me"));
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Invites records list. */
+    public SdkWorkListResponse invitesRecordsList(Integer page, Integer pageSize, String cursor, String sort, String q) throws Exception {
+        String query = buildQueryString(List.of(
+            new QueryParameterSpec("page", page, "form", true, false, null),
+            new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            new QueryParameterSpec("sort", sort, "form", true, false, null),
+            new QueryParameterSpec("q", q, "form", true, false, null)
+        ));
+        Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/records"), query));
+        return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+    }
+
+    /** Invites rewards list. */
+    public SdkWorkListResponse invitesRewardsList(Integer page, Integer pageSize, String cursor, String sort, String q) throws Exception {
+        String query = buildQueryString(List.of(
+            new QueryParameterSpec("page", page, "form", true, false, null),
+            new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
+            new QueryParameterSpec("cursor", cursor, "form", true, false, null),
+            new QueryParameterSpec("sort", sort, "form", true, false, null),
+            new QueryParameterSpec("q", q, "form", true, false, null)
+        ));
+        Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/invites/rewards"), query));
+        return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+    }
+
+    /** Invites statistics retrieve. */
+    public SdkWorkResourceResponse invitesStatisticsRetrieve() throws Exception {
+        Object raw = client.get(ApiPaths.appPath("/iam/invites/statistics"));
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Invites validate create. */
+    public SdkWorkResourceResponse invitesValidateCreate(Map<String, Object> body) throws Exception {
+        Object raw = client.request("POST", ApiPaths.appPath("/iam/invites/validate"), body, null, null, "application/json", false, true);
         return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
     }
 
@@ -113,16 +190,17 @@ public class IamApi {
     }
 
     /** Organization Memberships list. */
-    public SdkWorkListResponse organizationMembershipsList(Integer page, Integer pageSize, String cursor, String sort, String q) throws Exception {
+    public IamOrganizationMembershipListResponse organizationMembershipsList(Integer page, Integer pageSize, String cursor, String sort, String q, String departmentId) throws Exception {
         String query = buildQueryString(List.of(
             new QueryParameterSpec("page", page, "form", true, false, null),
             new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
             new QueryParameterSpec("cursor", cursor, "form", true, false, null),
             new QueryParameterSpec("sort", sort, "form", true, false, null),
-            new QueryParameterSpec("q", q, "form", true, false, null)
+            new QueryParameterSpec("q", q, "form", true, false, null),
+            new QueryParameterSpec("department_id", departmentId, "form", true, false, null)
         ));
         Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organization_memberships"), query));
-        return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+        return client.convertValue(raw, new TypeReference<IamOrganizationMembershipListResponse>() {});
     }
 
     /** Organizations list. */
@@ -136,6 +214,24 @@ public class IamApi {
         ));
         Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/organizations"), query));
         return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+    }
+
+    /** Organizations enterprise Certification retrieve. */
+    public SdkWorkResourceResponse organizationsEnterpriseCertificationRetrieve(String organizationId) throws Exception {
+        Object raw = client.get(ApiPaths.appPath("/iam/organizations/" + serializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false)) + "/enterprise_certification"));
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Organizations enterprise Certification create. */
+    public SdkWorkResourceResponse organizationsEnterpriseCertificationCreate(String organizationId, Map<String, Object> body) throws Exception {
+        Object raw = client.post(ApiPaths.appPath("/iam/organizations/" + serializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false)) + "/enterprise_certification"), body, null, null, "application/json");
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Organizations enterprise Certification resubmissions create. */
+    public SdkWorkResourceResponse organizationsEnterpriseCertificationResubmissionsCreate(String organizationId, Map<String, Object> body) throws Exception {
+        Object raw = client.post(ApiPaths.appPath("/iam/organizations/" + serializePathParameter(organizationId, new PathParameterSpec("organizationId", "simple", false)) + "/enterprise_certification/resubmissions"), body, null, null, "application/json");
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
     }
 
     /** Organizations members list. */
@@ -191,7 +287,7 @@ public class IamApi {
     }
 
     /** Role Bindings list. */
-    public SdkWorkListResponse roleBindingsList(Integer page, Integer pageSize, String cursor, String sort, String q, String roleId, String principalKind, String principalId, String scopeKind, String scopeId) throws Exception {
+    public IamRoleBindingListResponse roleBindingsList(Integer page, Integer pageSize, String cursor, String sort, String q, String roleId, String principalKind, String principalId, String scopeKind, String scopeId) throws Exception {
         String query = buildQueryString(List.of(
             new QueryParameterSpec("page", page, "form", true, false, null),
             new QueryParameterSpec("page_size", pageSize, "form", true, false, null),
@@ -205,7 +301,7 @@ public class IamApi {
             new QueryParameterSpec("scope_id", scopeId, "form", true, false, null)
         ));
         Object raw = client.get(ApiPaths.appendQueryString(ApiPaths.appPath("/iam/role_bindings"), query));
-        return client.convertValue(raw, new TypeReference<SdkWorkListResponse>() {});
+        return client.convertValue(raw, new TypeReference<IamRoleBindingListResponse>() {});
     }
 
     /** Users current retrieve. */

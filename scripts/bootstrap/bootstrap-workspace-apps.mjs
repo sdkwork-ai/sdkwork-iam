@@ -18,9 +18,9 @@
  *     --workspace D:/sdkwork-space --environment development \
  *     --backend-base-url https://api-dev.sdkwork.com --dry-run
  *
- *   # apply (operator bootstrap credentials via env or a home profile):
- *   SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME=... \
- *   SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD=... \
+ *   # apply (developer bootstrap credentials via env or a home profile):
+ *   SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME=... \
+ *   SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PASSWORD=... \
  *   node scripts/bootstrap/bootstrap-workspace-apps.mjs \
  *     --workspace D:/sdkwork-space --environment development \
  *     --backend-base-url https://api-dev.sdkwork.com --apply
@@ -45,7 +45,7 @@ function parseArgs(argv) {
     dryRun: true,
     maxAttempts: 2,
     report: '',
-    operatorProfile: '',
+    developerProfile: '',
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -80,8 +80,8 @@ function parseArgs(argv) {
       case '--report':
         options.report = path.resolve(value());
         break;
-      case '--operator-profile':
-        options.operatorProfile = value();
+      case '--developer-profile':
+        options.developerProfile = value();
         break;
       case '-h':
       case '--help':
@@ -186,7 +186,7 @@ function bootstrapArgs(planEntry, options) {
   ];
   if (options.backendBaseUrl) args.push('--backend-base-url', options.backendBaseUrl);
   if (planEntry.primaryDomain) args.push('--domain', planEntry.primaryDomain);
-  if (options.operatorProfile) args.push('--bootstrap-profile', options.operatorProfile);
+  if (options.developerProfile) args.push('--bootstrap-profile', options.developerProfile);
   return args;
 }
 

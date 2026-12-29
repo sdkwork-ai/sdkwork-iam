@@ -64,6 +64,8 @@ function isOauthAccountMaintenanceOperation(operationId) {
 
 function explicitBootstrapPermission(operationId) {
   switch (operationId) {
+    case 'appAccessTokens.create':
+      return 'iam.app_tokens.create';
     case 'users.current.retrieve':
       return 'iam:self';
     // The persona is the signed-in account's own profile data. It is a

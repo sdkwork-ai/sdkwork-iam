@@ -23,16 +23,16 @@ import {
 } from "../src/index";
 
 describe("bootstrap auth profiles", () => {
-  it("prefers explicit operator profile, then lifecycle, profile id, and default", () => {
+  it("prefers explicit developer profile, then lifecycle, profile id, and default", () => {
     expect(
       resolveBootstrapAuthProfileCandidates({
         env: {
-          SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE: "custom-operator",
+          SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE: "custom-developer",
           SDKWORK_PROFILE_ID: "standalone.development",
         },
       }),
     ).toEqual([
-      "custom-operator",
+      "custom-developer",
       "development",
       "standalone.development",
       SDKWORK_IAM_BOOTSTRAP_DEFAULT_PROFILE,
@@ -84,7 +84,7 @@ describe("bootstrap auth profiles", () => {
     expect(paths.map((path) => path.replace(/\\/gu, "/"))).toContain("/home/.sdkwork/users/development.json");
   });
 
-  it("isolates an OEM-domain operator profile and never falls back to flat or legacy paths", () => {
+  it("isolates an OEM-domain developer profile and never falls back to flat or legacy paths", () => {
     const paths = resolveBootstrapAuthProfilePaths({
       env: { SDKWORK_OEM_DOMAIN: "sdkwork.com", SDKWORK_ENVIRONMENT: "production" },
       bootstrapProfileDir: "/home/.sdkwork/iam-bootstrap",
@@ -96,7 +96,7 @@ describe("bootstrap auth profiles", () => {
     expect(paths).not.toContain("/home/.sdkwork/users/production.json");
   });
 
-  it("refuses a path-like OEM domain in the operator profile resolver", () => {
+  it("refuses a path-like OEM domain in the developer profile resolver", () => {
     expect(() => resolveBootstrapAuthProfilePaths({
       env: { SDKWORK_OEM_DOMAIN: "../other-domain" },
       bootstrapProfileDir: "/home/.sdkwork/iam-bootstrap",
@@ -139,20 +139,20 @@ describe("bootstrap auth profiles", () => {
       readFile: async (path) => {
         const normalized = path.replace(/\\/gu, "/");
         if (normalized.endsWith("/iam-bootstrap/development.json")) {
-          return JSON.stringify({ email: "operator@example.com", password: "secret" });
+          return JSON.stringify({ email: "developer@example.com", password: "secret" });
         }
         throw new Error("missing");
       },
     });
     expect(loaded?.profileName).toBe("development");
-    expect(loaded?.profile.email).toBe("operator@example.com");
+    expect(loaded?.profile.email).toBe("developer@example.com");
   });
 
   it("merges env bootstrap auth over on-disk profile", () => {
     expect(
       resolveBootstrapAuth({
         env: {
-          SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME: "env-user",
+          SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME: "env-user",
         },
         profile: { email: "profile@example.com", password: "profile-secret" },
       }),
@@ -264,7 +264,7 @@ describe("bootstrap auth profiles", () => {
     }
   });
 
-  it("parses an access token from operator-supplied CRLF env text", () => {
+  it("parses an access token from developer-supplied CRLF env text", () => {
     expect(parseAccessTokenFromEnvFile("SDKWORK_TENANT_ID=100001\r\nSDKWORK_ACCESS_TOKEN=win-token\r\n")).toBe(
       "win-token",
     );
@@ -327,8 +327,8 @@ describe("bootstrap auth profiles", () => {
         environment: "development",
         env: {
           SDKWORK_BACKEND_BASE_URL: "http://127.0.0.1:3900",
-          SDKWORK_IAM_BOOTSTRAP_OPERATOR_PASSWORD: "operator-password",
-          SDKWORK_IAM_BOOTSTRAP_OPERATOR_USERNAME: "admin",
+          SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PASSWORD: "developer-password",
+          SDKWORK_IAM_BOOTSTRAP_DEVELOPER_USERNAME: "admin",
         },
         createClient: () => {
           clientCreated = true;

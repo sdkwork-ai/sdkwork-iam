@@ -62,6 +62,11 @@ async fn main() -> Result<()> {
     env::set_var("SDKWORK_DATABASE_SEED_PROFILE", "operational");
     // Match the registry tokens materialized for production.
     env::set_var("SDKWORK_ENVIRONMENT", "production");
+    // Production seeding requires an explicit OEM domain; default this example to
+    // the repository's catalog default binding unless the caller selected one.
+    if env::var("SDKWORK_OEM_DOMAIN").is_err() {
+        env::set_var("SDKWORK_OEM_DOMAIN", "birdcoder.com");
+    }
     env::set_var("SDKWORK_APP_ROOT", &app_root);
     env::set_var(
         "SDKWORK_IAM_SUPER_ADMIN_PASSWORD",

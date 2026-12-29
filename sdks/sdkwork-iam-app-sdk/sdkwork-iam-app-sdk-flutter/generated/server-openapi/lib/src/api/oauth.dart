@@ -81,16 +81,6 @@ class OauthApi {
     })();
   }
 
-  /// Desktop Sessions create.
-  Future<DesktopSessionsCreateResponse201?> desktopSessionsCreate(DesktopSessionsCreateRequest body) async {
-    final payload = body.toJson();
-    final response = await _client.request('POST', ApiPaths.appPath('/oauth/desktop_sessions'), body: payload, contentType: 'application/json', skipAuth: true);
-    return (() {
-      final map = sdkworkResponseAsMap(response);
-      return map == null ? null : DesktopSessionsCreateResponse201.fromJson(map);
-    })();
-  }
-
   /// Device Authorizations create.
   Future<SdkWorkResourceResponse?> deviceAuthorizationsCreate(Map<String, dynamic> body) async {
     final payload = body;
@@ -239,6 +229,16 @@ class OauthApi {
     return (() {
       final map = sdkworkResponseAsMap(response);
       return map == null ? null : SdkWorkListResponse.fromJson(map);
+    })();
+  }
+
+  /// Session Exchanges create.
+  Future<SessionExchangesCreateResponse201?> sessionExchangesCreate(SessionExchangesCreateRequest body) async {
+    final payload = body.toJson();
+    final response = await _client.request('POST', ApiPaths.appPath('/oauth/session_exchanges'), body: payload, contentType: 'application/json', skipAuth: true);
+    return (() {
+      final map = sdkworkResponseAsMap(response);
+      return map == null ? null : SessionExchangesCreateResponse201.fromJson(map);
     })();
   }
 

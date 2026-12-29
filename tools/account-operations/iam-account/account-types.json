@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "accountTypes": {
+    "admin": [
+      "platform_super_admin",
+      "org_admin",
+      "app_user"
+    ],
+    "manager": [
+      "org_admin",
+      "app_user"
+    ],
+    "developer": [
+      "platform_developer",
+      "app_user"
+    ],
+    "open_developer": [
+      "open_platform_developer",
+      "app_user"
+    ],
+    "ops": [
+      "platform_ops",
+      "app_user"
+    ],
+    "finance": [
+      "platform_finance",
+      "app_user"
+    ],
+    "content_operator": [
+      "platform_content_operator",
+      "app_user"
+    ],
+    "publisher": [
+      "app_publisher"
+    ],
+    "security_admin": [
+      "platform_security_admin",
+      "app_user"
+    ],
+    "auditor": [
+      "platform_auditor",
+      "app_user"
+    ],
+    "support": [
+      "platform_support",
+      "app_user"
+    ],
+    "commerce_operator": [
+      "platform_commerce_operator",
+      "app_user"
+    ],
+    "media_operator": [
+      "platform_media_operator",
+      "app_user"
+    ],
+    "moderator": [
+      "platform_moderator",
+      "app_user"
+    ],
+    "ai_operator": [
+      "platform_ai_operator",
+      "app_user"
+    ],
+    "analyst": [
+      "platform_data_analyst",
+      "app_user"
+    ],
+    "creator": [
+      "app_creator",
+      "app_user"
+    ]
+  }
+}

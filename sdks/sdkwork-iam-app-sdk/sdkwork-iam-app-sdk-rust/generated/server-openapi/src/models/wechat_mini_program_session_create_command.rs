@@ -25,4 +25,9 @@ pub struct WechatMiniProgramSessionCreateCommand {
     #[serde(rename = "deviceId")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
+
+    /// Account type requested for this login: TENANT for a personal session, ORGANIZATION for an enterprise session. Omit to let the deployment account-scope policy resolve the account type.
+    #[serde(rename = "loginScope")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_scope: Option<String>,
 }

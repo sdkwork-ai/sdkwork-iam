@@ -17,8 +17,11 @@ use sdkwork_iam_bootstrap::{
     ensure_postgres_deployment_account, iam_baseline_postgres_sql,
     resolve_bootstrap_publisher_password_from_env, resolve_deployment_account, standard_role_id,
     BootstrapPublisherUserOutcome, DeploymentAccountBinding, DeploymentAccountCreateOutcome,
-    APP_PUBLISHER_ROLE_CODE, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, SDKWORK_IAM_MANAGER_PASSWORD_ENV,
-    SDKWORK_IAM_OPERATOR_PASSWORD_ENV, SDKWORK_IAM_PUBLISHER_PASSWORD_ENV,
+    APP_PUBLISHER_ROLE_CODE, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
+    SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV, SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV,
+    SDKWORK_IAM_DEVELOPER_PASSWORD_ENV, SDKWORK_IAM_FINANCE_PASSWORD_ENV,
+    SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV,
+    SDKWORK_IAM_OPS_PASSWORD_ENV, SDKWORK_IAM_PUBLISHER_PASSWORD_ENV,
     SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV,
 };
 use sqlx::postgres::PgConnectOptions;
@@ -155,7 +158,14 @@ fn set_foreign_password_envs() {
         "foreign-bootstrap-secret",
     );
     std::env::set_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV, "foreign-manager-secret");
-    std::env::set_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV, "foreign-operator-secret");
+    std::env::set_var(SDKWORK_IAM_DEVELOPER_PASSWORD_ENV, "foreign-operator-secret");
+    std::env::set_var(SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV, "foreign-open-dev");
+    std::env::set_var(SDKWORK_IAM_OPS_PASSWORD_ENV, "foreign-ops-secret");
+    std::env::set_var(SDKWORK_IAM_FINANCE_PASSWORD_ENV, "foreign-finance-secret");
+    std::env::set_var(
+        SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV,
+        "foreign-content-secret",
+    );
 }
 
 fn clear_password_envs() {
@@ -163,7 +173,11 @@ fn clear_password_envs() {
     std::env::remove_var(SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV);
     std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV);
     std::env::remove_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV);
-    std::env::remove_var(SDKWORK_IAM_OPERATOR_PASSWORD_ENV);
+    std::env::remove_var(SDKWORK_IAM_DEVELOPER_PASSWORD_ENV);
+    std::env::remove_var(SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV);
+    std::env::remove_var(SDKWORK_IAM_OPS_PASSWORD_ENV);
+    std::env::remove_var(SDKWORK_IAM_FINANCE_PASSWORD_ENV);
+    std::env::remove_var(SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV);
 }
 
 fn password_verifies(stored_hash: &str, password: &str) -> bool {
@@ -238,7 +252,7 @@ fn publisher_descriptor_resolves_to_tenant_scoped_app_publisher_binding() {
     assert_eq!(descriptor.tenant_member_kind, "member");
     assert_eq!(descriptor.organization_membership_kind, "member");
     assert_eq!(descriptor.binding, DeploymentAccountBinding::Publisher);
-    assert_eq!(deployment_account_descriptors().len(), 4);
+    assert_eq!(deployment_account_descriptors().len(), 8);
     assert_eq!(APP_PUBLISHER_ROLE_CODE, "app_publisher");
 }
 
@@ -258,35 +272,10 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
 
     // Without its dedicated env — even when every other bootstrap secret is set — the
     // publisher is skipped and nothing is created.
+    // With its own password env the publisher is created and the stored credential verifies.
     clear_publisher_password();
     set_foreign_password_envs();
     assert_eq!(resolve_bootstrap_publisher_password_from_env(), None);
-    let outcome = ensure_postgres_bootstrap_publisher_user(&schema.pool)
-        .await
-        .expect("skip publisher bootstrap");
-    assert_eq!(
-        outcome,
-        BootstrapPublisherUserOutcome::SkippedMissingPassword
-    );
-    let user_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM iam_user WHERE tenant_id = $1 AND username = 'publisher'",
-    )
-    .bind(TENANT)
-    .fetch_one(&schema.pool)
-    .await
-    .expect("count publisher users");
-    assert_eq!(user_count, 0);
-    let credential_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*)::bigint FROM iam_credential WHERE tenant_id = $1 AND user_id = $2",
-    )
-    .bind(TENANT)
-    .bind(PUBLISHER_USER_ID)
-    .fetch_one(&schema.pool)
-    .await
-    .expect("count publisher credentials");
-    assert_eq!(credential_count, 0);
-
-    // With its own password env the publisher is created and the stored credential verifies.
     std::env::set_var(SDKWORK_IAM_PUBLISHER_PASSWORD_ENV, "publisher-secret-2026");
     let outcome = ensure_postgres_bootstrap_publisher_user(&schema.pool)
         .await
@@ -408,6 +397,112 @@ async fn publisher_bootstrap_skips_without_env_password_and_creates_then_verifie
 
     clear_password_envs();
     std::env::remove_var("SDKWORK_IAM_APP_ROOT");
+    schema.cleanup().await;
+}
+
+#[tokio::test]
+async fn publisher_bootstrap_without_env_generates_password_logs_and_audits() {
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let root = TempCatalogRoot::create();
+    std::env::set_var("SDKWORK_IAM_APP_ROOT", root.path());
+    let schema = IsolatedSchema::create().await;
+    materialize_catalog(&schema.pool, &root).await;
+
+    let credential_log = std::env::temp_dir().join(format!(
+        "sdkwork-iam-publisher-bootstrap-credentials-{}.log",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&credential_log);
+    std::env::set_var(
+        SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV,
+        &credential_log,
+    );
+    clear_password_envs();
+    set_foreign_password_envs();
+
+    let outcome = ensure_postgres_bootstrap_publisher_user(&schema.pool)
+        .await
+        .expect("create publisher bootstrap with generated password");
+    assert_eq!(outcome, BootstrapPublisherUserOutcome::Created);
+
+    let log_text = std::fs::read_to_string(&credential_log).expect("read credential log");
+    assert!(
+        log_text.contains("publisher")
+            && log_text.contains("iam.bootstrap.initial_credential")
+            && log_text.contains("\"password\""),
+        "generated initial credential must be written to the restricted credential log"
+    );
+    let log_record: serde_json::Value = serde_json::from_str(
+        log_text
+            .lines()
+            .find(|line| line.contains("publisher"))
+            .expect("publisher credential log line"),
+    )
+    .expect("credential log json");
+    let generated_password = log_record["password"]
+        .as_str()
+        .expect("generated password in credential log");
+    assert!(
+        !generated_password.contains("foreign"),
+        "generated password must not reuse another subject's secret"
+    );
+    let stored_hash: String = sqlx::query_scalar(
+        "SELECT credential_hash FROM iam_credential \
+         WHERE tenant_id = $1 AND user_id = $2 AND credential_type = 'password'",
+    )
+    .bind(TENANT)
+    .bind(PUBLISHER_USER_ID)
+    .fetch_one(&schema.pool)
+    .await
+    .expect("load generated publisher credential");
+    assert!(stored_hash.starts_with("$argon2"));
+    assert!(password_verifies(&stored_hash, generated_password));
+
+    let audit_detail: String = sqlx::query_scalar(
+        "SELECT detail_json FROM iam_audit_event \
+         WHERE tenant_id = $1 AND resource_id = $2 \
+           AND action = 'iam.bootstrap.system_account.provisioned' \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(TENANT)
+    .bind(PUBLISHER_USER_ID)
+    .fetch_one(&schema.pool)
+    .await
+    .expect("bootstrap audit event");
+    assert!(!audit_detail.contains(generated_password));
+    assert!(audit_detail.contains("\"credentialGenerated\":true"));
+    let security_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM iam_security_event \
+         WHERE tenant_id = $1 AND user_id = $2 \
+           AND event_type = 'bootstrap.system_account.provisioned'",
+    )
+    .bind(TENANT)
+    .bind(PUBLISHER_USER_ID)
+    .fetch_one(&schema.pool)
+    .await
+    .expect("bootstrap security event");
+    assert_eq!(security_count, 1);
+
+    // Re-running never rotates or re-logs the generated initial password.
+    let rerun = ensure_postgres_bootstrap_publisher_user(&schema.pool)
+        .await
+        .expect("rerun publisher bootstrap");
+    assert_eq!(
+        rerun,
+        BootstrapPublisherUserOutcome::SkippedExistingPublisher
+    );
+    let log_lines = std::fs::read_to_string(&credential_log)
+        .expect("re-read credential log")
+        .lines()
+        .count();
+    assert_eq!(log_lines, 1);
+
+    clear_password_envs();
+    std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV);
+    std::env::remove_var("SDKWORK_IAM_APP_ROOT");
+    let _ = std::fs::remove_file(&credential_log);
     schema.cleanup().await;
 }
 

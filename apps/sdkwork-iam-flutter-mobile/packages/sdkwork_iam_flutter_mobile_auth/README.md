@@ -7,6 +7,7 @@ Flutter mobile authentication capability for `sdkwork-iam-flutter-mobile`.
 - Exports: `IamFlutterMobileAuthSessionController`, `IamLoginContextSelectionChallenge`, `IamFlutterMobileAuthRoutes`
 - Host apps inject generated Dart app SDK session calls through the controller callbacks, including optional `createLoginContextSelection`, `createOAuthSession`, and `createMiniProgramSession`
 - WeChat Mini Program hosts obtain `jsCode` through the platform API and pass it to `loginWithMiniProgram`; AppSecret and `session_key` remain server-side
+- First-party SDKWork OAuth uses `createIamFlutterOAuthRedirect` / `completeIamFlutterOAuthRedirect` (or `beginSdkworkOAuth` / `completeSdkworkOAuth` on the controller) with PKCE S256, durable `IamFlutterOAuthFlowStore`, and the unified `oauth.sessionExchanges.create` exchange (`surface` `h5`/`ios`/`android`). Hosts pass the callback deep link and a `createSdkworkOAuthSession` callback backed by the generated app SDK.
 
 ## Verification
 

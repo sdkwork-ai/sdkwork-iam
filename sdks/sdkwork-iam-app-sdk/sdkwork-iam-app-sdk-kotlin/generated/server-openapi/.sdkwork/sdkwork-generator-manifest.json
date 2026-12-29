@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "c8257c144df305472b63c3ce3b5ba93794ea6c95b90ec64ef9f755390ced4735"
+      "sha256": "bae4d7408646e366cc85a8a78679585e443a3ec3d895841b52b503f0ec28abac"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -56,15 +56,15 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/api/AuthApi.kt",
-      "sha256": "0d98d1cb509b1801d894bcfd4e4a9b271c41236e5a95335c4f4d96a87821a71f"
+      "sha256": "aaf73e05e07db5a54d488a2f494758791dd6e4303f5c70ffe85b56a9139f19f7"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/api/IamApi.kt",
-      "sha256": "f1241aa3b0f39d7b5eebccddc67da2b00b9a63fee4c60519ebd8d8810880a66d"
+      "sha256": "b274211560417745628908d4253bd6ce85d4e99e9cdb53423383bd785323b3a5"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/api/OauthApi.kt",
-      "sha256": "72745cea2b7f5617fddaa2a53480073f0e555b81f6df6cb9affcde9945f6bd3c"
+      "sha256": "3a0bee174115d61f9379093a3df63127ff129cfa9f99628d134c2fe1968d7af4"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/api/SystemApi.kt",
@@ -72,7 +72,7 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/AppbaseSessionCreateCommand.kt",
-      "sha256": "bfd7bf0eb82fd7e1ac4889f43951f06d850cba9bf6ab86dc48e0d19d886b5cca"
+      "sha256": "cbafc41b1377a3268cd089f89348d43f1e0a03f6e2d9ba7c580525b20c303341"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/AuthorizationsCompletionsCreateRequest.kt",
@@ -80,27 +80,19 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/AuthorizationsCompletionsCreateResponse201.kt",
-      "sha256": "60251470c0213984a25361ca8ad017dbd033efea7c3fe6c77f2c95eb591c287d"
+      "sha256": "43496ba908dca480d158641db97eeb37ae2418422a4b7d708e59abfa30374805"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/AuthorizationsCreateRequest.kt",
-      "sha256": "0a7645adbecadd0cf5f8aba4a4e8a3e929384ef55aa671d82d4d218ebb2cb296"
+      "sha256": "f4ab089273fc86233e0770f796b6c90eebc0bc546843cc01ee485a4c384c5461"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/AuthorizationsCreateResponse201.kt",
-      "sha256": "6ae59c54dd29caa11ab848dece94d0cd6a956efb725b7cdc479e300818110102"
-    },
-    {
-      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/DesktopSessionsCreateRequest.kt",
-      "sha256": "aa07a33899d163f6ad843f37a443e895fdddd2260bd0c02243a0de2aaf075b90"
-    },
-    {
-      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/DesktopSessionsCreateResponse201.kt",
-      "sha256": "ba800285dea1152f843b9dec101b5694df39475adeed5095402037cd7e764779"
+      "sha256": "992ab19bd086f159f20e8d3e00217ef9ab9eeac33cadbdc8c641c0fb37672689"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/FieldError.kt",
-      "sha256": "bbb238748d25271f502bdbd5a6de00908bc49db3774eccd668763d57db3fef03"
+      "sha256": "bc2428c81cc2c1bd1a043474c786ee3fcc8a00b129b91cbc78bd09bc4209b6fc"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/http/HttpClient.kt",
@@ -108,7 +100,7 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamAppAccessToken.kt",
-      "sha256": "13628a8499b0c700dbff6d5d14818f4daeb42c0b44b5f0a15c9b8eec30acc722"
+      "sha256": "c55aab34b09b5dd1bf96598e686976f170bc609d9bb2935583988e3c43fea3b3"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamAppAccessTokenCreateCommand.kt",
@@ -116,39 +108,55 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamAppAccessTokenResponse.kt",
-      "sha256": "bcd74fdf74302db02a6203a78004d791e22344b827ffe6204273335b56171f27"
+      "sha256": "c8c17d7fe50dfd59966326f59544a5a7ec09fa9842e31062dc716838683a13f9"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamOrganizationMember.kt",
-      "sha256": "0071b3fd9e03cacab1b712fa24607ed52e02bcfe3a637a50d3ab9c36141d9402"
+      "sha256": "21a0f924abc893c2b3eb1cb67c888658e56cacca17c2679c67bb9df48d976e9f"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamOrganizationMemberListResponse.kt",
-      "sha256": "722c4643e69155ae1bf3a7e3ade9b97f59e2ffb0aeb570201d743b583e229c77"
+      "sha256": "c5218304e3aedb01dc98ff95a424343d97757b03416b833e028c55623ac786fc"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamOrganizationMembership.kt",
+      "sha256": "445b060cf1f7e91e3a4cf338ddfa915249d7cb8e579c07c49f6fc93c26916565"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamOrganizationMembershipListResponse.kt",
+      "sha256": "cca71f584931ddacdb3e3aa30f20d0d18ab4a64f9ad1178782132ae9970d4bf0"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamPersonaCatalog.kt",
-      "sha256": "822f74c9e4f995282053e7cd2b4985d7a10aefb2b30d9c49a4ec4c2ceef9dae4"
+      "sha256": "4b383eeaa4a6d1988a7b910af893c02e26ee3246a0ef736b5ea5e96e9879097b"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamPersonaCatalogResponse.kt",
-      "sha256": "0cd1533734953165ee42499710d10ccb9624a32ec43d2babcf4408631d9b587c"
+      "sha256": "47ad7504414b632bd4ab1a7ce970824cb0461db76b91d080e99310fe1e5f99a9"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamPersonaInterest.kt",
-      "sha256": "5575a6097c33b8625d0763961dccaedd40bdc89a1bcf0bf391a348dee30461e7"
+      "sha256": "3e664a9a390d37e7eed2bdd42515159032715b0f4f867102b89a4ec81efeae02"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamPersonaRole.kt",
-      "sha256": "5829ab29e6aa084bff1526a175f78e85ce3deafc67d18e4dd6644820bb588735"
+      "sha256": "f9a65aeab3b965a83fac62f3ce0d35a8086a7e0849cb30cb5c9ae777ff94e14d"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamRoleBinding.kt",
+      "sha256": "e7214f45a5799ca8990474730482fa3e4ebc7caaab16d1a7cac4d45a9673251d"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamRoleBindingListResponse.kt",
+      "sha256": "d592373f9c248900bb6bfd9039116f09a7e6f9be19a8bca1b8cd92305a42bbff"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamUserPersona.kt",
-      "sha256": "4e9f832a8628dd71fd915051b5e564bbf24edd341961c6611bc2b747693cfb0e"
+      "sha256": "f783371703fe405deb1d0f5b095409a859578c54f0be063c6a9be9c890efc8da"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamUserPersonaResponse.kt",
-      "sha256": "2df1c75a8d3253197dd0fad2ac3b564cec349501ccef356d2f68fe530f3a6639"
+      "sha256": "e811f91b0e366983d665d2e52fa93979e62cf22c8729c1c4caa1c0cc589eba0e"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/IamUserPersonaUpdateCommand.kt",
@@ -156,23 +164,23 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/OauthPhoneBindingSessionCreateCommand.kt",
-      "sha256": "d5954e4c9befa5fb55ba3ef45f3fc39908085804cda29ffe225971f221a2c6e7"
+      "sha256": "41d8540c8331de4f7ab2990d3019f00b126e8c8af35d910df98055976803da35"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/OauthPhoneBindingVerificationCodeRequestCommand.kt",
-      "sha256": "b3d009f2a3199d16c507ca7ffad02d9fa9257c0585562b90e0f052da8c4e1f20"
+      "sha256": "59a1b229c4a0e58b54a70f60d3ce3902f27767e9daf38083b53b261a5996bde7"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/PageInfo.kt",
-      "sha256": "dd3e84a3cbcc91e078c5c506e3d1c8e2424de594395d3c8be1cdcf259ec01a3b"
+      "sha256": "d04f8484de89bd9aedf6250ee42f31573eab2839259bb101f4378e61a5cdaaab"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/ProblemDetail.kt",
-      "sha256": "711262e3d3c4ce643cd2c7b268ca1ee2eb55d712f6141e6f0d10468465f697f0"
+      "sha256": "5bd876549cec5b48aaedfb446f2ab1535639de70f441337c5058662daa25bbf7"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkApiResponse.kt",
-      "sha256": "79cbd2c0c753d3853ef323a4c29fef1b91be0bdb60ab118e91fe7d1d99c331c6"
+      "sha256": "cdd659e182a836b723b9af7e67f8de859764bcf37a47c7df972a2ef1a4087dbc"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkworkAppClient.kt",
@@ -180,35 +188,43 @@
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkCommandData.kt",
-      "sha256": "8ac309aa1a2b47ac9881d57b111b25f880eae750f6aa6e8801730254171ec7b1"
+      "sha256": "051ec7b93fe149bf8ebc0481544d94519160ae18679a2099f20392335b97f235"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkCommandResponse.kt",
-      "sha256": "9eb90fcdf6235a9bbc751ab8a4da9cd9b44226247935b3729e5aae74fc48f3bb"
+      "sha256": "0dcf6c41fcd92962def79fe54bca2774c23eae2185e940a7d7507cc15a62f0c1"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkListResponse.kt",
-      "sha256": "f26779ab6aac42677d0adca98c0ea2cb9e860ac78bfd37a72881c6b7b216a07d"
+      "sha256": "c263212da75754e642158fd2a944aa2287fc1fc9a5d555af533c77ecd54ef26f"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkPageData.kt",
-      "sha256": "4b4d58c8e7d2db97d811527a83a22bdab709c2a034165e73c40f59f8fdac3623"
+      "sha256": "5560792097cb6b45dcce06153fc9debe53c9b88ad2df23847288b59931de3169"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkResourceData.kt",
-      "sha256": "5aec0caf2a626d30de4b22ec74fba79a5cfd9ad8a94a7d9ea01d36e6c53697d7"
+      "sha256": "356d34af71b9d20319f323bf2c35c5a41f11fa9a2c5d396b6e8bd89475bb399e"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SdkWorkResourceResponse.kt",
-      "sha256": "a4744fbfabb81e359a36d118b53975b1c97cd39a8b26fa16ad46f63eee0a6087"
+      "sha256": "ad4c5e9e4f2a7aebcfe99f8e3806c5a71e00c738be9919b72003b6b729a57e81"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SessionExchangesCreateRequest.kt",
+      "sha256": "c617f6cc6dd2ebe464e89fe4c415b5c7655c51bdc967c455c4c212c85c873767"
+    },
+    {
+      "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SessionExchangesCreateResponse201.kt",
+      "sha256": "36ad242806f6280b531ce3034eca34c3c92d5a991dc72b9a27edfe7aca822852"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/SessionsCurrentLogoutRequest.kt",
-      "sha256": "a8494fe3e03a13d7cd31ba14ee40ac9938a46a871f13a9d483be7c765b0ecd56"
+      "sha256": "9c27bfd0c37ebb4e68ac2545d71b83ec9940a107cfb2d082282faaff8816a367"
     },
     {
       "path": "src/main/kotlin/com/sdkwork/iam/app/sdk/WechatMiniProgramSessionCreateCommand.kt",
-      "sha256": "ee73562402b9c623ae93025711a7a2023b816ea1f97ce8b7abcc1839027987f6"
+      "sha256": "efa2b0493f5c134f46d58fa64acf6045744a9606e3aae4bab2430b9787e8e2a7"
     }
   ],
   "scaffoldFiles": [

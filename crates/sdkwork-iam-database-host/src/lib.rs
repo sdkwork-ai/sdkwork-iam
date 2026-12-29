@@ -1,4 +1,5 @@
 mod iam_database_module;
+pub mod oem_binding;
 pub mod unified_postgres_env;
 
 use std::path::PathBuf;
@@ -96,6 +97,12 @@ pub async fn bootstrap_iam_database(pool: DatabasePool) -> Result<IamDatabaseHos
     let manifest = DatabaseManifest::from_file(module.manifest_path())
         .map_err(|error| format!("read IAM database manifest failed: {error}"))?;
     let options = lifecycle_options_from_env("IAM", &manifest);
+    let oem_scope = oem_binding::resolve_oem_seed_scope_required(
+        &app_root,
+        None,
+        sdkwork_iam_web_adapter::is_production_iam_deployment(),
+    )
+    .map_err(|error| format!("resolve IAM OEM seed scope failed: {error}"))?;
     let orchestrator =
         LifecycleOrchestrator::new(pool.clone(), module.clone()).with_applied_by("sdkwork-iam");
 
@@ -115,10 +122,16 @@ pub async fn bootstrap_iam_database(pool: DatabasePool) -> Result<IamDatabaseHos
     // needs the default tenant/organization/roles seed (and the platform
     // tenant application seed) before embedded application registration and the
     // bootstrap admin user can reference tenant 100001. Seeding is idempotent,
-    // so every startup converges instead of failing on a missing tenant.
+    // so every startup converges instead of failing on a missing tenant. When
+    // an OEM catalog is present the selected binding's seed scope adds the OEM
+    // bootstrap, capability-gated data, and tenant/module capability selection.
     if options.seed_on_boot {
         orchestrator
-            .seed(&options.seed_locale, &options.seed_profile)
+            .seed_with_oem(
+                &options.seed_locale,
+                &options.seed_profile,
+                oem_scope.as_ref(),
+            )
             .await
             .map_err(|error| format!("IAM database seed failed: {error}"))?;
     }
@@ -150,7 +163,7 @@ pub async fn bootstrap_iam_database(pool: DatabasePool) -> Result<IamDatabaseHos
     }
 
     ensure_iam_id_generator_initialized(&pool).await?;
-    run_post_bootstrap_hooks(&pool).await?;
+    run_post_bootstrap_hooks(&pool, &app_root, &options, oem_scope.as_ref()).await?;
 
     let _ = sdkwork_iam_web_adapter::install_iam_database_pool_for_process(pool.clone());
     if let Some(pg_pool) = pool.as_postgres() {
@@ -190,14 +203,22 @@ pub async fn materialize_iam_application_modules(
         return Ok(());
     }
     let app_root = resolve_iam_app_root();
+    let oem_scope = oem_binding::resolve_oem_seed_scope_required(
+        &app_root,
+        None,
+        sdkwork_iam_web_adapter::is_production_iam_deployment(),
+    )
+    .map_err(|error| format!("resolve IAM OEM scope failed: {error}"))?;
     let pg = pool.as_postgres().ok_or_else(|| {
         "IAM module materialization requires an authoritative PostgreSQL pool".to_owned()
     })?;
-    sdkwork_iam_module_registry::materialize_postgres_catalog_with_manifests(
+    sdkwork_iam_module_registry::materialize_postgres_catalog_with_manifests_for_oem(
         pg,
         Some(&app_root),
         "operational",
         manifest_paths,
+        oem_scope.as_ref().map(|scope| scope.modules.as_slice()),
+        oem_scope.as_ref().map(|scope| scope.tenant_id.as_str()),
     )
     .await?;
     Ok(())
@@ -228,21 +249,46 @@ pub async fn ensure_iam_id_generator_initialized(pool: &DatabasePool) -> Result<
     }
 }
 
-async fn run_post_bootstrap_hooks(pool: &DatabasePool) -> Result<(), String> {
+async fn run_post_bootstrap_hooks(
+    pool: &DatabasePool,
+    app_root: &std::path::Path,
+    options: &sdkwork_database_spi::LifecycleOptions,
+    oem_scope: Option<&sdkwork_database_spi::OemSeedScope>,
+) -> Result<(), String> {
     let pg = pool
         .as_postgres()
         .ok_or_else(|| "IAM database pool must provide a PostgreSQL connection".to_owned())?;
-    run_postgres_bootstrap_hooks(pg).await
+    run_postgres_bootstrap_hooks(pg, app_root, options, oem_scope).await
 }
 
-async fn run_postgres_bootstrap_hooks(pg: &PgPool) -> Result<(), String> {
+async fn run_postgres_bootstrap_hooks(
+    pg: &PgPool,
+    app_root: &std::path::Path,
+    options: &sdkwork_database_spi::LifecycleOptions,
+    oem_scope: Option<&sdkwork_database_spi::OemSeedScope>,
+) -> Result<(), String> {
     sdkwork_iam_web_adapter::seed_builtin_oauth_provider_catalog(pg)
         .await
         .map_err(|error| format!("seed oauth provider catalog failed: {error}"))?;
-    let app_root = resolve_iam_app_root();
-    sdkwork_iam_module_registry::materialize_postgres_catalog(pg, Some(&app_root), "operational")
-        .await
-        .map_err(|error| format!("materialize iam module catalog failed: {error}"))?;
+    let profile = options.seed_profile.0.as_str();
+    sdkwork_iam_module_registry::materialize_postgres_catalog_for_oem(
+        pg,
+        Some(app_root),
+        profile,
+        oem_scope.map(|scope| scope.modules.as_slice()),
+        oem_scope.map(|scope| scope.tenant_id.as_str()),
+    )
+    .await
+    .map_err(|error| format!("materialize iam module catalog failed: {error}"))?;
+    IamDatabaseModule::reapply_oem_seed_overlays(
+        pg,
+        app_root,
+        &options.seed_locale.0,
+        profile,
+        oem_scope,
+    )
+    .await
+    .map_err(|error| format!("reapply IAM OEM seed overlays failed: {error}"))?;
     sdkwork_iam_embedded_application_bootstrap::ensure_tenant_application_from_app_root_if_configured(
         pg,
         None,
@@ -258,13 +304,43 @@ async fn run_postgres_bootstrap_hooks(pg: &PgPool) -> Result<(), String> {
         Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap manager user seed finished"),
         Err(error) => return Err(format!("ensure bootstrap manager user failed: {error}")),
     }
-    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_operator_user(pg).await {
-        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap operator user seed finished"),
-        Err(error) => return Err(format!("ensure bootstrap operator user failed: {error}")),
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_developer_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap developer user seed finished"),
+        Err(error) => return Err(format!("ensure bootstrap developer user failed: {error}")),
     }
     match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_publisher_user(pg).await {
         Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap publisher user seed finished"),
         Err(error) => return Err(format!("ensure bootstrap publisher user failed: {error}")),
     }
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_open_developer_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap open developer user seed finished"),
+        Err(error) => {
+            return Err(format!(
+                "ensure bootstrap open developer user failed: {error}"
+            ))
+        }
+    }
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_ops_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap ops user seed finished"),
+        Err(error) => return Err(format!("ensure bootstrap ops user failed: {error}")),
+    }
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_finance_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap finance user seed finished"),
+        Err(error) => return Err(format!("ensure bootstrap finance user failed: {error}")),
+    }
+    match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_content_operator_user(pg).await {
+        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap content operator user seed finished"),
+        Err(error) => {
+            return Err(format!(
+                "ensure bootstrap content operator user failed: {error}"
+            ))
+        }
+    }
+    let credential_log = sdkwork_iam_bootstrap::resolve_bootstrap_credential_log_path()
+        .map_err(|error| format!("resolve bootstrap credential log failed: {error}"))?;
+    tracing::info!(
+        credential_log = %credential_log.display(),
+        "IAM bootstrap system accounts initialized; generated initial passwords are delivered only to the restricted credential log"
+    );
     Ok(())
 }

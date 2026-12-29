@@ -46,7 +46,7 @@ export interface SdkworkIamDesktopAuthRuntimeOptions {
   authorizeBaseUrl: string;
   /**
    * Generated app SDK client (`@sdkwork/iam-app-sdk`); the redeem leg goes
-   * through `oauth.desktopSessions.create` on this client.
+   * through `oauth.sessionExchanges.create` on this client.
    */
   appSdkClient: Parameters<typeof bindSdkworkDesktopSessionExchange>[0];
   /** Native host port (Electron/Tauri adapter or the browser fallback). */
@@ -67,6 +67,8 @@ export interface SdkworkIamDesktopAuthRuntimeOptions {
   deviceId?: string;
   /** Explicit redirect URI; wins over the derived one. */
   redirectUri?: string;
+  /** Native app surface sent on the unified exchange; defaults to `desktop`. */
+  surface?: "desktop" | "ios" | "android";
   scopes?: readonly string[];
   /**
    * Pending-flow persistence. Defaults to the renderer's `localStorage`, so a
@@ -96,7 +98,7 @@ export interface SdkworkIamDesktopAuthRuntime {
 /**
  * Standard one-call integration point for any SDKWork desktop application
  * (Electron, Tauri, Capacitor desktop): binds the generated app SDK's
- * `oauth.desktopSessions.create`, wires deep-link dispatch, and routes the
+ * `oauth.sessionExchanges.create`, wires deep-link dispatch, and routes the
  * resulting session to the product's session bridge. Applications supply
  * identity, the SDK client, the host port, and a session committer —
  * nothing else.
@@ -110,6 +112,7 @@ export function createSdkworkIamDesktopAuthRuntime(
     appId,
     authorizeBaseUrl: options.authorizeBaseUrl,
     redirectUri,
+    ...(options.surface ? { surface: options.surface } : {}),
     ...(options.scopes ? { scopes: options.scopes } : {}),
   };
 

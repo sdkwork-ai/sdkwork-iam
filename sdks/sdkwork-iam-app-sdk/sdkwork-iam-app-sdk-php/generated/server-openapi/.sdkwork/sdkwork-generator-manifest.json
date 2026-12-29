@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -36,7 +36,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "a228b5c21fa5c3c1c5ba9ec4bc2085b33c604d052edcd54feccb89d8523e90e4"
+      "sha256": "4f4a8f41c8a42aa90ad4a5c53ce580f15be4c2c067ccf1fe0d83c3e5275e0d14"
     },
     {
       "path": "sdkwork-sdk.json",
@@ -44,7 +44,7 @@
     },
     {
       "path": "src/Api/Auth.php",
-      "sha256": "7488b48318595246555e67ad04fa7c61d1256011cbc2b0e6f78eedcd1e702372"
+      "sha256": "3c00bd3cb86e55536773127c3cc1513d9158d2f912403754e3429dd6cd7cd7e5"
     },
     {
       "path": "src/Api/BaseApi.php",
@@ -52,11 +52,11 @@
     },
     {
       "path": "src/Api/Iam.php",
-      "sha256": "c20080928a86bb619dd9cbee489e795c8f644582f3b41bc99433d0d690eda6c7"
+      "sha256": "e9d0e8ce44525cb7b2269589c7f16c564f5ddd34f6613e26d272855254af30db"
     },
     {
       "path": "src/Api/Oauth.php",
-      "sha256": "d217bedd929f2d3076b09ae1806f4b920fa8933adf647d4279746d641663a48a"
+      "sha256": "502a5c2994e2bed5447f59285e2dde4601b3f8e446da5faf322d8c4bfc306fa2"
     },
     {
       "path": "src/Api/System.php",
@@ -68,7 +68,7 @@
     },
     {
       "path": "src/Models/AppbaseSessionCreateCommand.php",
-      "sha256": "0dd02019d7a4f66d757008353dd5384ab01d17ffa8aafb1059e5f658a8ac8486"
+      "sha256": "5bf9d7edaf4251a66fe32d4aea188c04efadc43e0a48ed65a11545ef3be9ded7"
     },
     {
       "path": "src/Models/AuthorizationsCompletionsCreateRequest.php",
@@ -85,14 +85,6 @@
     {
       "path": "src/Models/AuthorizationsCreateResponse201.php",
       "sha256": "6a1b265195e33acf9c1982380424a536b173e6e7c2d9ea10eae7616389d554f5"
-    },
-    {
-      "path": "src/Models/DesktopSessionsCreateRequest.php",
-      "sha256": "a364f3507ebf285405cf40eb491a60ed46da088bdb4541bfb5f5b12d3a4d09c1"
-    },
-    {
-      "path": "src/Models/DesktopSessionsCreateResponse201.php",
-      "sha256": "48fa49ac870647401bf56ec87b8c2352a2c6cbaabf2b37583938e86ec592e008"
     },
     {
       "path": "src/Models/FieldError.php",
@@ -119,6 +111,14 @@
       "sha256": "3ed77922efbb0b1baf0023820b2abb5466b2332751543b05afd0cd9b0a49cc3a"
     },
     {
+      "path": "src/Models/IamOrganizationMembership.php",
+      "sha256": "23766289bf9ffddd6e12b43cd8240ce8270b6b31df9cda8f685477cd541a4fd4"
+    },
+    {
+      "path": "src/Models/IamOrganizationMembershipListResponse.php",
+      "sha256": "1eeebb765fe49241319aa4fe04e9460d25d59b809386ad9c03aa0909b2528b30"
+    },
+    {
       "path": "src/Models/IamPersonaCatalog.php",
       "sha256": "bb319e935fbdd4c9cb679c47261a2dbd1cf33d3dcb7f098f87c2ab3b97545228"
     },
@@ -135,6 +135,14 @@
       "sha256": "95d9388a427a6fb1853e97624f82e93546fc4e5248607955872926dddd7a17e3"
     },
     {
+      "path": "src/Models/IamRoleBinding.php",
+      "sha256": "279a250e55cc4a5c357101ab5f6342cd8ecf6450777d6a54c2c4f389a935d261"
+    },
+    {
+      "path": "src/Models/IamRoleBindingListResponse.php",
+      "sha256": "bc69e3a38687b69d55d733861d8a58513f9e4704babaa59c2d775f9372b5b926"
+    },
+    {
       "path": "src/Models/IamUserPersona.php",
       "sha256": "c4db4639c942f7afb20583741777288cb78614ef157ced756082e2f4a11ff3f1"
     },
@@ -148,11 +156,11 @@
     },
     {
       "path": "src/Models/OauthPhoneBindingSessionCreateCommand.php",
-      "sha256": "1ab6133fc216f7f0646dc1b0d489c8e9c59e65609b98d1248c4857d08113b8be"
+      "sha256": "a26c8349a96bbbdd2b48deae60dbda38bd91b0b5bbbea95210167155cb42bf8b"
     },
     {
       "path": "src/Models/OauthPhoneBindingVerificationCodeRequestCommand.php",
-      "sha256": "d052285962231dafe2f9d6777cb399de2c59d5960a94b8cd9a31e9261bf5b0c7"
+      "sha256": "1154ee064834c6a93a3292e536e0e6abf08c23f01896313ef3db0aab6c683a40"
     },
     {
       "path": "src/Models/PageInfo.php",
@@ -191,12 +199,20 @@
       "sha256": "0478adc6786e4f1d7f2e596a0856ed2d7efa33c519ce5fb4da0856f1a30ea8ff"
     },
     {
+      "path": "src/Models/SessionExchangesCreateRequest.php",
+      "sha256": "7cb0c7d4c95536c35261a222a5405531e41987a2ac6c1132b787317a0519bb3f"
+    },
+    {
+      "path": "src/Models/SessionExchangesCreateResponse201.php",
+      "sha256": "c390640489d0a64dfdb81e026b6ba0adbe1a7a1fa5e3148e4c413758536e9586"
+    },
+    {
       "path": "src/Models/SessionsCurrentLogoutRequest.php",
       "sha256": "3cf3db0f170d98331c065965877326a37b268579ed730aa4e1c90f1321dd40da"
     },
     {
       "path": "src/Models/WechatMiniProgramSessionCreateCommand.php",
-      "sha256": "c39376e068949dc83e35bf2d91074bf2011466af3d2d5e4cac181416c406ab1d"
+      "sha256": "ce3f7df656202a792969ab2d0909058e272a44c9a485879aff8554b6abc4b267"
     },
     {
       "path": "src/SdkConfig.php",

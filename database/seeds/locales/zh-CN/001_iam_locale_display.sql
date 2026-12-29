@@ -51,6 +51,78 @@ WHERE tenant_id = '100001' AND code = 'platform_system_admin';
 UPDATE iam_role SET name = '平台超级管理员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'platform_super_admin';
 
+UPDATE iam_role SET name = '系统开发者', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_developer';
+
+UPDATE iam_role SET name = '开放平台开发者', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'open_platform_developer';
+
+UPDATE iam_role SET name = '系统运维', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_ops';
+
+UPDATE iam_role SET name = '财务运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_finance';
+
+UPDATE iam_role SET name = '内容运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_content_operator';
+
+UPDATE iam_role SET name = '个人创作者', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'app_creator';
+
+UPDATE iam_role SET name = '应用访客', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'app_guest';
+
+UPDATE iam_role SET name = '商家管理员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_merchant_admin';
+
+UPDATE iam_role SET name = '电商运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_commerce_operator';
+
+UPDATE iam_role SET name = '营销运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_marketing_operator';
+
+UPDATE iam_role SET name = '商家客服', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_customer_service';
+
+UPDATE iam_role SET name = '内容创作者', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_content_creator';
+
+UPDATE iam_role SET name = '主播', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_live_host';
+
+UPDATE iam_role SET name = '内容审核员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_moderator';
+
+UPDATE iam_role SET name = '组织 AI 运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_ai_operator';
+
+UPDATE iam_role SET name = '组织数据分析师', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'org_data_analyst';
+
+UPDATE iam_role SET name = '平台安全管理员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_security_admin';
+
+UPDATE iam_role SET name = '平台合规审计员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_auditor';
+
+UPDATE iam_role SET name = '平台客服', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_support';
+
+UPDATE iam_role SET name = '平台电商运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_commerce_operator';
+
+UPDATE iam_role SET name = '平台媒体运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_media_operator';
+
+UPDATE iam_role SET name = '平台内容审核员', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_moderator';
+
+UPDATE iam_role SET name = '平台 AI 运营', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_ai_operator';
+
+UPDATE iam_role SET name = '平台数据分析师', updated_at = CURRENT_TIMESTAMP
+WHERE tenant_id = '100001' AND code = 'platform_data_analyst';
+
 -- Domain standard roles declared by iam/modules/<module>/iam.module.manifest.json.
 UPDATE iam_role SET name = '学员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'course_learner';

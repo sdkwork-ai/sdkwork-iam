@@ -2,7 +2,9 @@ require_relative 'base_api'
 require_relative '../models/iam_app_access_token_create_command'
 require_relative '../models/iam_app_access_token_response'
 require_relative '../models/iam_organization_member_list_response'
+require_relative '../models/iam_organization_membership_list_response'
 require_relative '../models/iam_persona_catalog_response'
+require_relative '../models/iam_role_binding_list_response'
 require_relative '../models/iam_user_persona_response'
 require_relative '../models/iam_user_persona_update_command'
 require_relative '../models/sdk_work_list_response'
@@ -23,7 +25,7 @@ module Sdkwork
           end
 
           # Department Assignments list.
-          def department_assignments_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil)
+          def department_assignments_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil, department_id: nil, include_descendants: nil)
             path = '/app/v3/api/iam/department_assignments'
             query = build_query_string([
               QueryParameterSpec.new('page', page, 'form', true, false, nil),
@@ -31,6 +33,8 @@ module Sdkwork
               QueryParameterSpec.new('cursor', cursor, 'form', true, false, nil),
               QueryParameterSpec.new('sort', sort, 'form', true, false, nil),
               QueryParameterSpec.new('q', q, 'form', true, false, nil),
+              QueryParameterSpec.new('department_id', department_id, 'form', true, false, nil),
+              QueryParameterSpec.new('include_descendants', include_descendants, 'form', true, false, nil),
             ])
             path = append_query_string(path, query)
             options = {}
@@ -62,6 +66,115 @@ module Sdkwork
             options = {}
 
             result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Enterprise Certification Profiles list.
+          def enterprise_certification_profiles_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil)
+            path = '/app/v3/api/iam/enterprise_certification_profiles'
+            query = build_query_string([
+              QueryParameterSpec.new('page', page, 'form', true, false, nil),
+              QueryParameterSpec.new('page_size', page_size, 'form', true, false, nil),
+              QueryParameterSpec.new('cursor', cursor, 'form', true, false, nil),
+              QueryParameterSpec.new('sort', sort, 'form', true, false, nil),
+              QueryParameterSpec.new('q', q, 'form', true, false, nil),
+            ])
+            path = append_query_string(path, query)
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+          end
+
+          # Enterprise Certification Evidence create.
+          def enterprise_certification_evidence_create(body: nil)
+            path = '/app/v3/api/iam/enterprise_certifications/evidence'
+            payload = body
+            options = {}
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Invite policy retrieve.
+          def invite_policy_retrieve()
+            path = '/app/v3/api/iam/invite/policy'
+            options = {}
+            options[:access_token_only] = true
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Invites claim create.
+          def invites_claim_create(body: nil)
+            path = '/app/v3/api/iam/invites/claim'
+            payload = body
+            options = {}
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Invites me retrieve.
+          def invites_me_retrieve()
+            path = '/app/v3/api/iam/invites/me'
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Invites records list.
+          def invites_records_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil)
+            path = '/app/v3/api/iam/invites/records'
+            query = build_query_string([
+              QueryParameterSpec.new('page', page, 'form', true, false, nil),
+              QueryParameterSpec.new('page_size', page_size, 'form', true, false, nil),
+              QueryParameterSpec.new('cursor', cursor, 'form', true, false, nil),
+              QueryParameterSpec.new('sort', sort, 'form', true, false, nil),
+              QueryParameterSpec.new('q', q, 'form', true, false, nil),
+            ])
+            path = append_query_string(path, query)
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+          end
+
+          # Invites rewards list.
+          def invites_rewards_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil)
+            path = '/app/v3/api/iam/invites/rewards'
+            query = build_query_string([
+              QueryParameterSpec.new('page', page, 'form', true, false, nil),
+              QueryParameterSpec.new('page_size', page_size, 'form', true, false, nil),
+              QueryParameterSpec.new('cursor', cursor, 'form', true, false, nil),
+              QueryParameterSpec.new('sort', sort, 'form', true, false, nil),
+              QueryParameterSpec.new('q', q, 'form', true, false, nil),
+            ])
+            path = append_query_string(path, query)
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+          end
+
+          # Invites statistics retrieve.
+          def invites_statistics_retrieve()
+            path = '/app/v3/api/iam/invites/statistics'
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Invites validate create.
+          def invites_validate_create(body: nil)
+            path = '/app/v3/api/iam/invites/validate'
+            payload = body
+            options = {}
+            options[:access_token_only] = true
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
             result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
           end
 
@@ -160,7 +273,7 @@ module Sdkwork
           end
 
           # Organization Memberships list.
-          def organization_memberships_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil)
+          def organization_memberships_list(page: nil, page_size: nil, cursor: nil, sort: nil, q: nil, department_id: nil)
             path = '/app/v3/api/iam/organization_memberships'
             query = build_query_string([
               QueryParameterSpec.new('page', page, 'form', true, false, nil),
@@ -168,12 +281,13 @@ module Sdkwork
               QueryParameterSpec.new('cursor', cursor, 'form', true, false, nil),
               QueryParameterSpec.new('sort', sort, 'form', true, false, nil),
               QueryParameterSpec.new('q', q, 'form', true, false, nil),
+              QueryParameterSpec.new('department_id', department_id, 'form', true, false, nil),
             ])
             path = append_query_string(path, query)
             options = {}
 
             result = @client.request('GET', path, **options)
-            result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+            result.is_a?(Hash) ? Models::IamOrganizationMembershipListResponse.from_hash(result) : nil
           end
 
           # Organizations list.
@@ -191,6 +305,35 @@ module Sdkwork
 
             result = @client.request('GET', path, **options)
             result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+          end
+
+          # Organizations enterprise Certification retrieve.
+          def organizations_enterprise_certification_retrieve(organization_id)
+            path = interpolate_path('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification', organizationId: serialize_path_parameter(organization_id, PathParameterSpec.new('organizationId', 'simple', false)))
+            options = {}
+
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Organizations enterprise Certification create.
+          def organizations_enterprise_certification_create(organization_id, body: nil)
+            path = interpolate_path('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification', organizationId: serialize_path_parameter(organization_id, PathParameterSpec.new('organizationId', 'simple', false)))
+            payload = body
+            options = {}
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
+          # Organizations enterprise Certification resubmissions create.
+          def organizations_enterprise_certification_resubmissions_create(organization_id, body: nil)
+            path = interpolate_path('/app/v3/api/iam/organizations/{organizationId}/enterprise_certification/resubmissions', organizationId: serialize_path_parameter(organization_id, PathParameterSpec.new('organizationId', 'simple', false)))
+            payload = body
+            options = {}
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
           end
 
           # Organizations members list.
@@ -282,7 +425,7 @@ module Sdkwork
             options = {}
 
             result = @client.request('GET', path, **options)
-            result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+            result.is_a?(Hash) ? Models::IamRoleBindingListResponse.from_hash(result) : nil
           end
 
           # Users current retrieve.

@@ -12,7 +12,7 @@
   "generatedFiles": [
     {
       "path": "api/auth.go",
-      "sha256": "62b036ac5fdbaa8ab94a248d45b6f6e5d0e1ceb066f05f5dd640c15224a2c1a2"
+      "sha256": "06e5caf1e5e448f3c93d8f8886191c12d3903132867d8207263e1137fa947374"
     },
     {
       "path": "api/base.go",
@@ -24,11 +24,11 @@
     },
     {
       "path": "api/iam.go",
-      "sha256": "95f229a1a23a3ab1028f539eafbb44cd83eb95763378e072888477b7d04eb676"
+      "sha256": "432026d3c72de7fbf8926161a413e4ec523593c1fbd9a8ab0d183c2f8b2712ed"
     },
     {
       "path": "api/oauth.go",
-      "sha256": "b712ab597ffd7b93d7d48b94a93a15db64bab7918f806baf7f8cd0ecd66bec51"
+      "sha256": "bacf7db504af4e1b7311a15dc271e5ff567b128e9a497567a228b3475341e2d5"
     },
     {
       "path": "api/paths.go",
@@ -40,7 +40,7 @@
     },
     {
       "path": "bin/publish-core.mjs",
-      "sha256": "a47e95119bf3eafcbcb2102f7024c147f967924e4e3f343d1a29effb4b6765df"
+      "sha256": "6c2553df857f332f1a19e552f24b3320632d898eea5bd7a75fa5dc13a84b141b"
     },
     {
       "path": "bin/publish.ps1",
@@ -76,7 +76,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "e17e54753de7cf07964f5b2f0464dce3b9b5616d1a0a0639b8f8ff8f1523a535"
+      "sha256": "6c39f56b7061e672fe49b2f12d931046a29144edc9a0266878b1992810a36627"
     },
     {
       "path": "sdk.go",
@@ -92,7 +92,7 @@
     },
     {
       "path": "types/appbase_session_create_command.go",
-      "sha256": "7611c685f10fe4fc705536e6288ca40b198eb1322143fe26fc5570a84f4e6aa1"
+      "sha256": "d8e8059d9b7d5541f0f25361debe7683f30df3de629d4e215997c5669aa04e18"
     },
     {
       "path": "types/authorizations_completions_create_request.go",
@@ -113,14 +113,6 @@
     {
       "path": "types/common.go",
       "sha256": "6e7e501a9c98d11b736cae0ee81c729da6273ebdb0fb0f2c15a0b13d6bce47c0"
-    },
-    {
-      "path": "types/desktop_sessions_create_request.go",
-      "sha256": "1d2eff6679878f457452787c8a17b18218842af1e2ea31194502891b65ca2918"
-    },
-    {
-      "path": "types/desktop_sessions_create_response201.go",
-      "sha256": "424413b5059374716f49346680e82dfff704e51cbf7673bc7305532fa49fab75"
     },
     {
       "path": "types/doc.go",
@@ -151,6 +143,14 @@
       "sha256": "81c97d500ec6756a02217bebf2cc2519db6322f40962f9f74af6e6b60b2ca6bd"
     },
     {
+      "path": "types/iam_organization_membership_list_response.go",
+      "sha256": "a301f1f413a4c988ae1b228cbc17701b3a0aaa1a2e8e44a8bc6b24fd9dab7c30"
+    },
+    {
+      "path": "types/iam_organization_membership.go",
+      "sha256": "3ab7bcd13d165018e3fde4caf61d6534f7ec283aa7d36873af55583507aaaaa1"
+    },
+    {
       "path": "types/iam_persona_catalog_response.go",
       "sha256": "de4d0002a5add051091c8e0858c83fbdc4ca92a8a368600a9bf9ff7f326a7164"
     },
@@ -171,6 +171,14 @@
       "sha256": "fdc50b0300e3ef2803f88e32ce893c01be872aa0b501da9dc7a5d2c7155e33b8"
     },
     {
+      "path": "types/iam_role_binding_list_response.go",
+      "sha256": "4c87dc11a553296f949ab888650b8cc971791d743c9ff3a07a5b1e6fcf9a1e10"
+    },
+    {
+      "path": "types/iam_role_binding.go",
+      "sha256": "c3d6f4bf6921c8649205f0931282f2cbc94d778660ff6a557154e311b8bbae3e"
+    },
+    {
       "path": "types/iam_user_persona_response.go",
       "sha256": "83f4198ac7df95f059045cf5eedc27244a29ec80c1da741adc05bc8e330e1ee9"
     },
@@ -184,11 +192,11 @@
     },
     {
       "path": "types/oauth_phone_binding_session_create_command.go",
-      "sha256": "4d461a8ba264bca0ba336874f9a24984d756ac0d96f6388dc1b6f4bb2db7b413"
+      "sha256": "6e4e596da7f170a44f894463da9b6667ce963bc2eca57aa050ff1c2f37f5220f"
     },
     {
       "path": "types/oauth_phone_binding_verification_code_request_command.go",
-      "sha256": "bf93c551e784213aab0d4ded2843be7e4fe734fb1fd48018f4f2f058e4b52cc6"
+      "sha256": "92a6a789a59870be2ea5d1b3bc134d875fbd9d3438567e1a78cb6329a130507a"
     },
     {
       "path": "types/page_info.go",
@@ -231,12 +239,20 @@
       "sha256": "0f08181bbc0578265fd0987c4c7cff522a7f8693a0fe36483ea431566481deaf"
     },
     {
+      "path": "types/session_exchanges_create_request.go",
+      "sha256": "a0254cd7a0b99b7de7d7e0846f2a42fdf7bf8dd8d66b747d839170fb311d3be6"
+    },
+    {
+      "path": "types/session_exchanges_create_response201.go",
+      "sha256": "f655db222319bb13d957c8ccfabbe1e0474eb83a55bdaed54d675ff538f10447"
+    },
+    {
       "path": "types/sessions_current_logout_request.go",
       "sha256": "cba335d1ce7a6d9256d96ae0b4b842cbcce275b16d88a9b22e871ede3ccc4a08"
     },
     {
       "path": "types/wechat_mini_program_session_create_command.go",
-      "sha256": "4a380567ba9fc83b07958426aa354ef4d616843fdf9c1e34b1b848014e6f5bab"
+      "sha256": "71402929c8697c2764fcdcc649d4b5a7504cd097100300ce8bbc222409d27a0d"
     }
   ],
   "scaffoldFiles": [

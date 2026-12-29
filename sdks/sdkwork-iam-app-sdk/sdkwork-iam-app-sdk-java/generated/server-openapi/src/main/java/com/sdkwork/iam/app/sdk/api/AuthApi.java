@@ -13,6 +13,18 @@ public class AuthApi {
         this.client = client;
     }
 
+    /** Binding Sessions create. */
+    public SdkWorkResourceResponse bindingSessionsCreate(Map<String, Object> body) throws Exception {
+        Object raw = client.request("POST", ApiPaths.appPath("/auth/binding_sessions"), body, null, null, "application/json", false, true);
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
+    /** Binding Sessions verification Code Requests create. */
+    public SdkWorkResourceResponse bindingSessionsVerificationCodeRequestsCreate(Map<String, Object> body) throws Exception {
+        Object raw = client.request("POST", ApiPaths.appPath("/auth/binding_sessions/verification_code_requests"), body, null, null, "application/json", false, true);
+        return client.convertValue(raw, new TypeReference<SdkWorkResourceResponse>() {});
+    }
+
     /** Password Reset Requests create. */
     public SdkWorkResourceResponse passwordResetRequestsCreate(Map<String, Object> body) throws Exception {
         Object raw = client.request("POST", ApiPaths.appPath("/auth/password_reset_requests"), body, null, null, "application/json", false, true);

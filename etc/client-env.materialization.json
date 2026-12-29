@@ -180,6 +180,21 @@
           "iam:self"
         ]
       }
+    },
+    {
+      "id": "sdkwork-iam-uniappx",
+      "root": "apps/sdkwork-iam-uniappx",
+      "format": "json-runtime",
+      "runtimeTarget": "android-native",
+      "bindings": {},
+      "accessToken": {
+        "appIdEnv": "SDKWORK_DEPLOY_APPLICATION_ID",
+        "tenantId": "100001",
+        "organizationId": "0",
+        "permissionScope": [
+          "iam:self"
+        ]
+      }
     }
   ]
 }

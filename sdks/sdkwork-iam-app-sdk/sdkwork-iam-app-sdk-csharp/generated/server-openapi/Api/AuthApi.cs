@@ -16,6 +16,22 @@ namespace SDKWork.Iam.AppSdk.Api
         }
 
         /// <summary>
+        /// Binding Sessions create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> BindingSessionsCreateAsync(Dictionary<string, object> body)
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>("POST", ApiPaths.AppPath("/auth/binding_sessions"), body, null, null, "application/json", false, true);
+        }
+
+        /// <summary>
+        /// Binding Sessions verification Code Requests create.
+        /// </summary>
+        public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> BindingSessionsVerificationCodeRequestsCreateAsync(Dictionary<string, object> body)
+        {
+            return await _client.RequestAsync<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse>("POST", ApiPaths.AppPath("/auth/binding_sessions/verification_code_requests"), body, null, null, "application/json", false, true);
+        }
+
+        /// <summary>
         /// Password Reset Requests create.
         /// </summary>
         public async Task<SDKWork.Iam.AppSdk.Models.SdkWorkResourceResponse?> PasswordResetRequestsCreateAsync(Dictionary<string, object> body)

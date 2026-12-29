@@ -2046,6 +2046,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.app_tokens.create",
         "requestBody": {
           "required": true,
           "content": {
@@ -3986,7 +3987,8 @@
         "x-sdkwork-resource": "oauth.officialAccountSettings",
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
-        "x-sdkwork-server-request-id": true
+        "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam:self"
       }
     },
     "/app/v3/api/iam/oauth/official_accounts": {
@@ -4159,7 +4161,8 @@
         "x-sdkwork-resource": "oauth.officialAccounts",
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
-        "x-sdkwork-server-request-id": true
+        "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam:self"
       },
       "post": {
         "tags": [
@@ -4285,6 +4288,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update",
         "requestBody": {
           "required": true,
           "content": {
@@ -4423,7 +4427,8 @@
         "x-sdkwork-resource": "oauth.officialAccounts",
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
-        "x-sdkwork-server-request-id": true
+        "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update"
       },
       "get": {
         "tags": [
@@ -4557,7 +4562,8 @@
         "x-sdkwork-resource": "oauth.officialAccounts",
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
-        "x-sdkwork-server-request-id": true
+        "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam:self"
       },
       "patch": {
         "tags": [
@@ -4692,6 +4698,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update",
         "requestBody": {
           "required": false,
           "content": {
@@ -4838,6 +4845,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update",
         "requestBody": {
           "required": true,
           "content": {
@@ -4984,6 +4992,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update",
         "requestBody": {
           "required": true,
           "content": {
@@ -5130,6 +5139,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.profile.update",
         "requestBody": {
           "required": true,
           "content": {
@@ -9358,225 +9368,6 @@
         }
       }
     },
-    "/app/v3/api/oauth/desktop_sessions": {
-      "post": {
-        "tags": [
-          "oauth"
-        ],
-        "summary": "Desktop Sessions create.",
-        "operationId": "desktopSessions.create",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Dual-token desktop session installed by the native app.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "code",
-                    "data",
-                    "traceId"
-                  ],
-                  "properties": {
-                    "code": {
-                      "type": "integer"
-                    },
-                    "traceId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "item"
-                      ],
-                      "properties": {
-                        "item": {
-                          "type": "object",
-                          "required": [
-                            "accessToken",
-                            "authToken"
-                          ],
-                          "properties": {
-                            "accessToken": {
-                              "type": "string"
-                            },
-                            "authToken": {
-                              "type": "string"
-                            },
-                            "refreshToken": {
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "type": "string"
-                            },
-                            "context": {
-                              "type": "object",
-                              "additionalProperties": true
-                            },
-                            "user": {
-                              "type": "object",
-                              "additionalProperties": true
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            }
-          }
-        },
-        "security": [],
-        "x-sdkwork-auth-mode": "anonymous",
-        "x-sdkwork-forbid-credential-headers": true,
-        "x-sdkwork-owner": "sdkwork-iam",
-        "x-sdkwork-api-authority": "sdkwork-iam-app-api",
-        "x-sdkwork-domain": "iam",
-        "x-sdkwork-resource": "desktopSessions",
-        "x-sdkwork-request-context": "WebRequestContext",
-        "x-sdkwork-api-surface": "app-api",
-        "x-sdkwork-server-request-id": true,
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "clientId",
-                  "authorizationCode",
-                  "codeVerifier",
-                  "redirectUri"
-                ],
-                "description": "Native-app exchange of a deep-link authorization code for a dual-token session.",
-                "properties": {
-                  "clientId": {
-                    "type": "string"
-                  },
-                  "authorizationCode": {
-                    "type": "string"
-                  },
-                  "codeVerifier": {
-                    "type": "string",
-                    "minLength": 43,
-                    "maxLength": 128
-                  },
-                  "redirectUri": {
-                    "type": "string",
-                    "format": "uri",
-                    "description": "Registered native redirect URI; the code must have been issued for a desktop surface (custom scheme or loopback)."
-                  },
-                  "clientSecret": {
-                    "type": "string",
-                    "format": "password"
-                  },
-                  "deviceId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128,
-                    "pattern": "^[A-Za-z0-9._:-]+$",
-                    "description": "Stable opaque per-install device identity. A new login replaces only this device's previous session for the same application."
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/app/v3/api/oauth/device_authorizations": {
       "post": {
         "tags": [
@@ -11594,6 +11385,235 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "app-api",
         "x-sdkwork-server-request-id": true
+      }
+    },
+    "/app/v3/api/oauth/session_exchanges": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "summary": "Session Exchanges create.",
+        "operationId": "sessionExchanges.create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Dual-token application session installed by the client.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "data",
+                    "traceId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "item"
+                      ],
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "required": [
+                            "accessToken",
+                            "authToken"
+                          ],
+                          "properties": {
+                            "accessToken": {
+                              "type": "string"
+                            },
+                            "authToken": {
+                              "type": "string"
+                            },
+                            "refreshToken": {
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "string"
+                            },
+                            "context": {
+                              "type": "object",
+                              "additionalProperties": true
+                            },
+                            "user": {
+                              "type": "object",
+                              "additionalProperties": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-sdkwork-auth-mode": "anonymous",
+        "x-sdkwork-forbid-credential-headers": true,
+        "x-sdkwork-owner": "sdkwork-iam",
+        "x-sdkwork-api-authority": "sdkwork-iam-app-api",
+        "x-sdkwork-domain": "iam",
+        "x-sdkwork-resource": "sessionExchanges",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-api-surface": "app-api",
+        "x-sdkwork-server-request-id": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clientId",
+                  "authorizationCode",
+                  "redirectUri"
+                ],
+                "description": "Unified browser/native exchange of an OAuth authorization code for a dual-token IAM session.",
+                "properties": {
+                  "clientId": {
+                    "type": "string"
+                  },
+                  "authorizationCode": {
+                    "type": "string"
+                  },
+                  "codeVerifier": {
+                    "type": "string",
+                    "minLength": 43,
+                    "maxLength": 128
+                  },
+                  "redirectUri": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Registered redirect URI for the client surface; the authorization code must have been issued for this exact redirect URI."
+                  },
+                  "surface": {
+                    "type": "string",
+                    "enum": [
+                      "web",
+                      "h5",
+                      "desktop",
+                      "ios",
+                      "android"
+                    ],
+                    "description": "Client application surface. The server validates it against the redirect URI; browser surfaces require HTTP(S) redirects and native surfaces accept custom-scheme, loopback, or HTTPS universal/app-link redirects."
+                  },
+                  "clientSecret": {
+                    "type": "string",
+                    "format": "password"
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$",
+                    "description": "Stable opaque per-install device identity. A new login replaces only this device's previous session for the same application."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/app/v3/api/oauth/sessions": {

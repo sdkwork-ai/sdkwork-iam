@@ -553,7 +553,7 @@ pub async fn create_pending_authorization_state(
         client.tenant_id, SDKWORK_OAUTH_PROVIDER_CODE
     ))
     .bind(&client.client_id)
-    .bind(classify_redirect_surface_kind(&request.redirect_uri))
+    .bind(classify_redirect_channel(&request.redirect_uri))
     .bind(request.state.as_deref().map(hash_value).unwrap_or_default())
     .bind(request.code_challenge.as_deref().unwrap_or(""))
     .bind(request.code_challenge_method.as_deref().unwrap_or("S256"))
@@ -987,10 +987,12 @@ pub struct RedeemedAuthorizationContext {
     pub scopes: Vec<String>,
 }
 
-/// Redeems an approved authorization code for a first-party desktop client
-/// into a validated user context instead of OAuth bearer tokens. The desktop
-/// app proves possession with the PKCE code_verifier (public clients) or the
-/// client secret (confidential clients); the code is consumed exactly once.
+/// Redeems an approved authorization code for a first-party application
+/// session instead of OAuth bearer tokens. Browser, desktop, and native mobile
+/// clients share this single exchange; the code proves possession with the PKCE
+/// code_verifier (public clients) or the client secret (confidential clients)
+/// and is consumed exactly once. The code remains bound to its exact client and
+/// redirect URI, so a surface that presents another redirect cannot redeem it.
 pub async fn redeem_authorization_code_session_context(
     pg: &PgPool,
     client: &ResolvedRelyingParty,
@@ -999,15 +1001,6 @@ pub async fn redeem_authorization_code_session_context(
     code_verifier: Option<&str>,
     client_secret: Option<&str>,
 ) -> Result<RedeemedAuthorizationContext, String> {
-    // RFC 8252: this endpoint bootstraps a native app session, so the code
-    // must have been issued for a native redirect surface (custom scheme or
-    // loopback). A code issued for a web surface belongs to the browser's
-    // token delivery, not to a desktop session.
-    if classify_redirect_surface_kind(redirect_uri) != "desktop" {
-        return Err(
-            "OAuth authorization code was not issued for a desktop redirect surface".to_string(),
-        );
-    }
     // The session this code becomes is bound to the installation's deploy
     // application anchor; a registration whose installation is not linked cannot
     // name one, so the redemption fails closed instead of issuing an IAM app id.
@@ -1631,10 +1624,10 @@ fn parse_loopback_redirect_uri(uri: &str) -> Option<(String, String, String)> {
     Some((normalized_host, path, query))
 }
 
-/// Redirect surface the redirect URI hands the flow back to: `desktop` for
-/// native-app redirects (custom private-use scheme deeplinks and RFC 8252
-/// loopback redirects), `web` for ordinary browser redirects.
-pub fn classify_redirect_surface_kind(redirect_uri: &str) -> &'static str {
+/// Redirect channel the redirect URI hands the flow back to: `native` for
+/// custom private-use scheme deeplinks and RFC 8252 loopback redirects, `web`
+/// for ordinary browser redirects.
+pub fn classify_redirect_channel(redirect_uri: &str) -> &'static str {
     let uri = redirect_uri.trim();
     if uri.is_empty() {
         return "web";
@@ -1644,11 +1637,62 @@ pub fn classify_redirect_surface_kind(redirect_uri: &str) -> &'static str {
     };
     if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
         if parse_loopback_redirect_uri(uri).is_some() {
-            return "desktop";
+            return "native";
         }
         return "web";
     }
-    "desktop"
+    "native"
+}
+
+/// Validates that the app surface declared on a session exchange may use the
+/// supplied redirect URI.
+///
+/// The surface is a client hint checked against the server-authoritative
+/// redirect URI; it never weakens the authorization code's binding to its
+/// exact registered redirect URI, client, user, and PKCE verifier. Browser
+/// surfaces (`web`, `h5`) accept HTTP(S) redirect URIs; native surfaces
+/// (`desktop`, `ios`, `android`) accept custom-scheme, RFC 8252 loopback, and
+/// HTTPS universal/app-link redirect URIs. Omitting `surface` infers the
+/// channel for older clients.
+pub fn validate_session_exchange_surface(
+    surface: Option<&str>,
+    redirect_uri: &str,
+) -> Result<(), String> {
+    let uri = redirect_uri.trim();
+    if uri.is_empty() {
+        return Err("OAuth redirectUri is required".to_string());
+    }
+    let Some((scheme, _)) = uri.split_once("://") else {
+        return Err("OAuth redirectUri must be an absolute URI".to_string());
+    };
+    let is_http = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    let is_https = scheme.eq_ignore_ascii_case("https");
+    let is_loopback = parse_loopback_redirect_uri(uri).is_some();
+    let Some(requested) = surface.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    match requested.to_ascii_lowercase().as_str() {
+        "web" | "h5" => {
+            if is_http {
+                Ok(())
+            } else {
+                Err("OAuth web surfaces require an HTTP(S) redirectUri".to_string())
+            }
+        }
+        "desktop" | "ios" | "android" => {
+            if !is_http || is_loopback || is_https {
+                Ok(())
+            } else {
+                Err(
+                    "OAuth native surfaces require a custom-scheme, loopback, or HTTPS redirectUri"
+                        .to_string(),
+                )
+            }
+        }
+        _ => Err(format!(
+            "OAuth surface is not supported for session exchange: {requested}"
+        )),
+    }
 }
 
 fn scope_allowed(allowed: &[String], scope: &str) -> bool {
@@ -2315,28 +2359,62 @@ mod tests {
     }
 
     #[test]
-    fn classify_redirect_surface_kind_separates_web_and_desktop() {
+    fn classify_redirect_channel_separates_web_and_native() {
         assert_eq!(
-            classify_redirect_surface_kind("https://app.example.com/auth/callback"),
+            classify_redirect_channel("https://app.example.com/auth/callback"),
             "web"
         );
         assert_eq!(
-            classify_redirect_surface_kind("http://app.example.com/callback"),
+            classify_redirect_channel("http://app.example.com/callback"),
             "web"
         );
         assert_eq!(
-            classify_redirect_surface_kind("sdkwork-iam://auth/callback"),
-            "desktop"
+            classify_redirect_channel("sdkwork-iam://auth/callback"),
+            "native"
         );
         assert_eq!(
-            classify_redirect_surface_kind("http://127.0.0.1:41017/auth/desktop/callback"),
-            "desktop",
+            classify_redirect_channel("http://127.0.0.1:41017/auth/desktop/callback"),
+            "native",
         );
-        assert_eq!(
-            classify_redirect_surface_kind("http://[::1]:41017/cb"),
-            "desktop"
+        assert_eq!(classify_redirect_channel("http://[::1]:41017/cb"), "native");
+        assert_eq!(classify_redirect_channel(""), "web");
+    }
+
+    #[test]
+    fn session_exchange_surface_matches_redirect_uri_capabilities() {
+        assert!(validate_session_exchange_surface(
+            Some("web"),
+            "https://app.example.com/auth/callback"
+        )
+        .is_ok());
+        assert!(validate_session_exchange_surface(Some("web"), "http://localhost:5173/").is_ok());
+        assert!(
+            validate_session_exchange_surface(Some("desktop"), "sdkwork-iam://auth/callback")
+                .is_ok()
         );
-        assert_eq!(classify_redirect_surface_kind(""), "web");
+        assert!(validate_session_exchange_surface(
+            Some("ios"),
+            "https://app.example.com/auth/callback"
+        )
+        .is_ok());
+        assert!(validate_session_exchange_surface(
+            Some("android"),
+            "http://127.0.0.1:41017/callback"
+        )
+        .is_ok());
+        assert!(validate_session_exchange_surface(None, "sdkwork-iam://auth/callback").is_ok());
+        assert!(
+            validate_session_exchange_surface(Some("web"), "sdkwork-iam://auth/callback").is_err()
+        );
+        assert!(
+            validate_session_exchange_surface(Some("desktop"), "http://app.example.com/cb")
+                .is_err()
+        );
+        assert!(validate_session_exchange_surface(
+            Some("mini_program"),
+            "sdkwork-iam://auth/callback"
+        )
+        .is_err());
     }
 
     #[test]

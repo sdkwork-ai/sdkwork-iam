@@ -1376,29 +1376,32 @@ class AuthorizationsCompletionsCreateResponse201 {
   }
 }
 
-class DesktopSessionsCreateRequest {
+class SessionExchangesCreateRequest {
   final String? clientId;
   final String? authorizationCode;
   final String? codeVerifier;
   final String? redirectUri;
+  final String? surface;
   final String? clientSecret;
   final String? deviceId;
 
-  DesktopSessionsCreateRequest({
+  SessionExchangesCreateRequest({
     this.clientId,
     this.authorizationCode,
     this.codeVerifier,
     this.redirectUri,
+    this.surface,
     this.clientSecret,
     this.deviceId
   });
 
-  factory DesktopSessionsCreateRequest.fromJson(Map<String, dynamic> json) {
-    return DesktopSessionsCreateRequest(
+  factory SessionExchangesCreateRequest.fromJson(Map<String, dynamic> json) {
+    return SessionExchangesCreateRequest(
       clientId: json['clientId']?.toString(),
       authorizationCode: json['authorizationCode']?.toString(),
       codeVerifier: json['codeVerifier']?.toString(),
       redirectUri: json['redirectUri']?.toString(),
+      surface: json['surface']?.toString(),
       clientSecret: json['clientSecret']?.toString(),
       deviceId: json['deviceId']?.toString()
     );
@@ -1410,25 +1413,26 @@ class DesktopSessionsCreateRequest {
       'authorizationCode': authorizationCode,
       'codeVerifier': codeVerifier,
       'redirectUri': redirectUri,
+      'surface': surface,
       'clientSecret': clientSecret,
       'deviceId': deviceId,
     };
   }
 }
 
-class DesktopSessionsCreateResponse201 {
+class SessionExchangesCreateResponse201 {
   final int? code;
   final String? traceId;
   final Map<String, dynamic>? data;
 
-  DesktopSessionsCreateResponse201({
+  SessionExchangesCreateResponse201({
     this.code,
     this.traceId,
     this.data
   });
 
-  factory DesktopSessionsCreateResponse201.fromJson(Map<String, dynamic> json) {
-    return DesktopSessionsCreateResponse201(
+  factory SessionExchangesCreateResponse201.fromJson(Map<String, dynamic> json) {
+    return SessionExchangesCreateResponse201(
       code: json['code'] is int ? json['code'] : null,
       traceId: json['traceId']?.toString(),
       data: _sdkworkAsMap(json['data'])

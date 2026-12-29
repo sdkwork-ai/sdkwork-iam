@@ -56,12 +56,6 @@ class OauthApi(private val client: HttpClient) {
         return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
     }
 
-    /** Desktop Sessions create. */
-    suspend fun desktopSessionsCreate(body: DesktopSessionsCreateRequest): DesktopSessionsCreateResponse201? {
-        val raw = client.request("POST", ApiPaths.appPath("/oauth/desktop_sessions"), body, null, null, "application/json", true, false)
-        return client.convertValue(raw, object : TypeReference<DesktopSessionsCreateResponse201>() {})
-    }
-
     /** Device Authorizations create. */
     suspend fun deviceAuthorizationsCreate(body: Map<String, Any>): SdkWorkResourceResponse? {
         val raw = client.request("POST", ApiPaths.appPath("/oauth/device_authorizations"), body, null, null, "application/json", true, false)
@@ -116,6 +110,12 @@ class OauthApi(private val client: HttpClient) {
         client.delete(ApiPaths.appPath("/oauth/grants/${serializePathParameter(grantId, PathParameterSpec("grantId", "simple", false))}"))
     }
 
+    /** Login Follow Qr retrieve. */
+    suspend fun loginFollowQrRetrieve(): SdkWorkResourceResponse? {
+        val raw = client.request("GET", ApiPaths.appPath("/oauth/login_follow_qr"), null, null, null, null, false, true)
+        return client.convertValue(raw, object : TypeReference<SdkWorkResourceResponse>() {})
+    }
+
     /** Mini Program Sessions create. */
     suspend fun miniProgramSessionsCreate(body: WechatMiniProgramSessionCreateCommand): SdkWorkResourceResponse? {
         val raw = client.request("POST", ApiPaths.appPath("/oauth/mini_program_sessions"), body, null, null, "application/json", false, true)
@@ -158,6 +158,12 @@ class OauthApi(private val client: HttpClient) {
         ))
         val raw = client.request("GET", ApiPaths.appendQueryString(ApiPaths.appPath("/oauth/scan_login_modes"), query), null, null, null, null, false, true)
         return client.convertValue(raw, object : TypeReference<SdkWorkListResponse>() {})
+    }
+
+    /** Session Exchanges create. */
+    suspend fun sessionExchangesCreate(body: SessionExchangesCreateRequest): SessionExchangesCreateResponse201? {
+        val raw = client.request("POST", ApiPaths.appPath("/oauth/session_exchanges"), body, null, null, "application/json", true, false)
+        return client.convertValue(raw, object : TypeReference<SessionExchangesCreateResponse201>() {})
     }
 
     /** Sessions create. */

@@ -20,16 +20,16 @@ const BOOTSTRAP_PERMISSIONS: &[&str] = &[
     IAM_INSTALLATIONS_ENABLE_PERMISSION,
     // Reconcile is the repair boundary a deploy pipeline holds instead of the
     // general update boundary, so it must admit the caller to the bootstrap
-    // operator gate as well; otherwise `ensure_bootstrap_permission` would never
-    // be reached and the pipeline would be refused as "not a bootstrap operator".
+    // bootstrap gate as well; otherwise `ensure_bootstrap_permission` would never
+    // be reached and the pipeline would be refused as "not a bootstrap developer".
     IAM_INSTALLATIONS_RECONCILE_PERMISSION,
 ];
 
 pub const SDKWORK_USERS_DIR_ENV: &str = "SDKWORK_USERS_DIR";
 pub const SDKWORK_SUPER_ADMIN_PROFILE_ENV: &str = "SDKWORK_SUPER_ADMIN_PROFILE";
 pub const SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR_ENV: &str = "SDKWORK_IAM_BOOTSTRAP_PROFILE_DIR";
-pub const SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV: &str =
-    "SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE";
+pub const SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE_ENV: &str =
+    "SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE";
 pub const SDKWORK_OEM_DOMAIN_ENV: &str = "SDKWORK_OEM_DOMAIN";
 pub const SDKWORK_IAM_SUPER_ADMIN_PASSWORD_ENV: &str = "SDKWORK_IAM_SUPER_ADMIN_PASSWORD";
 pub const SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV: &str = "SDKWORK_IAM_BOOTSTRAP_PASSWORD";
@@ -67,7 +67,7 @@ pub async fn resolve_bootstrap_actor(
     body: &Value,
 ) -> Result<AccessTokenActor, String> {
     let actor = resolve_authenticated_actor(pg, body).await?;
-    ensure_bootstrap_operator(pg, &actor).await?;
+    ensure_bootstrap_developer(pg, &actor).await?;
     Ok(actor)
 }
 
@@ -204,8 +204,8 @@ fn load_super_admin_credentials_from_home() -> Result<Option<StoredSuperAdminPro
 fn bootstrap_auth_profile_paths() -> Result<Vec<PathBuf>, String> {
     let stems = bootstrap_auth_profile_stems();
     let bootstrap_dir = sdkwork_iam_bootstrap_dir()?;
-    if let Some(domain) = oem_operator_domain()? {
-        // An OEM-selected server must read only that customer's operator
+    if let Some(domain) = oem_developer_domain()? {
+        // An OEM-selected server must read only that customer's developer
         // directory. Falling back to a flat or legacy shared profile would
         // let one OEM's credential bootstrap another OEM.
         let domain_dir = bootstrap_dir.join(domain);
@@ -225,7 +225,7 @@ fn bootstrap_auth_profile_paths() -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-fn oem_operator_domain() -> Result<Option<String>, String> {
+fn oem_developer_domain() -> Result<Option<String>, String> {
     let Some(raw) = read_env_value(&[SDKWORK_OEM_DOMAIN_ENV]) else {
         return Ok(None);
     };
@@ -240,7 +240,7 @@ fn oem_operator_domain() -> Result<Option<String>, String> {
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '.' || ch == '-')
     {
         return Err(format!(
-            "{SDKWORK_OEM_DOMAIN_ENV} {raw:?} is not a valid OEM domain for the operator profile directory"
+            "{SDKWORK_OEM_DOMAIN_ENV} {raw:?} is not a valid OEM domain for the developer profile directory"
         ));
     }
     Ok(Some(normalized))
@@ -249,7 +249,7 @@ fn oem_operator_domain() -> Result<Option<String>, String> {
 fn bootstrap_auth_profile_stems() -> Vec<String> {
     let mut stems = Vec::new();
     if let Some(explicit) = read_env_value(&[
-        SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV,
+        SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE_ENV,
         SDKWORK_SUPER_ADMIN_PROFILE_ENV,
     ]) {
         stems.push(explicit);
@@ -472,7 +472,7 @@ pub async fn ensure_bootstrap_permission(
     ))
 }
 
-async fn ensure_bootstrap_operator(pg: &PgPool, actor: &AccessTokenActor) -> Result<(), String> {
+async fn ensure_bootstrap_developer(pg: &PgPool, actor: &AccessTokenActor) -> Result<(), String> {
     if user_is_owner(pg, &actor.tenant_id, &actor.user_id).await? {
         return Ok(());
     }
@@ -481,7 +481,7 @@ async fn ensure_bootstrap_operator(pg: &PgPool, actor: &AccessTokenActor) -> Res
             return Ok(());
         }
     }
-    Err("authenticated principal is not a bootstrap operator".to_string())
+    Err("authenticated principal is not a bootstrap developer".to_string())
 }
 
 pub async fn ensure_super_admin_sync_actor(
@@ -606,7 +606,7 @@ mod tests {
     #[test]
     fn bootstrap_auth_profile_stems_prefer_lifecycle_over_legacy_super_admin() {
         let _env_lock = crate::test_env_lock::lock();
-        std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_OPERATOR_PROFILE_ENV);
+        std::env::remove_var(SDKWORK_IAM_BOOTSTRAP_DEVELOPER_PROFILE_ENV);
         std::env::remove_var(SDKWORK_SUPER_ADMIN_PROFILE_ENV);
         std::env::remove_var("SDKWORK_PROFILE_ID");
         std::env::set_var("SDKWORK_ENV", "dev");

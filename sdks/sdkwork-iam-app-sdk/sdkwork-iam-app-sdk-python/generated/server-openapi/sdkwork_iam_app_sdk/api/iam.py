@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 from ..http_client import HttpClient
-from ..models import IamAppAccessTokenCreateCommand, IamAppAccessTokenResponse, IamOrganizationMemberListResponse, IamPersonaCatalogResponse, IamUserPersonaResponse, IamUserPersonaUpdateCommand, SdkWorkListResponse, SdkWorkResourceResponse
+from ..models import IamAppAccessTokenCreateCommand, IamAppAccessTokenResponse, IamOrganizationMemberListResponse, IamOrganizationMembershipListResponse, IamPersonaCatalogResponse, IamRoleBindingListResponse, IamUserPersonaResponse, IamUserPersonaUpdateCommand, SdkWorkListResponse, SdkWorkResourceResponse
 
 def _append_query_string(path: str, raw_query_string: str) -> str:
     query = raw_query_string.lstrip('?')
@@ -192,6 +192,9 @@ class IamApi:
         self.app_access_tokens = IamAppAccessTokensApi(client)
         self.department_assignments = IamDepartmentAssignmentsApi(client)
         self.departments = IamDepartmentsApi(client)
+        self.enterprise_certification_profiles = IamEnterpriseCertificationProfilesApi(client)
+        self.enterprise_certification_evidence = IamEnterpriseCertificationEvidenceApi(client)
+        self.invite = IamInviteApi(client)
         self.oauth = IamOauthApi(client)
         self.organization_memberships = IamOrganizationMembershipsApi(client)
         self.organizations = IamOrganizationsApi(client)
@@ -220,7 +223,7 @@ class IamDepartmentAssignmentsApi:
         self._client = client
 
 
-    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None) -> SdkWorkListResponse:
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None, department_id: Optional[str] = None, include_descendants: Optional[bool] = None) -> SdkWorkListResponse:
         """Department Assignments list."""
         query = build_query_string([
             {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},
@@ -228,6 +231,8 @@ class IamDepartmentAssignmentsApi:
             {'name': 'cursor', 'value': cursor, 'style': 'form', 'explode': True, 'allow_reserved': False},
             {'name': 'sort', 'value': sort, 'style': 'form', 'explode': True, 'allow_reserved': False},
             {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'department_id', 'value': department_id, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'include_descendants', 'value': include_descendants, 'style': 'form', 'explode': True, 'allow_reserved': False},
         ])
         return self._client.get(_append_query_string(f"/app/v3/api/iam/department_assignments", query))
 
@@ -260,6 +265,140 @@ class IamDepartmentsTreeApi:
     def retrieve(self) -> SdkWorkResourceResponse:
         """Departments tree retrieve."""
         return self._client.get(f"/app/v3/api/iam/departments/tree")
+
+class IamEnterpriseCertificationProfilesApi:
+    """iam iam.enterprise_certification_profiles API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None) -> SdkWorkListResponse:
+        """Enterprise Certification Profiles list."""
+        query = build_query_string([
+            {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'page_size', 'value': page_size, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'cursor', 'value': cursor, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'sort', 'value': sort, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
+        ])
+        return self._client.get(_append_query_string(f"/app/v3/api/iam/enterprise_certification_profiles", query))
+
+class IamEnterpriseCertificationEvidenceApi:
+    """iam iam.enterprise_certification_evidence API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def create(self, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Enterprise Certification Evidence create."""
+        return self._client.post(f"/app/v3/api/iam/enterprise_certifications/evidence", json=body)
+
+class IamInviteApi:
+    """iam iam.invite API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+        self.policy = IamInvitePolicyApi(client)
+        self.claim = IamInvitesClaimApi(client)
+        self.me = IamInvitesMeApi(client)
+        self.records = IamInvitesRecordsApi(client)
+        self.rewards = IamInvitesRewardsApi(client)
+        self.statistics = IamInvitesStatisticsApi(client)
+        self.validate = IamInvitesValidateApi(client)
+
+
+class IamInvitePolicyApi:
+    """iam iam.invite.policy API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def retrieve(self) -> SdkWorkResourceResponse:
+        """Invite policy retrieve."""
+        return self._client.get(f"/app/v3/api/iam/invite/policy", access_token_only=True)
+
+class IamInvitesClaimApi:
+    """iam iam.invites.claim API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def create(self, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Invites claim create."""
+        return self._client.post(f"/app/v3/api/iam/invites/claim", json=body)
+
+class IamInvitesMeApi:
+    """iam iam.invites.me API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def retrieve(self) -> SdkWorkResourceResponse:
+        """Invites me retrieve."""
+        return self._client.get(f"/app/v3/api/iam/invites/me")
+
+class IamInvitesRecordsApi:
+    """iam iam.invites.records API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None) -> SdkWorkListResponse:
+        """Invites records list."""
+        query = build_query_string([
+            {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'page_size', 'value': page_size, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'cursor', 'value': cursor, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'sort', 'value': sort, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
+        ])
+        return self._client.get(_append_query_string(f"/app/v3/api/iam/invites/records", query))
+
+class IamInvitesRewardsApi:
+    """iam iam.invites.rewards API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None) -> SdkWorkListResponse:
+        """Invites rewards list."""
+        query = build_query_string([
+            {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'page_size', 'value': page_size, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'cursor', 'value': cursor, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'sort', 'value': sort, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
+        ])
+        return self._client.get(_append_query_string(f"/app/v3/api/iam/invites/rewards", query))
+
+class IamInvitesStatisticsApi:
+    """iam iam.invites.statistics API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def retrieve(self) -> SdkWorkResourceResponse:
+        """Invites statistics retrieve."""
+        return self._client.get(f"/app/v3/api/iam/invites/statistics")
+
+class IamInvitesValidateApi:
+    """iam iam.invites.validate API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def create(self, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Invites validate create."""
+        return self._client.post(f"/app/v3/api/iam/invites/validate", json=body, access_token_only=True)
 
 class IamOauthApi:
     """iam iam.oauth API client."""
@@ -342,7 +481,7 @@ class IamOrganizationMembershipsApi:
         self._client = client
 
 
-    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None) -> SdkWorkListResponse:
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None, department_id: Optional[str] = None) -> IamOrganizationMembershipListResponse:
         """Organization Memberships list."""
         query = build_query_string([
             {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},
@@ -350,6 +489,7 @@ class IamOrganizationMembershipsApi:
             {'name': 'cursor', 'value': cursor, 'style': 'form', 'explode': True, 'allow_reserved': False},
             {'name': 'sort', 'value': sort, 'style': 'form', 'explode': True, 'allow_reserved': False},
             {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
+            {'name': 'department_id', 'value': department_id, 'style': 'form', 'explode': True, 'allow_reserved': False},
         ])
         return self._client.get(_append_query_string(f"/app/v3/api/iam/organization_memberships", query))
 
@@ -358,6 +498,7 @@ class IamOrganizationsApi:
 
     def __init__(self, client: HttpClient):
         self._client = client
+        self.enterprise_certification = IamOrganizationsEnterpriseCertificationApi(client)
         self.members = IamOrganizationsMembersApi(client)
         self.tree = IamOrganizationsTreeApi(client)
 
@@ -372,6 +513,33 @@ class IamOrganizationsApi:
             {'name': 'q', 'value': q, 'style': 'form', 'explode': True, 'allow_reserved': False},
         ])
         return self._client.get(_append_query_string(f"/app/v3/api/iam/organizations", query))
+
+class IamOrganizationsEnterpriseCertificationApi:
+    """iam iam.organizations.enterprise_certification API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+        self.resubmissions = IamOrganizationsEnterpriseCertificationResubmissionsApi(client)
+
+
+    def retrieve(self, organization_id: str) -> SdkWorkResourceResponse:
+        """Organizations enterprise Certification retrieve."""
+        return self._client.get(f"/app/v3/api/iam/organizations/{serialize_path_parameter(organization_id, {'name': 'organizationId', 'style': 'simple', 'explode': False})}/enterprise_certification")
+
+    def create(self, organization_id: str, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Organizations enterprise Certification create."""
+        return self._client.post(f"/app/v3/api/iam/organizations/{serialize_path_parameter(organization_id, {'name': 'organizationId', 'style': 'simple', 'explode': False})}/enterprise_certification", json=body)
+
+class IamOrganizationsEnterpriseCertificationResubmissionsApi:
+    """iam iam.organizations.enterprise_certification.resubmissions API client."""
+
+    def __init__(self, client: HttpClient):
+        self._client = client
+
+
+    def create(self, organization_id: str, body: Dict[str, Any]) -> SdkWorkResourceResponse:
+        """Organizations enterprise Certification resubmissions create."""
+        return self._client.post(f"/app/v3/api/iam/organizations/{serialize_path_parameter(organization_id, {'name': 'organizationId', 'style': 'simple', 'explode': False})}/enterprise_certification/resubmissions", json=body)
 
 class IamOrganizationsMembersApi:
     """iam iam.organizations.members API client."""
@@ -457,7 +625,7 @@ class IamRoleBindingsApi:
         self._client = client
 
 
-    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None, role_id: Optional[str] = None, principal_kind: Optional[str] = None, principal_id: Optional[str] = None, scope_kind: Optional[str] = None, scope_id: Optional[str] = None) -> SdkWorkListResponse:
+    def list(self, page: Optional[int] = None, page_size: Optional[int] = None, cursor: Optional[str] = None, sort: Optional[str] = None, q: Optional[str] = None, role_id: Optional[str] = None, principal_kind: Optional[str] = None, principal_id: Optional[str] = None, scope_kind: Optional[str] = None, scope_id: Optional[str] = None) -> IamRoleBindingListResponse:
         """Role Bindings list."""
         query = build_query_string([
             {'name': 'page', 'value': page, 'style': 'form', 'explode': True, 'allow_reserved': False},

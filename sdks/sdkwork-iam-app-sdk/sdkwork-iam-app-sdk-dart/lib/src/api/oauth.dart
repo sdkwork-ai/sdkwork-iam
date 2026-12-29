@@ -71,10 +71,10 @@ class OauthApi {
     })();
   }
 
-  /// Desktop Sessions create.
-  Future<SdkWorkResourceResponse?> desktopSessionsCreate(Map<String, dynamic> body) async {
+  /// Session Exchanges create: unified web/desktop/mobile authorization-code exchange.
+  Future<SdkWorkResourceResponse?> sessionExchangesCreate(Map<String, dynamic> body) async {
     final payload = body;
-    final response = await _client.request('POST', ApiPaths.appPath('/oauth/desktop_sessions'), body: payload, contentType: 'application/json', skipAuth: true);
+    final response = await _client.request('POST', ApiPaths.appPath('/oauth/session_exchanges'), body: payload, contentType: 'application/json', skipAuth: true);
     return (() {
       final map = sdkworkResponseAsMap(response);
       return map == null ? null : SdkWorkResourceResponse.fromJson(map);

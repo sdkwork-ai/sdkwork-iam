@@ -1215,6 +1215,134 @@
       }
     },
     "/backend/v3/api/iam/application_login_policies/{applicationId}": {
+      "delete": {
+        "tags": [
+          "iam"
+        ],
+        "summary": "Application Login Policies delete.",
+        "operationId": "applicationLoginPolicies.delete",
+        "parameters": [
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AuthToken": [],
+            "AccessToken": []
+          }
+        ],
+        "x-sdkwork-auth-mode": "dual-token",
+        "x-sdkwork-forbid-credential-headers": false,
+        "x-sdkwork-owner": "sdkwork-iam",
+        "x-sdkwork-api-authority": "sdkwork-iam-backend-api",
+        "x-sdkwork-domain": "iam",
+        "x-sdkwork-resource": "applicationLoginPolicies",
+        "x-sdkwork-request-context": "WebRequestContext",
+        "x-sdkwork-api-surface": "backend-api",
+        "x-sdkwork-server-request-id": true,
+        "x-sdkwork-required-surface": "organizationMember"
+      },
       "get": {
         "tags": [
           "iam"
@@ -4667,6 +4795,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.organizations.read",
         "x-sdkwork-required-surface": "organizationMember"
       }
     },
@@ -4804,6 +4933,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.organizations.read",
         "x-sdkwork-required-surface": "organizationMember"
       }
     },
@@ -4941,6 +5071,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.organizations.update",
         "x-sdkwork-required-surface": "organizationMember",
         "requestBody": {
           "required": true,
@@ -5088,6 +5219,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.organizations.update",
         "x-sdkwork-required-surface": "organizationMember",
         "requestBody": {
           "required": true,
@@ -7248,6 +7380,7 @@
         "x-sdkwork-request-context": "WebRequestContext",
         "x-sdkwork-api-surface": "backend-api",
         "x-sdkwork-server-request-id": true,
+        "x-sdkwork-permission": "iam.installations.disable",
         "requestBody": {
           "required": true,
           "content": {
@@ -16257,13 +16390,13 @@
             "name": "resource_account_kind",
             "in": "query",
             "required": false,
-            "description": "Exact channel-kind filter so admin lists page within one kind instead of scanning a mixed page client-side.",
             "schema": {
               "type": "string",
               "enum": [
                 "official_account",
                 "mini_program"
-              ]
+              ],
+              "description": "Exact channel-kind filter so admin lists page within one kind instead of scanning a mixed page client-side."
             }
           },
           {
@@ -22697,8 +22830,6 @@
             "name": "user_ids",
             "in": "query",
             "required": false,
-            "style": "form",
-            "explode": false,
             "schema": {
               "type": "array",
               "items": {
@@ -22706,7 +22837,9 @@
               },
               "maxItems": 200,
               "description": "Comma-separated user ids to project only those roster members (at most 200)."
-            }
+            },
+            "style": "form",
+            "explode": false
           },
           {
             "name": "status",

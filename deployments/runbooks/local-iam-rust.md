@@ -15,6 +15,18 @@ Owner: `sdkwork-iam` maintainers.
 cp config/host/postgres.env.example config/host/postgres.env
 ```
 
+## Initial System Accounts
+
+Default database initialization provisions the canonical system accounts (`admin`, `manager`,
+`developer`, `open_developer`, `ops`, `finance`, `content_operator`, `publisher`) with their
+declared role bindings. Passwords are generated at initialization time (never stored in SQL
+seeds) and only their Argon2id hash is stored in `iam_credential`. Generated initial passwords
+are written once to the restricted local `bootstrap-credentials.log` under
+`SDKWORK_IAM_LOG_DIR` (or `SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG` / `~/.sdkwork/iam/logs/` by
+default; POSIX mode `0600`). Read that file on the local host during installation, change each
+password on first login, and restrict/remove the file after handover. Re-running initialization
+never rotates an existing password.
+
 ## Verification
 
 Structure, API envelope, and gateway assembly (including `/healthz` and `/readyz`):

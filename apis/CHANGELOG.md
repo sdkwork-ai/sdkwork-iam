@@ -7,6 +7,18 @@ is applied with explicit no-compatibility approval instead of a parallel v2
 surface (`API_SPEC.md` section 15.8: "Breaking changes require a new version or
 explicit no-compatibility approval for pre-launch systems").
 
+## 2026-12-29 — unified first-party OAuth session exchange
+
+### Changed (breaking)
+
+- Replaced the desktop-only `POST /app/v3/api/oauth/desktop_sessions`
+  (`oauth.desktopSessions.create`) with the unified
+  `POST /app/v3/api/oauth/session_exchanges` (`oauth.sessionExchanges.create`).
+  The request accepts `surface` (`web` | `h5` | `desktop` | `ios` | `android`)
+  validated against the registered redirect URI, and returns the same `201`
+  `data.item` dual-token IAM session. Browser, desktop, and mobile OAuth
+  clients all redeem through this one operation.
+
 ## 2026-11-30 — official-account login authorization and email association
 
 ### Added (non-breaking)

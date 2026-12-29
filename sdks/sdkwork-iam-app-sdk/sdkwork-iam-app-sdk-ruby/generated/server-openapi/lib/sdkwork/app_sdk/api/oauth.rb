@@ -4,12 +4,12 @@ require_relative '../models/authorizations_completions_create_request'
 require_relative '../models/authorizations_completions_create_response201'
 require_relative '../models/authorizations_create_request'
 require_relative '../models/authorizations_create_response201'
-require_relative '../models/desktop_sessions_create_request'
-require_relative '../models/desktop_sessions_create_response201'
 require_relative '../models/oauth_phone_binding_session_create_command'
 require_relative '../models/oauth_phone_binding_verification_code_request_command'
 require_relative '../models/sdk_work_list_response'
 require_relative '../models/sdk_work_resource_response'
+require_relative '../models/session_exchanges_create_request'
+require_relative '../models/session_exchanges_create_response201'
 require_relative '../models/wechat_mini_program_session_create_command'
 
 module Sdkwork
@@ -92,17 +92,6 @@ module Sdkwork
             options[:json] = payload unless payload.nil?
             result = @client.request('POST', path, **options)
             result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
-          end
-
-          # Desktop Sessions create.
-          def desktop_sessions_create(body: nil)
-            path = '/app/v3/api/oauth/desktop_sessions'
-            payload = body.respond_to?(:to_hash) ? body.to_hash : body
-            options = {}
-            options[:skip_auth] = true
-            options[:json] = payload unless payload.nil?
-            result = @client.request('POST', path, **options)
-            result.is_a?(Hash) ? Models::DesktopSessionsCreateResponse201.from_hash(result) : nil
           end
 
           # Device Authorizations create.
@@ -195,6 +184,15 @@ module Sdkwork
             result
           end
 
+          # Login Follow Qr retrieve.
+          def login_follow_qr_retrieve()
+            path = '/app/v3/api/oauth/login_follow_qr'
+            options = {}
+            options[:access_token_only] = true
+            result = @client.request('GET', path, **options)
+            result.is_a?(Hash) ? Models::SdkWorkResourceResponse.from_hash(result) : nil
+          end
+
           # Mini Program Sessions create.
           def mini_program_sessions_create(body: nil)
             path = '/app/v3/api/oauth/mini_program_sessions'
@@ -260,6 +258,17 @@ module Sdkwork
             options[:access_token_only] = true
             result = @client.request('GET', path, **options)
             result.is_a?(Hash) ? Models::SdkWorkListResponse.from_hash(result) : nil
+          end
+
+          # Session Exchanges create.
+          def session_exchanges_create(body: nil)
+            path = '/app/v3/api/oauth/session_exchanges'
+            payload = body.respond_to?(:to_hash) ? body.to_hash : body
+            options = {}
+            options[:skip_auth] = true
+            options[:json] = payload unless payload.nil?
+            result = @client.request('POST', path, **options)
+            result.is_a?(Hash) ? Models::SessionExchangesCreateResponse201.from_hash(result) : nil
           end
 
           # Sessions create.

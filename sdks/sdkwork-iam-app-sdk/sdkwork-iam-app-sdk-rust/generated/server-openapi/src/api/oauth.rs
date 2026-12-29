@@ -5,7 +5,7 @@ use reqwest::Method;
 use crate::api::paths::app_path;
 use crate::api::paths::append_query_string;
 use crate::http::{SdkworkError, SdkworkHttpClient};
-use crate::models::{AppbaseSessionCreateCommand, AuthorizationsCompletionsCreateRequest, AuthorizationsCreateRequest, DesktopSessionsCreateRequest, OauthPhoneBindingSessionCreateCommand, OauthPhoneBindingVerificationCodeRequestCommand, SdkWorkPageData, WechatMiniProgramSessionCreateCommand};
+use crate::models::{AppbaseSessionCreateCommand, AuthorizationsCompletionsCreateRequest, AuthorizationsCreateRequest, OauthPhoneBindingSessionCreateCommand, OauthPhoneBindingVerificationCodeRequestCommand, SdkWorkPageData, SessionExchangesCreateRequest, WechatMiniProgramSessionCreateCommand};
 
 #[derive(Clone)]
 pub struct OauthApi {
@@ -66,12 +66,6 @@ impl OauthApi {
         self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), false, true).await
     }
 
-    /// Desktop Sessions create.
-    pub async fn desktop_sessions_create(&self, body: &DesktopSessionsCreateRequest) -> Result<serde_json::Value, SdkworkError> {
-        let path = app_path(&"/oauth/desktop_sessions".to_string());
-        self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), true, false).await
-    }
-
     /// Device Authorizations create.
     pub async fn device_authorizations_create(&self, body: &std::collections::HashMap<String, serde_json::Value>) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
         let path = app_path(&"/oauth/device_authorizations".to_string());
@@ -127,6 +121,12 @@ impl OauthApi {
         self.client.delete(&path, None, None).await
     }
 
+    /// Login Follow Qr retrieve.
+    pub async fn login_follow_qr_retrieve(&self) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
+        let path = app_path(&"/oauth/login_follow_qr".to_string());
+        self.client.request_method(Method::GET, &path, Option::<&serde_json::Value>::None, None, None, None, false, true).await
+    }
+
     /// Mini Program Sessions create.
     pub async fn mini_program_sessions_create(&self, body: &WechatMiniProgramSessionCreateCommand) -> Result<std::collections::HashMap<String, serde_json::Value>, SdkworkError> {
         let path = app_path(&"/oauth/mini_program_sessions".to_string());
@@ -169,6 +169,12 @@ impl OauthApi {
         ]);
         let path = append_query_string(app_path(&"/oauth/scan_login_modes".to_string()), &query);
         self.client.request_method(Method::GET, &path, Option::<&serde_json::Value>::None, None, None, None, false, true).await
+    }
+
+    /// Session Exchanges create.
+    pub async fn session_exchanges_create(&self, body: &SessionExchangesCreateRequest) -> Result<serde_json::Value, SdkworkError> {
+        let path = app_path(&"/oauth/session_exchanges".to_string());
+        self.client.request_method(Method::POST, &path, Some(body), None, None, Some("application/json"), true, false).await
     }
 
     /// Sessions create.

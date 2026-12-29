@@ -1,13 +1,13 @@
 package com.sdkwork.iam.app.sdk
 
 data class IamAppAccessToken(
-    val accessToken: String? = null,
-    val authToken: String? = null,
-    val expiresAt: String? = null,
-    val appId: String? = null,
-    val installationId: String? = null,
+    val accessToken: String,
+    val authToken: String,
+    val expiresAt: String,
+    val appId: String,
+    val installationId: String,
     val organizationId: String? = null,
-    val ownershipScope: String? = null,
+    val ownershipScope: String,
     val sessionId: String? = null,
     val environment: String? = null
 )

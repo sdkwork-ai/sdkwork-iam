@@ -49,7 +49,7 @@ export function reviewWorkspaceStructure({ cwd = appbaseRoot } = {}) {
     "tools/generators/README.md",
     "tools/validators/README.md",
     "tools/migrations/README.md",
-    "tools/operators/README.md",
+    "tools/account-operations/README.md",
     "tests/static/README.md",
     "tests/static/governance/README.md",
     "tests/contract/README.md",

@@ -11,6 +11,30 @@ use SDKWork\\Iam\\AppSdk\Models\SessionsCurrentLogoutRequest;
 
 final class AuthApi extends BaseApi
 {
+    /** Binding Sessions create. */
+    public function bindingSessionsCreate(array $body): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/auth/binding_sessions';
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'accessTokenOnly' => true,
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
+    /** Binding Sessions verification Code Requests create. */
+    public function bindingSessionsVerificationCodeRequestsCreate(array $body): ?SdkWorkResourceResponse
+    {
+        $path = '/app/v3/api/auth/binding_sessions/verification_code_requests';
+        $payload = $body;
+        $result = $this->client->request('POST', $path, [
+            'accessTokenOnly' => true,
+            'json' => $payload,
+        ]);
+        return is_array($result) ? SdkWorkResourceResponse::fromArray($result) : null;
+    }
+
     /** Password Reset Requests create. */
     public function passwordResetRequestsCreate(array $body): ?SdkWorkResourceResponse
     {

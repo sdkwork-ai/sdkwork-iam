@@ -3168,7 +3168,7 @@ export function hostConfigExample(surface, environment) {
  * `<application-code>.<environment>` form. Enumerating every profile id keeps one
  * template per canonical profile, which is what the section-2 pattern names.
  */
-export function operatorProfileExample(surface, kind, profileId) {
+export function developerProfileExample(surface, kind, profileId) {
   const [deploymentProfile, environment] = profileId.split('.');
   return `# ${kind === 'server' ? 'Server' : 'Container'} profile template for the ${displayNameFor(surface, { dir: surface.rootName })} surface.
 # Shared deployment authority lives at ../../../etc/sdkwork.deployment.config.json.
