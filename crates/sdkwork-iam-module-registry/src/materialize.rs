@@ -668,6 +668,12 @@ pub async fn upsert_tenant_roles_postgres(
         .begin()
         .await
         .map_err(|error| format!("begin tenant roles transaction failed: {error}"))?;
+    // Role grants are derived from the live permission catalog. Keep the
+    // permission rows in the same transaction so a newly discovered permission
+    // cannot violate iam_role_permission's permission foreign key before the
+    // role expansion grants it.
+    upsert_postgres_permission_groups(&mut tx, &merged).await?;
+    upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
     upsert_postgres_roles(&mut tx, tenant_id, &merged).await?;
     tx.commit()
         .await
