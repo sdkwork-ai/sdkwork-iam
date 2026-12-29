@@ -68,11 +68,11 @@ The command core does not branch on account names. It reads a versioned,
 secret-free account-type catalog and expands each declared type into ordinary
 IAM role codes. The built-in catalog supports:
 
-| Type | Default organization membership | Default roles |
-| --- | --- | --- |
-| `admin` | `100001` owner | `platform_super_admin`, `app_user` |
-| `operator` | `100001` member | `platform_system_admin`, `app_user` |
-| `ops` | `100001` member | `ops_support_agent`, `app_user` |
+| Type | Default roles |
+| --- | --- |
+| `admin` | `platform_super_admin`, `app_user` |
+| `operator` | `platform_system_admin`, `app_user` |
+| `ops` | `ops_support_agent`, `app_user` |
 
 Types can be combined, and `--role` remains an additive low-level escape hatch:
 
@@ -148,7 +148,7 @@ rejected.
 ## IAM safety
 
 - New passwords are limited to the IAM backend contract's 8-64 characters.
-- An account type may declare `organizationId` and `membershipKind`; the
+- An account-type overlay may declare `organizationId` and `membershipKind`; the
   provisioner creates or reactivates that organization membership before role
   binding, so enterprise login never receives a role-only orphan account.
 - Account types are declarative data; unknown types fail closed before any

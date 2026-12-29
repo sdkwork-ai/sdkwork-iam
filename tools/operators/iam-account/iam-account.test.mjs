@@ -97,10 +97,7 @@ test('account types are data-driven and future types can be added by overlay wit
   assert.deepEqual(builtIn.accountTypes.admin.roles, ['platform_super_admin', 'app_user']);
   assert.deepEqual(builtIn.accountTypes.operator.roles, ['platform_system_admin', 'app_user']);
   assert.deepEqual(builtIn.accountTypes.ops.roles, ['ops_support_agent', 'app_user']);
-  assert.deepEqual(resolveAccountMemberships(builtIn, ['admin', 'operator']), [
-    { organizationId: '100001', membershipKind: 'owner', accountType: 'admin' },
-    { organizationId: '100001', membershipKind: 'member', accountType: 'operator' },
-  ]);
+  assert.deepEqual(resolveAccountMemberships(builtIn, ['admin', 'operator']), []);
 
   const directory = mkdtempSync(path.join(os.tmpdir(), 'iam-account-types-'));
   const overlayPath = path.join(directory, 'account-types.json');
@@ -109,6 +106,8 @@ test('account types are data-driven and future types can be added by overlay wit
     accountTypes: {
       support_lead: {
         displayName: 'Support lead',
+        organizationId: '100001',
+        membershipKind: 'member',
         roles: ['ops_support_agent', 'ops_content_moderator'],
       },
     },
@@ -118,6 +117,9 @@ test('account types are data-driven and future types can be added by overlay wit
     resolveAccountRoles(catalog, ['ops', 'support_lead'], ['app_publisher']),
     ['app_publisher', 'ops_support_agent', 'app_user', 'ops_content_moderator'],
   );
+  assert.deepEqual(resolveAccountMemberships(catalog, ['support_lead']), [
+    { organizationId: '100001', membershipKind: 'member', accountType: 'support_lead' },
+  ]);
   assert.throws(
     () => resolveAccountRoles(catalog, ['not_declared'], []),
     /unknown account type/u,
@@ -192,7 +194,7 @@ test('register creates the account, binds tenant roles, and proves login without
         principalKind: 'user',
         principalId: 'user-1',
         scopeKind: 'tenant',
-        scopeId: '100001',
+        scopeId: '0',
         effect: 'allow',
       });
       return jsonResponse(201, { code: 0, data: { item: { id: 'binding-1' } } });

@@ -629,7 +629,10 @@ export class IamAccountClient {
     let principalKind = 'user';
     let principalId = String(user.id);
     let scopeKind = 'tenant';
-    let scopeId = tenantId;
+    // Backend role-binding resources use the tenant sentinel: the tenant ID
+    // remains the authorization boundary, while scope_id = "0" identifies that
+    // tenant-level scope on the wire.
+    let scopeId = '0';
     if (organizationId !== '0') {
       const membership = await this.ensureOrganizationMembership(organizationId, String(user.id));
       principalKind = 'organization_membership';
