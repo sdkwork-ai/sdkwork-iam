@@ -29,6 +29,7 @@ export function parseArguments(argv) {
   const options = {
     command,
     roles: [],
+    accountTypes: [],
     passwordStdin: false,
     insecureHttp: false,
     skipLoginVerification: false,
@@ -48,6 +49,7 @@ export function parseArguments(argv) {
     ['--actor-password-file', 'actorPasswordFile'],
     ['--actor-login-scope', 'actorLoginScope'],
     ['--login-scope', 'loginScope'],
+    ['--account-types-file', 'accountTypesFile'],
     ['--timeout-ms', 'timeoutMs'],
     ['--deployment-environment', 'deploymentEnvironment'],
     ['--database-name', 'databaseName'],
@@ -79,6 +81,23 @@ export function parseArguments(argv) {
         throw new IamAccountError('--role requires a role code', { exitCode: 2 });
       }
       options.roles.push(value);
+      continue;
+    }
+    if (token === '--account-type') {
+      const value = tokens[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new IamAccountError('--account-type requires a declared type', { exitCode: 2 });
+      }
+      options.accountTypes.push(value);
+      index += 1;
+      continue;
+    }
+    if (token.startsWith('--account-type=')) {
+      const value = token.slice('--account-type='.length);
+      if (!value) {
+        throw new IamAccountError('--account-type requires a declared type', { exitCode: 2 });
+      }
+      options.accountTypes.push(value);
       continue;
     }
     if (token === '--password-stdin') {
@@ -134,6 +153,7 @@ export function applyProfile(options) {
     actor: 'actor',
     deploymentEnvironment: 'deploymentEnvironment',
     databaseName: 'databaseName',
+    accountTypesFile: 'accountTypesFile',
     timeoutMs: 'timeoutMs',
   };
   const merged = { ...options };
@@ -143,6 +163,63 @@ export function applyProfile(options) {
     }
   }
   return merged;
+}
+
+function validateAccountTypeCatalog(value, source) {
+  if (value?.schemaVersion !== 1 || !value.accountTypes || typeof value.accountTypes !== 'object') {
+    throw new IamAccountError(`${source} must use account-type catalog schemaVersion 1`, { exitCode: 2 });
+  }
+  const normalized = {};
+  for (const [name, declaration] of Object.entries(value.accountTypes)) {
+    if (!/^[a-z][a-z0-9_-]{1,63}$/u.test(name)) {
+      throw new IamAccountError(`${source} has an invalid account type: ${name}`, { exitCode: 2 });
+    }
+    const roles = declaration?.roles;
+    if (
+      !Array.isArray(roles)
+      || roles.length === 0
+      || roles.some((role) => typeof role !== 'string' || !role.trim())
+    ) {
+      throw new IamAccountError(`${source} account type ${name} must declare one or more roles`, { exitCode: 2 });
+    }
+    normalized[name] = {
+      displayName: String(declaration.displayName ?? name),
+      description: String(declaration.description ?? ''),
+      roles: Array.from(new Set(roles.map((role) => role.trim()))),
+    };
+  }
+  return { schemaVersion: 1, accountTypes: normalized };
+}
+
+export function loadAccountTypeCatalog(overlayPath) {
+  const builtIn = validateAccountTypeCatalog(
+    JSON.parse(fs.readFileSync(new URL('./account-types.json', import.meta.url), 'utf8')),
+    'built-in account-type catalog',
+  );
+  if (!overlayPath) return builtIn;
+  const overlay = validateAccountTypeCatalog(
+    JSON.parse(fs.readFileSync(overlayPath, 'utf8')),
+    `account-type overlay ${overlayPath}`,
+  );
+  return {
+    schemaVersion: 1,
+    accountTypes: { ...builtIn.accountTypes, ...overlay.accountTypes },
+  };
+}
+
+export function resolveAccountRoles(catalog, accountTypes, explicitRoles) {
+  const roles = [...explicitRoles];
+  for (const name of Array.from(new Set(accountTypes))) {
+    const declaration = catalog.accountTypes[name];
+    if (!declaration) {
+      throw new IamAccountError(
+        `unknown account type ${name}; available types: ${Object.keys(catalog.accountTypes).join(', ')}`,
+        { exitCode: 2 },
+      );
+    }
+    roles.push(...declaration.roles);
+  }
+  return Array.from(new Set(roles));
 }
 
 function normalizedHost(value) {
@@ -686,11 +763,12 @@ export async function assignExistingRole(client, { identifier, roles, tenantId }
 
 const USAGE = `Usage:
   iam-account register --actor <admin> --username <user> --display-name <name>
-      [--email <email>] [--phone <phone>] [--role <role-code>]...
+      [--email <email>] [--phone <phone>] [--account-type <type>]... [--role <role-code>]...
       (--password-stdin | interactive password prompt)
   iam-account reset-password --actor <admin> --user <username-or-email>
       (--password-stdin | interactive password prompt)
   iam-account assign-role --actor <admin> --user <username-or-email> --role <role-code>...
+  iam-account list-account-types [--account-types-file <json>]
 
 Connection flags:
   --profile <json>              Generic deployment profile, schemaVersion 1
@@ -700,6 +778,7 @@ Connection flags:
   --host <host>                 Virtual Host header
   --origin <url>                Browser Origin used by the IAM authority
   --database-name <name>        Informational deployment target (never used for SQL)
+  --account-types-file <path>   Extend or override account types without code changes
   --actor-password-file <path>  Protected actor password file (0600)
   --actor-login-scope <scope>   personal | enterprise (otherwise deployment policy)
   --login-scope <scope>         Scope used to verify the target account
@@ -731,6 +810,13 @@ export async function run(options, {
     target: readTargetPassword,
   },
 } = {}) {
+  const profileMerged = applyProfile(options);
+  if (profileMerged.command === 'list-account-types') {
+    return {
+      operation: 'list-account-types',
+      ...loadAccountTypeCatalog(profileMerged.accountTypesFile),
+    };
+  }
   const resolved = requiredConnectionOptions(options);
   const bootstrapToken = await acquireBootstrapToken({
     consoleUrl: resolved.consoleUrl,
@@ -756,13 +842,15 @@ export async function run(options, {
   if (!tenantId) throw new IamAccountError('authenticated IAM session did not resolve a tenant');
 
   if (resolved.command === 'register') {
+    const accountTypes = loadAccountTypeCatalog(resolved.accountTypesFile);
+    const roles = resolveAccountRoles(accountTypes, resolved.accountTypes, resolved.roles);
     const summary = await provisionAccount(client, {
       username: resolved.username,
       displayName: resolved.displayName,
       email: resolved.email,
       phone: resolved.phone,
       password: await passwordReader.target(resolved),
-      roles: resolved.roles,
+      roles,
       tenantId,
       loginScope: resolved.loginScope,
       skipLoginVerification: resolved.skipLoginVerification,
@@ -771,6 +859,7 @@ export async function run(options, {
       operation: 'register',
       deploymentEnvironment: resolved.deploymentEnvironment ?? null,
       databaseName: resolved.databaseName ?? null,
+      accountTypes: resolved.accountTypes,
       ...summary,
     };
   }

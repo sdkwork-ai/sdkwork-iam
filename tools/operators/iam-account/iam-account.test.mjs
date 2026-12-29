@@ -11,8 +11,10 @@ import {
   acquireBootstrapToken,
   applyProfile,
   assertSafeHttpEndpoint,
+  loadAccountTypeCatalog,
   parseArguments,
   provisionAccount,
+  resolveAccountRoles,
   resetAccountPassword,
 } from './iam-account.mjs';
 
@@ -87,6 +89,34 @@ test('applyProfile fills generic deployment endpoints without coupling to a gate
   assert.equal(merged.apiBaseUrl, 'http://127.0.0.1:3913');
   assert.equal(merged.databaseName, 'example_prod');
   assert.equal(merged.actor, 'admin@example.test');
+});
+
+test('account types are data-driven and future types can be added by overlay without code changes', () => {
+  const builtIn = loadAccountTypeCatalog();
+  assert.deepEqual(builtIn.accountTypes.admin.roles, ['platform_super_admin', 'app_user']);
+  assert.deepEqual(builtIn.accountTypes.operator.roles, ['platform_system_admin', 'app_user']);
+  assert.deepEqual(builtIn.accountTypes.ops.roles, ['ops_support_agent', 'app_user']);
+
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'iam-account-types-'));
+  const overlayPath = path.join(directory, 'account-types.json');
+  writeFileSync(overlayPath, JSON.stringify({
+    schemaVersion: 1,
+    accountTypes: {
+      support_lead: {
+        displayName: 'Support lead',
+        roles: ['ops_support_agent', 'ops_content_moderator'],
+      },
+    },
+  }));
+  const catalog = loadAccountTypeCatalog(overlayPath);
+  assert.deepEqual(
+    resolveAccountRoles(catalog, ['ops', 'support_lead'], ['app_publisher']),
+    ['app_publisher', 'ops_support_agent', 'app_user', 'ops_content_moderator'],
+  );
+  assert.throws(
+    () => resolveAccountRoles(catalog, ['not_declared'], []),
+    /unknown account type/u,
+  );
 });
 
 test('plain HTTP is limited to loopback unless explicitly allowed', () => {

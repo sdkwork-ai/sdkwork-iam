@@ -33,7 +33,7 @@ sudo ./iam-account register \
   --username admin@example.com \
   --display-name "Platform Admin" \
   --email admin@example.com \
-  --role platform_super_admin \
+  --account-type admin \
   --password-stdin < /root/.iam-new-password
 ```
 
@@ -62,6 +62,46 @@ does not implicitly overwrite that account's password. Use `reset-password` for
 an explicit password change. Repeating an existing role binding is reported as
 `alreadyAssigned`; separation-of-duties and invalid-scope conflicts still fail.
 
+## Extensible account types
+
+The command core does not branch on account names. It reads a versioned,
+secret-free account-type catalog and expands each declared type into ordinary
+IAM role codes. The built-in catalog supports:
+
+| Type | Default roles |
+| --- | --- |
+| `admin` | `platform_super_admin`, `app_user` |
+| `operator` | `platform_system_admin`, `app_user` |
+| `ops` | `ops_support_agent`, `app_user` |
+
+Types can be combined, and `--role` remains an additive low-level escape hatch:
+
+```sh
+sudo ./iam-account register --account-type operator --account-type ops \
+  --role app_publisher ...
+```
+
+Deployments can add or override types without changing this executable:
+
+```json
+{
+  "schemaVersion": 1,
+  "accountTypes": {
+    "warehouse_operator": {
+      "displayName": "Warehouse operator",
+      "description": "Inventory and dispatch operations.",
+      "roles": ["inventory_operator", "app_user"]
+    }
+  }
+}
+```
+
+Pass the file as `--account-types-file /etc/sdkwork/iam-account-types.json`.
+An overlay is validated before login and merged over the built-in catalog.
+`iam-account list-account-types --account-types-file ...` prints the effective
+catalog, so adding a future account type never requires editing provisioning
+logic or redeploying the executable.
+
 The actor password can come from `--actor-password-file` or an interactive
 prompt. The file must be a regular file inaccessible to group and other users.
 A server deployment adapter may pass a root-held secret through a protected
@@ -76,6 +116,7 @@ A deployment integration can write this secret-free JSON profile on the server:
   "schemaVersion": 1,
   "deploymentEnvironment": "production",
   "databaseName": "sdkwork_ai_prod",
+  "accountTypesFile": "/etc/sdkwork/iam-account-types.json",
   "apiBaseUrl": "http://127.0.0.1:3913",
   "consoleUrl": "https://platform.example.com/auth",
   "host": "api.example.com",
@@ -105,6 +146,8 @@ rejected.
 ## IAM safety
 
 - New passwords are limited to the IAM backend contract's 8-64 characters.
+- Account types are declarative data; unknown types fail closed before any
+  user mutation.
 - Actor and target passwords are never printed or included in JSON output.
 - The bootstrap token only enters the documented credential-entry login call.
 - Backend operations use a real dual-token IAM session.

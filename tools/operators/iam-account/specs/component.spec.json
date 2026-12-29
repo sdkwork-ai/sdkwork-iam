@@ -13,6 +13,8 @@
     ],
     "manifests": [
       "iam-account.mjs",
+      "account-types.json",
+      "account-types.schema.json",
       "README.md",
       "specs/component.spec.json"
     ],
@@ -38,9 +40,11 @@
     "publicExports": [
       "iam-account.mjs#register",
       "iam-account.mjs#reset-password",
-      "iam-account.mjs#assign-role"
+      "iam-account.mjs#assign-role",
+      "iam-account.mjs#list-account-types"
     ],
     "deploymentProfileSchemaVersion": 1,
+    "accountTypeCatalogSchemaVersion": 1,
     "runtimeDependencies": [
       "node>=20"
     ],
