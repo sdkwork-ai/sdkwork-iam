@@ -14,6 +14,7 @@ import {
   loadAccountTypeCatalog,
   parseArguments,
   provisionAccount,
+  resolveAccountMemberships,
   resolveAccountRoles,
   resetAccountPassword,
 } from './iam-account.mjs';
@@ -96,6 +97,10 @@ test('account types are data-driven and future types can be added by overlay wit
   assert.deepEqual(builtIn.accountTypes.admin.roles, ['platform_super_admin', 'app_user']);
   assert.deepEqual(builtIn.accountTypes.operator.roles, ['platform_system_admin', 'app_user']);
   assert.deepEqual(builtIn.accountTypes.ops.roles, ['ops_support_agent', 'app_user']);
+  assert.deepEqual(resolveAccountMemberships(builtIn, ['admin', 'operator']), [
+    { organizationId: '100001', membershipKind: 'owner', accountType: 'admin' },
+    { organizationId: '100001', membershipKind: 'member', accountType: 'operator' },
+  ]);
 
   const directory = mkdtempSync(path.join(os.tmpdir(), 'iam-account-types-'));
   const overlayPath = path.join(directory, 'account-types.json');
@@ -192,6 +197,14 @@ test('register creates the account, binds tenant roles, and proves login without
       });
       return jsonResponse(201, { code: 0, data: { item: { id: 'binding-1' } } });
     }
+    if (call.method === 'POST' && call.path === '/backend/v3/api/iam/organization_memberships') {
+      assert.deepEqual(call.body, {
+        organizationId: '100001',
+        userId: 'user-1',
+        membershipKind: 'owner',
+      });
+      return jsonResponse(201, { code: 0, data: { item: { id: 'membership-1' } } });
+    }
     if (call.method === 'POST' && call.path === '/app/v3/api/auth/sessions') {
       return jsonResponse(200, {
         code: 0,
@@ -217,9 +230,11 @@ test('register creates the account, binds tenant roles, and proves login without
     email: 'operator@example.test',
     password: 'StrongPass!2026',
     roles: ['platform_system_admin'],
+    memberships: [{ organizationId: '100001', membershipKind: 'owner', accountType: 'admin' }],
     tenantId: '100001',
   });
   assert.equal(summary.created, true);
+  assert.equal(summary.memberships[0].membershipId, 'membership-1');
   assert.equal(summary.roles[0].alreadyAssigned, false);
   assert.equal(summary.login.verified, true);
   assert.ok(!JSON.stringify(summary).includes('StrongPass!2026'));

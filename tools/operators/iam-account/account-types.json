@@ -4,6 +4,8 @@
     "admin": {
       "displayName": "Platform administrator",
       "description": "Tenant-wide administrator with all platform permissions.",
+      "organizationId": "100001",
+      "membershipKind": "owner",
       "roles": [
         "platform_super_admin",
         "app_user"
@@ -12,6 +14,8 @@
     "operator": {
       "displayName": "Platform operator",
       "description": "Administrative operator for platform management surfaces.",
+      "organizationId": "100001",
+      "membershipKind": "member",
       "roles": [
         "platform_system_admin",
         "app_user"
@@ -20,6 +24,8 @@
     "ops": {
       "displayName": "Operations agent",
       "description": "Operations support account for routine support workflows.",
+      "organizationId": "100001",
+      "membershipKind": "member",
       "roles": [
         "ops_support_agent",
         "app_user"

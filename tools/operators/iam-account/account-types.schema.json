@@ -26,6 +26,14 @@
           "description": {
             "type": "string"
           },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "membershipKind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,31}$"
+          },
           "roles": {
             "type": "array",
             "minItems": 1,
@@ -35,6 +43,9 @@
               "pattern": "^[a-z][a-z0-9_]{1,63}$"
             }
           }
+        },
+        "dependentRequired": {
+          "organizationId": ["membershipKind"]
         }
       }
     }

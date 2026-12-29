@@ -185,8 +185,24 @@ function validateAccountTypeCatalog(value, source) {
     normalized[name] = {
       displayName: String(declaration.displayName ?? name),
       description: String(declaration.description ?? ''),
+      ...(declaration.organizationId
+        ? { organizationId: String(declaration.organizationId).trim() }
+        : {}),
+      ...(declaration.membershipKind
+        ? { membershipKind: String(declaration.membershipKind).trim() }
+        : {}),
       roles: Array.from(new Set(roles.map((role) => role.trim()))),
     };
+    if (
+      normalized[name].organizationId
+      && (!/^\d+$/u.test(normalized[name].organizationId)
+        || !/^[a-z][a-z0-9_]{1,31}$/u.test(normalized[name].membershipKind ?? ''))
+    ) {
+      throw new IamAccountError(
+        `${source} account type ${name} organizationId requires a valid membershipKind`,
+        { exitCode: 2 },
+      );
+    }
   }
   return { schemaVersion: 1, accountTypes: normalized };
 }
@@ -220,6 +236,18 @@ export function resolveAccountRoles(catalog, accountTypes, explicitRoles) {
     roles.push(...declaration.roles);
   }
   return Array.from(new Set(roles));
+}
+
+export function resolveAccountMemberships(catalog, accountTypes) {
+  return Array.from(new Set(accountTypes)).flatMap((name) => {
+    const declaration = catalog.accountTypes[name];
+    if (!declaration?.organizationId) return [];
+    return [{
+      organizationId: declaration.organizationId,
+      membershipKind: declaration.membershipKind,
+      accountType: name,
+    }];
+  });
 }
 
 function normalizedHost(value) {
@@ -565,11 +593,11 @@ export class IamAccountClient {
     throw new IamAccountError(`role code ${code} is ambiguous across organizations; use an organization-scoped role`);
   }
 
-  async ensureOrganizationMembership(organizationId, userId) {
+  async ensureOrganizationMembership(organizationId, userId, membershipKind = 'employee') {
     try {
       const payload = await this.request('/backend/v3/api/iam/organization_memberships', {
         method: 'POST',
-        body: { organizationId, userId, membershipKind: 'employee' },
+        body: { organizationId, userId, membershipKind },
         mode: 'session',
       });
       const membership = payload?.data?.item ?? payload?.data;
@@ -680,6 +708,7 @@ export async function provisionAccount(client, {
   phone,
   password,
   roles = [],
+  memberships = [],
   tenantId,
   loginScope,
   skipLoginVerification = false,
@@ -712,6 +741,20 @@ export async function provisionAccount(client, {
   }
   if (!user?.id) throw new IamAccountError('IAM user response did not contain an id');
 
+  const membershipResults = [];
+  for (const membershipSpec of memberships) {
+    const membership = await client.ensureOrganizationMembership(
+      membershipSpec.organizationId,
+      String(user.id),
+      membershipSpec.membershipKind,
+    );
+    membershipResults.push({
+      accountType: membershipSpec.accountType,
+      organizationId: membershipSpec.organizationId,
+      membershipId: String(membership.id),
+    });
+  }
+
   const roleBindings = [];
   for (const code of roles) {
     const role = await client.findRole(code);
@@ -725,6 +768,7 @@ export async function provisionAccount(client, {
     username: String(user.username ?? username),
     email: user.email ?? email ?? null,
     tenantId: String(tenantId),
+    memberships: membershipResults,
     roles: roleBindings,
   };
   if (!skipLoginVerification) {
@@ -844,6 +888,7 @@ export async function run(options, {
   if (resolved.command === 'register') {
     const accountTypes = loadAccountTypeCatalog(resolved.accountTypesFile);
     const roles = resolveAccountRoles(accountTypes, resolved.accountTypes, resolved.roles);
+    const memberships = resolveAccountMemberships(accountTypes, resolved.accountTypes);
     const summary = await provisionAccount(client, {
       username: resolved.username,
       displayName: resolved.displayName,
@@ -851,6 +896,7 @@ export async function run(options, {
       phone: resolved.phone,
       password: await passwordReader.target(resolved),
       roles,
+      memberships,
       tenantId,
       loginScope: resolved.loginScope,
       skipLoginVerification: resolved.skipLoginVerification,
