@@ -21,7 +21,7 @@
     "zh-CN": {
       "version": "1.7.0",
       "required": true,
-      "checksum": "sha256:a4768c404f3f2dc29e90656682c6a5d717dc38dcd17dc2ae37ac986d8fa3e460",
+      "checksum": "sha256:15640a444e97b7a049fc336f7c2cd1afe18e2f598c6815d9b1774f0bbadb8b86",
       "files": [
         "locales/zh-CN/001_iam_locale_display.sql",
         "locales/zh-CN/002_iam_persona_labels.sql",

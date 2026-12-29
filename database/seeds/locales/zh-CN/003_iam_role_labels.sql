@@ -45,7 +45,7 @@ FROM (VALUES
   ('org_customer_service', '商家客服', '受理商家工单、订单咨询与售后跟进'),
   ('org_content_creator', '内容创作者', '在组织内生产短视频、图文、音乐、直播与知识内容'),
   ('org_live_host', '主播', '开播、管理直播会话与直播间基础互动'),
-  ('org_moderator', '内容审核员', '审核组织内社区、评论、媒体与课程内容并处置举报'),
+  ('org_moderator', '组织内容审核员', '审核组织内社区、评论、媒体与课程内容并处置举报'),
   ('org_ai_operator', '组织 AI 运营', '运营组织智能体、技能、MCP、知识库、文档与模型资源'),
   ('org_data_analyst', '组织数据分析师', '只读分析组织经营、内容、流量与交易数据'),
   ('platform_security_admin', '平台安全管理员', '管理安全策略、SSO/MFA、会话、API 密钥与安全事件'),

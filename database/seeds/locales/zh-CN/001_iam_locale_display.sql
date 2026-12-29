@@ -90,7 +90,7 @@ WHERE tenant_id = '100001' AND code = 'org_content_creator';
 UPDATE iam_role SET name = '主播', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'org_live_host';
 
-UPDATE iam_role SET name = '内容审核员', updated_at = CURRENT_TIMESTAMP
+UPDATE iam_role SET name = '组织内容审核员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'org_moderator';
 
 UPDATE iam_role SET name = '组织 AI 运营', updated_at = CURRENT_TIMESTAMP
