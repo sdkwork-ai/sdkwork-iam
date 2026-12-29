@@ -3492,12 +3492,65 @@ async fn organization_membership_roster(
         }
     };
 
+    let status_filter = match optional_query_value(&query, "status") {
+        Some(status)
+            if status == "active"
+                || status == "inactive"
+                || status == "locked"
+                || status == "all" => {
+            if status == "all" {
+                None
+            } else {
+                Some(status)
+            }
+        }
+        Some(_) => {
+            return appbase_error(
+                StatusCode::BAD_REQUEST,
+                "iam_member_roster_status_invalid",
+                "status must be one of active, inactive, locked, or all",
+            );
+        }
+        None => None,
+    };
+    let user_id_filter = optional_query_value(&query, "user_id");
+    let exclude_department_id = optional_query_value(&query, "exclude_department_id");
+    let user_ids_filter = match optional_query_value(&query, "user_ids") {
+        None => None,
+        Some(raw) => {
+            let mut ids: Vec<String> = Vec::new();
+            for part in raw.split(',') {
+                let id = part.trim();
+                if id.is_empty() {
+                    return appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_member_roster_user_ids_invalid",
+                        "user_ids must be a comma-separated list of user ids",
+                    );
+                }
+                if ids.iter().any(|existing| existing.as_str() == id) {
+                    continue;
+                }
+                if ids.len() >= 200 {
+                    return appbase_error(
+                        StatusCode::BAD_REQUEST,
+                        "iam_member_roster_user_ids_invalid",
+                        "user_ids accepts at most 200 user ids",
+                    );
+                }
+                ids.push(id.to_owned());
+            }
+            Some(ids)
+        }
+    };
+
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT m.id, m.tenant_id, m.organization_id, m.user_id, \
                 COALESCE(NULLIF(m.display_name, ''), u.display_name) AS display_name, \
                 m.employee_no, u.username, u.email, u.phone, m.membership_kind, m.status, \
                 m.joined_at, m.is_primary, \
                 dept.departments::text, pos.positions::text, bind.roles::text, \
+                u.status, COALESCE(u.last_login_at, ''), \
                 COUNT(*) OVER() AS {LIST_TOTAL_COLUMN} \
            FROM iam_organization_membership m \
            JOIN iam_user u ON u.id = m.user_id AND u.tenant_id = m.tenant_id \
@@ -3562,6 +3615,19 @@ async fn organization_membership_roster(
                                       WHERE c.tenant_id = m.tenant_id \
                                         AND c.organization_id = m.organization_id \
                                         AND c.ancestor_department_id = ANY($9))))))) \
+            AND ($11::text IS NULL \
+                 OR ($11 = 'active' AND u.status = 'active') \
+                 OR ($11 = 'locked' AND u.status = 'locked') \
+                 OR ($11 = 'inactive' AND u.status NOT IN ('active', 'locked'))) \
+            AND ($12::text IS NULL OR m.user_id = $12) \
+            AND ($13::text IS NULL OR NOT EXISTS ( \
+                  SELECT 1 FROM iam_department_assignment xda \
+                   WHERE xda.tenant_id = m.tenant_id \
+                     AND xda.organization_id = m.organization_id \
+                     AND xda.organization_membership_id = m.id \
+                     AND xda.status = 'active' \
+                     AND xda.department_id = $13)) \
+            AND ($14::text[] IS NULL OR m.user_id = ANY($14::text[])) \
           ORDER BY m.joined_at DESC NULLS LAST, m.id \
           LIMIT $3 OFFSET $4"
     )))
@@ -3575,6 +3641,10 @@ async fn organization_membership_roster(
     .bind(scope_kind)
     .bind(department_scope_ids.as_slice())
     .bind(&caller_user_id)
+    .bind(status_filter.as_deref())
+    .bind(user_id_filter.as_deref())
+    .bind(exclude_department_id.as_deref())
+    .bind(user_ids_filter.as_deref())
     .fetch_all(pg)
     .await;
 
@@ -3587,6 +3657,7 @@ async fn organization_membership_roster(
                 "employeeNo": row.get::<Option<String>, _>(5),
                 "isPrimary": row.get::<i32, _>(12) == 1,
                 "joinedAt": row.get::<String, _>(11),
+                "lastLoginAt": row.get::<String, _>(17),
                 "membershipId": row.get::<String, _>(0),
                 "membershipKind": row.get::<String, _>(9),
                 "organizationId": row.get::<String, _>(2),
@@ -3596,6 +3667,7 @@ async fn organization_membership_roster(
                 "status": row.get::<String, _>(10),
                 "tenantId": row.get::<String, _>(1),
                 "userId": row.get::<String, _>(3),
+                "userStatus": row.get::<String, _>(16),
                 "username": row.get::<String, _>(6),
             })
         })),
