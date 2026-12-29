@@ -148,5 +148,5 @@ WHERE tenant_id = '100001' AND code = 'apps_guest';
 UPDATE iam_role SET name = '客服专员', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'ops_support_agent';
 
-UPDATE iam_role SET name = '内容审核员', updated_at = CURRENT_TIMESTAMP
+UPDATE iam_role SET name = '运营内容审核', updated_at = CURRENT_TIMESTAMP
 WHERE tenant_id = '100001' AND code = 'ops_content_moderator';
