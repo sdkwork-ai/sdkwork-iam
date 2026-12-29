@@ -152,8 +152,8 @@
   },
   "oems": {
     "birdcoder": {
-      "version": "1.0.0",
-      "checksum": "sha256:da789f20c1bbde302d70898dacd53d55f025f6aa4a13cac95bfbabd619e777fd",
+      "version": "1.0.1",
+      "checksum": "sha256:fd811204d1f4f4a2835fbdbfeb5c3347da1e8145a4c2170df5faf00316c25f87",
       "files": [
         "oems/birdcoder/001_oem_bootstrap.sql",
         "oems/birdcoder/010_oem_capability_persona_developer.sql",
@@ -161,8 +161,8 @@
       ]
     },
     "aidaxuesheng": {
-      "version": "1.0.0",
-      "checksum": "sha256:def46f1cfdbbb18d9d6a7d393dfb6baa68e975589d05bffc83de138516efa1aa",
+      "version": "1.0.1",
+      "checksum": "sha256:0f26e64f89b90f77ea7f87efc231246488e0b13d872b459a3782a9f091638041",
       "files": [
         "oems/aidaxuesheng/001_oem_bootstrap.sql",
         "oems/aidaxuesheng/010_oem_capability_persona_education.sql"

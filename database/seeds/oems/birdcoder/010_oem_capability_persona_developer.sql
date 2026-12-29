@@ -4,11 +4,11 @@
 -- seeds/seed.manifest.json requires: ["feature:persona.developer"].
 
 UPDATE iam_persona_role
-SET status = CASE WHEN code IN ('developer', 'creator', 'manager', 'employee', 'partner', 'visitor') THEN 'active' ELSE 'inactive' END,
+SET status = CASE WHEN code IN ('developer', 'creator', 'manager', 'employee', 'partner', 'visitor') THEN 'active' ELSE 'disabled' END,
     updated_at = CURRENT_TIMESTAMP
 WHERE owner_tenant_id = '0' AND code IN ('learner', 'employee', 'teacher', 'partner', 'manager', 'developer', 'creator', 'visitor');
 
 UPDATE iam_persona_interest
-SET status = CASE WHEN code IN ('recommendation', 'employment', 'certification', 'language', 'ai-skills', 'development', 'content', 'management') THEN 'active' ELSE 'inactive' END,
+SET status = CASE WHEN code IN ('recommendation', 'employment', 'certification', 'language', 'ai-skills', 'development', 'content', 'management') THEN 'active' ELSE 'disabled' END,
     updated_at = CURRENT_TIMESTAMP
 WHERE owner_tenant_id = '0' AND code IN ('postgraduate', 'recommendation', 'employment', 'civil-service', 'study-abroad', 'certification', 'language', 'k12', 'ai-skills', 'development', 'content', 'management');
