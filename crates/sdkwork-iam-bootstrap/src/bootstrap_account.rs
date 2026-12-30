@@ -819,12 +819,37 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
     let explicit_password = resolve_bootstrap_publisher_password_from_env();
     let password_generated = explicit_password.is_none();
     let password = explicit_password.unwrap_or_else(crate::generate_bootstrap_password);
-    let publisher_exists =
-        postgres_tenant_has_bootstrap_publisher(pool, DEFAULT_IAM_TENANT_ID).await?;
+    let publisher_user_id: String = if let Some(existing_user_id) = sqlx::query_scalar(
+        "SELECT id::text FROM iam_user WHERE tenant_id = $1 AND username = $2 LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME)
+    .fetch_optional(pool)
+    .await?
+    {
+        existing_user_id
+    } else {
+        let canonical_id_in_use: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM iam_user WHERE id = $1)")
+                .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+                .fetch_one(pool)
+                .await?;
+        if canonical_id_in_use {
+            crate::new_iam_user_id()
+        } else {
+            DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID.to_owned()
+        }
+    };
+    let publisher_exists = postgres_tenant_has_bootstrap_publisher(
+        pool,
+        DEFAULT_IAM_TENANT_ID,
+        &publisher_user_id,
+    )
+    .await?;
 
     let now = Utc::now();
     let password_hash = hash_password(&password);
-    let root_membership_id = bootstrap_member_membership_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID);
+    let root_membership_id = bootstrap_member_membership_id(&publisher_user_id);
 
     upsert_postgres_standard_roles(pool, DEFAULT_IAM_TENANT_ID).await?;
 
@@ -839,7 +864,7 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
            is_deleted = 0, \
            updated_at = EXCLUDED.updated_at",
     )
-    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&publisher_user_id)
     .bind(DEFAULT_IAM_TENANT_ID)
     .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME)
     .bind(DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME)
@@ -858,9 +883,9 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
            status = 'active', \
            updated_at = EXCLUDED.updated_at",
     )
-    .bind(bootstrap_credential_id(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID))
+    .bind(bootstrap_credential_id(&publisher_user_id))
     .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&publisher_user_id)
     .bind(&password_hash)
     .bind(now)
     .execute(pool)
@@ -872,11 +897,9 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
          ON CONFLICT (tenant_id, user_id, member_kind) DO UPDATE SET \
            status = 'active', updated_at = EXCLUDED.updated_at",
     )
-    .bind(bootstrap_member_tenant_member_id(
-        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
-    ))
+    .bind(bootstrap_member_tenant_member_id(&publisher_user_id))
     .bind(DEFAULT_IAM_TENANT_ID)
-    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&publisher_user_id)
     .bind(now)
     .execute(pool)
     .await?;
@@ -891,7 +914,7 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
     .bind(&root_membership_id)
     .bind(DEFAULT_IAM_TENANT_ID)
     .bind(DEFAULT_IAM_ORGANIZATION_ID)
-    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(&publisher_user_id)
     .bind(now)
     .execute(pool)
     .await?;
@@ -899,7 +922,7 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
     ensure_postgres_bootstrap_publisher_role_bindings(
         pool,
         DEFAULT_IAM_TENANT_ID,
-        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+        &publisher_user_id,
         &now,
     )
     .await
@@ -908,7 +931,7 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
     crate::finalize_postgres_bootstrap_account(
         pool,
         "publisher",
-        DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID,
+        &publisher_user_id,
         DEFAULT_BOOTSTRAP_PUBLISHER_USERNAME,
         DEFAULT_BOOTSTRAP_PUBLISHER_DISPLAY_NAME,
         BOOTSTRAP_PUBLISHER_ROLE_CODES,
@@ -1231,13 +1254,14 @@ async fn sqlite_tenant_has_bootstrap_developer(
 async fn postgres_tenant_has_bootstrap_publisher(
     pool: &PgPool,
     tenant_id: &str,
+    user_id: &str,
 ) -> Result<bool, sqlx::Error> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM iam_organization_membership \
          WHERE tenant_id = $1 AND user_id = $2 AND membership_kind = 'member' AND status = 'active'",
     )
     .bind(tenant_id)
-    .bind(DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID)
+    .bind(user_id)
     .fetch_one(pool)
     .await?;
     Ok(count > 0)

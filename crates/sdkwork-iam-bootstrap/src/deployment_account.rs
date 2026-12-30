@@ -258,6 +258,27 @@ pub async fn ensure_postgres_deployment_account(
 
     let now = Utc::now();
     crate::upsert_postgres_standard_roles(pool, DEFAULT_IAM_TENANT_ID).await?;
+    let requested_user_id: String = if let Some(existing_user_id) = sqlx::query_scalar(
+        "SELECT id::text FROM iam_user WHERE tenant_id = $1 AND username = $2 LIMIT 1",
+    )
+    .bind(DEFAULT_IAM_TENANT_ID)
+    .bind(descriptor.username)
+    .fetch_optional(pool)
+    .await?
+    {
+        existing_user_id
+    } else {
+        let canonical_id_in_use: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM iam_user WHERE id = $1)")
+                .bind(descriptor.user_id)
+                .fetch_one(pool)
+                .await?;
+        if canonical_id_in_use {
+            crate::new_iam_user_id()
+        } else {
+            descriptor.user_id.to_owned()
+        }
+    };
 
     sqlx::query(
         "INSERT INTO iam_user (id, tenant_id, username, display_name, email, phone, \
@@ -267,7 +288,7 @@ pub async fn ensure_postgres_deployment_account(
            display_name = EXCLUDED.display_name, email = EXCLUDED.email, \
            status = 'active', is_deleted = 0, updated_at = EXCLUDED.updated_at",
     )
-    .bind(descriptor.user_id)
+    .bind(&requested_user_id)
     .bind(DEFAULT_IAM_TENANT_ID)
     .bind(descriptor.username)
     .bind(descriptor.display_name)
