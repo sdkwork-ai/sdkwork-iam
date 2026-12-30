@@ -530,9 +530,10 @@ async fn list_roles(
     };
     // A supplied target organization id is a resource identifier only; it must
     // match the scope resolved from the verified credential (API_SPEC §10.4).
-    if let Some(target_organization_id) = optional_query_value_any(&query, &["organization_id", "organizationId"])
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+    if let Some(target_organization_id) =
+        optional_query_value_any(&query, &["organization_id", "organizationId"])
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
     {
         if target_organization_id != scoped_organization_id {
             return appbase_error(

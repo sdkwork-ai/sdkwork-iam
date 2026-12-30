@@ -238,13 +238,20 @@ mod tests {
             "iam_role_organization_scope_mismatch",
         ] {
             let result_code = iam_wire_result_code(StatusCode::FORBIDDEN, code);
-            assert_eq!(SdkWorkResultCode::OrganizationAccessDenied, result_code, "{code}");
+            assert_eq!(
+                SdkWorkResultCode::OrganizationAccessDenied,
+                result_code,
+                "{code}"
+            );
             assert_eq!(403, result_code.http_status_code(), "{code}");
             assert_eq!(40304, result_code.as_i32(), "{code}");
         }
         assert_eq!(
             SdkWorkResultCode::InvalidParameter,
-            iam_wire_result_code(StatusCode::BAD_REQUEST, "iam_role_invalid_organization_scope")
+            iam_wire_result_code(
+                StatusCode::BAD_REQUEST,
+                "iam_role_invalid_organization_scope"
+            )
         );
     }
 

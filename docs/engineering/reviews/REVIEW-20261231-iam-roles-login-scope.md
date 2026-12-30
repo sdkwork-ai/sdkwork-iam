@@ -51,7 +51,10 @@ the credential-derived scope.
 | --- | --- |
 | `node tools/generators/materialize-iam-v3-openapi-boundaries.mjs` | Materialized 86 app-api, 279 backend-api, 18 open-api operations |
 | `node sdks/sdkwork-iam-backend-sdk/bin/generate-sdk.mjs` | Generated TypeScript backend SDK successfully |
-| `cargo test -p sdkwork-routes-iam-backend-api --lib role_list_organization_scope` | Pending final run output |
+| `node bin/publish-core.mjs --language typescript --project-dir . --action check` (generated SDK) | passed |
+| `node bin/publish-core.mjs --language typescript --project-dir . --action build` (generated SDK) | passed |
+| `cargo test -p sdkwork-routes-iam-backend-api --lib role_list_organization_scope` | 1 passed, 0 failed |
+| `rustfmt --edition 2021 --check` on the three touched Rust files | passed |
 | `cargo test -p sdkwork-iam-web-adapter --lib role_list_scope_mismatches_are_organization_access_denied` | 1 passed, 0 failed |
 | `node ../sdkwork-specs/tools/check-api-operation-patterns.mjs --workspace .` | passed |
 | `node ../sdkwork-specs/tools/check-tenant-isolation-sql.mjs --root .` | passed |
