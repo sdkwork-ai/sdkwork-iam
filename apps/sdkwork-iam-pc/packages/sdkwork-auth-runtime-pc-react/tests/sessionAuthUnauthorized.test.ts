@@ -249,4 +249,65 @@ describe("session auth unauthorized integration", () => {
     await expect(readStream()).rejects.toMatchObject({ httpStatus: 401 });
     expect(clearCalls).toBe(0);
   });
+
+  it("skips the session handler when another tab replaced the request session", async () => {
+    let clearCalls = 0;
+    let redirectCalls = 0;
+    let currentIdentity = "session-old";
+    const client: SdkworkSdkClientWithHttp = {
+      http: {
+        request: async <TResponse>(_path: string, _options?: unknown): Promise<TResponse> => {
+          // Another tab signs in while this request is in flight: the stored
+          // session changes before the superseded request's 401 arrives.
+          currentIdentity = "session-new";
+          throw { httpStatus: 401, problem: { code: 40103 } };
+        },
+      },
+    };
+
+    attachSdkworkSdkSessionAuthBoundary(client, {
+      captureRequestSession: () => currentIdentity,
+      isRequestSessionCurrent: (captured) => currentIdentity === captured,
+      clearSession: () => {
+        clearCalls += 1;
+      },
+      readEnv: (name) =>
+        name === "VITE_SDKWORK_SESSION_AUTH_UNAUTHORIZED_MODE" ? "redirect" : undefined,
+      redirectToLogin: () => {
+        redirectCalls += 1;
+      },
+    });
+
+    await expect(client.http!.request("/backend/v3/api/ai/model_vendors")).rejects.toMatchObject({
+      httpStatus: 401,
+    });
+    expect(clearCalls).toBe(0);
+    expect(redirectCalls).toBe(0);
+  });
+
+  it("still escalates a 401 when the captured request session is current", async () => {
+    let clearCalls = 0;
+    const currentIdentity = "session-current";
+    const client: SdkworkSdkClientWithHttp = {
+      http: {
+        request: async <TResponse>(_path: string, _options?: unknown): Promise<TResponse> =>
+          Promise.reject({ httpStatus: 401, problem: { code: 40103 } }),
+      },
+    };
+
+    attachSdkworkSdkSessionAuthBoundary(client, {
+      captureRequestSession: () => currentIdentity,
+      isRequestSessionCurrent: (captured) => currentIdentity === captured,
+      clearSession: () => {
+        clearCalls += 1;
+      },
+      readEnv: (name) =>
+        name === "VITE_SDKWORK_SESSION_AUTH_UNAUTHORIZED_MODE" ? "debug" : undefined,
+    });
+
+    await expect(client.http!.request("/backend/v3/api/ai/model_vendors")).rejects.toMatchObject({
+      httpStatus: 401,
+    });
+    expect(clearCalls).toBe(1);
+  });
 });

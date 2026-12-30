@@ -602,7 +602,7 @@ async fn provision_tenant_application_handler(
             appbase_error(
                 StatusCode::CONFLICT,
                 "iam_installation_provision_conflict",
-                &message,
+                PROVISION_CONFLICT_DETAIL,
             )
         }
         Err(message)
@@ -631,11 +631,20 @@ async fn provision_tenant_application_handler(
             appbase_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "iam_installation_provision_failed",
-                &message,
+                PROVISION_FAILED_DETAIL,
             )
         }
     }
 }
+
+/// Safe client-facing detail for provisioning conflicts. The raw database
+/// constraint text is logged with the trace only; returning it would expose
+/// internal SQL identifiers (API_SPEC §15.1).
+const PROVISION_CONFLICT_DETAIL: &str =
+    "installation conflicts with an existing deploy application binding or primaryDomain";
+
+/// Safe client-facing detail for unexpected provisioning failures.
+const PROVISION_FAILED_DETAIL: &str = "installation provisioning is temporarily unavailable";
 
 /// Classifies provisioning failures that contradict an already-persisted
 /// installation identity or binding. These are caller-resolvable conflicts, not
@@ -1191,13 +1200,31 @@ async fn provision_tenant_application_management_handler(
             &message,
         ),
         Err(message) if message.contains("duplicate") || message.contains("unique") => {
-            appbase_error(StatusCode::CONFLICT, "iam_installation_conflict", &message)
+            tracing::warn!(
+                error = %message,
+                wire_code = "iam_installation_conflict",
+                tenant_id = %tenant_id,
+                "tenant application management provisioning conflicted with an existing binding"
+            );
+            appbase_error(
+                StatusCode::CONFLICT,
+                "iam_installation_conflict",
+                PROVISION_CONFLICT_DETAIL,
+            )
         }
-        Err(message) => appbase_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "iam_installation_management_provision_failed",
-            &message,
-        ),
+        Err(message) => {
+            tracing::error!(
+                error = %message,
+                wire_code = "iam_installation_management_provision_failed",
+                tenant_id = %tenant_id,
+                "tenant application management provisioning failed"
+            );
+            appbase_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "iam_installation_management_provision_failed",
+                PROVISION_FAILED_DETAIL,
+            )
+        }
     }
 }
 
@@ -1716,6 +1743,17 @@ pub(crate) fn appbase_error(status: StatusCode, code: &str, message: &str) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provision_error_details_keep_database_internals_out_of_the_wire() {
+        for detail in [PROVISION_CONFLICT_DETAIL, PROVISION_FAILED_DETAIL] {
+            assert!(!detail.contains("duplicate key"));
+            assert!(!detail.contains("constraint"));
+            assert!(!detail.contains("uk_iam_"));
+            assert!(!detail.contains("error returned from database"));
+        }
+        assert!(PROVISION_CONFLICT_DETAIL.contains("conflicts"));
+    }
 
     #[test]
     fn account_binding_patch_merges_and_validates_login_binding_rules() {

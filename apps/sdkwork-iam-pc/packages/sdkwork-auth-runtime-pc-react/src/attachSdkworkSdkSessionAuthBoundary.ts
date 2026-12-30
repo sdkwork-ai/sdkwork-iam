@@ -35,6 +35,27 @@ function shouldHandleSessionAuthUnauthorized(options: unknown): boolean {
     && authOptions.skipAuth !== true;
 }
 
+function captureRequestSession(
+  handlerOptions: SdkworkSessionAuthUnauthorizedHandlerOptions,
+): unknown {
+  try {
+    return handlerOptions.captureRequestSession?.();
+  } catch {
+    return undefined;
+  }
+}
+
+function isRequestSessionCurrent(
+  handlerOptions: SdkworkSessionAuthUnauthorizedHandlerOptions,
+  capturedSession: unknown,
+): boolean {
+  try {
+    return handlerOptions.isRequestSessionCurrent?.(capturedSession) ?? true;
+  } catch {
+    return true;
+  }
+}
+
 export function attachSdkworkSdkSessionAuthBoundary<TClient extends SdkworkSdkClientWithHttp>(
   client: TClient,
   handlerOptions: SdkworkSessionAuthUnauthorizedHandlerOptions = {},
@@ -49,10 +70,15 @@ export function attachSdkworkSdkSessionAuthBoundary<TClient extends SdkworkSdkCl
 
   const originalRequest = http.request.bind(http) as SdkworkSdkHttpRequestBoundary["request"];
   http.request = async <TResponse>(path: string, options?: unknown): Promise<TResponse> => {
+    const handlesUnauthorized = shouldHandleSessionAuthUnauthorized(options);
+    const capturedSession = handlesUnauthorized ? captureRequestSession(handlerOptions) : undefined;
     try {
       return await originalRequest<TResponse>(path, options);
     } catch (error) {
-      if (shouldHandleSessionAuthUnauthorized(options)) {
+      if (
+        handlesUnauthorized
+        && isRequestSessionCurrent(handlerOptions, capturedSession)
+      ) {
         handleError(error);
       }
       throw error;
@@ -67,10 +93,15 @@ export function attachSdkworkSdkSessionAuthBoundary<TClient extends SdkworkSdkCl
       path: string,
       options?: unknown,
     ): AsyncIterable<TResponse> {
+      const handlesUnauthorized = shouldHandleSessionAuthUnauthorized(options);
+      const capturedSession = handlesUnauthorized ? captureRequestSession(handlerOptions) : undefined;
       try {
         yield* originalStreamJson<TResponse>(path, options);
       } catch (error) {
-        if (shouldHandleSessionAuthUnauthorized(options)) {
+        if (
+          handlesUnauthorized
+          && isRequestSessionCurrent(handlerOptions, capturedSession)
+        ) {
           handleError(error);
         }
         throw error;

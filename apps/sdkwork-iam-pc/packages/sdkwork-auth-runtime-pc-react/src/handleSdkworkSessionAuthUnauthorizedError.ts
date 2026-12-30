@@ -16,7 +16,19 @@ import {
 
 export interface SdkworkSessionAuthUnauthorizedHandlerOptions {
   authLoginPath?: string;
+  /**
+   * Captures the credential/session identity that issued one request before the
+   * request is dispatched. The boundary compares it with the current identity
+   * when the request rejects, so an in-flight 401 from a session that another
+   * tab or login has already replaced cannot clear the newer session.
+   */
+  captureRequestSession?: () => unknown;
   clearSession?: () => void;
+  /**
+   * Whether the identity captured for a failed request is still the active
+   * session. Defaults to `true` for callers that do not track cross-tab state.
+   */
+  isRequestSessionCurrent?: (capturedSession: unknown) => boolean;
   readCurrentPath?: () => string | undefined;
   readEnv?: SdkworkSessionAuthEnvReader;
   redirectToLogin?: (loginUrl: string) => void;
