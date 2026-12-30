@@ -2306,13 +2306,12 @@ async fn official_account_follow_login_confirmation_is_tenant_scoped() {
     .expect("cross-tenant follow event does not fail the webhook");
     assert!(cross_tenant.is_none());
 
-    let stored_row = sqlx::query(
-        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
-    )
-    .bind(&artifact_key)
-    .fetch_one(&pg)
-    .await
-    .expect("load unchanged QR session");
+    let stored_row =
+        sqlx::query("SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+            .bind(&artifact_key)
+            .fetch_one(&pg)
+            .await
+            .expect("load unchanged QR session");
     let stored: sqlx::types::Json<Value> = stored_row.get(0);
     assert_eq!(stored.0["status"], json!("pending"));
     assert!(stored.0["followLogin"].is_null());
@@ -2331,13 +2330,12 @@ async fn official_account_follow_login_confirmation_is_tenant_scoped() {
     assert_eq!(confirmation.scene, scene);
     assert_eq!(confirmation.openid, "openid-follow-1");
 
-    let stored_row = sqlx::query(
-        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
-    )
-    .bind(&artifact_key)
-    .fetch_one(&pg)
-    .await
-    .expect("load confirmed QR session");
+    let stored_row =
+        sqlx::query("SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+            .bind(&artifact_key)
+            .fetch_one(&pg)
+            .await
+            .expect("load confirmed QR session");
     let stored: sqlx::types::Json<Value> = stored_row.get(0);
     assert_eq!(stored.0["status"], json!("follow_confirmed"));
     assert_eq!(stored.0["followLogin"]["openid"], json!("openid-follow-1"));
@@ -2372,13 +2370,12 @@ async fn official_account_follow_login_confirmation_is_tenant_scoped() {
     .expect("late scan event does not fail");
     assert!(late.is_none());
 
-    let stored_row = sqlx::query(
-        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
-    )
-    .bind(&artifact_key)
-    .fetch_one(&pg)
-    .await
-    .expect("load terminal QR session");
+    let stored_row =
+        sqlx::query("SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+            .bind(&artifact_key)
+            .fetch_one(&pg)
+            .await
+            .expect("load terminal QR session");
     let stored: sqlx::types::Json<Value> = stored_row.get(0);
     assert_eq!(stored.0["followLogin"]["openid"], json!("openid-follow-1"));
 
@@ -2559,6 +2556,18 @@ async fn official_account_follow_scan_completes_qr_session_through_poll_and_exch
         .as_str()
         .unwrap_or_default()
         .contains(openid.as_str()));
+    let scan_audited: bool = sqlx::query_scalar(
+        "SELECT EXISTS( \
+           SELECT 1 FROM iam_security_event \
+           WHERE tenant_id = $1 AND event_type = 'oauth.qr.scan.confirmed' \
+             AND detail_json->>'integrationId' = 'integration-follow-e2e' \
+         )",
+    )
+    .bind(tenant_id)
+    .fetch_one(&pg)
+    .await
+    .expect("query QR scan audit event");
+    assert!(scan_audited, "QR follow scan must emit an audit event");
 
     sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
         .bind(&artifact_key)

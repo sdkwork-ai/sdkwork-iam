@@ -1061,6 +1061,13 @@ impl OfficialAccountNotificationReceiver for WechatOfficialAccountNotificationRe
         // replay guard already caught same-process retries; the ledger catches
         // retries after a restart.
         if recorded.as_ref().is_ok_and(|record| record.duplicate) {
+            tracing::info!(
+                target: "sdkwork_iam_official_account_message",
+                tenant_id = %envelope.tenant_id,
+                account_id = %envelope.notification.account_id,
+                message_id = ?message_id,
+                "official-account duplicate delivery acknowledged"
+            );
             return Ok(OfficialAccountNotifyOutcome {
                 response: success_response(),
                 decision: OfficialAccountMessageDecision::Ignore {

@@ -79,3 +79,14 @@ changes are unit-tested at the resolver/guard level and compile against the SQLx
 - The `系统角色` tab remains readable for an `ORGANIZATION` session (explicit
   `organization_scope=system`) as the shared read-only system catalog; all writes to those
   roles are rejected by the owning API.
+
+## Addendum 2026-12-31: `roles.list` follows verified login scope only
+
+Supersedes the second residual above: an `ORGANIZATION` session may no longer request
+`organization_scope=system` (it fails with `403 / 40304
+iam_role_system_requires_tenant_session`), and a `TENANT` session may not request
+`current_organization`. Omitted scope binds the verified login scope, and a foreign
+`organization_id` target fails with `403 / 40304 iam_role_organization_scope_mismatch`.
+The console role-visibility picker now requests one scope matching the login
+(`current-organization` for an organization session, `system` for a tenant session)
+instead of merging both. See `REVIEW-20261231-iam-roles-login-scope.md`.

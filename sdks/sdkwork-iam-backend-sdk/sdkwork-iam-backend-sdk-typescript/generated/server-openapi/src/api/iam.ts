@@ -1397,8 +1397,8 @@ export interface IamOrganizationMembershipsListParams {
   sort?: string;
   q?: string;
   organizationId?: string;
-  departmentId?: string;
   userId?: string;
+  departmentId?: string;
 }
 
 export class IamOrganizationMembershipsApi {
@@ -1422,8 +1422,8 @@ export class IamOrganizationMembershipsApi {
       { name: 'sort', value: params?.sort, style: 'form', explode: true, allowReserved: false },
       { name: 'q', value: params?.q, style: 'form', explode: true, allowReserved: false },
       { name: 'organization_id', value: params?.organizationId, style: 'form', explode: true, allowReserved: false },
-      { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
       { name: 'user_id', value: params?.userId, style: 'form', explode: true, allowReserved: false },
+      { name: 'department_id', value: params?.departmentId, style: 'form', explode: true, allowReserved: false },
     ]);
     return this.client.request<{ items: IamOrganizationMembership[]; pageInfo: PageInfo; }>(appendQueryString(backendApiPath(`/iam/organization_memberships`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
@@ -2242,10 +2242,6 @@ export interface IamApplicationLoginPoliciesListParams {
   q?: string;
 }
 
-export interface IamApplicationLoginPoliciesDeleteParams {
-  expectedRevision?: string;
-}
-
 export class IamApplicationLoginPoliciesApi {
   private client: HttpClient;
 
@@ -2266,6 +2262,11 @@ export class IamApplicationLoginPoliciesApi {
     return this.client.request<SdkWorkPageData>(appendQueryString(backendApiPath(`/iam/application_login_policies`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'page' });
   }
 
+/** Application Login Policies delete. */
+  async delete(applicationId: string, requestOptions?: ApiRequestOptions): Promise<void> {
+    return this.client.request<void>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'DELETE' as any });
+  }
+
 /** Application Login Policies retrieve. */
   async retrieve(applicationId: string, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
     return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'GET' as any, sdkworkUnwrapKind: 'item' });
@@ -2274,14 +2275,6 @@ export class IamApplicationLoginPoliciesApi {
 /** Application Login Policies update. */
   async update(applicationId: string, body: AppbaseOperationCommand, requestOptions?: ApiRequestOptions): Promise<Record<string, unknown>> {
     return this.client.request<Record<string, unknown>>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'PUT' as any, body, contentType: 'application/json', sdkworkUnwrapKind: 'item' });
-  }
-
-/** Application Login Policies delete. */
-  async delete(applicationId: string, params?: IamApplicationLoginPoliciesDeleteParams, requestOptions?: ApiRequestOptions): Promise<void> {
-    const query = buildQueryString([
-      { name: 'expected_revision', value: params?.expectedRevision, style: 'form', explode: true, allowReserved: false },
-    ]);
-    return this.client.request<void>(appendQueryString(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'DELETE' as any });
   }
 }
 

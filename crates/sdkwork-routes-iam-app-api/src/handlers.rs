@@ -7215,6 +7215,22 @@ async fn create_oauth_device_authorization(
             &error,
         );
     }
+    if let Ok(pg) = postgres_pool_or_error(&state) {
+        crate::security_events::record_security_event(
+            pg,
+            &tenant_id,
+            Some("0"),
+            None,
+            None,
+            "oauth.qr.create",
+            "info",
+            json!({
+                "purpose": &qr_session.purpose,
+                "qrMode": &qr_mode,
+            }),
+        )
+        .await;
+    }
     appbase_ok(qr_session_create_json(&qr_session))
 }
 
@@ -7932,6 +7948,14 @@ async fn complete_follow_login_scan(
             };
             let challenge_for_qr = crate::oauth_phone_binding::challenge_json(&token, &binding);
             let challenge_status = qr_challenge_status(&challenge_for_qr);
+            let challenge_type = challenge_for_qr["challengeType"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            let challenge_channel = challenge_for_qr["channel"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             match crate::ephemeral_pool::mutate_qr_session(
                 &state.pool,
                 LOCAL_EPHEMERAL_SCOPE,
@@ -7944,7 +7968,24 @@ async fn complete_follow_login_scan(
             )
             .await
             {
-                Ok(Some(qr_session)) => return appbase_ok(qr_session_poll_json(&qr_session)),
+                Ok(Some(qr_session)) => {
+                    crate::security_events::record_security_event(
+                        pg,
+                        &tenant_id,
+                        Some("0"),
+                        None,
+                        None,
+                        "oauth.binding.required",
+                        "info",
+                        json!({
+                            "challengeType": challenge_type,
+                            "channel": challenge_channel,
+                            "reason": challenge.reason.as_str(),
+                        }),
+                    )
+                    .await;
+                    return appbase_ok(qr_session_poll_json(&qr_session));
+                }
                 Ok(None) => {
                     return appbase_error(
                         StatusCode::NOT_FOUND,
@@ -7968,6 +8009,20 @@ async fn complete_follow_login_scan(
         &user.id,
         "oauth:wechat:follow",
         "oauth",
+    )
+    .await;
+    crate::security_events::record_security_event(
+        pg,
+        &user.tenant_id,
+        None,
+        Some(&user.id),
+        None,
+        "oauth.qr.scan.confirmed",
+        "info",
+        json!({
+            "method": "wechat_official_account_follow",
+            "integrationId": &integration_id,
+        }),
     )
     .await;
     crate::audit_events::record_login_success(
@@ -10596,8 +10651,8 @@ mod tests {
     use super::{
         decide_enterprise_login, directory_organization_scope,
         login_eligible_organization_memberships, mini_program_code_scene,
-        normalize_enterprise_organization_name, qr_challenge_status,
-        sole_allowed_organization_id, EnterpriseLoginDecision,
+        normalize_enterprise_organization_name, qr_challenge_status, sole_allowed_organization_id,
+        EnterpriseLoginDecision,
     };
     use crate::state::{LocalIamUser, LocalOrganizationMembership};
 

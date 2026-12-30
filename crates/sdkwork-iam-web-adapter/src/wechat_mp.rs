@@ -1471,11 +1471,8 @@ pub async fn record_oauth_follow_login_confirmation(
     let Some(scene) = parse_oauth_follow_login_scene(payload) else {
         return Ok(None);
     };
-    let openid = payload_field(
-        payload,
-        &["FromUserName", "from_user", "openid", "open_id"],
-    )
-    .ok_or_else(|| "WeChat follow login event is missing FromUserName openid".to_string())?;
+    let openid = payload_field(payload, &["FromUserName", "from_user", "openid", "open_id"])
+        .ok_or_else(|| "WeChat follow login event is missing FromUserName openid".to_string())?;
     let event_key = payload_field(payload, &["EventKey", "event_key", "eventKey"]).unwrap_or("");
     let union_id = payload_field(payload, &["UnionId", "unionid", "union_id"]).map(str::to_string);
     let account_id =

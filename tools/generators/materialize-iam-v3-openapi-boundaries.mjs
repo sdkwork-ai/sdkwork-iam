@@ -1123,7 +1123,7 @@ function buildOperation(surface, route) {
         type: 'string',
         enum: ['current_organization', 'system'],
         description:
-          'Explicit role organization scope (API_SPEC section 10.4): current_organization returns only roles of the caller organization resolved from the verified credential (a tenant-level session is rejected with 40304); system returns only tenant-level roles with organization_id 0. Omitted binds the caller organization for an ORGANIZATION session and the tenant-level sentinel for a TENANT session; a TENANT session may target one explicit organization_id.',
+          'Explicit role organization scope filter (API_SPEC section 10.4): the readable organization scope is resolved from the verified credential and never widened by the request. current_organization returns only roles of the caller organization and requires an ORGANIZATION session (a tenant-level session is rejected with 40304); system returns only tenant-level roles with organization_id 0 and requires a TENANT session (an organization-level session is rejected with 40304). Omitting the scope binds the caller organization for an ORGANIZATION session and the tenant-level sentinel for a TENANT session. A supplied target organization_id/organizationId must match the resolved scope and otherwise fails with 40304.',
       }),
     );
   }

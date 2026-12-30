@@ -2754,6 +2754,21 @@ async fn backend_postgres_role_list_organization_scope_separates_current_and_sys
     assert_eq!(StatusCode::OK, status, "{text}");
     assert_eq!(list_codes(&payload), vec![org_code.clone()], "{text}");
 
+    // A tenant-level session lists the tenant-global system roles.
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=system"
+        ),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::OK, status, "{text}");
+    assert_eq!(list_codes(&payload), vec![system_code.clone()], "{text}");
+
+    // An ORGANIZATION session may not widen into tenant-level system roles.
     let (status, text, payload, _) = backend_request_with_context(
         router.clone(),
         Method::GET,
@@ -2764,8 +2779,8 @@ async fn backend_postgres_role_list_organization_scope_separates_current_and_sys
         None,
     )
     .await;
-    assert_eq!(StatusCode::OK, status, "{text}");
-    assert_eq!(list_codes(&payload), vec![system_code.clone()], "{text}");
+    assert_eq!(StatusCode::FORBIDDEN, status, "{text}");
+    assert_eq!(payload["code"], 40304, "{text}");
 
     // A tenant-level session has no current organization to resolve.
     let (status, text, payload, _) = backend_request_with_context(
@@ -2775,6 +2790,21 @@ async fn backend_postgres_role_list_organization_scope_separates_current_and_sys
             "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_scope=current_organization"
         ),
         None,
+        None,
+    )
+    .await;
+    assert_eq!(StatusCode::FORBIDDEN, status, "{text}");
+    assert_eq!(payload["code"], 40304, "{text}");
+
+    // The organization list is the login scope's only readable lane; an
+    // explicit foreign target is rejected instead of widening the query.
+    let (status, text, payload, _) = backend_request_with_context(
+        router.clone(),
+        Method::GET,
+        &format!(
+            "/backend/v3/api/iam/roles?page=1&page_size=20&q={unique}&organization_id=other-org"
+        ),
+        Some(INTEGRATION_ORGANIZATION_ID),
         None,
     )
     .await;

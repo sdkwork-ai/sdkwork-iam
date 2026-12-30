@@ -493,13 +493,11 @@ async fn list_roles(
             .expect("error response");
     };
     let search_pattern = list_search_pattern(&query);
-    // Explicit organization scope (the enterprise console's role tabs): the
-    // caller organization is resolved from the verified credential, never
-    // from the request, and every request returns rows of exactly one scope
-    // (API_SPEC section 10.4). An ORGANIZATION session always binds its own
-    // organization, even when the parameter is omitted, so it never merges
-    // tenant-level rows. A TENANT session binds the tenant-level sentinel by
-    // default and may narrow to one explicit `organization_id` target.
+    // Role visibility is a property of the verified login scope (API_SPEC
+    // section 10.4): an ORGANIZATION session lists only roles of its own
+    // organization and a TENANT session lists only the tenant-level system
+    // roles (`organization_id = 0`). The optional organization_scope parameter
+    // can only restate that resolved scope; it never widens or switches it.
     let caller_organization_id = role_binding_organization_id(&ctx);
     let requested_organization_scope =
         optional_query_value_any(&query, &["organization_scope", "organizationScope"]);
@@ -507,7 +505,7 @@ async fn list_roles(
         requested_organization_scope.as_deref(),
         caller_organization_id.as_deref(),
     ) {
-        Ok(filter) => filter,
+        Ok(filter) => filter.unwrap_or_else(|| "0".to_owned()),
         Err(RoleListOrganizationScopeError::InvalidScope) => {
             return appbase_error(
                 StatusCode::BAD_REQUEST,
@@ -522,23 +520,28 @@ async fn list_roles(
                 "the current_organization role scope requires an organization session",
             );
         }
-    };
-    let scoped_organization_id = match scoped_organization_id {
-        Some(organization_id) => Some(organization_id),
-        None => {
-            // Only a TENANT session reaches this branch (no caller
-            // organization). It reads tenant-level roles by default and may
-            // target one organization explicitly as an administrator.
-            let target = optional_query_value(&query, "organization_id")
-                .or_else(|| optional_query_value(&query, "organizationId"));
-            Some(
-                target
-                    .map(|value| value.trim().to_owned())
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "0".to_owned()),
-            )
+        Err(RoleListOrganizationScopeError::SystemRequiresTenantSession) => {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_role_system_requires_tenant_session",
+                "the system role scope requires a tenant-level session",
+            );
         }
     };
+    // A supplied target organization id is a resource identifier only; it must
+    // match the scope resolved from the verified credential (API_SPEC §10.4).
+    if let Some(target_organization_id) = optional_query_value_any(&query, &["organization_id", "organizationId"])
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    {
+        if target_organization_id != scoped_organization_id {
+            return appbase_error(
+                StatusCode::FORBIDDEN,
+                "iam_role_organization_scope_mismatch",
+                "the requested organization does not match the verified login scope",
+            );
+        }
+    }
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT r.id, r.tenant_id, r.code, r.name, r.status, \
                 COALESCE(tr.labels, '{{}}'::jsonb) AS labels, \
@@ -3615,25 +3618,28 @@ enum RoleListOrganizationScopeError {
     /// `current_organization` was requested by a tenant-level session, which
     /// has no caller organization to resolve (API_SPEC section 10.4).
     CurrentOrganizationRequiresOrganizationSession,
+    /// `system` was requested by an organization-level session, which may
+    /// read only its own organization's roles (API_SPEC section 10.4, 10.4.2).
+    SystemRequiresTenantSession,
 }
 
 /// Resolves the explicit `organization_scope` filter of `roles.list` to the
-/// single `organization_id` the SQL predicate must match: `system` pins the
-/// tenant-level sentinel `'0'`, `current_organization` pins the caller
-/// organization resolved from the verified credential, and an omitted scope
-/// binds the caller organization for an ORGANIZATION session (`Ok(Some)`).
-/// A TENANT session has no caller organization and returns `Ok(None)`; the
-/// handler then binds the tenant-level sentinel unless it names one explicit
-/// organization target. The client never supplies the caller's organization
-/// id itself (API_SPEC section 10.4); a tenant-level session asking for its
-/// "current organization" is rejected instead of silently widening.
+/// single `organization_id` the SQL predicate must match: an ORGANIZATION
+/// session binds its own caller organization and may only request
+/// `current_organization` (or omit the scope); a TENANT session binds the
+/// tenant-level sentinel `'0'` and may only request `system` (or omit the
+/// scope). The two login scopes never widen into each other, and the client
+/// never supplies the caller's organization id itself (API_SPEC section 10.4).
 fn resolve_role_list_organization_filter(
     requested_scope: Option<&str>,
     caller_organization_id: Option<&str>,
 ) -> Result<Option<String>, RoleListOrganizationScopeError> {
     match requested_scope {
         None => Ok(caller_organization_id.map(str::to_owned)),
-        Some("system") => Ok(Some("0".to_string())),
+        Some("system") => match caller_organization_id {
+            None => Ok(Some("0".to_string())),
+            Some(_) => Err(RoleListOrganizationScopeError::SystemRequiresTenantSession),
+        },
         Some("current_organization") => match caller_organization_id {
             Some(organization_id) => Ok(Some(organization_id.to_string())),
             None => {
@@ -3990,10 +3996,12 @@ mod tests {
             Ok(Some("org-1".to_string()))
         );
         assert_eq!(resolve_role_list_organization_filter(None, None), Ok(None));
-        // System roles pin the tenant-level sentinel for either session.
+        // The login scope decides which role scope is readable: system roles
+        // pin the tenant-level sentinel for a TENANT session and reject an
+        // ORGANIZATION session that tries to widen into them.
         assert_eq!(
             resolve_role_list_organization_filter(Some("system"), Some("org-1")),
-            Ok(Some("0".to_string()))
+            Err(RoleListOrganizationScopeError::SystemRequiresTenantSession)
         );
         assert_eq!(
             resolve_role_list_organization_filter(Some("system"), None),

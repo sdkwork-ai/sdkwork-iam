@@ -131,14 +131,15 @@ pub fn iam_wire_result_code(status: StatusCode, wire_code: &str) -> SdkWorkResul
         | "iam_assignment_position_organization_mismatch"
         | "iam_membership_reports_to_organization_mismatch" => SdkWorkResultCode::ValidationError,
         "iam_current_password_required" => SdkWorkResultCode::MissingRequiredField,
-        // `roles.list` organization_scope: an unknown enum value is the
-        // 40003 invalid-parameter result, and asking for the caller
-        // organization's roles from a tenant-level session is the 40304
-        // organization-access result (API_SPEC section 10.4).
+        // `roles.list` organization_scope / login-scope mismatch: an unknown
+        // enum value is the 40003 invalid-parameter result, and asking for a
+        // scope outside the verified login scope (current_organization from
+        // TENANT, system from ORGANIZATION, or a foreign target organization)
+        // is the 40304 organization-access result (API_SPEC section 10.4).
         "iam_role_invalid_organization_scope" => SdkWorkResultCode::InvalidParameter,
-        "iam_role_current_organization_requires_organization_session" => {
-            SdkWorkResultCode::OrganizationAccessDenied
-        }
+        "iam_role_current_organization_requires_organization_session"
+        | "iam_role_system_requires_tenant_session"
+        | "iam_role_organization_scope_mismatch" => SdkWorkResultCode::OrganizationAccessDenied,
         code if code.ends_with("_not_found") => SdkWorkResultCode::NotFound,
         code if code.contains("forbidden") => SdkWorkResultCode::PermissionRequired,
         code if code.contains("invalid") && !code.contains("token") => {
@@ -225,6 +226,26 @@ mod tests {
             );
             assert_eq!(400, result_code.http_status_code(), "{code}");
         }
+    }
+
+    /// Regression: a role-list scope request outside the verified login scope
+    /// must map to the 40304 organization-access result, never 40301/500.
+    #[test]
+    fn role_list_scope_mismatches_are_organization_access_denied() {
+        for code in [
+            "iam_role_current_organization_requires_organization_session",
+            "iam_role_system_requires_tenant_session",
+            "iam_role_organization_scope_mismatch",
+        ] {
+            let result_code = iam_wire_result_code(StatusCode::FORBIDDEN, code);
+            assert_eq!(SdkWorkResultCode::OrganizationAccessDenied, result_code, "{code}");
+            assert_eq!(403, result_code.http_status_code(), "{code}");
+            assert_eq!(40304, result_code.as_i32(), "{code}");
+        }
+        assert_eq!(
+            SdkWorkResultCode::InvalidParameter,
+            iam_wire_result_code(StatusCode::BAD_REQUEST, "iam_role_invalid_organization_scope")
+        );
     }
 
     #[test]

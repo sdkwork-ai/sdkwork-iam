@@ -713,8 +713,7 @@ fn normalize_notification(
         event: extract_tag(xml, "Event", MAX_FIELD_BYTES)?,
         event_key: extract_tag(xml, "EventKey", MAX_FIELD_BYTES)?,
         content: extract_tag(xml, "Content", MAX_TEXT_BYTES)?,
-        union_id: extract_tag(xml, "UnionId", MAX_FIELD_BYTES)?
-            .filter(|value| !value.is_empty()),
+        union_id: extract_tag(xml, "UnionId", MAX_FIELD_BYTES)?.filter(|value| !value.is_empty()),
         duplicate: false,
     })
 }
