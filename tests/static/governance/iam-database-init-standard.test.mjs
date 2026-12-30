@@ -609,56 +609,42 @@ test("IAM component spec declares DATABASE_FRAMEWORK_SPEC and database verificat
 /**
  * Folded-block ledger.
  *
- * `DATABASE_FRAMEWORK_SPEC.md` section 7.5 keeps the primary baseline as the
+ * DATABASE_FRAMEWORK_SPEC.md section 7.5 keeps the primary baseline as the
  * bootstrap anchor while the ordered migration set stays the upgrade path. The
- * legacy pre-template model is retired completely: `iam_application` and
- * `iam_application_package` are neither declared nor dropped by the baseline,
- * and the whole folded `0006` block is gone - it only re-declared index
- * statements the canonical section already declares, so removing it changes no
- * schema.
+ * historical folded-block debt is cleared:
  *
- * Decided consequence: an install created before the template model is no
- * longer converged by the baseline, and a `0006` source migration restored
- * from history would re-introduce both the legacy drops and the duplicate
- * index declarations. Restore it only with a deliberate review, not by copying
- * the old bytes back.
+ * - The retired 0008-0015 source migrations are consolidated into the baseline
+ *   as explicit legacy bootstrap DDL instead of dangling folded markers.
+ * - The duplicate 0012 replay that re-applied principal_id SET NOT NULL after
+ *   0013 is removed; 0090 reconciles existing databases to the nullable end state.
+ * - Every remaining folded block has a committed source migration and the block
+ *   order follows canonical migration version order.
  *
- * The ordered block list is pinned on purpose. Eight blocks are dangling (their
- * source migrations were deleted while the folded blocks stayed), which
- * `tools/fold-migration-into-baseline.mjs` reports as `[missing-source]` and
- * calls a lifecycle defect to repair. Repairing it is a reviewed change that
- * updates this ledger; until then the ledger turns a silent block deletion,
- * reorder, or duplicate into a failing test.
+ * The ordered block list stays pinned so a silent deletion or reorder fails.
  */
 const FOLDED_BLOCK_ORDER = [
-  "migrations/postgres/0010_iam_api_key_runtime_context.up.sql",
-  "migrations/postgres/0011_iam_application_installation_org_template_unique.up.sql",
-  "migrations/postgres/0012_iam_service_account_credentials.up.sql",
-  "migrations/postgres/0013_iam_session_principal_compatibility.up.sql",
-  "migrations/postgres/0008_iam_query_performance_indexes.up.sql",
-  "migrations/postgres/0009_wechat_identity_scope.up.sql",
-  "migrations/postgres/0012_iam_service_account_credentials.up.sql",
-  "migrations/postgres/0014_iam_scan_login_config.up.sql",
-  "migrations/postgres/0015_iam_scan_login_modes.up.sql",
   "migrations/postgres/0016_iam_provider_accounts.up.sql",
   "migrations/postgres/0017_iam_provider_account_scopes.up.sql",
   "migrations/postgres/0018_iam_provider_account_organization_scope_and_identity_kind.up.sql",
+  "migrations/postgres/0021_iam_user_persona.up.sql",
   "migrations/postgres/0024_iam_user_official_account.up.sql",
-  "migrations/postgres/0030_iam_authz_epoch.up.sql",
+  "migrations/postgres/0025_iam_session_device_id.up.sql",
   "migrations/postgres/0026_iam_application_installation_oauth_client_id_unique.up.sql",
+  "migrations/postgres/0027_iam_organization_tenant_scoped_identity.up.sql",
+  "migrations/postgres/0030_iam_authz_epoch.up.sql",
   "migrations/postgres/0031_iam_user_official_account_domains.up.sql",
   "migrations/postgres/0032_iam_role_catalog_localization.up.sql",
   "migrations/postgres/0033_official_account_unification.up.sql",
   "migrations/postgres/0034_drop_iam_user_official_account.up.sql",
   "migrations/postgres/0035_official_account_orphan_client_cleanup.up.sql",
   "migrations/postgres/0036_iam_oauth_resource_account_access_mode_canonical.up.sql",
+  "migrations/postgres/0038_retire_official_account_migration_orphan.up.sql",
   "migrations/postgres/0039_application_installation_environment_and_credential.up.sql",
   "migrations/postgres/0040_installation_deploy_link_and_provisioning_state.up.sql",
   "migrations/postgres/0041_retire_installation_template_columns.up.sql",
   "migrations/postgres/0042_drop_application_template_tables.up.sql",
   "migrations/postgres/0044_application_installation_ownership_scope.up.sql",
   "migrations/postgres/0045_application_factory_safety_guards.up.sql",
-  "migrations/postgres/0021_iam_user_persona.up.sql",
   "migrations/postgres/0046_wechat_component_operator_platform.up.sql",
   "migrations/postgres/0048_iam_login_follow_qr.up.sql",
   "migrations/postgres/0049_iam_department_ordering_and_member_scope.up.sql",
@@ -669,28 +655,25 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0054_iam_application_enterprise_order.up.sql",
   "migrations/postgres/0055_iam_installation_credential_policy.up.sql",
   "migrations/postgres/0056_iam_enterprise_seat_management.up.sql",
-  "migrations/postgres/0059_iam_role_principal_integrity.up.sql",
-  "migrations/postgres/0064_iam_invite_program.up.sql",
-  "migrations/postgres/0065_iam_official_account_message.up.sql",
-  "migrations/postgres/0068_iam_application_login_policy.up.sql",
-  "migrations/postgres/0073_iam_rbac_catalog_localization.up.sql",
-  "migrations/postgres/0074_iam_enterprise_seat_reconcile_insert_and_manual_release.up.sql",
-  "migrations/postgres/0075_iam_enterprise_directory_seat_reconcile.up.sql",
   "migrations/postgres/0058_iam_enterprise_order_cancellation_reason.up.sql",
+  "migrations/postgres/0059_iam_role_principal_integrity.up.sql",
   "migrations/postgres/0060_iam_permission_id_canonicalization.up.sql",
   "migrations/postgres/0061_iam_oauth_authorization_session_binding.up.sql",
   "migrations/postgres/0062_iam_organization_soft_delete_columns.up.sql",
   "migrations/postgres/0063_iam_enterprise_certification.up.sql",
+  "migrations/postgres/0064_iam_invite_program.up.sql",
+  "migrations/postgres/0065_iam_official_account_message.up.sql",
   "migrations/postgres/0066_iam_oauth_provider_catalog_deactivate_unsupported.up.sql",
   "migrations/postgres/0067_iam_enterprise_certification_organization_default.up.sql",
+  "migrations/postgres/0068_iam_application_login_policy.up.sql",
   "migrations/postgres/0069_iam_role_menu_policy.up.sql",
   "migrations/postgres/0070_iam_role_organization_scope.up.sql",
   "migrations/postgres/0071_iam_oauth_scan_login_server_ips_repair.up.sql",
   "migrations/postgres/0072_iam_membership_lifecycle_tenant_user_bindings.up.sql",
+  "migrations/postgres/0073_iam_rbac_catalog_localization.up.sql",
+  "migrations/postgres/0074_iam_enterprise_seat_reconcile_insert_and_manual_release.up.sql",
+  "migrations/postgres/0075_iam_enterprise_directory_seat_reconcile.up.sql",
   "migrations/postgres/0076_iam_login_binding_requirement.up.sql",
-  "migrations/postgres/0025_iam_session_device_id.up.sql",
-  "migrations/postgres/0027_iam_organization_tenant_scoped_identity.up.sql",
-  "migrations/postgres/0038_retire_official_account_migration_orphan.up.sql",
   "migrations/postgres/0077_iam_role_bilingual_name_uniqueness.up.sql",
   "migrations/postgres/0078_iam_industry_directory_role_templates.up.sql",
   "migrations/postgres/0079_iam_permission_groups.up.sql",
@@ -703,18 +686,10 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0087_iam_commercial_platform_role_catalog.up.sql",
   "migrations/postgres/0088_iam_org_moderator_label_reconcile.up.sql",
   "migrations/postgres/0089_iam_tenant_profile_columns_reconcile.up.sql",
+  "migrations/postgres/0090_iam_session_principal_nullable_reconcile.up.sql",
 ];
 
-const FOLDED_BLOCKS_WITHOUT_SOURCE = [
-  "migrations/postgres/0008_iam_query_performance_indexes.up.sql",
-  "migrations/postgres/0009_wechat_identity_scope.up.sql",
-  "migrations/postgres/0010_iam_api_key_runtime_context.up.sql",
-  "migrations/postgres/0011_iam_application_installation_org_template_unique.up.sql",
-  "migrations/postgres/0012_iam_service_account_credentials.up.sql",
-  "migrations/postgres/0013_iam_session_principal_compatibility.up.sql",
-  "migrations/postgres/0014_iam_scan_login_config.up.sql",
-  "migrations/postgres/0015_iam_scan_login_modes.up.sql",
-];
+const FOLDED_BLOCKS_WITHOUT_SOURCE = [];
 
 function foldedBlocks() {
   const lf = readText("database/ddl/baseline/postgres/0001_iam_baseline.sql").replace(/\r\n/g, "\n");
@@ -981,30 +956,25 @@ test("baseline folded-block ledger pins the known dangling upgrade path", () => 
   );
 });
 
-test("folded 0012 replay is split around 0013 and currently overrides it", () => {
-  const blocks = foldedBlocks();
-  const positionsOf0012 = blocks
-    .map((block, index) => ({ path: block.path, index }))
-    .filter((entry) => entry.path.includes("0012_iam_service_account_credentials"));
-  const indexOf0013 = blocks.findIndex((block) =>
-    block.path.includes("0013_iam_session_principal_compatibility"),
-  );
-
-  // Known defect, pinned rather than blessed: migration 0013 drops NOT NULL on
-  // `iam_session.principal_id`, but a second, partial replay of 0012 sits after
-  // it and sets NOT NULL back. The effective end state therefore contradicts the
-  // migration order. Merging the two 0012 blocks or moving the second one before
-  // 0013 silently flips `principal_id` to nullable - fix that deliberately (and
-  // re-run the lifecycle against a real database), then update this test.
+test("baseline carries exactly one 0012 block and ends with nullable principal_id", () => {
+  const baselineText = readText("database/ddl/baseline/postgres/0001_iam_baseline.sql").replace(/\r\n/g, "\n");
   assert.equal(
-    positionsOf0012.length,
-    2,
-    "0012_iam_service_account_credentials is folded twice; see the note above before changing that",
+    (baselineText.match(/-- baseline legacy block: migrations\/postgres\/0012_iam_service_account_credentials\.up\.sql/g) ?? []).length,
+    1,
+    "0012 must appear exactly once in the consolidated legacy baseline DDL",
   );
-  assert.ok(
-    positionsOf0012[0].index < indexOf0013 && indexOf0013 < positionsOf0012[1].index,
-    "the second 0012 block must stay after 0013 until the contradiction is resolved deliberately",
+  assert.equal(
+    baselineText.includes("-- folded migration: migrations/postgres/0012_iam_service_account_credentials.up.sql"),
+    false,
+    "0012 must not remain a dangling folded marker",
   );
-  assert.match(blocks[indexOf0013].body, /ALTER COLUMN principal_id DROP NOT NULL;/u);
-  assert.match(blocks[positionsOf0012[1].index].body, /ALTER COLUMN principal_id SET NOT NULL;/u);
+  assert.equal(
+    baselineText.includes("ALTER COLUMN principal_id SET NOT NULL"),
+    false,
+    "no baseline block may restore NOT NULL on iam_session.principal_id",
+  );
+  assert.match(
+    baselineText,
+    /-- folded migration: migrations\/postgres\/0090_iam_session_principal_nullable_reconcile\.up\.sql\nALTER TABLE iam_session\n  ALTER COLUMN principal_id DROP NOT NULL;/u,
+  );
 });
