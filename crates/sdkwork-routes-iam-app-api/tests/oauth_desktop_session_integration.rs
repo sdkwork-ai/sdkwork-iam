@@ -2560,7 +2560,7 @@ async fn official_account_follow_scan_completes_qr_session_through_poll_and_exch
         "SELECT EXISTS( \
            SELECT 1 FROM iam_security_event \
            WHERE tenant_id = $1 AND event_type = 'oauth.qr.scan.confirmed' \
-             AND detail_json->>'integrationId' = 'integration-follow-e2e' \
+             AND (detail_json::jsonb)->>'integrationId' = 'integration-follow-e2e' \
          )",
     )
     .bind(tenant_id)
