@@ -1179,7 +1179,7 @@ async fn initialize_organization_resources_tx(
         .collect();
     let templates = sqlx::query(
         "SELECT id, code, name, role_class, module_id, surface, assignable, \
-                binding_principal_kind, label_i18n, description_i18n \
+                binding_principal_kind \
          FROM iam_role \
          WHERE tenant_id = $1 AND organization_id = '0' AND code = ANY($2) \
          ORDER BY code",
@@ -1215,9 +1215,8 @@ async fn initialize_organization_resources_tx(
                 sqlx::query(
                     "INSERT INTO iam_role \
                      (id, tenant_id, organization_id, code, name, status, role_class, module_id, \
-                      surface, assignable, standard, binding_principal_kind, label_i18n, \
-                      description_i18n, created_at, updated_at) \
-                     VALUES ($1, $2, $3, $4, $5, 'active', 'organization_standard', $6, $7, $8, 0, $9, $10, $11, $12, $12)",
+                      surface, assignable, standard, binding_principal_kind, created_at, updated_at) \
+                     VALUES ($1, $2, $3, $4, $5, 'active', 'organization_standard', $6, $7, $8, 0, $9, $10, $10)",
                 )
                 .bind(&id)
                 .bind(tenant_id)
@@ -1228,9 +1227,26 @@ async fn initialize_organization_resources_tx(
                 .bind(template.try_get::<Option<String>, _>(5).ok().flatten().unwrap_or_else(|| "organization".to_string()))
                 .bind(template.try_get::<i32, _>(6).unwrap_or(1))
                 .bind(template.try_get::<Option<String>, _>(7).ok().flatten().unwrap_or_else(|| "organization_membership".to_string()))
-                .bind(template.try_get::<Option<String>, _>(8).ok().flatten())
-                .bind(template.try_get::<Option<String>, _>(9).ok().flatten())
                 .bind(now)
+                .execute(&mut **tx)
+                .await?;
+                // Localized display copy lives in `iam_role_translation` since
+                // migration 0073 retired the `label_i18n`/`description_i18n`
+                // columns on `iam_role`. Clone every locale of the template so
+                // the organization copy renders exactly like the tenant template.
+                sqlx::query(
+                    "INSERT INTO iam_role_translation \
+                     (role_id, locale, label, description, version, created_at, updated_at, \
+                      tenant_id, organization_id) \
+                     SELECT $1, t.locale, t.label, t.description, 0, $2, $2, $3, $4 \
+                     FROM iam_role_translation t \
+                     WHERE t.role_id = $5",
+                )
+                .bind(&id)
+                .bind(now)
+                .bind(tenant_id)
+                .bind(organization_id)
+                .bind(&template_id)
                 .execute(&mut **tx)
                 .await?;
                 created.push(code.clone());
@@ -4564,6 +4580,25 @@ mod tests {
         assert_eq!(tree[0]["id"], "root");
         assert_eq!(tree[0]["children"][0]["id"], "child");
         assert_eq!(tree[0]["children"][0]["children"][0]["id"], "grandchild");
+    }
+
+    #[test]
+    fn organization_resource_initialization_localizes_through_role_translations() {
+        let source = include_str!("management.rs");
+        assert!(
+            !source.contains(concat!("binding_principal_kind, ", "label_i18n")),
+            "template query must not select retired iam_role localization columns"
+        );
+        assert!(
+            !source.contains(concat!("description_i18n, created_at, ", "updated_at)")),
+            "role clone must not write retired iam_role localization columns"
+        );
+        assert!(
+            source.contains(
+                "FROM iam_role_translation t \\\n                     WHERE t.role_id = $5"
+            ),
+            "role clone must copy localized labels from iam_role_translation"
+        );
     }
 
     #[test]
