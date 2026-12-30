@@ -67,7 +67,23 @@ export interface IamSession {
 }
 
 export type { IamLoginContextSelectionChallenge } from "@sdkwork/iam-contracts";
-export type IamSessionResult = IamSession | IamLoginContextSelectionChallenge;
+
+/**
+ * A credential continuation challenge returned instead of a session: login
+ * context selection, `LOGIN_BINDING_REQUIRED`, or OAuth contact association
+ * (`OAUTH_PHONE_BINDING_REQUIRED` / `OAUTH_EMAIL_BINDING_REQUIRED`). The client
+ * completes the challenge with its single-use continuation token.
+ */
+export interface IamCredentialChallenge {
+  challengeType: string;
+  continuationToken: string;
+  [key: string]: unknown;
+}
+
+export type IamSessionResult =
+  | IamSession
+  | IamLoginContextSelectionChallenge
+  | IamCredentialChallenge;
 export {
   buildOrganizationLoginContextSelectionBody,
   buildPersonalLoginContextSelectionBody,
@@ -244,10 +260,10 @@ export interface SdkworkIamService {
       retrieve(params?: Record<string, unknown>): Promise<unknown>;
     };
     miniProgramSessions: {
-      create(body: IamWechatMiniProgramSessionCreateInput): Promise<IamSession>;
+      create(body: IamWechatMiniProgramSessionCreateInput): Promise<IamSessionResult>;
     };
     phoneBindingSessions: {
-      create(body: IamOauthPhoneBindingSessionCreateInput): Promise<IamSession>;
+      create(body: IamOauthPhoneBindingSessionCreateInput): Promise<IamSessionResult>;
       verificationCodeRequests: {
         create(body: IamOauthPhoneBindingVerificationCodeRequestInput): Promise<unknown>;
       };
@@ -755,7 +771,7 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       miniProgramSessions: {
         create: async (body) => {
           await input.clearSession?.();
-          return handleSession(
+          return handleAuthSession(
             await callResourceMethod(
               appOauth?.miniProgramSessions,
               "create",
@@ -769,7 +785,7 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       phoneBindingSessions: {
         create: async (body) => {
           await input.clearSession?.();
-          return handleSession(
+          return handleAuthSession(
             await callResourceMethod(
               appOauth?.phoneBindingSessions,
               "create",
@@ -807,14 +823,21 @@ export function createSdkworkIamService(input: CreateSdkworkIamServiceInput): Sd
       },
       sessions: {
         create: async (body) => {
-          const value = await callResourceMethod(
-            appOauth?.sessions,
-            "create",
-            "appbaseAppClient.oauth.sessions.create",
-            body,
+          const value = unwrap<unknown>(
+            await callResourceMethod(
+              appOauth?.sessions,
+              "create",
+              "appbaseAppClient.oauth.sessions.create",
+              body,
+            ),
+            "iam.session",
           );
+          if (isAuthContinuationChallenge(value)) {
+            return value;
+          }
+          const resolvedSession = toSession(value);
           const previousUserId = input.readSessionUserId?.();
-          const resolvedUserId = toSession(unwrap<RemoteSession>(value, "iam.session")).context?.userId;
+          const resolvedUserId = resolvedSession.context?.userId;
           if (previousUserId && resolvedUserId && previousUserId !== resolvedUserId) {
             // Keep the current session and tokens: the caller is signed in as
             // one account and authorized a provider account bound to another.
@@ -1161,16 +1184,44 @@ async function handleAuthSession(
   input: CreateSdkworkIamServiceInput,
   options?: IamSessionCommitOptions,
 ): Promise<IamSessionResult> {
-  const payload = unwrap<RemoteSession>(value, "iam.session");
-  if (isAuthSelectionChallenge(payload)) {
+  const payload = unwrap<unknown>(value, "iam.session");
+  if (isAuthContinuationChallenge(payload)) {
     return payload;
   }
 
   return handleSession(value, input, options);
 }
 
-function isAuthSelectionChallenge(value: unknown): value is IamLoginContextSelectionChallenge {
-  return isIamLoginContextSelectionChallenge(value);
+const AUTH_CONTINUATION_CHALLENGE_TYPES = new Set([
+  "LOGIN_CONTEXT_SELECTION",
+  "ORGANIZATION_SELECTION",
+  "LOGIN_BINDING_REQUIRED",
+  "OAUTH_PHONE_BINDING_REQUIRED",
+  "OAUTH_EMAIL_BINDING_REQUIRED",
+]);
+
+/**
+ * Recognizes every credential continuation challenge that is returned in
+ * place of a session. Any client surface (H5 auth, PC runtime) inspects the
+ * challenge type to render the matching next step, so the shared service must
+ * pass the payload through instead of rejecting it as a token-less session.
+ */
+function isAuthContinuationChallenge(value: unknown): value is IamCredentialChallenge {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  if (isIamLoginContextSelectionChallenge(value)) {
+    return true;
+  }
+  const record = value as Record<string, unknown>;
+  const challengeType = optionalString(record.challengeType)
+    ?? optionalString(record.challenge_type);
+  if (!challengeType || !AUTH_CONTINUATION_CHALLENGE_TYPES.has(challengeType)) {
+    return false;
+  }
+  return Boolean(
+    optionalString(record.continuationToken) ?? optionalString(record.continuation_token),
+  );
 }
 
 async function callRaw(

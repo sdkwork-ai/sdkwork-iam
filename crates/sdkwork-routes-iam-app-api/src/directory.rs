@@ -1086,6 +1086,29 @@ fn apply_qr_login_challenge_fields(v: &mut Value, s: &LocalQrSession) {
             v["loginContextSelection"] = ch.clone();
             v["options"] = ch["options"].clone();
             v["organizations"] = ch["organizations"].clone();
+        } else if ch["challengeType"] == "LOGIN_BINDING_REQUIRED" {
+            // The QR poll response carries the complete binding challenge so
+            // PC and H5 clients can ask for the missing phone/email proof and
+            // continue the pending scan login instead of treating it as an
+            // organization-selection step.
+            v["loginBinding"] = ch.clone();
+            v["binding"] = ch["binding"].clone();
+            if !ch["expiresAt"].is_null() {
+                v["expiresAt"] = ch["expiresAt"].clone();
+            }
+        } else if matches!(
+            ch["challengeType"].as_str(),
+            Some("OAUTH_PHONE_BINDING_REQUIRED" | "OAUTH_EMAIL_BINDING_REQUIRED")
+        ) {
+            // A scanned WeChat identity without a linked account asks the
+            // scanner (or the waiting desktop) to prove ownership of the
+            // configured phone/email before the association and session issue.
+            v["oauthContactBinding"] = ch.clone();
+            v["channel"] = ch["channel"].clone();
+            v["contactAssociation"] = ch["contactAssociation"].clone();
+            if !ch["expiresAt"].is_null() {
+                v["expiresAt"] = ch["expiresAt"].clone();
+            }
         } else {
             v["organizationSelection"] = ch.clone();
             v["organizations"] = ch["organizations"].clone();
@@ -1205,17 +1228,22 @@ pub(crate) fn resolve_oauth_device_authorization_entry_origin(headers: &HeaderMa
     ]) {
         return trim_trailing_slash(&o);
     }
-    let origin_parts = header_value(headers, "origin")
+    // A browser calling the API cross-origin (`platform.example.com` ->
+    // `api.example.com`) sends its page origin in `Origin` while `Host` names
+    // the API host. The browser origin is the page the scanned phone must open,
+    // so it wins over the transport host used by server-to-server calls.
+    if let Some((scheme, host)) = header_value(headers, "origin")
         .and_then(first_forwarded_header_value)
-        .and_then(parse_http_origin);
+        .and_then(parse_http_origin)
+    {
+        return format!("{scheme}://{}", trim_trailing_slash(&host));
+    }
     let forwarded_proto = header_value(headers, "x-forwarded-proto")
         .and_then(first_forwarded_header_value)
-        .filter(|v| is_http_scheme(v))
-        .or_else(|| origin_parts.as_ref().map(|(s, _)| s.clone()));
+        .filter(|v| is_http_scheme(v));
     let forwarded_host = header_value(headers, "x-forwarded-host")
         .and_then(first_forwarded_header_value)
-        .or_else(|| header_value(headers, "host").map(|v| v.to_string()))
-        .or_else(|| origin_parts.map(|(_, h)| h));
+        .or_else(|| header_value(headers, "host").map(|v| v.to_string()));
     match forwarded_host {
         Some(host) if is_safe_host(&host) => format!(
             "{}://{}",
@@ -1284,9 +1312,37 @@ mod tests {
         build_oauth_device_authorization_app_entry_url,
         build_oauth_device_authorization_h5_entry_url,
         build_oauth_device_authorization_h5_oauth_entry_url, image_delivery_url,
+        qr_session_poll_json, resolve_oauth_device_authorization_entry_origin,
     };
+    use crate::state::LocalQrSession;
     use axum::http::HeaderMap;
     use serde_json::json;
+
+    #[test]
+    fn browser_origin_wins_over_the_api_host_when_building_qr_entry_urls() {
+        let mut headers = HeaderMap::new();
+        headers.insert("origin", "https://platform.birdcoder.com".parse().unwrap());
+        headers.insert("host", "api.birdcoder.com".parse().unwrap());
+        headers.insert("x-forwarded-host", "api.birdcoder.com".parse().unwrap());
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+
+        assert_eq!(
+            resolve_oauth_device_authorization_entry_origin(&headers),
+            "https://platform.birdcoder.com"
+        );
+    }
+
+    #[test]
+    fn host_is_used_when_the_request_has_no_browser_origin() {
+        let mut headers = HeaderMap::new();
+        headers.insert("host", "api.birdcoder.com".parse().unwrap());
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+
+        assert_eq!(
+            resolve_oauth_device_authorization_entry_origin(&headers),
+            "https://api.birdcoder.com"
+        );
+    }
 
     #[test]
     fn app_entry_url_carries_scan_token_but_not_poll_secret() {
@@ -1344,6 +1400,99 @@ mod tests {
         assert!(oauth.contains("oauth_account_id=acct-1"));
         assert!(oauth.contains("oauth_scope=base"));
         assert!(oauth.contains("mode=official_account_oauth"));
+    }
+
+    #[test]
+    fn qr_poll_exposes_the_complete_login_binding_challenge() {
+        let challenge = json!({
+            "accessToken": null,
+            "authToken": null,
+            "challengeType": "LOGIN_BINDING_REQUIRED",
+            "continuationToken": "binding-ticket",
+            "expiresAt": 1234,
+            "binding": {
+                "phase": "login",
+                "requiredChannels": ["phone", "email"],
+                "boundChannels": [],
+                "missingChannels": ["phone", "email"],
+            },
+        });
+        let session = LocalQrSession {
+            completed_session: None,
+            expire_time: 9999,
+            fallback_url: String::new(),
+            follow_login: None,
+            organization_selection: Some(challenge),
+            owner_tenant_id: None,
+            policy_app_id: None,
+            poll_secret: String::new(),
+            purpose: "login".to_owned(),
+            qr_content: String::new(),
+            qr_content_mode: "url".to_owned(),
+            qr_image_url: None,
+            scan_token: String::new(),
+            session_exchanged: false,
+            session_key: "sdkwork-qr-binding".to_owned(),
+            status: "login_binding_required".to_owned(),
+        };
+        let poll = qr_session_poll_json(&session);
+        assert_eq!(poll["status"], "login_binding_required");
+        assert_eq!(poll["challengeType"], "LOGIN_BINDING_REQUIRED");
+        assert_eq!(poll["continuationToken"], "binding-ticket");
+        assert_eq!(
+            poll["binding"]["missingChannels"],
+            json!(["phone", "email"])
+        );
+        assert_eq!(poll["loginBinding"]["binding"]["phase"], "login");
+        assert_eq!(poll["expiresAt"], 1234);
+        assert!(poll["organizationSelection"].is_null());
+    }
+
+    #[test]
+    fn qr_poll_exposes_the_o_auth_contact_binding_challenge() {
+        let challenge = json!({
+            "accessToken": null,
+            "authToken": null,
+            "challengeType": "OAUTH_EMAIL_BINDING_REQUIRED",
+            "channel": "email",
+            "continuationToken": "contact-ticket",
+            "expiresAt": 4321,
+            "contactAssociation": {
+                "reason": "existing_account",
+                "maskedEmail": "us***@example.com",
+                "verificationCodeScene": "OAUTH_EMAIL_BINDING",
+            },
+        });
+        let session = LocalQrSession {
+            completed_session: None,
+            expire_time: 9999,
+            fallback_url: String::new(),
+            follow_login: None,
+            organization_selection: Some(challenge),
+            owner_tenant_id: None,
+            policy_app_id: None,
+            poll_secret: String::new(),
+            purpose: "login".to_owned(),
+            qr_content: String::new(),
+            qr_content_mode: "url".to_owned(),
+            qr_image_url: None,
+            scan_token: String::new(),
+            session_exchanged: false,
+            session_key: "sdkwork-qr-contact".to_owned(),
+            status: "oauth_contact_binding_required".to_owned(),
+        };
+        let poll = qr_session_poll_json(&session);
+        assert_eq!(poll["status"], "oauth_contact_binding_required");
+        assert_eq!(poll["challengeType"], "OAUTH_EMAIL_BINDING_REQUIRED");
+        assert_eq!(poll["channel"], "email");
+        assert_eq!(poll["continuationToken"], "contact-ticket");
+        assert_eq!(poll["contactAssociation"]["reason"], "existing_account");
+        assert_eq!(
+            poll["oauthContactBinding"]["contactAssociation"]["verificationCodeScene"],
+            "OAUTH_EMAIL_BINDING"
+        );
+        assert_eq!(poll["expiresAt"], 4321);
+        assert!(poll["organizationSelection"].is_null());
     }
 
     #[test]

@@ -192,6 +192,42 @@ describe("@sdkwork/iam-h5-auth login screen (design)", () => {
     });
   });
 
+  it("auto-authorizes WeChat for an official-account web-OAuth scan link with the configured account and scan state", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 " +
+        "(KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49",
+    });
+    const beginOAuthAuthorization = vi.fn().mockResolvedValue(undefined);
+    const controller = createFakeController({
+      beginOAuthAuthorization,
+      listOAuthProviders: vi.fn().mockResolvedValue([{
+        providerCode: "wechat",
+        displayName: "WeChat",
+        loginScope: "base",
+        supportsLogin: true,
+      }]),
+      resolveScanLoginContext: () => ({
+        oauthAccountId: "acct-1",
+        oauthScope: "userinfo",
+        scanToken: "qrs-scan-1",
+        sessionKey: "qr-session-1",
+      }),
+    });
+    renderLogin(controller);
+
+    await vi.waitFor(() => {
+      expect(beginOAuthAuthorization).toHaveBeenCalledWith({
+        accountId: "acct-1",
+        mode: "explicit",
+        provider: "wechat",
+        redirectUri: `${window.location.origin}/oauth/callback`,
+        state: "scan:qr-session-1:qrs-scan-1",
+      });
+    });
+  });
+
   it("starts the explicit WeChat consent flow when the WeChat entry is clicked without host takeover", async () => {
     // WeChat web authorization only runs inside the WeChat in-app browser.
     Object.defineProperty(navigator, "userAgent", {

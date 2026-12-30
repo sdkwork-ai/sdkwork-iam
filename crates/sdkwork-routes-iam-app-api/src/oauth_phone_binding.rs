@@ -69,6 +69,12 @@ pub(crate) struct PendingOAuthPhoneBinding {
     pub requested_phone: Option<String>,
     /// Email the code-request call sent the code to.
     pub requested_email: Option<String>,
+    /// QR login session this association completes, when the challenge was
+    /// raised by a scanned official-account follow login.
+    pub qr_session_key: Option<String>,
+    /// Application anchor whose account-scope policy governs the pending QR
+    /// login, when it differs from the runtime app of the request.
+    pub policy_app_id: Option<String>,
 }
 
 impl PendingOAuthPhoneBinding {
@@ -102,7 +108,24 @@ impl PendingOAuthPhoneBinding {
             dev_code: None,
             requested_phone: None,
             requested_email: None,
+            qr_session_key: None,
+            policy_app_id: None,
         }
+    }
+
+    /// Binds this pending association to the QR login session whose polling
+    /// side is waiting for the scan to complete.
+    pub(crate) fn with_qr_session(
+        mut self,
+        qr_session_key: &str,
+        policy_app_id: Option<&str>,
+    ) -> Self {
+        self.qr_session_key = Some(qr_session_key.to_owned());
+        self.policy_app_id = policy_app_id
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        self
     }
 
     fn to_payload(&self) -> Value {
@@ -121,6 +144,8 @@ impl PendingOAuthPhoneBinding {
             "tenantId": self.tenant_id,
             "deviceId": self.device_id,
             "devCode": self.dev_code,
+            "qrSessionKey": self.qr_session_key,
+            "policyAppId": self.policy_app_id,
         })
     }
 
@@ -175,6 +200,14 @@ impl PendingOAuthPhoneBinding {
                 .map(str::to_string),
             requested_email: payload
                 .get("requestedEmail")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            qr_session_key: payload
+                .get("qrSessionKey")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            policy_app_id: payload
+                .get("policyAppId")
                 .and_then(Value::as_str)
                 .map(str::to_string),
         })
@@ -360,6 +393,8 @@ pub(crate) struct CompletedOAuthPhoneBinding {
     pub runtime_app_id: String,
     pub provider: String,
     pub device_id: Option<String>,
+    pub qr_session_key: Option<String>,
+    pub policy_app_id: Option<String>,
 }
 
 /// Completes the association after the ownership proof succeeded.
@@ -413,6 +448,8 @@ pub(crate) async fn complete(
         runtime_app_id: binding.runtime_app_id.clone(),
         provider: binding.provider.clone(),
         device_id: binding.device_id.clone(),
+        qr_session_key: binding.qr_session_key.clone(),
+        policy_app_id: binding.policy_app_id.clone(),
     };
 
     if let Some(user_id) = crate::oauth_login::find_user_id_by_oauth_subject(
@@ -550,6 +587,8 @@ struct CompletedScope {
     runtime_app_id: String,
     provider: String,
     device_id: Option<String>,
+    qr_session_key: Option<String>,
+    policy_app_id: Option<String>,
 }
 
 impl CompletedScope {
@@ -560,6 +599,8 @@ impl CompletedScope {
             runtime_app_id: self.runtime_app_id,
             provider: self.provider,
             device_id: self.device_id,
+            qr_session_key: self.qr_session_key,
+            policy_app_id: self.policy_app_id,
         }
     }
 }
@@ -716,7 +757,8 @@ mod tests {
             None,
             60_000,
             Some("web.pc-1"),
-        );
+        )
+        .with_qr_session("sdkwork-qr-session-1", Some("policy-app-1"));
         let decoded = PendingOAuthPhoneBinding::from_payload(&binding.to_payload())
             .expect("payload round trip");
         assert_eq!(decoded.tenant_id, "1001");
@@ -729,6 +771,13 @@ mod tests {
         // The device binding must survive the challenge: the session issued
         // after the ownership proof replaces that device's previous session.
         assert_eq!(decoded.device_id.as_deref(), Some("web.pc-1"));
+        // A scanned QR login must keep the pending QR session and policy anchor
+        // so the completion completes the waiting desktop exchange.
+        assert_eq!(
+            decoded.qr_session_key.as_deref(),
+            Some("sdkwork-qr-session-1")
+        );
+        assert_eq!(decoded.policy_app_id.as_deref(), Some("policy-app-1"));
     }
 
     #[test]

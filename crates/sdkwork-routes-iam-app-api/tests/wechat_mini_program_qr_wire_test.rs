@@ -45,6 +45,7 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     let recorded: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let code_recorded = recorded.clone();
     let link_recorded = recorded.clone();
+    let official_account_qr_recorded = recorded.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind WeChat mock listener");
@@ -89,6 +90,24 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
                         "errcode": 0,
                         "errmsg": "ok",
                         "url_link": "https://wxaurl.cn/mock",
+                    }))
+                    .into_response()
+                }
+            }),
+        )
+        .route(
+            "/cgi-bin/qrcode/create",
+            post(move |Json(payload): Json<Value>| {
+                let recorded = official_account_qr_recorded.clone();
+                async move {
+                    recorded
+                        .lock()
+                        .expect("recorded request lock")
+                        .push(payload);
+                    Json(json!({
+                        "ticket": "mock-official-account-ticket",
+                        "expire_seconds": 300,
+                        "url": "http://weixin.qq.com/q/mock",
                     }))
                     .into_response()
                 }
@@ -146,11 +165,29 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     .expect("mini program URL Link creation should succeed");
     assert_eq!(link.url_link, "https://wxaurl.cn/mock");
 
+    let qr_scene = "sdkwork-qr-officialaccount1234";
+    let official_account_qr = sdkwork_iam_web_adapter::create_wechat_mp_temp_qr_code(
+        &pg,
+        &app_id,
+        &app_secret,
+        qr_scene,
+        300,
+    )
+    .await
+    .expect("official account QR creation should succeed");
+    assert_eq!(official_account_qr.ticket, "mock-official-account-ticket");
+    assert_eq!(official_account_qr.scene, qr_scene);
+    assert_eq!(official_account_qr.expire_seconds, 300);
+    assert_eq!(
+        official_account_qr.image_url,
+        "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=mock-official-account-ticket"
+    );
+
     let bodies = recorded.lock().expect("recorded request lock");
     assert_eq!(
         bodies.len(),
-        2,
-        "expected one code and one URL Link request"
+        3,
+        "expected one code, one URL Link, and one official-account QR request"
     );
     let code_body = &bodies[0];
     assert_eq!(code_body["scene"], json!(scene));
@@ -171,6 +208,13 @@ async fn mini_program_code_and_url_link_send_wechat_compliant_parameters() {
     assert!(
         !link_body["path"].as_str().unwrap_or_default().contains('?'),
         "generate_urllink.path must not carry a query string"
+    );
+    let official_account_qr_body = &bodies[2];
+    assert_eq!(official_account_qr_body["action_name"], json!("QR_SCENE"));
+    assert_eq!(official_account_qr_body["expire_seconds"], json!(300));
+    assert_eq!(
+        official_account_qr_body["action_info"]["scene"]["scene_str"],
+        json!(qr_scene)
     );
 
     // A 200 JSON error body from getwxacodeunlimit is a provider failure, not

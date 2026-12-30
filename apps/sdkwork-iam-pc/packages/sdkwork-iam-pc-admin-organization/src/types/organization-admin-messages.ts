@@ -1,6 +1,15 @@
+import type { SdkworkIamUserPickerCopy } from "@sdkwork/iam-pc-admin-core";
+
+import type { SdkworkIamCascadeOption } from "../components/SdkworkIamCascadeSelect";
+
 export interface SdkworkIamOrganizationAdminMessages {
   common: {
     cancel: string;
+    cascadeClear: string;
+    cascadeEmpty: string;
+    /** `{level}` is replaced with the one-based cascade depth. */
+    cascadeLevelTemplate: string;
+    cascadeSearchPlaceholder: string;
     /** Dismiss label for read-mostly panels such as the member drawer. */
     close: string;
     create: string;
@@ -65,7 +74,9 @@ export interface SdkworkIamOrganizationAdminMessages {
       editDescription: string;
       editTitle: string;
       emailInvalid: string;
+      formRequiredHint: string;
       industry: string;
+      industryCategories: readonly SdkworkIamCascadeOption[];
       industryPlaceholder: string;
       kind: string;
       logo: string;
@@ -84,6 +95,7 @@ export interface SdkworkIamOrganizationAdminMessages {
       namePlaceholder: string;
       nameRequired: string;
       noParent: string;
+      organizationCategories: readonly SdkworkIamCascadeOption[];
       parentHint: string;
       parentId: string;
       phoneInvalid: string;
@@ -148,7 +160,8 @@ export interface SdkworkIamOrganizationAdminMessages {
     table: { actions: string; code: string; kind: string; organization: string; parent: string; status: string };
   };
   superAdmin: {
-    alreadyAssigned: string;
+    /** Success notice template: `{name}` and `{username}`. */
+    assignedNoticeTemplate: string;
     certificationTitle: string;
     certificationDescription: string;
     certifiedBadge: string;
@@ -159,50 +172,24 @@ export interface SdkworkIamOrganizationAdminMessages {
     delegationNotice: string;
     handoverWarning: string;
     superAdminRequired: string;
-    candidatesLabel: string;
-    createAction: string;
-    createDisplayName: string;
-    createDisplayNamePlaceholder: string;
-    createDisplayNameRequired: string;
-    createEmail: string;
-    createEmailInvalid: string;
-    createEmailPlaceholder: string;
-    createError: string;
-    createPassword: string;
-    createPasswordHint: string;
-    createPasswordPlaceholder: string;
-    createPasswordTooShort: string;
-    createPhone: string;
-    createPhoneInvalid: string;
-    createPhonePlaceholder: string;
-    createSubmit: string;
-    createUsername: string;
-    createUsernameInvalid: string;
-    createUsernamePlaceholder: string;
-    createUsernameRequired: string;
-    createdNoticeTemplate: string;
-    creating: string;
     currentBadge: string;
     currentTitle: string;
     descriptionTemplate: string;
     emptyCurrentNotice: string;
-    inactiveBadge: string;
-    modeCreate: string;
-    modeLabel: string;
-    modeSelect: string;
-    noCandidates: string;
+    loadError: string;
+    loadingCurrent: string;
+    retry: string;
+    replaceAction: string;
     replaceHint: string;
     saveError: string;
-    saving: string;
-    searchAction: string;
-    searchError: string;
-    searchLabel: string;
-    searchPlaceholder: string;
-    searching: string;
-    selectRequired: string;
-    selectedTemplate: string;
-    submit: string;
+    selectAction: string;
+    inactiveUserError: string;
+    organizationIneligibleError: string;
+    permissionError: string;
+    roleMissingError: string;
     title: string;
+    /** Copy for the separate user-selector dialog opened from this dialog. */
+    picker: Omit<SdkworkIamUserPickerCopy, "description" | "pagination"> & { description: string };
   };
   organizationDetail: {
     address: string;

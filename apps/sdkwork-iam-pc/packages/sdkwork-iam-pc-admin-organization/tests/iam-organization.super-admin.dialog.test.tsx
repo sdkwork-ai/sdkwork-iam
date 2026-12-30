@@ -8,6 +8,11 @@ import type {
   SdkworkIamOrganizationSuperAdminCandidate,
   SdkworkIamOrganizationSuperAdminUserDraft,
 } from "../src/types/organization-admin-types";
+import type {
+  SdkworkIamUserPickerPage,
+  SdkworkIamUserPickerQuery,
+  SdkworkIamUserPickerUser,
+} from "@sdkwork/iam-pc-admin-core";
 
 const ORGANIZATION_ID = "org-1";
 
@@ -19,14 +24,47 @@ const ALICE: SdkworkIamOrganizationSuperAdminCandidate = {
   username: "alice",
 };
 
+const BOB: SdkworkIamOrganizationSuperAdminCandidate = {
+  displayName: "Bob Li",
+  email: "bob@example.com",
+  id: "1002",
+  status: "active",
+  username: "bob",
+};
+
 const ASSIGNED_ALICE: SdkworkIamOrganizationSuperAdmin = {
   assigned: true,
   displayName: "Alice Chen",
+  email: "alice@example.com",
   membershipKind: "owner",
   organizationId: ORGANIZATION_ID,
   userId: "1001",
   username: "alice",
 };
+
+function toPickerUser(candidate: SdkworkIamOrganizationSuperAdminCandidate): SdkworkIamUserPickerUser {
+  return {
+    displayName: candidate.displayName,
+    email: candidate.email ?? undefined,
+    id: candidate.id,
+    phone: candidate.phone ?? undefined,
+    status: candidate.status ?? undefined,
+    username: candidate.username,
+  };
+}
+
+function candidatePage(candidates: readonly SdkworkIamOrganizationSuperAdminCandidate[]): SdkworkIamUserPickerPage {
+  return {
+    items: candidates.map(toPickerUser),
+    pageInfo: {
+      mode: "offset",
+      page: 1,
+      pageSize: 20,
+      totalItems: String(candidates.length),
+      totalPages: 1,
+    },
+  };
+}
 
 type DialogProps = Parameters<typeof OrganizationSuperAdminDialog>[0];
 
@@ -36,19 +74,19 @@ type DialogProps = Parameters<typeof OrganizationSuperAdminDialog>[0];
  * spread.
  */
 function renderDialog(
-  overrides: Partial<Omit<DialogProps, "onClose" | "onCreateCandidate" | "onSave" | "onSearchCandidates">> = {},
+  overrides: Partial<DialogProps> = {},
 ) {
   const mocks = {
     onClose: vi.fn<() => void>(),
     onCreateCandidate: vi.fn<
       (draft: SdkworkIamOrganizationSuperAdminUserDraft) => Promise<SdkworkIamOrganizationSuperAdminCandidate>
     >(async () => ALICE),
+    onLoadCandidates: vi.fn<
+      (query: SdkworkIamUserPickerQuery) => Promise<SdkworkIamUserPickerPage>
+    >(async () => candidatePage([ALICE, BOB])),
     onSave: vi.fn<(userId: string) => Promise<SdkworkIamOrganizationSuperAdmin>>(
       async () => ASSIGNED_ALICE,
     ),
-    onSearchCandidates: vi.fn<
-      (query: string) => Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>
-    >(async () => [ALICE]),
   };
   const view = render(
     <SdkworkI18nProvider locale="zh-CN">
@@ -86,33 +124,64 @@ describe("organization super administrator dialog", () => {
     expect(screen.getByText("Old Owner")).toBeTruthy();
     // The demotion consequence is stated before the operator commits.
     expect(screen.getByText(/原超级管理员将降级为组织管理员/u)).toBeTruthy();
+    // The management dialog owns no inline picker; the change action opens it.
+    expect(screen.getByRole("button", { name: "更换超级管理员" })).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
-  it("lists candidates from the server and appoints the selected one", async () => {
-    const { mocks } = renderDialog();
-
-    await waitFor(() => expect(mocks.onSearchCandidates).toHaveBeenCalledWith(""));
-    const option = await screen.findByRole("option", { name: /Alice Chen/u });
-    fireEvent.click(option);
-    expect(option.getAttribute("aria-selected")).toBe("true");
-
-    fireEvent.click(screen.getByRole("button", { name: "设为超级管理员" }));
-
-    await waitFor(() => expect(mocks.onSave).toHaveBeenCalledWith("1001"));
-    await waitFor(() => expect(mocks.onClose).toHaveBeenCalled());
-  });
-
-  it("tells the operator when the organization has no super administrator yet", async () => {
-    renderDialog({
+  it("opens a separate user selector for an unset organization and saves the picked user", async () => {
+    const { mocks } = renderDialog({
       superAdmin: { assigned: false, organizationId: ORGANIZATION_ID },
     });
 
     expect(await screen.findByText(/该组织尚未设置超级管理员/u)).toBeTruthy();
-    expect(screen.queryByText("当前超级管理员")).toBeNull();
+    const selectButton = screen.getByRole("button", { name: "选择用户" });
+
+    fireEvent.click(selectButton);
+
+    expect(await screen.findByText("选择超级管理员")).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.onLoadCandidates).toHaveBeenCalledWith({ page: 1, pageSize: 20, q: "" }),
+    );
+    const alice = await screen.findByRole("radio", { name: /Alice Chen/u });
+    fireEvent.click(alice);
+    expect(alice.getAttribute("aria-checked")).toBe("true");
+
+    const save = screen.getByRole("button", { name: "保存设置" });
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mocks.onSave).toHaveBeenCalledWith("1001"));
+    await waitFor(() => expect(screen.queryByText("选择超级管理员")).toBeNull());
+    // The management dialog stays open and reports the resulting owner.
+    expect(await screen.findByText(/已将 Alice Chen（alice）设为该组织的超级管理员/u)).toBeTruthy();
+    expect(mocks.onClose).not.toHaveBeenCalled();
   });
 
-  it("creates the not-yet-registered person, then hands confirmation to the operator", async () => {
-    const { mocks } = renderDialog();
+  it("marks the current super administrator unavailable when replacing the owner", async () => {
+    const { mocks } = renderDialog({
+      superAdmin: ASSIGNED_ALICE,
+      onLoadCandidates: async () => candidatePage([ALICE, BOB]),
+    });
+
+    expect(await screen.findByText("Alice Chen")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更换超级管理员" }));
+
+    const current = await screen.findByRole("radio", { name: /Alice Chen.*当前超级管理员/u });
+    expect(current.getAttribute("aria-disabled")).toBe("true");
+    expect(current.getAttribute("aria-checked")).toBe("false");
+
+    const bob = screen.getByRole("radio", { name: /Bob Li/u });
+    fireEvent.click(bob);
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+
+    await waitFor(() => expect(mocks.onSave).toHaveBeenCalledWith("1002"));
+  });
+
+  it("creates the not-yet-registered person in a nested user modal, then saves the selection", async () => {
+    const { mocks } = renderDialog({
+      onLoadCandidates: async () => candidatePage([]),
+    });
     mocks.onCreateCandidate.mockResolvedValue({
       displayName: "Carol Wang",
       email: "carol@example.com",
@@ -120,103 +189,140 @@ describe("organization super administrator dialog", () => {
       status: "active",
       username: "carol",
     });
-    // A search that finds nobody is the moment the operator learns the person is
-    // not registered, so the create affordance sits in that empty state.
-    mocks.onSearchCandidates.mockResolvedValue([]);
+    mocks.onSave.mockResolvedValue({
+      assigned: true,
+      displayName: "Carol Wang",
+      email: "carol@example.com",
+      membershipKind: "owner",
+      organizationId: ORGANIZATION_ID,
+      userId: "1003",
+      username: "carol",
+    });
 
-    fireEvent.click(await screen.findByRole("button", { name: "新建用户并设为超级管理员" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择用户" }));
+    await screen.findByText("选择超级管理员");
+    fireEvent.click(await screen.findByRole("button", { name: "新建用户" }));
 
-    fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "carol" } });
-    fireEvent.change(screen.getByLabelText("显示名称"), { target: { value: "Carol Wang" } });
-    fireEvent.change(screen.getByLabelText("邮箱"), { target: { value: "carol@example.com" } });
+    expect(await screen.findByRole("heading", { name: "新建用户" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/显示名称/u), { target: { value: "Carol Wang" } });
+    fireEvent.change(screen.getByLabelText(/用户名/u), { target: { value: "carol" } });
+    fireEvent.change(screen.getByLabelText(/邮箱/u), { target: { value: "carol@example.com" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "创建用户并选中" }));
+    fireEvent.click(screen.getByRole("button", { name: "创建并选中" }));
 
     await waitFor(() =>
-      expect(mocks.onCreateCandidate).toHaveBeenCalledWith({
+      expect(mocks.onCreateCandidate).toHaveBeenCalledWith(expect.objectContaining({
         displayName: "Carol Wang",
         email: "carol@example.com",
-        initialPassword: undefined,
-        phone: undefined,
         username: "carol",
-      }),
+      })),
     );
-
-    // Creation selects the new account but does not appoint it: the operator
-    // still confirms the handover on the select path.
-    await screen.findByText(/已创建用户“Carol Wang”/u);
+    // Creation selects the new user in the picker; the operator still saves.
     expect(mocks.onSave).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "新建用户" })).toBeNull());
+    const carol = await screen.findByRole("radio", { name: /Carol Wang/u });
+    expect(carol.getAttribute("aria-checked")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "设为超级管理员" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
     await waitFor(() => expect(mocks.onSave).toHaveBeenCalledWith("1003"));
   });
 
-  it("blocks an invalid new user before calling the create operation", async () => {
-    const { mocks } = renderDialog();
-    mocks.onSearchCandidates.mockResolvedValue([]);
-
-    fireEvent.click(await screen.findByRole("button", { name: "新建用户并设为超级管理员" }));
-    fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "-invalid handle" } });
-    fireEvent.click(screen.getByRole("button", { name: "创建用户并选中" }));
-
-    expect(await screen.findByText(/用户名需以字母或数字开头/u)).toBeTruthy();
-    expect(mocks.onCreateCandidate).not.toHaveBeenCalled();
-  });
-
   it("hides the create path when the host session cannot create users", async () => {
-    const { mocks } = renderDialog({ createUserAllowed: false });
-    mocks.onSearchCandidates.mockResolvedValue([]);
+    renderDialog({
+      createUserAllowed: false,
+      onLoadCandidates: async () => candidatePage([]),
+    });
 
-    expect(await screen.findByText("没有找到匹配的用户。")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "新建用户并设为超级管理员" })).toBeNull();
-    expect(screen.queryByRole("option", { name: "新建用户" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "选择用户" }));
+    await screen.findByText("选择超级管理员");
+    expect(await screen.findByText("暂无用户")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "新建用户" })).toBeNull();
   });
 
-  it("keeps the dialog open and reports the failure when the handover is rejected", async () => {
-    const { mocks } = renderDialog();
-    mocks.onSave.mockRejectedValue(new Error("the selected user is not an active user of this tenant"));
+  it("keeps the selector open and localizes failures when saving is rejected", async () => {
+    const { mocks } = renderDialog({
+      superAdmin: { assigned: false, organizationId: ORGANIZATION_ID },
+    });
+    mocks.onSave.mockRejectedValue(new Error("An internal error occurred"));
 
-    const option = await screen.findByRole("option", { name: /Alice Chen/u });
-    fireEvent.click(option);
-    fireEvent.click(screen.getByRole("button", { name: "设为超级管理员" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择用户" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Alice Chen/u }));
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
 
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(/not an active user of this tenant/u)).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("超级管理员设置失败，请重试。");
+    expect(screen.getByText("选择超级管理员")).toBeTruthy();
     expect(mocks.onClose).not.toHaveBeenCalled();
   });
 
-  it("disables the primary action when the current super administrator is reselected", async () => {
-    renderDialog({
-      superAdmin: {
-        assigned: true,
-        displayName: "Alice Chen",
-        membershipId: "iamom-1",
-        membershipKind: "owner",
-        organizationId: ORGANIZATION_ID,
-        userId: "1001",
-        username: "alice",
-      },
+  it("explains an inactive selected user with localized copy", async () => {
+    const { mocks } = renderDialog({
+      superAdmin: { assigned: false, organizationId: ORGANIZATION_ID },
     });
+    mocks.onSave.mockRejectedValue(
+      new Error("the selected user is not an active user of this tenant"),
+    );
 
-    await screen.findByRole("option", { name: /Alice Chen/u });
-    const submit = screen.getByRole("button", { name: "已是超级管理员" });
-    expect(submit).toBeTruthy();
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "选择用户" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Alice Chen/u }));
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+
+    expect(await screen.findByText(/所选用户不是当前租户的有效用户/u)).toBeTruthy();
   });
 
-  it("labels the candidate list for assistive technology", async () => {
-    renderDialog();
-    const listbox = await screen.findByRole("listbox", { name: "可选用户" });
-    // The listbox renders before the debounced server search answers, so the
-    // assertion waits for the options instead of sampling the empty frame.
-    await waitFor(() => expect(within(listbox).getAllByRole("option")).toHaveLength(1));
+  it("shows loading and a retryable load error for the current owner read", async () => {
+    const onRetryLoad = vi.fn();
+    const { view } = renderDialog({
+      loading: true,
+      onRetryLoad,
+    });
+    expect(screen.getByText("正在读取当前超级管理员…")).toBeTruthy();
+
+    view.rerender(
+      <SdkworkI18nProvider locale="zh-CN">
+        <OrganizationSuperAdminDialog
+          createUserAllowed
+          loadError="超级管理员信息加载失败，请重试。"
+          onClose={vi.fn()}
+          onCreateCandidate={vi.fn()}
+          onLoadCandidates={vi.fn().mockResolvedValue(candidatePage([]))}
+          onRetryLoad={onRetryLoad}
+          onSave={vi.fn()}
+          open
+          organizationId={ORGANIZATION_ID}
+          organizationName="Acme Group"
+        />
+      </SdkworkI18nProvider>,
+    );
+
+    expect(screen.getByText("超级管理员信息加载失败，请重试。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(onRetryLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches candidates server-side through the picker", async () => {
+    const { mocks } = renderDialog({
+      superAdmin: { assigned: false, organizationId: ORGANIZATION_ID },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "选择用户" }));
+    await waitFor(() =>
+      expect(mocks.onLoadCandidates).toHaveBeenCalledWith({ page: 1, pageSize: 20, q: "" }),
+    );
+    const search = screen.getByLabelText("搜索用户");
+    fireEvent.change(search, { target: { value: "bob" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+
+    await waitFor(() =>
+      expect(mocks.onLoadCandidates).toHaveBeenLastCalledWith({ page: 1, pageSize: 20, q: "bob" }),
+    );
   });
 
   it("changes certification directly for the current super administrator", async () => {
     const onCertificationChange = vi.fn().mockResolvedValue({
       assigned: true, certified: true, organizationId: ORGANIZATION_ID, userId: "1001",
     });
-    const { view } = renderDialog({
+    renderDialog({
       onCertificationChange,
       superAdmin: {
         assigned: true, certified: false, displayName: "Alice Chen", organizationId: ORGANIZATION_ID, userId: "1001",
@@ -227,24 +333,16 @@ describe("organization super administrator dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "直接认证" }));
     await waitFor(() => expect(onCertificationChange).toHaveBeenCalledWith(true));
     expect(onCertificationChange).toHaveBeenCalledTimes(1);
-    view.rerender(
-      <SdkworkI18nProvider locale="zh-CN">
-        <OrganizationSuperAdminDialog
-          createUserAllowed={true} onClose={vi.fn()} onCreateCandidate={vi.fn()}
-          onSave={vi.fn()} onSearchCandidates={vi.fn().mockResolvedValue([])}
-          onCertificationChange={onCertificationChange}
-          open organizationId={ORGANIZATION_ID} organizationName="Acme Group"
-          superAdmin={{ assigned: true, certified: true, organizationId: ORGANIZATION_ID, userId: "1001" }}
-        />
-      </SdkworkI18nProvider>,
-    );
-    expect(screen.getByText("已认证")).toBeTruthy();
+    expect(await screen.findByText("已认证")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "取消认证" }));
     await waitFor(() => expect(onCertificationChange).toHaveBeenLastCalledWith(false));
   });
 
   it("requires a super administrator before enabling certification", () => {
-    renderDialog({ onCertificationChange: vi.fn(), superAdmin: { assigned: false, certified: false, organizationId: ORGANIZATION_ID } });
+    renderDialog({
+      onCertificationChange: vi.fn(),
+      superAdmin: { assigned: false, certified: false, organizationId: ORGANIZATION_ID },
+    });
     expect(screen.getByText("请先设置超级管理员，再进行认证。")).toBeTruthy();
     expect((screen.getByRole("button", { name: "直接认证" }) as HTMLButtonElement).disabled).toBe(true);
   });

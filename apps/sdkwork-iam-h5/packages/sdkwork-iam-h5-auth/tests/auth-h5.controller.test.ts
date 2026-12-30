@@ -231,22 +231,20 @@ describe("@sdkwork/iam-h5-auth", () => {
     expect(challenged.challenge.maskedEmail).toBe("us***@example.com");
     expect(controller.getState().status).toBe("oauthContactBindingRequired");
 
-    await controller.requestOAuthContactBindingCode({
+    await expect(controller.requestOAuthContactBindingCode({
       channel: "email",
       continuationToken: "ticket-1",
       target: "user@example.com",
-    });
+    })).resolves.toEqual({});
     expect(service.oauth.phoneBindingSessions.verificationCodeRequests.create)
       .toHaveBeenCalledWith({
         channel: "email",
         continuationToken: "ticket-1",
         email: "user@example.com",
       });
-    expect(verificationCodeClient.send).toHaveBeenCalledWith({
-      scene: "OAUTH_EMAIL_BINDING",
-      target: "user@example.com",
-      verifyType: "EMAIL",
-    });
+    // The IAM endpoint owns SMS/email issuance; the client must not send a
+    // second code through the standalone messaging client.
+    expect(verificationCodeClient.send).not.toHaveBeenCalled();
 
     const completed = await controller.completeOAuthContactBinding({
       channel: "email",
@@ -460,7 +458,7 @@ describe("@sdkwork/iam-h5-auth", () => {
     expect(controller.getState().session).toBeUndefined();
   });
 
-  it("sends verification codes through the injected verification code client", async () => {
+  it("sends verification codes through the injected verification code client when no IAM endpoint is available", async () => {
     const service = { auth: {} };
     const verificationCodeClient = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -479,6 +477,27 @@ describe("@sdkwork/iam-h5-auth", () => {
       scene: "LOGIN",
       target: "13800138000",
       verifyType: "PHONE",
+    });
+  });
+
+  it("uses the IAM verification-code endpoint in the H5 runtime when no messaging client is injected", async () => {
+    const create = vi.fn().mockResolvedValue({ accepted: true });
+    const service = {
+      auth: {
+        verificationCodeRequests: { create },
+      },
+    };
+    const controller = createSdkworkIamH5AuthController({ service: service as never });
+
+    await controller.sendVerificationCode({
+      scene: "LOGIN",
+      target: "user@example.com",
+      verifyType: "EMAIL",
+    });
+    expect(create).toHaveBeenCalledWith({
+      channel: "email",
+      scene: "LOGIN",
+      target: "user@example.com",
     });
   });
 

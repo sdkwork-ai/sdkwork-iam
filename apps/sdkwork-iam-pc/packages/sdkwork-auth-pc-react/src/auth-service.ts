@@ -185,6 +185,39 @@ export class SdkworkAuthLoginBindingRequiredError extends Error {
   }
 }
 
+/** Ownership-proof step for an inbound OAuth identity with no linked account. */
+export interface SdkworkAuthOAuthContactChallenge {
+  challengeType: "OAUTH_PHONE_BINDING_REQUIRED" | "OAUTH_EMAIL_BINDING_REQUIRED";
+  channel: "email" | "phone";
+  continuationToken: string;
+  expiresAt?: number | string;
+  maskedEmail?: string;
+  maskedPhone?: string;
+  reason?: string;
+  verificationCodeScene?: string;
+}
+
+export interface SdkworkAuthOAuthContactBindingCodeRequest {
+  channel: "email" | "phone";
+  continuationToken: string;
+  target: string;
+}
+
+export interface SdkworkAuthOAuthContactBindingCompleteInput
+  extends SdkworkAuthOAuthContactBindingCodeRequest {
+  verificationCode: string;
+}
+
+export class SdkworkAuthOAuthContactBindingRequiredError extends Error {
+  challenge: SdkworkAuthOAuthContactChallenge;
+
+  constructor(challenge: SdkworkAuthOAuthContactChallenge) {
+    super("Contact verification is required to link this account.");
+    this.name = "SdkworkAuthOAuthContactBindingRequiredError";
+    this.challenge = challenge;
+  }
+}
+
 export interface SdkworkAuthStoredSession {
   accessToken?: string;
   authToken?: string;
@@ -466,6 +499,7 @@ export interface SdkworkAuthLoginQrCodeCheckOptions {
 
 export interface SdkworkAuthLoginQrCodeStatusResult {
   loginBindingChallenge?: SdkworkAuthLoginBindingChallenge;
+  oauthContactChallenge?: SdkworkAuthOAuthContactChallenge;
   organizationSelection?: SdkworkAuthOrganizationSelectionChallenge;
   session?: SdkworkAuthSession;
   status: SdkworkAuthLoginQrCodeStatus;
@@ -533,6 +567,12 @@ export interface SdkworkAuthClient {
     };
     providers?: {
       list?: () => Promise<unknown>;
+    };
+    phoneBindingSessions?: {
+      create?: (payload: Record<string, unknown>) => Promise<unknown>;
+      verificationCodeRequests?: {
+        create?: (payload: Record<string, unknown>) => Promise<unknown>;
+      };
     };
     authorizations?: {
       completions?: {
@@ -650,6 +690,14 @@ export interface SdkworkAuthService {
     provider: SdkworkAuthSocialProvider;
     redirectUri: string;
   }): Promise<string>;
+  /** Request a phone/email ownership-proof code for an OAuth identity challenge. */
+  requestOAuthContactBindingCode?(
+    input: SdkworkAuthOAuthContactBindingCodeRequest,
+  ): Promise<{ devCode?: string }>;
+  /** Complete an OAuth identity contact-binding challenge and issue the session. */
+  completeOAuthContactBinding?(
+    input: SdkworkAuthOAuthContactBindingCompleteInput,
+  ): Promise<SdkworkAuthSession>;
   signIn(input: SdkworkAuthLoginInput): Promise<SdkworkAuthSession>;
   signInWithEmailCode(input: SdkworkAuthEmailLoginInput): Promise<SdkworkAuthSession>;
   signInWithOAuth(input: SdkworkAuthOAuthLoginInput): Promise<SdkworkAuthSession>;
@@ -1016,6 +1064,75 @@ export function readSdkworkAuthLoginBindingChallenge(
   };
 }
 
+/**
+ * Reads an `OAUTH_*_BINDING_REQUIRED` ownership-proof challenge from a raw or
+ * unwrapped OAuth session response. Returns `undefined` for every other shape.
+ */
+export function readSdkworkAuthOAuthContactChallenge(
+  value: unknown,
+): SdkworkAuthOAuthContactChallenge | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const data = isRecord(value.data) ? value.data : value;
+  const record = isRecord(data.item) ? data.item : data;
+  const challengeType = normalizeOptionalString(
+    record.challengeType ?? record.challenge_type,
+  );
+  if (
+    challengeType !== "OAUTH_PHONE_BINDING_REQUIRED"
+    && challengeType !== "OAUTH_EMAIL_BINDING_REQUIRED"
+  ) {
+    return undefined;
+  }
+  const continuationToken = normalizeOptionalString(
+    record.continuationToken ?? record.continuation_token,
+  );
+  if (!continuationToken) {
+    return undefined;
+  }
+  const association = isRecord(record.contactAssociation)
+    ? record.contactAssociation
+    : isRecord(record.contact_association)
+      ? record.contact_association
+      : isRecord(record.phoneAssociation)
+        ? record.phoneAssociation
+        : record;
+  const rawChannel = normalizeOptionalString(record.channel)
+    ?? normalizeOptionalString(association.channel);
+  const channel = challengeType === "OAUTH_EMAIL_BINDING_REQUIRED" || rawChannel === "email"
+    ? "email"
+    : "phone";
+  const expiresAt = record.expiresAt ?? record.expires_at;
+  const maskedEmail = normalizeOptionalString(record.maskedEmail)
+    ?? normalizeOptionalString(record.masked_email)
+    ?? normalizeOptionalString(association.maskedEmail)
+    ?? normalizeOptionalString(association.masked_email);
+  const maskedPhone = normalizeOptionalString(record.maskedPhone)
+    ?? normalizeOptionalString(record.masked_phone)
+    ?? normalizeOptionalString(association.maskedPhone)
+    ?? normalizeOptionalString(association.masked_phone);
+  const reason = normalizeOptionalString(record.reason)
+    ?? normalizeOptionalString(association.reason);
+  const verificationCodeScene = normalizeOptionalString(record.verificationCodeScene)
+    ?? normalizeOptionalString(record.verification_code_scene)
+    ?? normalizeOptionalString(association.verificationCodeScene)
+    ?? normalizeOptionalString(association.verification_code_scene)
+    ?? (channel === "email" ? "OAUTH_EMAIL_BINDING" : "OAUTH_PHONE_BINDING");
+  return {
+    challengeType,
+    channel,
+    continuationToken,
+    ...(typeof expiresAt === "number" || typeof expiresAt === "string"
+      ? { expiresAt }
+      : {}),
+    ...(maskedEmail ? { maskedEmail } : {}),
+    ...(maskedPhone ? { maskedPhone } : {}),
+    ...(reason ? { reason } : {}),
+    verificationCodeScene,
+  };
+}
+
 function throwIfLegacyTenantSelectionChallenge(value: SdkworkRemoteLoginData): void {
   if (normalizeOptionalString(value.challengeType) === "TENANT_SELECTION") {
     throw new Error(
@@ -1279,6 +1396,11 @@ function mapPlatformQrStatus(status: string | undefined): SdkworkAuthLoginQrCode
     || status === "organization_selection_required"
   ) {
     return "organizationSelectionRequired";
+  }
+
+  if (status === "login_binding_required"
+    || status === "oauth_contact_binding_required") {
+    return "bindRequired";
   }
 
   return mapQrStatus(status);
@@ -1599,6 +1721,11 @@ export function createSdkworkAuthService(
     const loginBindingChallenge = readSdkworkAuthLoginBindingChallenge(loginData);
     if (loginBindingChallenge) {
       throw new SdkworkAuthLoginBindingRequiredError(loginBindingChallenge);
+    }
+
+    const oauthContactChallenge = readSdkworkAuthOAuthContactChallenge(loginData);
+    if (oauthContactChallenge) {
+      throw new SdkworkAuthOAuthContactBindingRequiredError(oauthContactChallenge);
     }
 
     const organizationSelectionChallenge = normalizeOrganizationSelectionChallenge(loginData);
@@ -2452,6 +2579,53 @@ export function createSdkworkAuthService(
     return enrichSessionWithProfile(client, loginData);
   }
 
+  async function requestOAuthContactBindingCode(
+    input: SdkworkAuthOAuthContactBindingCodeRequest,
+  ): Promise<{ devCode?: string }> {
+    const client = getClient();
+    const create = callRequiredMethod(
+      client.oauth?.phoneBindingSessions?.verificationCodeRequests?.create,
+      "oauth.phoneBindingSessions.verificationCodeRequests.create",
+      formatMethodUnavailable("oauth.phoneBindingSessions.verificationCodeRequests.create"),
+      client.oauth?.phoneBindingSessions?.verificationCodeRequests,
+    );
+    const result = unwrapAppSdkResponse<Record<string, unknown>>(
+      await create({
+        channel: input.channel,
+        continuationToken: input.continuationToken,
+        ...(input.channel === "email"
+          ? { email: input.target.trim() }
+          : { phone: input.target.trim() }),
+      }),
+      copy.common.requestFailed,
+    );
+    return result as { devCode?: string };
+  }
+
+  async function completeOAuthContactBinding(
+    input: SdkworkAuthOAuthContactBindingCompleteInput,
+  ): Promise<SdkworkAuthSession> {
+    const client = getClient();
+    const create = callRequiredMethod(
+      client.oauth?.phoneBindingSessions?.create,
+      "oauth.phoneBindingSessions.create",
+      formatMethodUnavailable("oauth.phoneBindingSessions.create"),
+      client.oauth?.phoneBindingSessions,
+    );
+    const loginData = unwrapAppSdkResponse<SdkworkRemoteLoginData>(
+      await create({
+        channel: input.channel,
+        continuationToken: input.continuationToken,
+        verificationCode: input.verificationCode.trim(),
+        ...(input.channel === "email"
+          ? { email: input.target.trim() }
+          : { phone: input.target.trim() }),
+      }),
+      copy.common.requestFailed,
+    );
+    return enrichSessionWithProfile(client, loginData);
+  }
+
   async function startLoginBindingOAuth(input: {
     continuationToken: string;
     provider: SdkworkAuthSocialProvider;
@@ -2545,6 +2719,8 @@ export function createSdkworkAuthService(
     sendVerifyCode,
     requestLoginBindingCode,
     completeLoginBinding,
+    requestOAuthContactBindingCode,
+    completeOAuthContactBinding,
     startLoginBindingOAuth,
     signIn,
     signInWithEmailCode,

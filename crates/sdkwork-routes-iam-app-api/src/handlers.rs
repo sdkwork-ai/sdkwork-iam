@@ -1573,6 +1573,19 @@ async fn create_login_binding_verification_code_request(
     {
         return response;
     }
+    if let Some(response) = enforce_rate_limit(
+        &state,
+        &ticket.tenant_id,
+        &format!(
+            "auth:login_binding:code:{}:ip:{}",
+            channel,
+            client_ip_rate_limit_key(&headers)
+        ),
+    )
+    .await
+    {
+        return response;
+    }
 
     let user = match load_user_by_id(pg, &ticket.tenant_id, &ticket.user_id).await {
         Ok(Some(user)) => user,
@@ -1731,13 +1744,10 @@ async fn finish_login_binding_session(
             "invalid or expired login binding continuation",
         );
     }
-    let Ok(pg) = postgres_pool_or_error(state) else {
-        return postgres_pool_or_error(state).err().expect("error response");
-    };
-    match create_authenticated_session_or_challenge(
+    finish_authenticated_session_for_surface(
         state,
         user,
-        ticket.qr_session_key.clone(),
+        ticket.qr_session_key.as_deref(),
         &ticket.runtime_app_id,
         &ticket.policy_app_id,
         ticket.device_id.as_deref(),
@@ -1745,9 +1755,49 @@ async fn finish_login_binding_session(
         ticket.phase,
     )
     .await
+}
+
+/// Wire status for a QR session that is waiting on a credential continuation.
+fn qr_challenge_status(challenge: &Value) -> &'static str {
+    match challenge.get("challengeType").and_then(Value::as_str) {
+        Some("LOGIN_BINDING_REQUIRED") => "login_binding_required",
+        Some("OAUTH_PHONE_BINDING_REQUIRED" | "OAUTH_EMAIL_BINDING_REQUIRED") => {
+            "oauth_contact_binding_required"
+        }
+        _ => "login_context_selection_required",
+    }
+}
+
+/// Issues the session (or remaining challenge) for a completed credential step
+/// and mirrors the result onto the pending QR session when one is attached.
+///
+/// The caller that holds the continuation gets the session or challenge
+/// directly; the waiting QR poller observes the same outcome through the QR
+/// session (and exchanges the completed session with its poll secret).
+async fn finish_authenticated_session_for_surface(
+    state: &LocalIamState,
+    user: &LocalIamUser,
+    qr_session_key: Option<&str>,
+    runtime_app_id: &str,
+    policy_app_id: &str,
+    device_id: Option<&str>,
+    requested_scope: Option<LoginAccountScope>,
+    phase: SessionPhase,
+) -> Response {
+    match create_authenticated_session_or_challenge(
+        state,
+        user,
+        qr_session_key.map(str::to_owned),
+        runtime_app_id,
+        policy_app_id,
+        device_id,
+        requested_scope,
+        phase,
+    )
+    .await
     {
         AuthenticatedSessionOutcome::Session(session) => {
-            if let Some(qr_session_key) = ticket.qr_session_key.as_deref() {
+            if let Some(qr_session_key) = qr_session_key {
                 let session_for_qr = session.clone();
                 match crate::ephemeral_pool::mutate_qr_session(
                     &state.pool,
@@ -1761,11 +1811,6 @@ async fn finish_login_binding_session(
                 )
                 .await
                 {
-                    // The caller that holds the binding continuation is the
-                    // authenticated desktop session itself. Returning the
-                    // session directly keeps its binding UI moving; the QR
-                    // session receives the same session for the waiting
-                    // exchange flow.
                     Ok(Some(_)) => appbase_ok(session_to_json(&session)),
                     Ok(None) => login_binding_error_response(
                         StatusCode::NOT_FOUND,
@@ -1783,16 +1828,17 @@ async fn finish_login_binding_session(
             }
         }
         AuthenticatedSessionOutcome::Challenge(challenge) => {
-            if let Some(qr_session_key) = ticket.qr_session_key.as_deref() {
+            if let Some(qr_session_key) = qr_session_key {
                 let challenge_for_qr = challenge.clone();
+                let challenge_status = qr_challenge_status(&challenge_for_qr);
                 match crate::ephemeral_pool::mutate_qr_session(
                     &state.pool,
                     LOCAL_EPHEMERAL_SCOPE,
                     qr_session_key,
                     |qr_session| {
                         qr_session.completed_session = None;
-                        qr_session.organization_selection = Some(challenge_for_qr.clone());
-                        qr_session.status = "login_context_selection_required".to_string();
+                        qr_session.organization_selection = Some(challenge_for_qr);
+                        qr_session.status = challenge_status.to_string();
                     },
                 )
                 .await
@@ -3873,6 +3919,18 @@ async fn create_verification_code_request(
     {
         return response;
     }
+    if let Some(response) = enforce_rate_limit(
+        &state,
+        LOCAL_EPHEMERAL_SCOPE,
+        &format!(
+            "auth:verification_code:ip:{}",
+            client_ip_rate_limit_key(&headers)
+        ),
+    )
+    .await
+    {
+        return response;
+    }
 
     let fixed_allowed = fixed_verification_code_allowed(&state.config);
     let code = if fixed_allowed {
@@ -5238,6 +5296,19 @@ async fn create_oauth_phone_binding_verification_code_request(
     {
         return response;
     }
+    if let Some(response) = enforce_rate_limit(
+        &state,
+        &tenant_id,
+        &format!(
+            "oauth:{}_binding:code:ip:{}",
+            channel.as_str(),
+            client_ip_rate_limit_key(&headers)
+        ),
+    )
+    .await
+    {
+        return response;
+    }
 
     match crate::oauth_phone_binding::request_code(
         pg,
@@ -5404,16 +5475,22 @@ async fn create_oauth_phone_binding_session(
                 &completed.user.tenant_id,
             )
             .await;
-            create_authenticated_session_response(
+            let requested_scope = match requested_login_account_scope(&body) {
+                Ok(scope) => scope,
+                Err(response) => return response,
+            };
+            let policy_app_id = completed
+                .policy_app_id
+                .as_deref()
+                .unwrap_or_else(|| ctx.app_id().unwrap_or(&completed.runtime_app_id));
+            finish_authenticated_session_for_surface(
                 &state,
                 &completed.user,
+                completed.qr_session_key.as_deref(),
                 &completed.runtime_app_id,
-                ctx.app_id().unwrap_or(&completed.runtime_app_id),
+                policy_app_id,
                 completed.device_id.as_deref(),
-                match requested_login_account_scope(&body) {
-                    Ok(scope) => scope,
-                    Err(response) => return response,
-                },
+                requested_scope,
                 SessionPhase::Login,
             )
             .await
@@ -6840,18 +6917,14 @@ async fn create_oauth_device_authorization(
             "OAuth device authorization purpose must be login or register",
         );
     }
-    // The authenticated runtime context is the authority for the tenant. The
-    // body field remains a compatibility fallback for deployments that do not
-    // send a tenant-bearing credential-entry token; legacy clients must not be
-    // able to read a different tenant's registry than the one the login page
-    // listed.
-    let tenant_id = ctx
-        .tenant_id()
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            crate::scan_login::resolve_scan_login_tenant_id(optional_string(body.get("tenantId")))
-        });
+    // The bootstrap Access-Token is the authority for the tenant. Binding the
+    // QR session and its scan-login configuration to that verified tenant keeps
+    // the generated QR content on the tenant's configured login origin instead
+    // of an arbitrary first database row or the API request host.
+    let tenant_id = match require_credential_entry_tenant_id(&ctx) {
+        Ok(tenant_id) => tenant_id.to_string(),
+        Err(response) => return response,
+    };
 
     // The tenant master switch disables the whole QR surface. Existing QR
     // sessions (already scanned or waiting for scan) remain valid so a phone
@@ -7120,6 +7193,7 @@ async fn create_oauth_device_authorization(
         fallback_url,
         follow_login: None,
         organization_selection: None,
+        owner_tenant_id: Some(tenant_id.clone()),
         policy_app_id,
         poll_secret,
         purpose,
@@ -7633,6 +7707,7 @@ async fn complete_follow_login_scan(
     _current: &LocalQrSession,
 ) -> Response {
     let now = current_millis();
+    let mut claimed_resolution = false;
     let claimed = match crate::ephemeral_pool::mutate_qr_session(
         &state.pool,
         LOCAL_EPHEMERAL_SCOPE,
@@ -7654,6 +7729,7 @@ async fn complete_follow_login_scan(
                         record.insert("resolvingAt".to_string(), json!(now));
                     }
                 }
+                claimed_resolution = true;
             }
         },
     )
@@ -7675,9 +7751,10 @@ async fn complete_follow_login_scan(
             "invalid or expired OAuth device authorization",
         );
     };
-    // Another poll won the race (already resolving/completed) or a completion
-    // raced ahead; surface the current poll payload as-is.
-    if claimed.status != "resolving" {
+    // Another poll won the race (already fresh resolving/completed) or a
+    // completion raced ahead; surface the current poll payload without
+    // starting a second identity resolution.
+    if !claimed_resolution {
         return appbase_ok(qr_session_poll_json(&claimed));
     }
     if claimed.purpose == "register" {
@@ -7702,6 +7779,8 @@ async fn complete_follow_login_scan(
     let tenant_id = optional_string(follow.get("tenantId"));
     let integration_id = optional_string(follow.get("integrationId"));
     let provider = optional_string(follow.get("provider")).unwrap_or_else(|| "wechat".to_string());
+    let union_id = optional_string(follow.get("unionId"));
+    let union_scope_id = optional_string(follow.get("unionScopeId"));
     let configured_app_id = optional_string(follow.get("appId"));
     let Some(openid) = openid else {
         return reset_follow_login_and_error(
@@ -7780,19 +7859,20 @@ async fn complete_follow_login_scan(
         phone_verified: false,
         provider,
         subject: openid,
-        union_id: None,
-        union_scope_id: None,
+        union_id,
+        union_scope_id,
     };
-    let user = match crate::oauth_login::resolve_or_create_oauth_user(
+    let resolution = match crate::oauth_login::resolve_oauth_login_identity(
         pg,
         &policy,
         &tenant_id,
         &profile,
         &integration_id,
+        None,
     )
     .await
     {
-        Ok(user) => user,
+        Ok(resolution) => resolution,
         Err(error) => {
             return reset_follow_login_and_error(
                 &state,
@@ -7801,6 +7881,85 @@ async fn complete_follow_login_scan(
                 &error,
             )
             .await;
+        }
+    };
+    let qr_device_id = qr_session_device_id(device_authorization_id);
+    let user = match resolution {
+        crate::oauth_login::OAuthLoginResolution::User(user) => *user,
+        crate::oauth_login::OAuthLoginResolution::AccountConflict => {
+            return reset_follow_login_and_error(
+                &state,
+                device_authorization_id,
+                "iam_oauth_account_link_conflict",
+                "the WeChat account is already linked to another IAM account; sign out or use that account",
+            )
+            .await;
+        }
+        crate::oauth_login::OAuthLoginResolution::PhoneBindingRequired(challenge) => {
+            let binding = crate::oauth_phone_binding::PendingOAuthPhoneBinding::new(
+                &tenant_id,
+                &app_id,
+                &challenge.profile,
+                &challenge.integration_id,
+                challenge.reason.as_str(),
+                challenge.channel,
+                challenge.masked_phone.clone(),
+                challenge.masked_email.clone(),
+                crate::ephemeral::OAUTH_PHONE_BINDING_TTL_MILLIS,
+                Some(&qr_device_id),
+            )
+            .with_qr_session(device_authorization_id, Some(policy_app_id));
+            let token = match crate::oauth_phone_binding::issue_ticket(pg, &binding).await {
+                Ok(token) => token,
+                Err(crate::oauth_phone_binding::OAuthPhoneBindingError::Storage(error)) => {
+                    return reset_follow_login_and_error(
+                        &state,
+                        device_authorization_id,
+                        "iam_ephemeral_unavailable",
+                        &error,
+                    )
+                    .await;
+                }
+                Err(_) => {
+                    return reset_follow_login_and_error(
+                        &state,
+                        device_authorization_id,
+                        "iam_oauth_phone_binding_unavailable",
+                        "OAuth contact binding is temporarily unavailable",
+                    )
+                    .await;
+                }
+            };
+            let challenge_for_qr = crate::oauth_phone_binding::challenge_json(&token, &binding);
+            let challenge_status = qr_challenge_status(&challenge_for_qr);
+            match crate::ephemeral_pool::mutate_qr_session(
+                &state.pool,
+                LOCAL_EPHEMERAL_SCOPE,
+                device_authorization_id,
+                |qr_session| {
+                    qr_session.completed_session = None;
+                    qr_session.organization_selection = Some(challenge_for_qr);
+                    qr_session.status = challenge_status.to_string();
+                },
+            )
+            .await
+            {
+                Ok(Some(qr_session)) => return appbase_ok(qr_session_poll_json(&qr_session)),
+                Ok(None) => {
+                    return appbase_error(
+                        StatusCode::NOT_FOUND,
+                        "iam_oauth_device_authorization_not_found",
+                        "invalid or expired OAuth device authorization",
+                    );
+                }
+                Err(error) => {
+                    return appbase_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_ephemeral_unavailable",
+                        &error,
+                    );
+                }
+            }
         }
     };
     crate::security_events::record_login_success(
@@ -7821,7 +7980,6 @@ async fn complete_follow_login_scan(
     )
     .await;
 
-    let qr_device_id = qr_session_device_id(device_authorization_id);
     match create_authenticated_session_or_challenge(
         state,
         &user,
@@ -7863,6 +8021,7 @@ async fn complete_follow_login_scan(
         }
         AuthenticatedSessionOutcome::Challenge(challenge) => {
             let challenge_for_qr = challenge.clone();
+            let challenge_status = qr_challenge_status(&challenge_for_qr);
             match crate::ephemeral_pool::mutate_qr_session(
                 &state.pool,
                 LOCAL_EPHEMERAL_SCOPE,
@@ -7870,7 +8029,7 @@ async fn complete_follow_login_scan(
                 |qr_session| {
                     qr_session.completed_session = None;
                     qr_session.organization_selection = Some(challenge_for_qr);
-                    qr_session.status = "login_context_selection_required".to_string();
+                    qr_session.status = challenge_status.to_string();
                 },
             )
             .await
@@ -8243,6 +8402,7 @@ async fn create_oauth_device_authorization_session_completion(
         }
         AuthenticatedSessionOutcome::Challenge(challenge) => {
             let challenge_for_qr = challenge.clone();
+            let challenge_status = qr_challenge_status(&challenge_for_qr);
             match crate::ephemeral_pool::mutate_qr_session(
                 &state.pool,
                 LOCAL_EPHEMERAL_SCOPE,
@@ -8250,7 +8410,7 @@ async fn create_oauth_device_authorization_session_completion(
                 |qr_session| {
                     qr_session.completed_session = None;
                     qr_session.organization_selection = Some(challenge_for_qr);
-                    qr_session.status = "login_context_selection_required".to_string();
+                    qr_session.status = challenge_status.to_string();
                 },
             )
             .await
@@ -8421,6 +8581,7 @@ async fn create_oauth_device_authorization_password_completion(
         }
         PasswordLoginSessionOutcome::Challenge(challenge) => {
             let challenge_for_qr = challenge.clone();
+            let challenge_status = qr_challenge_status(&challenge_for_qr);
             let qr_session = match crate::ephemeral_pool::mutate_qr_session(
                 &state.pool,
                 LOCAL_EPHEMERAL_SCOPE,
@@ -8428,7 +8589,7 @@ async fn create_oauth_device_authorization_password_completion(
                 |qr_session| {
                     qr_session.completed_session = None;
                     qr_session.organization_selection = Some(challenge_for_qr);
-                    qr_session.status = "login_context_selection_required".to_string();
+                    qr_session.status = challenge_status.to_string();
                 },
             )
             .await
@@ -8542,6 +8703,7 @@ async fn complete_qr_registration(
     // A registration can still produce a login-context challenge (for
     // example an enterprise account with multiple organizations); keep the
     // same challenge handoff the password-login path uses.
+    let challenge_status = qr_challenge_status(&data);
     let qr_session = match crate::ephemeral_pool::mutate_qr_session(
         &state.pool,
         LOCAL_EPHEMERAL_SCOPE,
@@ -8549,7 +8711,7 @@ async fn complete_qr_registration(
         |qr_session| {
             qr_session.completed_session = None;
             qr_session.organization_selection = Some(data.clone());
-            qr_session.status = "login_context_selection_required".to_string();
+            qr_session.status = challenge_status.to_string();
         },
     )
     .await
@@ -10434,8 +10596,8 @@ mod tests {
     use super::{
         decide_enterprise_login, directory_organization_scope,
         login_eligible_organization_memberships, mini_program_code_scene,
-        normalize_enterprise_organization_name, sole_allowed_organization_id,
-        EnterpriseLoginDecision,
+        normalize_enterprise_organization_name, qr_challenge_status,
+        sole_allowed_organization_id, EnterpriseLoginDecision,
     };
     use crate::state::{LocalIamUser, LocalOrganizationMembership};
 
@@ -10488,6 +10650,34 @@ mod tests {
                 "  ", "owner", false, "m-blank"
             )])
             .is_empty()
+        );
+    }
+
+    #[test]
+    fn qr_challenge_status_distinguishes_binding_from_organization_selection() {
+        assert_eq!(
+            qr_challenge_status(&serde_json::json!({
+                "challengeType": "LOGIN_BINDING_REQUIRED"
+            })),
+            "login_binding_required"
+        );
+        assert_eq!(
+            qr_challenge_status(&serde_json::json!({
+                "challengeType": "OAUTH_PHONE_BINDING_REQUIRED"
+            })),
+            "oauth_contact_binding_required"
+        );
+        assert_eq!(
+            qr_challenge_status(&serde_json::json!({
+                "challengeType": "OAUTH_EMAIL_BINDING_REQUIRED"
+            })),
+            "oauth_contact_binding_required"
+        );
+        assert_eq!(
+            qr_challenge_status(&serde_json::json!({
+                "challengeType": "LOGIN_CONTEXT_SELECTION"
+            })),
+            "login_context_selection_required"
         );
     }
 

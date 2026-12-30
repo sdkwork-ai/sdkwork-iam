@@ -351,7 +351,7 @@ export interface SdkworkIamH5AuthController {
     channel: "email" | "phone";
     continuationToken: string;
     target: string;
-  }): Promise<void>;
+  }): Promise<{ devCode?: string }>;
   logout(): Promise<void>;
   register(input: SdkworkIamH5RegisterInput): Promise<SdkworkIamH5LoginResult>;
   resetPassword(input: SdkworkIamH5ResetPasswordInput): Promise<void>;

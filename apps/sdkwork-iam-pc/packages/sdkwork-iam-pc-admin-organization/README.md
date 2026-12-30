@@ -33,10 +33,11 @@ The create/edit drawer renders the shared `DriveUploadImage` field from `sdkwork
 - Saving is disabled while an upload is in flight, so the stored record cannot race the new logo value.
 - Without the injected service the field renders a disabled placeholder and an explanatory hint; it never falls back to a URL input.
 
-## Create Drawer Contract
+## Create / Edit Modal Contract
 
+- Organization create/edit renders as a centered Modal dialog with card-style sections (basic information, organization profile, contact details), icon-led section headers, a required-fields hint, and a responsive two-column layout.
 - Basic information: logo, name, code, organization type, and (edit only) lifecycle status.
-- Organization profile: category, industry, parent organization, and a 200-character description.
+- Organization profile: category and industry use the shared `SdkworkIamCascadeSelect` dropdown cascader (localized two-level taxonomy, search, clear, legacy-value preservation); followed by parent organization and a 200-character description.
 - Contact details: phone, email, and address.
 - Name and code are both required because the backend create handler rejects a request that omits either; the drawer validates them before calling the controller and keeps validation in sync after the first submit attempt.
 - The parent picker loads the whole tenant hierarchy (page size 200) and excludes the organization itself and its descendants, which the closure rebuild would reject.

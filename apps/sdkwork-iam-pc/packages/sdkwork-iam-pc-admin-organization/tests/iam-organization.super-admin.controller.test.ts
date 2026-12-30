@@ -135,6 +135,37 @@ describe("organization super administrator controller", () => {
     expect(service.iam.users.list).toHaveBeenCalledWith({ page: 1, page_size: 20 });
   });
 
+  it("reads one paged candidate page with server paging metadata", async () => {
+    const service = createService();
+    service.iam.users.list.mockResolvedValue({
+      items: [
+        { displayName: "Bob Li", email: "bob@example.com", id: "1002", status: "active", username: "bob" },
+      ],
+      pageInfo: {
+        mode: "offset",
+        page: 2,
+        pageSize: 10,
+        totalItems: "25",
+        totalPages: 3,
+      },
+    });
+    const controller = createSdkworkIamOrganizationController(service as never);
+
+    const page = await controller.listSuperAdminCandidates({ page: 2, pageSize: 10, q: "bo" });
+
+    expect(service.iam.users.list).toHaveBeenCalledWith({ page: 2, page_size: 10, q: "bo" });
+    expect(page.items).toEqual([
+      { displayName: "Bob Li", email: "bob@example.com", id: "1002", phone: undefined, status: "active", username: "bob" },
+    ]);
+    expect(page.pageInfo).toEqual({
+      mode: "offset",
+      page: 2,
+      pageSize: 10,
+      totalItems: "25",
+      totalPages: 3,
+    });
+  });
+
   it("creates the not-yet-registered user with only the fields the operator supplied", async () => {
     const service = createService();
     service.iam.users.create.mockResolvedValue({

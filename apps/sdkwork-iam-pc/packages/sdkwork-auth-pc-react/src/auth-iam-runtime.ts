@@ -17,7 +17,9 @@ import {
   createSdkworkAuthUserFromIdentity,
   SdkworkAuthOrganizationSelectionRequiredError,
   SdkworkAuthLoginBindingRequiredError,
+  SdkworkAuthOAuthContactBindingRequiredError,
   readSdkworkAuthLoginBindingChallenge,
+  readSdkworkAuthOAuthContactChallenge,
   type SdkworkAuthEmailLoginInput,
   type SdkworkAuthLoginInput,
   type SdkworkAuthLoginQrCode,
@@ -37,6 +39,9 @@ import {
   type SdkworkAuthLoginBindingCodeRequest,
   type SdkworkAuthLoginBindingCodeResult,
   type SdkworkAuthLoginBindingCompleteInput,
+  type SdkworkAuthOAuthContactBindingCodeRequest,
+  type SdkworkAuthOAuthContactBindingCompleteInput,
+  type SdkworkAuthOAuthContactChallenge,
   type SdkworkAuthOrganizationChoice,
   type SdkworkAuthOrganizationSelectionChallenge,
   type SdkworkAuthOrganizationSelectionInput,
@@ -91,6 +96,8 @@ export interface SdkworkIamRuntimeAuthSessionLike
   context?: unknown;
   sessionId?: string;
   user?: SdkworkIamRuntimeAuthUserLike;
+  /** Credential challenges share this response shape (no session tokens). */
+  [key: string]: unknown;
 }
 
 export interface SdkworkIamRuntimeQrContentLike {
@@ -168,6 +175,12 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
       };
       sessions?: {
         create?(body: Record<string, unknown>): Promise<SdkworkIamRuntimeAuthSessionLike>;
+      };
+      phoneBindingSessions?: {
+        create?(body: Record<string, unknown>): Promise<unknown>;
+        verificationCodeRequests?: {
+          create?(body: Record<string, unknown>): Promise<unknown>;
+        };
       };
       deviceAuthorizations?: {
         create?(payload?: Record<string, unknown>): Promise<SdkworkIamRuntimeQrAuthSessionLike | unknown>;
@@ -978,7 +991,50 @@ export function createSdkworkIamRuntimeAuthService(
       target: input.target.trim(),
       verificationCode: input.verificationCode.trim(),
     });
-    return toAuthSession(result as SdkworkIamRuntimeAuthSessionLike);
+    const session = toAuthSession(result as SdkworkIamRuntimeAuthSessionLike);
+    return commitStoredSession(runtime, session);
+  }
+
+  async function requestOAuthContactBindingCode(
+    input: SdkworkAuthOAuthContactBindingCodeRequest,
+  ): Promise<{ devCode?: string }> {
+    const runtime = await readRuntime();
+    const create =
+      runtime.service.oauth?.phoneBindingSessions?.verificationCodeRequests?.create;
+    if (!create) {
+      throw new Error(methodUnavailableMessage);
+    }
+    const result = await create({
+      channel: input.channel,
+      continuationToken: input.continuationToken,
+      ...(input.channel === "email"
+        ? { email: input.target.trim() }
+        : { phone: input.target.trim() }),
+    });
+    const record = toRecord(unwrapRuntimeResponse(result));
+    return normalizeOptionalScalar(record.devCode)
+      ? { devCode: normalizeOptionalScalar(record.devCode) }
+      : {};
+  }
+
+  async function completeOAuthContactBinding(
+    input: SdkworkAuthOAuthContactBindingCompleteInput,
+  ): Promise<SdkworkAuthSession> {
+    const runtime = await readRuntime();
+    const create = runtime.service.oauth?.phoneBindingSessions?.create;
+    if (!create) {
+      throw new Error(methodUnavailableMessage);
+    }
+    const result = await create({
+      channel: input.channel,
+      continuationToken: input.continuationToken,
+      verificationCode: input.verificationCode.trim(),
+      ...(input.channel === "email"
+        ? { email: input.target.trim() }
+        : { phone: input.target.trim() }),
+    });
+    const session = toAuthSession(result as SdkworkIamRuntimeAuthSessionLike);
+    return commitStoredSession(runtime, session);
   }
 
   async function startLoginBindingOAuth(input: {
@@ -1186,7 +1242,11 @@ export function createSdkworkIamRuntimeAuthService(
       throw error;
     }
 
-    if (result.organizationSelection) {
+    if (
+      result.organizationSelection
+      || result.loginBindingChallenge
+      || result.oauthContactChallenge
+    ) {
       return result;
     }
 
@@ -1368,6 +1428,8 @@ export function createSdkworkIamRuntimeAuthService(
     sendVerifyCode,
     requestLoginBindingCode,
     completeLoginBinding,
+    requestOAuthContactBindingCode,
+    completeOAuthContactBinding,
     startLoginBindingOAuth,
     signIn,
     signInWithEmailCode,
@@ -1483,6 +1545,7 @@ function assertMatchingPasswordConfirmation(
 function toAuthSession(session: SdkworkIamRuntimeAuthSessionLike): SdkworkAuthSession {
   throwIfTenantSelectionChallenge(session);
   throwIfLoginBindingChallenge(session);
+  throwIfOAuthContactChallenge(session);
   throwIfOrganizationSelectionChallenge(session);
   const accessToken = normalizeOptionalScalar(session.accessToken);
   const authToken = normalizeOptionalScalar(session.authToken);
@@ -1501,6 +1564,7 @@ function toAuthSession(session: SdkworkIamRuntimeAuthSessionLike): SdkworkAuthSe
     accessToken,
     authToken,
     ...(context ? { context } : {}),
+    ...(normalizeOptionalScalar(session.expiresAt) ? { expiresAt: session.expiresAt } : {}),
     ...(normalizeOptionalScalar(session.refreshToken)
       ? { refreshToken: normalizeOptionalScalar(session.refreshToken) }
       : {}),
@@ -1609,6 +1673,13 @@ function throwIfLoginBindingChallenge(value: unknown): void {
   const challenge = readSdkworkAuthLoginBindingChallenge(value);
   if (challenge) {
     throw new SdkworkAuthLoginBindingRequiredError(challenge);
+  }
+}
+
+function throwIfOAuthContactChallenge(value: unknown): void {
+  const challenge = readSdkworkAuthOAuthContactChallenge(value);
+  if (challenge) {
+    throw new SdkworkAuthOAuthContactBindingRequiredError(challenge);
   }
 }
 
@@ -1835,13 +1906,19 @@ function toPlatformLoginQrCodeStatus(
     fallbackStatus,
   );
   const organizationSelection = normalizeOrganizationSelectionChallenge(record);
+  const loginBindingChallenge = readSdkworkAuthLoginBindingChallenge(record);
+  const oauthContactChallenge: SdkworkAuthOAuthContactChallenge | undefined =
+    readSdkworkAuthOAuthContactChallenge(record);
   const sessionSource = resolveRuntimeQrAuthSessionSource(record);
   const session = sessionSource ? toAuthSession(sessionSource) : undefined;
   const userSource = record.user;
 
   return {
+    ...(loginBindingChallenge ? { loginBindingChallenge } : {}),
+    ...(oauthContactChallenge ? { oauthContactChallenge } : {}),
     ...(organizationSelection ? { organizationSelection } : {}),
-    status: organizationSelection && !normalizeOptionalScalar(record.status)
+    status: (organizationSelection || loginBindingChallenge || oauthContactChallenge)
+      && !normalizeOptionalScalar(record.status)
       ? "organizationSelectionRequired"
       : status,
     ...(session ? { session } : {}),
@@ -1932,6 +2009,11 @@ function normalizePlatformQrCodeStatus(
   if (status === "organization_selection_required"
     || status === "login_context_selection_required") {
     return "organizationSelectionRequired";
+  }
+
+  if (status === "login_binding_required"
+    || status === "oauth_contact_binding_required") {
+    return "bindRequired";
   }
 
   return status === "bindRequired"

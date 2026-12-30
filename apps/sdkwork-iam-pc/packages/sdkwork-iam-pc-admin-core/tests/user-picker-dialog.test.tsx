@@ -327,6 +327,27 @@ describe("SdkworkIamUserPickerDialog", () => {
     ]);
   });
 
+  it("keeps the dialog open and shows the rejection while an async save retries", async () => {
+    let rejectSave: ((error: Error) => void) | undefined;
+    const onConfirm = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectSave = reject; }))
+      .mockResolvedValue(undefined);
+    const { onOpenChange } = renderDialog({ onConfirm, selectionMode: "single" });
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Alice/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    rejectSave?.(new Error("The super administrator could not be set."));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("The super administrator could not be set.")).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
   // The form used to accept any string in any field: an email pasted into the
   // phone box was submitted as a phone number and the account was created
   // unreachable.

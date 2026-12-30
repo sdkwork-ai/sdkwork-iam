@@ -476,21 +476,6 @@ pub(crate) fn first_enabled_scan_login_mode(modes: &[ScanLoginMode]) -> Option<&
     modes.iter().find(|mode| mode.enabled)
 }
 
-/// Resolves the tenant for scan-login public endpoints: explicit request
-/// value, `SDKWORK_IAM_DEFAULT_TENANT` env override, or global scope.
-pub(crate) fn resolve_scan_login_tenant_id(explicit: Option<String>) -> String {
-    explicit
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            std::env::var("SDKWORK_IAM_DEFAULT_TENANT")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        })
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

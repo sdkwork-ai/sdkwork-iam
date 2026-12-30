@@ -1,6 +1,7 @@
 import {
   createSdkWorkPagedListSession,
   extractSdkWorkListItems,
+  extractSdkWorkListPage,
   SDKWORK_MAX_LIST_PAGE_SIZE,
 } from "@sdkwork/iam-contracts";
 import type { SdkworkIamService } from "@sdkwork/iam-service";
@@ -26,6 +27,7 @@ import type {
   SdkworkIamOrganizationState,
   SdkworkIamOrganizationSuperAdmin,
   SdkworkIamOrganizationSuperAdminCandidate,
+  SdkworkIamOrganizationSuperAdminCandidatePage,
   SdkworkIamUserIdentityField,
   SdkworkIamPosition,
   SdkworkIamPositionAssignment,
@@ -879,13 +881,33 @@ export function createSdkworkIamOrganizationController(
       }
     },
     searchSuperAdminCandidates: async (query, pageSize = SUPER_ADMIN_CANDIDATE_PAGE_SIZE) => {
-      const normalizedQuery = query.trim();
-      const params: Record<string, unknown> = { page: 1, page_size: pageSize };
+      const page = await controller.listSuperAdminCandidates({
+        page: 1,
+        pageSize,
+        q: query.trim(),
+      });
+      return page.items;
+    },
+    listSuperAdminCandidates: async ({ page, pageSize, q }) => {
+      const normalizedQuery = q.trim();
+      const params: Record<string, unknown> = {
+        page: Math.max(1, Math.trunc(page)),
+        page_size: Math.max(1, Math.trunc(pageSize)),
+      };
       if (normalizedQuery) {
         params.q = normalizedQuery;
       }
-      const page = await resolved.service.iam.users.list(params);
-      return toUserCandidates(page);
+      const extracted = extractSdkWorkListPage(
+        await resolved.service.iam.users.list(params),
+      );
+      const items = extracted.items
+        .map(toUserCandidate)
+        .filter((candidate): candidate is SdkworkIamOrganizationSuperAdminCandidate => candidate !== undefined);
+      const result: SdkworkIamOrganizationSuperAdminCandidatePage = { items };
+      if (extracted.pageInfo) {
+        result.pageInfo = extracted.pageInfo;
+      }
+      return result;
     },
     createSuperAdminCandidate: async (draft) => {
       const username = requireId(draft.username, "username");

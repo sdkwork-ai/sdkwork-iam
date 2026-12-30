@@ -157,6 +157,88 @@ describe("SDKWork IAM service", () => {
     expect(commitSession).not.toHaveBeenCalled();
   });
 
+  it("passes a LOGIN_BINDING_REQUIRED challenge through bindingSessions.create without committing", async () => {
+    const commitSession = vi.fn();
+    const challenge = {
+      challengeType: "LOGIN_BINDING_REQUIRED",
+      continuationToken: "binding-ticket",
+      binding: {
+        phase: "login",
+        requiredChannels: ["phone", "email"],
+        boundChannels: ["phone"],
+        missingChannels: ["email"],
+      },
+    };
+    const service = createSdkworkIamService({
+      appbaseAppClient: {
+        auth: {
+          bindingSessions: {
+            create: vi.fn().mockResolvedValue({ data: challenge }),
+          },
+        },
+      },
+      commitSession,
+    });
+
+    await expect(service.auth.bindingSessions?.create({
+      channel: "email",
+      continuationToken: "binding-ticket",
+      target: "user@example.com",
+      verificationCode: "123456",
+    })).resolves.toEqual(challenge);
+    expect(commitSession).not.toHaveBeenCalled();
+  });
+
+  it("passes OAuth contact-binding challenges through oauth.sessions.create and phoneBindingSessions.create", async () => {
+    const commitSession = vi.fn();
+    const sessionChallenge = {
+      challengeType: "OAUTH_EMAIL_BINDING_REQUIRED",
+      channel: "email",
+      continuationToken: "oauth-ticket",
+      contactAssociation: {
+        reason: "existing_account",
+        maskedEmail: "us***@example.com",
+        verificationCodeScene: "OAUTH_EMAIL_BINDING",
+      },
+    };
+    const bindingChallenge = {
+      challengeType: "OAUTH_PHONE_BINDING_REQUIRED",
+      channel: "phone",
+      continuationToken: "oauth-ticket-2",
+      contactAssociation: {
+        reason: "missing_phone",
+        verificationCodeScene: "OAUTH_PHONE_BINDING",
+      },
+    };
+    const service = createSdkworkIamService({
+      appbaseAppClient: {
+        oauth: {
+          sessions: {
+            create: vi.fn().mockResolvedValue({ data: sessionChallenge }),
+          },
+          phoneBindingSessions: {
+            create: vi.fn().mockResolvedValue({ data: bindingChallenge }),
+          },
+        },
+      },
+      commitSession,
+    });
+
+    await expect(service.oauth.sessions.create({
+      code: "wx-code",
+      provider: "wechat",
+      redirectUri: "https://app.example/oauth/callback",
+      state: "scan:qr-key:qrs-scan",
+    })).resolves.toEqual(sessionChallenge);
+    await expect(service.oauth.phoneBindingSessions.create({
+      channel: "phone",
+      continuationToken: "oauth-ticket-2",
+      phone: "13800138000",
+      verificationCode: "123456",
+    })).resolves.toEqual(bindingChallenge);
+    expect(commitSession).not.toHaveBeenCalled();
+  });
+
   it("does not normalize duplicate legacy userInfo as the app session user", async () => {
     const create = vi.fn().mockResolvedValue({
       data: {

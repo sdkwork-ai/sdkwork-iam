@@ -56,15 +56,18 @@ export function SdkworkIamH5AuthOAuthContactBindingScreen({
     setSending(true);
     setError(undefined);
     try {
-      await controller.requestOAuthContactBindingCode({
+      const result = await controller.requestOAuthContactBindingCode({
         channel: challenge.channel,
         continuationToken: challenge.continuationToken,
         target: target.trim(),
       });
+      if (result?.devCode) {
+        setCode(String(result.devCode));
+      }
       setCountdown(CODE_COUNTDOWN_SECONDS);
       setError(messages.oauth.contactBindingCodeSent);
     } catch (sendError) {
-      setError(errorMessage(sendError, messages.oauth.contactBindingFailed));
+      setError(bindingErrorMessage(sendError, messages, messages.oauth.contactBindingFailed));
     } finally {
       setSending(false);
     }
@@ -90,7 +93,7 @@ export function SdkworkIamH5AuthOAuthContactBindingScreen({
       });
       onResolved(result);
     } catch (submitError) {
-      setError(errorMessage(submitError, messages.oauth.contactBindingFailed));
+      setError(bindingErrorMessage(submitError, messages, messages.oauth.contactBindingFailed));
     } finally {
       setSubmitting(false);
     }
@@ -180,6 +183,26 @@ function template(value: string, channel: string): string {
   return value.replaceAll("{channel}", channel);
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim() ? error.message : fallback;
+function bindingErrorMessage(
+  error: unknown,
+  messages: ReturnType<typeof useSdkworkIamH5AuthMessages>,
+  fallback: string,
+): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  const normalized = message.toLowerCase();
+  if (normalized.includes("already bound")) {
+    return messages.oauth.bindingErrorContactBound;
+  }
+  if (
+    normalized.includes("verification code")
+    && (normalized.includes("invalid")
+      || normalized.includes("required")
+      || normalized.includes("expired"))
+  ) {
+    return messages.oauth.bindingErrorCodeInvalid;
+  }
+  if (normalized.includes("not configured") || normalized.includes("unavailable")) {
+    return messages.oauth.bindingErrorVerificationUnavailable;
+  }
+  return message || fallback;
 }

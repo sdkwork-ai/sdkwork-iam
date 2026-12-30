@@ -56,6 +56,20 @@ export interface SdkworkAuthMessages {
     wechatDescription: string;
     wechatLabel: string;
   };
+  oauthContactBinding: {
+    codeSent: string;
+    description: string;
+    emailLabel: string;
+    phoneLabel: string;
+    submit: string;
+    title: string;
+    unsupported: string;
+  };
+  bindingError: {
+    codeInvalid: string;
+    contactBound: string;
+    verificationUnavailable: string;
+  };
   common: {
     accountLabel: string;
     accountPlaceholder: string;
@@ -331,6 +345,23 @@ const EN_US_MESSAGES: SdkworkAuthMessages = {
     wechatDescription:
       "Scan with WeChat to authorize and link your WeChat identity, then continue.",
     wechatLabel: "WeChat",
+  },
+  oauthContactBinding: {
+    codeSent: "Verification code sent.",
+    description:
+      "Verify ownership of the configured email or phone to link this sign-in with your account.",
+    emailLabel: "Email address",
+    phoneLabel: "Phone number",
+    submit: "Verify and continue",
+    title: "Verify your account",
+    unsupported:
+      "This contact verification channel is not available in the current sign-in client.",
+  },
+  bindingError: {
+    codeInvalid: "The verification code is invalid or expired. Request a new code and try again.",
+    contactBound: "This phone number or email is already linked to another account.",
+    verificationUnavailable:
+      "Verification code delivery is temporarily unavailable. Try again later.",
   },
   common: {
     accountLabel: "Account",
@@ -610,6 +641,20 @@ const ZH_CN_MESSAGES: SdkworkAuthMessages = {
     wechatAction: "\u4f7f\u7528\u5fae\u4fe1\u626b\u7801\u7ed1\u5b9a",
     wechatDescription: "\u4f7f\u7528\u5fae\u4fe1\u626b\u7801\u5e76\u6388\u6743\uff0c\u5b8c\u6210\u5fae\u4fe1\u8eab\u4efd\u7ed1\u5b9a\u540e\u7ee7\u7eed\u3002",
     wechatLabel: "\u5fae\u4fe1",
+  },
+  oauthContactBinding: {
+    codeSent: "\u9a8c\u8bc1\u7801\u5df2\u53d1\u9001\u3002",
+    description: "\u8bf7\u9a8c\u8bc1\u5df2\u914d\u7f6e\u7684\u90ae\u7bb1\u6216\u624b\u673a\u53f7\uff0c\u4ee5\u4fbf\u5c06\u6b64\u767b\u5f55\u8eab\u4efd\u5173\u8054\u5230\u60a8\u7684\u8d26\u53f7\u3002",
+    emailLabel: "\u90ae\u7bb1",
+    phoneLabel: "\u624b\u673a\u53f7",
+    submit: "\u9a8c\u8bc1\u5e76\u7ee7\u7eed",
+    title: "\u9a8c\u8bc1\u5df2\u6709\u8d26\u53f7",
+    unsupported: "\u5f53\u524d\u767b\u5f55\u5ba2\u6237\u7aef\u6682\u4e0d\u652f\u6301\u8be5\u8054\u7cfb\u65b9\u5f0f\u9a8c\u8bc1\u3002",
+  },
+  bindingError: {
+    codeInvalid: "\u9a8c\u8bc1\u7801\u65e0\u6548\u6216\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u83b7\u53d6\u9a8c\u8bc1\u7801\u540e\u91cd\u8bd5\u3002",
+    contactBound: "\u8be5\u624b\u673a\u53f7\u6216\u90ae\u7bb1\u5df2\u7ed1\u5b9a\u5230\u5176\u4ed6\u8d26\u53f7\u3002",
+    verificationUnavailable: "\u9a8c\u8bc1\u7801\u53d1\u9001\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
   },
   common: {
     accountLabel: "\u8d26\u53f7",

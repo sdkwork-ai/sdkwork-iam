@@ -47,7 +47,7 @@ export interface SdkworkIamUserPickerDialogProps {
   /** Resolves one page of selectable people (`page` is 1-based). */
   loadUsers: (query: SdkworkIamUserPickerQuery) => Promise<SdkworkIamUserPickerPage>;
   /** Receives the confirmed selection; the dialog closes itself first. */
-  onConfirm: (users: readonly SdkworkIamUserPickerUser[]) => void;
+  onConfirm: (users: readonly SdkworkIamUserPickerUser[]) => void | Promise<void>;
   selectionMode?: SdkworkIamUserPickerSelectionMode;
   /** Rows already accounted for elsewhere: rendered but not selectable. */
   disabledUserIds?: readonly string[];
@@ -179,6 +179,8 @@ export function SdkworkIamUserPickerDialog({
   const [createError, setCreateError] = useState<string | undefined>(undefined);
   const [createSubmitAttempted, setCreateSubmitAttempted] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | undefined>(undefined);
   /**
    * Hides rows the host cannot add.
    *
@@ -257,6 +259,8 @@ export function SdkworkIamUserPickerDialog({
     setCreateOpen(false);
     setCreateError(undefined);
     setCreateSubmitAttempted(false);
+    setConfirming(false);
+    setConfirmError(undefined);
     // Rows the host could not persist come back selected, so the operator's next
     // confirm is a retry of exactly the failed subset.
     const retryUsers = outcome?.failed.map((entry) => entry.user) ?? [];
@@ -273,6 +277,7 @@ export function SdkworkIamUserPickerDialog({
   const selectedIds = useMemo(() => [...selectedUsers.keys()], [selectedUsers]);
 
   const handleSelectedIdsChange = useCallback((ids: Key[]) => {
+    setConfirmError(undefined);
     setSelectedUsers((current) => {
       const next = new Map<string, SdkworkIamUserPickerUser>();
       for (const rawId of ids) {
@@ -343,16 +348,31 @@ export function SdkworkIamUserPickerDialog({
     void loadPage(nextPage, query);
   };
 
-  const confirmSelection = () => {
-    if (selectedUsers.size === 0) {
+  const confirmSelection = async () => {
+    if (selectedUsers.size === 0 || confirming) {
       return;
     }
-    onConfirm([...selectedUsers.values()]);
-    onOpenChange(false);
+    setConfirmError(undefined);
+    try {
+      const result = onConfirm([...selectedUsers.values()]);
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        setConfirming(true);
+        await result;
+        setConfirming(false);
+        onOpenChange(false);
+        return;
+      }
+      onOpenChange(false);
+    } catch (error) {
+      setConfirming(false);
+      const message = error instanceof Error ? error.message.trim() : "";
+      setConfirmError(message || copy.errorTitle);
+    }
   };
 
   /** Drops the whole selection without touching the page or the search term. */
   const clearSelection = () => {
+    setConfirmError(undefined);
     setSelectedUsers(new Map<string, SdkworkIamUserPickerUser>());
   };
 
@@ -561,7 +581,7 @@ export function SdkworkIamUserPickerDialog({
         confirmLabel={selectedCount > 0 && selectionMode === "multiple"
           ? formatUserPickerTemplate(copy.confirmCount, { count: selectedCount })
           : copy.confirm}
-        confirmLoading={confirmLoading}
+        confirmLoading={confirmLoading || confirming}
         description={copy.description}
         emptyDescription={
           allUnavailable
@@ -633,8 +653,8 @@ export function SdkworkIamUserPickerDialog({
         layout="list"
         loading={loading}
         loadingLabel={copy.loadingLabel}
-        onConfirm={() => confirmSelection()}
-        onOpenChange={onOpenChange}
+        onConfirm={() => void confirmSelection()}
+        onOpenChange={(next) => { if (!confirming) onOpenChange(next); }}
         onSelectedIdsChange={handleSelectedIdsChange}
         open={open}
         renderItem={({ item, selected, toggleSelection }) => {
@@ -700,6 +720,16 @@ export function SdkworkIamUserPickerDialog({
                   </div>
                 ) : null}
 
+                {confirmError ? (
+                  <div
+                    className="rounded-[var(--sdk-radius-panel)] border border-[var(--sdk-color-state-danger)] bg-[color-mix(in_srgb,var(--sdk-color-state-danger)_10%,transparent)] px-3 py-2 text-sm text-[var(--sdk-color-state-danger)]"
+                    data-sdk-region="user-picker-confirm-error"
+                    role="alert"
+                  >
+                    {confirmError}
+                  </div>
+                ) : null}
+
                 {/*
                  * The picked set, listed explicitly. Selection survives paging and
                  * search, so without this an operator cannot see — or undo — a
@@ -740,14 +770,14 @@ export function SdkworkIamUserPickerDialog({
                 <PickerSelectionFooter
                   cancelLabel={copy.cancel}
                   clearLabel={copy.clear}
-                  confirmDisabled={selectedCount === 0}
+                  confirmDisabled={selectedCount === 0 || confirming}
                   confirmLabel={selectedCount > 0 && selectionMode === "multiple"
                     ? formatUserPickerTemplate(copy.confirmCount, { count: selectedCount })
                     : copy.confirm}
-                  confirmLoading={confirmLoading}
-                  onCancel={() => onOpenChange(false)}
+                  confirmLoading={confirmLoading || confirming}
+                  onCancel={() => { if (!confirming) onOpenChange(false); }}
                   onClear={clearSelection}
-                  onConfirm={confirmSelection}
+                  onConfirm={() => void confirmSelection()}
                   showClear={selectedCount > 0}
                   summary={selectedCount > 0
                     ? formatUserPickerTemplate(copy.selectedSummary, { count: selectedCount })

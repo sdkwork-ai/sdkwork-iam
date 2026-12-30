@@ -78,6 +78,8 @@ pub struct WechatNotification {
     pub event: Option<String>,
     pub event_key: Option<String>,
     pub content: Option<String>,
+    /// WeChat Open Platform union id, when the callback carries one.
+    pub union_id: Option<String>,
     /// True when the same delivery was already seen; the caller still acks so
     /// WeChat stops retrying.
     pub duplicate: bool,
@@ -711,6 +713,8 @@ fn normalize_notification(
         event: extract_tag(xml, "Event", MAX_FIELD_BYTES)?,
         event_key: extract_tag(xml, "EventKey", MAX_FIELD_BYTES)?,
         content: extract_tag(xml, "Content", MAX_TEXT_BYTES)?,
+        union_id: extract_tag(xml, "UnionId", MAX_FIELD_BYTES)?
+            .filter(|value| !value.is_empty()),
         duplicate: false,
     })
 }

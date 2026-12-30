@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Briefcase, Building2, GitBranch, Image as ImageIcon, Pencil, Plus, Search, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Briefcase, Building2, GitBranch, Image as ImageIcon, Pencil, Phone, Plus, Search, ShieldCheck, Trash2, Users } from "lucide-react";
 import { DriveUploadImage, type DriveUploadImageHandle } from "sdkwork-drive-pc-upload-image";
 import {
   formatDriveUploadImageBytes,
   type DriveUploadImageService,
   type DriveUploadImageValue,
 } from "@sdkwork/drive-upload-image-core";
-import { CatalogPagination } from "@sdkwork/iam-pc-admin-core";
+import { CatalogPagination, type SdkworkIamUserPickerUser } from "@sdkwork/iam-pc-admin-core";
 import {
   Button,
   ConfirmDialog,
@@ -21,6 +21,13 @@ import {
   DrawerTitle,
   IconButton,
   Input,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalDescription,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
   SegmentedControl,
   Select,
   SelectContent,
@@ -33,6 +40,7 @@ import {
 } from "@sdkwork/ui-pc-react";
 
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
+import { SdkworkIamCascadeSelect } from "../components/SdkworkIamCascadeSelect";
 import { OrganizationRowActions } from "../organizations/OrganizationRowActions";
 import { OrganizationSuperAdminDialog } from "../superAdmin/OrganizationSuperAdminDialog";
 import type { SdkworkIamOrganizationAdminMessages } from "../types/organization-admin-messages";
@@ -47,6 +55,7 @@ import type {
   SdkworkIamOrganizationMembershipDraft,
   SdkworkIamOrganizationState,
   SdkworkIamOrganizationSuperAdmin,
+  SdkworkIamOrganizationSuperAdminCandidate,
   SdkworkIamPosition,
   SdkworkIamRoleBinding,
 } from "../types/organization-admin-types";
@@ -178,6 +187,9 @@ export function SdkworkIamOrganizationAdminWorkspace({
   // the server reports it, so the dialog can open on the real current state.
   const [superAdminTarget, setSuperAdminTarget] = useState<SdkworkIamOrganization>();
   const [superAdminCurrent, setSuperAdminCurrent] = useState<SdkworkIamOrganizationSuperAdmin>();
+  const [superAdminLoading, setSuperAdminLoading] = useState(false);
+  const [superAdminLoadError, setSuperAdminLoadError] = useState<string>();
+  const superAdminLoadSeq = useRef(0);
   const superAdminPermissions = permissionFlags.superAdmin ?? DEFAULT_SUPER_ADMIN_PERMISSIONS;
 
   const detailTabs = useMemo(() => [
@@ -525,24 +537,53 @@ export function SdkworkIamOrganizationAdminWorkspace({
   };
 
   /**
-   * Opens the super-administrator picker for one organization.
+   * Loads one organization's current super administrator.
    *
-   * The current owner is loaded before the dialog renders so the operator sees
-   * who holds the role today; a load failure falls back to the "not assigned
-   * yet" projection and reports the problem through the page notice instead of
-   * blocking the handover.
+   * The sequence guard keeps a slow response for a previously opened
+   * organization from overwriting the dialog after the operator switched rows
+   * or closed it.
    */
-  const openSuperAdminDialog = async (organization: SdkworkIamOrganization) => {
+  const loadSuperAdmin = async (organization: SdkworkIamOrganization) => {
+    const seq = superAdminLoadSeq.current + 1;
+    superAdminLoadSeq.current = seq;
+    setSuperAdminLoading(true);
+    setSuperAdminLoadError(undefined);
+    try {
+      const loaded = await controller.retrieveSuperAdmin(organization.organizationId);
+      if (superAdminLoadSeq.current !== seq) return;
+      setSuperAdminCurrent(loaded);
+    } catch {
+      if (superAdminLoadSeq.current !== seq) return;
+      setSuperAdminCurrent(undefined);
+      setSuperAdminLoadError(messages.superAdmin.loadError);
+    } finally {
+      if (superAdminLoadSeq.current === seq) {
+        setSuperAdminLoading(false);
+      }
+    }
+  };
+
+  /**
+   * Opens the super-administrator management dialog for one organization.
+   *
+   * The current owner is loaded inside the dialog so the operator sees loading
+   * or a retryable failure instead of a flash of the unassigned state.
+   */
+  const openSuperAdminDialog = (organization: SdkworkIamOrganization) => {
     setError(undefined);
     setNotice(undefined);
     setSuperAdminCurrent(undefined);
+    setSuperAdminLoadError(undefined);
     setSuperAdminTarget(organization);
-    try {
-      setSuperAdminCurrent(await controller.retrieveSuperAdmin(organization.organizationId));
-    } catch (loadError) {
-      setSuperAdminCurrent({ assigned: false, organizationId: organization.organizationId });
-      setError(toErrorMessage(loadError, messages.superAdmin.searchError));
-    }
+    void loadSuperAdmin(organization);
+  };
+
+  const closeSuperAdminDialog = () => {
+    superAdminLoadSeq.current += 1;
+    setSuperAdminTarget(undefined);
+    setSuperAdminCurrent(undefined);
+    setSuperAdminLoading(false);
+    setSuperAdminLoadError(undefined);
   };
 
   const organizationColumns = useMemo<DataTableColumn<SdkworkIamOrganization>[]>(() => {
@@ -817,15 +858,26 @@ export function SdkworkIamOrganizationAdminWorkspace({
       {superAdminTarget ? (
         <OrganizationSuperAdminDialog
           createUserAllowed={superAdminPermissions.createUser}
-          onClose={() => {
-            setSuperAdminTarget(undefined);
-            setSuperAdminCurrent(undefined);
-          }}
+          loading={superAdminLoading}
+          loadError={superAdminLoadError}
+          onClose={closeSuperAdminDialog}
           onCreateCandidate={(draft) => controller.createSuperAdminCandidate(draft)}
+          onLoadCandidates={async (query) => {
+            const page = await controller.listSuperAdminCandidates(query);
+            return {
+              items: page.items.map(toSuperAdminPickerUser),
+              pageInfo: page.pageInfo,
+            };
+          }}
+          onRetryLoad={() => {
+            if (superAdminTarget) {
+              void loadSuperAdmin(superAdminTarget);
+            }
+          }}
           onSave={async (userId) => {
             const assigned = await controller.updateSuperAdmin(superAdminTarget.organizationId, userId);
             setSuperAdminCurrent(assigned);
-            setNotice(messages.superAdmin.selectedTemplate
+            setNotice(messages.superAdmin.assignedNoticeTemplate
               .replace("{name}", assigned.displayName || assigned.username || assigned.userId || "")
               .replace("{username}", assigned.username || ""));
             return assigned;
@@ -844,7 +896,6 @@ export function SdkworkIamOrganizationAdminWorkspace({
             setNotice(certified ? messages.notices.organizationCertified : messages.notices.organizationCertificationRevoked);
             return current;
           }}
-          onSearchCandidates={(query) => controller.searchSuperAdminCandidates(query)}
           open={Boolean(superAdminTarget)}
           organizationId={superAdminTarget.organizationId}
           organizationName={superAdminTarget.name}
@@ -853,6 +904,19 @@ export function SdkworkIamOrganizationAdminWorkspace({
       ) : null}
     </div>
   );
+}
+
+function toSuperAdminPickerUser(
+  candidate: SdkworkIamOrganizationSuperAdminCandidate,
+): SdkworkIamUserPickerUser {
+  return {
+    displayName: candidate.displayName || candidate.username || candidate.id,
+    email: candidate.email ?? undefined,
+    id: candidate.id,
+    phone: candidate.phone ?? undefined,
+    status: candidate.status ?? undefined,
+    username: candidate.username,
+  };
 }
 
 function ResourceDrawer({ busy, children, description, mode, onOpenChange, onSubmit, submitDisabled, submitLabel, title }: {
@@ -942,97 +1006,139 @@ function OrganizationDrawer({
   };
 
   return (
-    <Drawer onOpenChange={(open) => { if (!open) onClose(); }} open={Boolean(mode)}>
-      <DrawerContent size="lg">
-        <DrawerHeader>
-          <DrawerTitle>{editing ? copy.editTitle : copy.createTitle}</DrawerTitle>
-          <DrawerDescription>{editing ? copy.editDescription : copy.createDescription}</DrawerDescription>
-        </DrawerHeader>
-        <DrawerBody className="space-y-7">
-          <DrawerSection description={copy.basicDescription} title={copy.basicSection}>
-            <OrganizationLogoField
-              copy={copy}
-              draft={draft}
-              driveUploadImageService={driveUploadImageService}
-              editing={editing}
-              hint={logoHint}
-              logoFieldRef={logoFieldRef}
-              onDraftChange={onDraftChange}
-              onInvalid={onInvalidLogo}
-              onUploadingChange={onLogoUploadingChange}
-              organizationId={organizationId}
-            />
-            <Field
-              error={errorFor("name")}
-              label={copy.name}
-              onChange={(name) => onDraftChange({ ...draft, name })}
-              placeholder={copy.namePlaceholder}
-              required
-              value={draft.name}
-            />
-            <Field
-              error={errorFor("code")}
-              hint={copy.codeHint}
-              label={copy.code}
-              onChange={(code) => onDraftChange({ ...draft, code })}
-              placeholder={copy.codePlaceholder}
-              required
-              value={draft.code ?? ""}
-            />
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <OrganizationKindSelectField
-                kinds={messages.organizations.organizationKinds}
-                label={copy.kind}
-                onChange={(organizationKind) => onDraftChange({ ...draft, organizationKind })}
-                required
-                value={draft.organizationKind ?? "enterprise"}
+    <Modal onOpenChange={(open) => { if (!open) onClose(); }} open={Boolean(mode)}>
+      <ModalContent
+        className="flex max-h-[min(92vh,60rem)] flex-col"
+        data-sdkwork-organization-form-dialog=""
+        size="lg"
+      >
+        <ModalHeader className="border-b-0 pb-4 pt-6">
+          <div className="flex items-start gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--sdk-radius-panel)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-brand-primary-soft)] text-[var(--sdk-color-brand-primary)] shadow-[var(--sdk-shadow-sm)]">
+              <Building2 aria-hidden="true" className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <ModalTitle>{editing ? copy.editTitle : copy.createTitle}</ModalTitle>
+              <ModalDescription>
+                {editing ? copy.editDescription : copy.createDescription}
+              </ModalDescription>
+            </div>
+          </div>
+        </ModalHeader>
+        <ModalBody className="space-y-4 bg-[color-mix(in_srgb,var(--sdk-color-surface-panel-muted)_45%,transparent)]">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <OrganizationFormSection
+              description={copy.basicDescription}
+              icon={<Building2 aria-hidden="true" className="h-4 w-4" />}
+              title={copy.basicSection}
+            >
+              <OrganizationLogoField
+                copy={copy}
+                draft={draft}
+                driveUploadImageService={driveUploadImageService}
+                editing={editing}
+                hint={logoHint}
+                logoFieldRef={logoFieldRef}
+                onDraftChange={onDraftChange}
+                onInvalid={onInvalidLogo}
+                onUploadingChange={onLogoUploadingChange}
+                organizationId={organizationId}
               />
-              {editing ? (
-                <StatusSelectField
-                  label={copy.status}
-                  onChange={(status) => onDraftChange({ ...draft, status })}
-                  statuses={statuses}
-                  value={draft.status ?? ""}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  error={errorFor("name")}
+                  label={copy.name}
+                  onChange={(name) => onDraftChange({ ...draft, name })}
+                  placeholder={copy.namePlaceholder}
+                  required
+                  value={draft.name}
                 />
-              ) : null}
-            </div>
-          </DrawerSection>
+                <Field
+                  error={errorFor("code")}
+                  hint={copy.codeHint}
+                  label={copy.code}
+                  onChange={(code) => onDraftChange({ ...draft, code })}
+                  placeholder={copy.codePlaceholder}
+                  required
+                  value={draft.code ?? ""}
+                />
+              </div>
+              <div className={editing ? "grid grid-cols-1 gap-4 sm:grid-cols-2" : "grid grid-cols-1 gap-4"}>
+                <OrganizationKindSelectField
+                  kinds={messages.organizations.organizationKinds}
+                  label={copy.kind}
+                  onChange={(organizationKind) => onDraftChange({ ...draft, organizationKind })}
+                  required
+                  value={draft.organizationKind ?? "enterprise"}
+                />
+                {editing ? (
+                  <StatusSelectField
+                    label={copy.status}
+                    onChange={(status) => onDraftChange({ ...draft, status })}
+                    statuses={statuses}
+                    value={draft.status ?? ""}
+                  />
+                ) : null}
+              </div>
+            </OrganizationFormSection>
 
-          <DrawerSection description={copy.profileDescription} title={copy.profileSection}>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                label={copy.category}
-                onChange={(organizationCategory) => onDraftChange({ ...draft, organizationCategory })}
-                placeholder={copy.categoryPlaceholder}
-                value={draft.organizationCategory ?? ""}
+            <OrganizationFormSection
+              description={copy.profileDescription}
+              icon={<Briefcase aria-hidden="true" className="h-4 w-4" />}
+              title={copy.profileSection}
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <SdkworkIamCascadeSelect
+                  copy={{
+                    clear: messages.common.cascadeClear,
+                    empty: messages.common.cascadeEmpty,
+                    levelTemplate: messages.common.cascadeLevelTemplate,
+                    searchPlaceholder: messages.common.cascadeSearchPlaceholder,
+                  }}
+                  label={copy.category}
+                  onChange={(organizationCategory) => onDraftChange({ ...draft, organizationCategory })}
+                  options={copy.organizationCategories}
+                  placeholder={copy.categoryPlaceholder}
+                  value={draft.organizationCategory ?? ""}
+                />
+                <SdkworkIamCascadeSelect
+                  copy={{
+                    clear: messages.common.cascadeClear,
+                    empty: messages.common.cascadeEmpty,
+                    levelTemplate: messages.common.cascadeLevelTemplate,
+                    searchPlaceholder: messages.common.cascadeSearchPlaceholder,
+                  }}
+                  label={copy.industry}
+                  onChange={(industryCategory) => onDraftChange({ ...draft, industryCategory })}
+                  options={copy.industryCategories}
+                  placeholder={copy.industryPlaceholder}
+                  value={draft.industryCategory ?? ""}
+                />
+              </div>
+              <ParentOrganizationSelectField
+                hint={copy.parentHint}
+                label={copy.parentId}
+                noParentLabel={copy.noParent}
+                onChange={(parentId) => onDraftChange({ ...draft, parentId })}
+                organizations={parentOptions}
+                selfOrganizationId={editing ? organizationId : undefined}
+                value={draft.parentId ?? ""}
               />
-              <Field
-                label={copy.industry}
-                onChange={(industryCategory) => onDraftChange({ ...draft, industryCategory })}
-                placeholder={copy.industryPlaceholder}
-                value={draft.industryCategory ?? ""}
+              <TextareaField
+                counterTemplate={copy.descriptionCountTemplate}
+                label={copy.description}
+                maxLength={ORGANIZATION_DESCRIPTION_MAX_LENGTH}
+                onChange={(description) => onDraftChange({ ...draft, description })}
+                placeholder={copy.descriptionPlaceholder}
+                value={draft.description ?? ""}
               />
-            </div>
-            <ParentOrganizationSelectField
-              hint={copy.parentHint}
-              label={copy.parentId}
-              noParentLabel={copy.noParent}
-              onChange={(parentId) => onDraftChange({ ...draft, parentId })}
-              organizations={parentOptions}
-              selfOrganizationId={editing ? organizationId : undefined}
-              value={draft.parentId ?? ""}
-            />
-            <TextareaField
-              counterTemplate={copy.descriptionCountTemplate}
-              label={copy.description}
-              maxLength={ORGANIZATION_DESCRIPTION_MAX_LENGTH}
-              onChange={(description) => onDraftChange({ ...draft, description })}
-              placeholder={copy.descriptionPlaceholder}
-              value={draft.description ?? ""}
-            />
-          </DrawerSection>
+            </OrganizationFormSection>
+          </div>
 
-          <DrawerSection title={copy.contactSection}>
+          <OrganizationFormSection
+            icon={<Phone aria-hidden="true" className="h-4 w-4" />}
+            title={copy.contactSection}
+          >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field
                 error={errorFor("contactPhone")}
@@ -1057,28 +1163,55 @@ function OrganizationDrawer({
               placeholder={copy.addressPlaceholder}
               value={draft.address ?? ""}
             />
-          </DrawerSection>
-        </DrawerBody>
-        <DrawerFooter>
-          <Button disabled={busy} onClick={onClose} type="button" variant="secondary">{messages.common.cancel}</Button>
-          <Button disabled={busy || logoUploading} loading={busy} onClick={submit} type="button">
-            {editing ? messages.common.save : messages.common.create}
-          </Button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
+          </OrganizationFormSection>
+        </ModalBody>
+        <ModalFooter className="justify-between gap-4">
+          <p className="hidden text-xs text-[var(--sdk-color-text-muted)] sm:block">
+            {copy.formRequiredHint}
+          </p>
+          <div className="flex items-center gap-3">
+            <Button disabled={busy} onClick={onClose} type="button" variant="secondary">
+              {messages.common.cancel}
+            </Button>
+            <Button disabled={busy || logoUploading} loading={busy} onClick={submit} type="button">
+              {editing ? messages.common.save : messages.common.create}
+            </Button>
+          </div>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
   );
 }
 
-/** A titled group inside the drawer body; keeps long forms scannable. */
-function DrawerSection({ children, description, title }: { children: ReactNode; description?: string; title: string }) {
+/** A titled card section inside the organization modal; keeps long forms scannable. */
+function OrganizationFormSection({
+  children,
+  description,
+  icon,
+  title,
+}: {
+  children: ReactNode;
+  description?: string;
+  icon: ReactNode;
+  title: string;
+}) {
   return (
-    <section className="space-y-4">
-      <div className="space-y-1 border-b border-[var(--sdk-color-border-subtle)] pb-2">
-        <h3 className="text-sm font-semibold text-[var(--sdk-color-text-primary)]">{title}</h3>
-        {description ? <p className="text-xs text-[var(--sdk-color-text-muted)]">{description}</p> : null}
+    <section className="overflow-hidden rounded-[var(--sdk-radius-panel)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel)] shadow-[var(--sdk-shadow-sm)]">
+      <div className="flex items-start gap-3 border-b border-[var(--sdk-color-border-subtle)] bg-[var(--sdk-color-surface-panel-muted)] px-4 py-3">
+        <span
+          aria-hidden="true"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel)] text-[var(--sdk-color-brand-primary)] shadow-[var(--sdk-shadow-sm)]"
+        >
+          {icon}
+        </span>
+        <div className="min-w-0 space-y-0.5">
+          <h3 className="text-sm font-semibold text-[var(--sdk-color-text-primary)]">{title}</h3>
+          {description ? (
+            <p className="text-xs leading-5 text-[var(--sdk-color-text-muted)]">{description}</p>
+          ) : null}
+        </div>
       </div>
-      {children}
+      <div className="space-y-4 p-4">{children}</div>
     </section>
   );
 }

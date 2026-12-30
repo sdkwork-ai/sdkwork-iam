@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Boxes, GitBranch, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@sdkwork/ui-pc-react";
 
+import { resolveSdkworkIamCascadeLabel } from "../components/SdkworkIamCascadeSelect";
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
 import type {
   SdkworkIamOrganization,
@@ -112,8 +113,20 @@ export function SdkworkIamOrganizationDetailWorkspace({
     [messages.organizations.table.kind, kindLabel],
     [messages.organizations.table.status, statusLabel],
     [messages.organizations.table.parent, organization.parentId],
-    [detail.organizationCategory, organization.organizationCategory],
-    [detail.industryCategory, organization.industryCategory],
+    [
+      detail.organizationCategory,
+      resolveSdkworkIamCascadeLabel(
+        messages.drawers.organization.organizationCategories,
+        organization.organizationCategory,
+      ),
+    ],
+    [
+      detail.industryCategory,
+      resolveSdkworkIamCascadeLabel(
+        messages.drawers.organization.industryCategories,
+        organization.industryCategory,
+      ),
+    ],
     [detail.path, organization.path],
     [detail.tenantId, organization.tenantId],
     [detail.contactEmail, organization.contactEmail],

@@ -83,6 +83,10 @@ async fn redact_verification_body(
     Ok(())
 }
 
+fn verification_attempt_limit(max_attempts: i32) -> i32 {
+    max_attempts.clamp(1, 10)
+}
+
 pub async fn verify_and_consume_messaging_challenge(
     pg: &PgPool,
     request: &MessagingVerificationRequest<'_>,
@@ -103,14 +107,18 @@ pub async fn verify_and_consume_messaging_challenge(
         .map_err(|error| format!("begin messaging verification transaction failed: {error}"))?;
 
     let row = sqlx::query(
-        "SELECT id, code_hash, attempt_count, status, verified_at, outbound_message_id \
-         FROM messaging_verification_challenge \
-         WHERE tenant_id = $1 AND organization_id = $2 AND scene_code = $3 \
-           AND channel = $4 AND target_hash = $5 \
-           AND status IN ('pending', 'verified') \
-           AND expires_at > $6 \
-         ORDER BY created_at DESC \
-         FOR UPDATE \
+        "SELECT c.id, c.code_hash, c.attempt_count, c.status, c.verified_at, \
+                c.outbound_message_id, COALESCE(p.max_attempts, 5) \
+         FROM messaging_verification_challenge c \
+         LEFT JOIN messaging_verification_policy p \
+           ON p.tenant_id = c.tenant_id AND p.organization_id = c.organization_id \
+          AND p.scene_code = c.scene_code AND p.channel = c.channel \
+         WHERE c.tenant_id = $1 AND c.organization_id = $2 AND c.scene_code = $3 \
+           AND c.channel = $4 AND c.target_hash = $5 \
+           AND c.status IN ('pending', 'verified') \
+           AND c.expires_at > $6 \
+         ORDER BY c.created_at DESC \
+         FOR UPDATE OF c \
          LIMIT 1",
     )
     .bind(tenant_id)
@@ -133,6 +141,7 @@ pub async fn verify_and_consume_messaging_challenge(
     let challenge_id: i64 = row.get(0);
     let stored_code_hash: String = row.get(1);
     let attempt_count: i32 = row.get(2);
+    let max_attempts = verification_attempt_limit(row.get::<i32, _>(6));
     let challenge_status: String = row.get(3);
     let verified_at: Option<chrono::DateTime<Utc>> = row.get(4);
     let outbound_message_id: Option<i64> = row.get(5);
@@ -174,7 +183,7 @@ pub async fn verify_and_consume_messaging_challenge(
 
     if !secure_compare(&stored_code_hash, &code_hash) {
         let next_attempt_count = attempt_count.saturating_add(1);
-        let status = if next_attempt_count >= 5 {
+        let status = if next_attempt_count >= max_attempts {
             "locked"
         } else {
             "pending"
@@ -193,6 +202,16 @@ pub async fn verify_and_consume_messaging_challenge(
         .map_err(|error| format!("record messaging verification failure failed: {error}"))?;
         if status == "locked" {
             redact_verification_body(&mut tx, outbound_message_id, &timestamp).await?;
+            tracing::warn!(
+                target: "sdkwork_iam_messaging_verification",
+                tenant_id = %request.tenant_id,
+                scene_code = %request.scene_code,
+                channel = %request.channel,
+                challenge_id,
+                attempt_count = next_attempt_count,
+                max_attempts,
+                "verification challenge locked after reaching the attempt limit"
+            );
         }
         tx.commit()
             .await
@@ -217,6 +236,14 @@ pub async fn verify_and_consume_messaging_challenge(
     tx.commit()
         .await
         .map_err(|error| format!("commit messaging verification success failed: {error}"))?;
+    tracing::info!(
+        target: "sdkwork_iam_messaging_verification",
+        tenant_id = %request.tenant_id,
+        scene_code = %request.scene_code,
+        channel = %request.channel,
+        challenge_id,
+        "verification challenge consumed"
+    );
 
     Ok(())
 }
@@ -663,6 +690,16 @@ pub async fn issue_messaging_verification_challenge(
     .await
     .map_err(|error| format!("record messaging verification send outcome failed: {error}"))?;
 
+    tracing::info!(
+        target: "sdkwork_iam_messaging_verification",
+        tenant_id = %request.tenant_id,
+        scene_code = %request.scene_code,
+        channel = %channel,
+        challenge_id,
+        delivery_status = %delivery_status,
+        provider = ?outcome.provider,
+        "verification challenge issued"
+    );
     Ok(IssuedMessagingVerification {
         challenge_id,
         outbound_message_id,
@@ -1946,6 +1983,14 @@ mod tests {
         assert!(messaging_verification_scope_numeric("100001", "0"));
         assert!(!messaging_verification_scope_numeric("tenant_abc", "0"));
         assert!(!messaging_verification_scope_numeric("100001", ""));
+    }
+
+    #[test]
+    fn verification_attempt_limit_honors_the_seeded_policy_bounds() {
+        assert_eq!(verification_attempt_limit(3), 3);
+        assert_eq!(verification_attempt_limit(5), 5);
+        assert_eq!(verification_attempt_limit(0), 1);
+        assert_eq!(verification_attempt_limit(99), 10);
     }
 
     #[test]

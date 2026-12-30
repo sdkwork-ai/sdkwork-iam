@@ -65,18 +65,6 @@ pub(crate) enum OAuthLoginResolution {
     AccountConflict,
 }
 
-impl OAuthLoginResolution {
-    pub(crate) fn into_user(self, flow: &str) -> Result<LocalIamUser, String> {
-        match self {
-            Self::User(user) => Ok(*user),
-            Self::PhoneBindingRequired(_) => Err(format!(
-                "{flow} requires a phone-binding step before a session can be issued"
-            )),
-            Self::AccountConflict => Err("iam_oauth_account_link_conflict".to_string()),
-        }
-    }
-}
-
 impl OAuthLoginContext {
     pub fn new() -> Self {
         Self {
@@ -659,21 +647,6 @@ pub(crate) async fn resolve_oauth_login_identity(
             Err("OAuth auto registration is disabled for this tenant".to_string())
         }
     }
-}
-
-/// Session-issuing variant for flows that cannot interrupt the user with a
-/// phone-binding screen (for example the official-account follow-login
-/// webhook). It fails when a binding step would be required.
-pub(crate) async fn resolve_or_create_oauth_user(
-    pg: &PgPool,
-    policy: &AccountBindingPolicyDocument,
-    tenant_id: &str,
-    profile: &LocalOAuthProviderProfile,
-    integration_id: &str,
-) -> Result<LocalIamUser, String> {
-    resolve_oauth_login_identity(pg, policy, tenant_id, profile, integration_id, None)
-        .await?
-        .into_user("OAuth login on a non-interactive surface")
 }
 
 /// Whether an existing provider link belongs to a different signed-in user.

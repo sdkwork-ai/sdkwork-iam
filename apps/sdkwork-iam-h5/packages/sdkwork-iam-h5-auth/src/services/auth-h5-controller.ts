@@ -282,12 +282,31 @@ export function createSdkworkIamH5AuthController(
       }
     },
     sendVerificationCode: async (input: SdkworkIamH5SendVerificationCodeInput) => {
+      const target = input.target.trim();
+      const createMessagingCode = service.messaging?.verificationCodes?.create;
+      if (createMessagingCode) {
+        await createMessagingCode({
+          scene: input.scene,
+          target,
+          verifyType: input.verifyType,
+        });
+        return;
+      }
+      const createIamCode = service.auth.verificationCodeRequests?.create;
+      if (createIamCode) {
+        await createIamCode({
+          channel: input.verifyType === "PHONE" ? "sms" : "email",
+          scene: input.scene,
+          target,
+        });
+        return;
+      }
       if (!verificationCodeClient?.send) {
         throw new Error(SDKWORK_IAM_H5_AUTH_VERIFICATION_UNAVAILABLE_MESSAGE);
       }
       await verificationCodeClient.send({
         scene: input.scene,
-        target: input.target.trim(),
+        target,
         verifyType: input.verifyType,
       });
     },
@@ -355,22 +374,20 @@ export function createSdkworkIamH5AuthController(
       if (!trimmedTarget) {
         throw new Error(channel === "email" ? "Email is required" : "Phone number is required");
       }
-      await service.oauth.phoneBindingSessions.verificationCodeRequests.create({
+      // The IAM endpoint records the pending target on the ticket and issues
+      // the SMS/email verification challenge itself (record-first delivery),
+      // so the client must not send a second code through a separate channel.
+      const response = await service.oauth.phoneBindingSessions.verificationCodeRequests.create({
         channel,
         continuationToken,
         ...(channel === "email" ? { email: trimmedTarget } : { phone: trimmedTarget }),
       });
-      // The IAM endpoint stages the pending target and proves the ticket; code
-      // delivery is owned by the messaging client. Fail closed when the host
-      // injected no client instead of pretending a code was sent.
-      if (!verificationCodeClient?.send) {
-        throw new Error(SDKWORK_IAM_H5_AUTH_VERIFICATION_UNAVAILABLE_MESSAGE);
-      }
-      await verificationCodeClient.send({
-        scene: channel === "email" ? "OAUTH_EMAIL_BINDING" : "OAUTH_PHONE_BINDING",
-        target: trimmedTarget,
-        verifyType: channel === "email" ? "EMAIL" : "PHONE",
-      });
+      const record = asRecord(response);
+      return {
+        ...(optionalString(record.devCode)
+          ? { devCode: optionalString(record.devCode) }
+          : {}),
+      };
     },
     completeOAuthContactBinding: async ({
       channel,

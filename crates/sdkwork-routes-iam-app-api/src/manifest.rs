@@ -121,7 +121,7 @@ const IAM_APP_API_ROUTES: &[HttpRoute] = &[
         "oauth",
         "authorizationUrls.create",
     ),
-    HttpRoute::public(
+    HttpRoute::credential_entry_bootstrap(
         HttpMethod::Post,
         "/app/v3/api/oauth/device_authorizations",
         "oauth",
@@ -578,7 +578,6 @@ const IAM_APP_API_ROUTES: &[HttpRoute] = &[
 /// IAM operations that intentionally accept no framework credential.
 pub const IAM_ANONYMOUS_OPERATION_IDS: &[&str] = &[
     "sessions.current.logout",
-    "deviceAuthorizations.create",
     "deviceAuthorizations.retrieve",
     "deviceAuthorizations.sessionExchanges.create",
     "authorizations.create",
@@ -605,6 +604,7 @@ pub const IAM_CREDENTIAL_ENTRY_OPERATION_IDS: &[&str] = &[
     "registrations.create",
     "authorizationUrls.create",
     "providers.list",
+    "deviceAuthorizations.create",
     "deviceAuthorizations.scans.create",
     "deviceAuthorizations.passwordCompletions.create",
     "callbacks.retrieve",

@@ -359,6 +359,9 @@ pub(crate) struct LocalQrSession {
     /// polling handler into `completed_session`.
     pub(crate) follow_login: Option<Value>,
     pub(crate) organization_selection: Option<Value>,
+    /// Tenant that created this QR login; a follow/SCAN webhook from another
+    /// tenant must never be able to overwrite this session.
+    pub(crate) owner_tenant_id: Option<String>,
     /// Application anchor whose account-scope policy governs this QR login.
     pub(crate) policy_app_id: Option<String>,
     pub(crate) poll_secret: String,

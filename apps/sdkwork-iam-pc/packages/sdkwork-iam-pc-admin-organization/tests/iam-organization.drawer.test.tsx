@@ -67,6 +67,17 @@ describe("organization create drawer", () => {
     expect(screen.getByText("0/200")).toBeTruthy();
   });
 
+  it("renders the organization form as a centered modal with card sections", async () => {
+    const controller = createController();
+    renderWorkspace(controller);
+    await openCreateDrawer();
+
+    expect(document.querySelector('[data-sdkwork-organization-form-dialog]')).toBeTruthy();
+    expect(document.querySelector('[data-sdk-ui="modal-content"]')).toBeTruthy();
+    expect(document.querySelector('[data-sdk-ui="drawer-content"]')).toBeNull();
+    expect(screen.getByText("带 * 的字段为必填项。")).toBeTruthy();
+  });
+
   it("loads the whole tenant hierarchy for the parent picker when the drawer opens", async () => {
     const controller = createController();
     renderWorkspace(controller);
@@ -109,15 +120,54 @@ describe("organization create drawer", () => {
 
     fireEvent.change(screen.getByLabelText(/名称/u), { target: { value: "North" } });
     fireEvent.change(screen.getByLabelText(/编码/u), { target: { value: "north" } });
-    fireEvent.change(screen.getByLabelText(/行业分类/u), { target: { value: "互联网" } });
+    fireEvent.click(screen.getByRole("combobox", { name: /行业分类/u }));
+    fireEvent.click(screen.getByRole("option", { name: "互联网" }));
+    fireEvent.click(screen.getByRole("option", { name: "互联网平台" }));
     fireEvent.click(screen.getByRole("button", { name: "创建" }));
 
     await waitFor(() => expect(controller.createOrganization).toHaveBeenCalledWith(expect.objectContaining({
       code: "north",
-      industryCategory: "互联网",
+      industryCategory: "internet-platform",
       name: "North",
       organizationKind: "enterprise",
     })));
+  });
+
+  it("selects organization and industry categories through cascading dropdowns", async () => {
+    const controller = createController();
+    renderWorkspace(controller);
+    await openCreateDrawer();
+
+    fireEvent.click(screen.getByRole("combobox", { name: /组织分类/u }));
+    expect(screen.getByRole("option", { name: "集团公司" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("option", { name: "集团公司" }));
+    fireEvent.click(screen.getByRole("option", { name: "集团总部" }));
+    expect(screen.getByRole("combobox", { name: /组织分类/u }).textContent).toContain("集团总部");
+
+    fireEvent.click(screen.getByRole("combobox", { name: /行业分类/u }));
+    fireEvent.click(screen.getByRole("option", { name: "制造业" }));
+    fireEvent.click(screen.getByRole("option", { name: "食品制造业" }));
+    expect(screen.getByRole("combobox", { name: /行业分类/u }).textContent).toContain("食品制造业");
+  });
+
+  it("preserves persisted legacy category values in the cascade controls", async () => {
+    const controller = createController();
+    controller.listOrganizations.mockResolvedValue([
+      {
+        code: "platform",
+        id: "org-1",
+        industryCategory: "互联网",
+        name: "Platform",
+        organizationCategory: "子公司",
+        organizationId: "org-1",
+      },
+    ]);
+    renderWorkspace(controller);
+    await screen.findByText("Platform");
+    fireEvent.click(screen.getByRole("button", { name: /编辑组织/u }));
+
+    expect((await screen.findByRole("combobox", { name: /组织分类/u })).textContent).toContain("子公司");
+    expect(screen.getByRole("combobox", { name: /行业分类/u }).textContent).toContain("互联网");
   });
 
   it("surfaces the server reason when a submit is rejected", async () => {

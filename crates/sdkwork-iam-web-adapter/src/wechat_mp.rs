@@ -1415,38 +1415,40 @@ fn parse_wechat_qr_create_response(
 ///
 /// Returns `None` when the event is not a QR-login follow/SCAN event.
 pub fn parse_oauth_follow_login_scene(payload: &Value) -> Option<String> {
-    let message_type = payload
-        .get("MsgType")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    if message_type != "event" {
+    let message_type = payload_field(payload, &["MsgType", "msg_type", "msgType"])?;
+    if !message_type.eq_ignore_ascii_case("event") {
         return None;
     }
-    let event = payload
-        .get("Event")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    if event != "subscribe" && event != "SCAN" {
+    let event = payload_field(payload, &["Event", "event"])?;
+    if !event.eq_ignore_ascii_case("subscribe") && !event.eq_ignore_ascii_case("SCAN") {
         return None;
     }
-    let event_key = payload
-        .get("EventKey")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
-    if event_key.is_empty() {
-        return None;
-    }
-    let scene = event_key
+    let raw_event_key = payload_field(payload, &["EventKey", "event_key", "eventKey"])?;
+    let decoded_event_key = urlencoding::decode(raw_event_key)
+        .map(|value| value.into_owned())
+        .unwrap_or_else(|_| raw_event_key.to_string());
+    let scene = decoded_event_key
+        .trim()
         .strip_prefix(OAUTH_QR_SCENE_EVENT_KEY_PREFIX)
-        .unwrap_or(event_key)
+        .unwrap_or(decoded_event_key.trim())
         .trim();
-    if scene.is_empty() {
+    // Login QR sessions always use the generated `sdkwork-qr-` session key.
+    // Marketing/follow QRs such as `follow:<accountId>` must never be looked up
+    // as a login session even if an unrelated artifact happens to exist.
+    if scene.is_empty() || !scene.starts_with("sdkwork-qr-") {
         return None;
     }
     Some(scene.to_string())
+}
+
+fn payload_field<'a>(payload: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| {
+        payload
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    })
 }
 
 /// Writes a follow/SCAN confirmation into the matching QR login session.
@@ -1469,17 +1471,15 @@ pub async fn record_oauth_follow_login_confirmation(
     let Some(scene) = parse_oauth_follow_login_scene(payload) else {
         return Ok(None);
     };
-    let openid = payload
-        .get("FromUserName")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "WeChat follow login event is missing FromUserName openid".to_string())?;
-    let event_key = payload
-        .get("EventKey")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or("");
+    let openid = payload_field(
+        payload,
+        &["FromUserName", "from_user", "openid", "open_id"],
+    )
+    .ok_or_else(|| "WeChat follow login event is missing FromUserName openid".to_string())?;
+    let event_key = payload_field(payload, &["EventKey", "event_key", "eventKey"]).unwrap_or("");
+    let union_id = payload_field(payload, &["UnionId", "unionid", "union_id"]).map(str::to_string);
+    let account_id =
+        payload_field(payload, &["AccountId", "account_id", "accountId"]).map(str::to_string);
     let provider = provider_code.trim();
     let provider = if provider.is_empty() {
         "wechat"
@@ -1508,7 +1508,46 @@ pub async fn record_oauth_follow_login_confirmation(
             .map_err(|error| format!("rollback follow login lookup failed: {error}"))?;
         return Ok(None);
     };
+    let union_scope_id = if let Some(account_id) = account_id.as_deref() {
+        sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(provider_union_scope_id, '') \
+             FROM iam_oauth_resource_account WHERE id = $1 AND tenant_id = $2",
+        )
+        .bind(account_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|error| format!("load official account union scope failed: {error}"))?
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    } else {
+        None
+    };
     let mut session_payload: Value = row.get::<Json<Value>, _>(0).0;
+    // QR login sessions are stored under the shared pre-session ephemeral
+    // namespace (`__local__`), so verify the webhook tenant still owns the
+    // session before writing the scanned identity into it.
+    let owner_tenant_id = session_payload
+        .get("ownerTenantId")
+        .or_else(|| session_payload.get("owner_tenant_id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(owner_tenant_id) = owner_tenant_id {
+        if owner_tenant_id != tenant_id.trim() {
+            tx.rollback()
+                .await
+                .map_err(|error| format!("rollback cross-tenant follow login failed: {error}"))?;
+            tracing::warn!(
+                target: "sdkwork_iam_wechat_mp",
+                scene = %scene,
+                owner_tenant_id = %owner_tenant_id,
+                event_tenant_id = %tenant_id,
+                "ignored official-account follow login for another tenant's QR session"
+            );
+            return Ok(None);
+        }
+    }
     // The session may already be terminal (completed + exchanged, or the
     // polling side finished it): do not resurrect it with a new scan event —
     // re-completing would revoke the session the desktop already exchanged.
@@ -1531,9 +1570,12 @@ pub async fn record_oauth_follow_login_confirmation(
     session_payload["status"] = json!(OAUTH_QR_FOLLOW_CONFIRMED_STATUS);
     session_payload[OAUTH_QR_FOLLOW_LOGIN_FIELD] = json!({
         "openid": openid,
+        "unionId": union_id,
+        "unionScopeId": union_scope_id,
         "provider": provider,
         "tenantId": tenant_id,
         "integrationId": integration_id,
+        "accountId": account_id,
         "appId": app_id.unwrap_or(""),
         "eventKey": event_key,
         "followedAt": current_timestamp_utc().to_rfc3339(),
@@ -1595,6 +1637,48 @@ mod tests {
         assert_eq!(
             parse_oauth_follow_login_scene(&payload).as_deref(),
             Some("sdkwork-qr-abc123")
+        );
+    }
+
+    #[test]
+    fn decodes_a_url_encoded_follow_scene() {
+        let payload = json!({
+            "MsgType": "event",
+            "Event": "SCAN",
+            "EventKey": "sdkwork-qr-abc%2B123",
+            "FromUserName": "openid-3",
+        });
+        assert_eq!(
+            parse_oauth_follow_login_scene(&payload).as_deref(),
+            Some("sdkwork-qr-abc+123")
+        );
+    }
+
+    #[test]
+    fn ignores_non_login_follow_qr_scenes() {
+        assert_eq!(
+            parse_oauth_follow_login_scene(&json!({
+                "MsgType": "event",
+                "Event": "subscribe",
+                "EventKey": "qrscene_follow:acct-1",
+                "FromUserName": "openid-4",
+            })),
+            None
+        );
+    }
+
+    #[test]
+    fn accepts_generic_lowercase_event_payload_aliases() {
+        let payload = json!({
+            "msg_type": "event",
+            "event": "scan",
+            "event_key": "sdkwork-qr-alias",
+            "openid": "openid-5",
+            "unionid": "union-5",
+        });
+        assert_eq!(
+            parse_oauth_follow_login_scene(&payload).as_deref(),
+            Some("sdkwork-qr-alias")
         );
     }
 

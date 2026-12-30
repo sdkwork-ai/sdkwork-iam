@@ -313,6 +313,11 @@ export interface SdkworkIamOrganizationSuperAdminCandidate {
   username: string;
 }
 
+export interface SdkworkIamOrganizationSuperAdminCandidatePage {
+  items: readonly SdkworkIamOrganizationSuperAdminCandidate[];
+  pageInfo?: SdkWorkPageInfo;
+}
+
 /**
  * Minimal user record the picker creates for a person who is not registered yet.
  *
@@ -446,6 +451,12 @@ export interface SdkworkIamOrganizationController {
   setOrganizationCertified(organizationId: string, certified: boolean): Promise<SdkworkIamOrganizationSuperAdmin>;
   /** Server-side user search for the super-administrator picker. */
   searchSuperAdminCandidates(query: string, pageSize?: number): Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>;
+  /** One server page of selectable super-administrator users, with paging metadata. */
+  listSuperAdminCandidates(query: {
+    page: number;
+    pageSize: number;
+    q: string;
+  }): Promise<SdkworkIamOrganizationSuperAdminCandidatePage>;
   /**
    * Creates the not-yet-registered user the operator wants to appoint.
    *

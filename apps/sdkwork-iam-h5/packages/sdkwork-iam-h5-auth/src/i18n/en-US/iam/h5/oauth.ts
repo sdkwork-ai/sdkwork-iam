@@ -19,6 +19,10 @@ export const oauthMessages = {
   contactBindingCodeSent: "Verification code sent",
   contactBindingFailed: "Account association failed. Please try again.",
   contactBindingBack: "Back to sign in",
+  bindingErrorCodeInvalid: "The verification code is invalid or expired. Request a new code and try again.",
+  bindingErrorContactBound: "This phone number or email is already linked to another account.",
+  bindingErrorVerificationUnavailable:
+    "Verification code delivery is temporarily unavailable. Try again later.",
   loginBindingTitle: "Finish account binding",
   loginBindingDescription:
     "This account must complete the required bindings before signing in or entering the application.",

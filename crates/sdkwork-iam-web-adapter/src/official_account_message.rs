@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use crate::official_account_notify::{
     channel_from_resource_account_kind, normalize_encrypt_mode, WechatNotification,
-    WechatNotifyHttpResponse,
+    WechatNotifyChannel, WechatNotifyHttpResponse,
 };
 
 /// Root key of the policy document inside `provider_config_json`.
@@ -402,6 +402,13 @@ pub struct OfficialAccountMessageContext {
     pub notify_config: crate::official_account_notify::OfficialAccountNotifyConfig,
     /// Decoded AppSecret, used for customer-service access tokens.
     pub app_secret: String,
+    /// OAuth integration that owns the official account, used to resolve the
+    /// scanned WeChat identity into an IAM login.
+    pub integration_id: String,
+    /// OAuth provider code of the integration (defaults to `wechat`).
+    pub provider_code: String,
+    /// Runtime application id pinned on the integration, when configured.
+    pub integration_app_id: Option<String>,
     /// Parsed message policy.
     pub automation: OfficialAccountMessageAutomation,
 }
@@ -417,19 +424,24 @@ pub async fn load_official_account_message_context(
     let row = sqlx::query(
         "SELECT ra.tenant_id, ra.organization_id, ra.provider_account_id, \
                 ra.resource_account_kind, ra.enabled, ra.provider_config_json, \
+                COALESCE(NULLIF(wc.integration_id, ''), ra.integration_id) AS integration_id, \
+                COALESCE(NULLIF(wc.provider_code, ''), ra.provider_code, 'wechat') AS provider_code, \
+                i.app_id AS integration_app_id, \
                 wc.encryption_mode, \
                 app_secret.secret_ref AS app_secret_ref, \
                 notify_token.secret_ref AS notify_token_ref, \
                 encoding_aes_key.secret_ref AS notify_encoding_aes_key_ref \
          FROM iam_oauth_resource_account ra \
          LEFT JOIN LATERAL ( \
-           SELECT w.id, w.encryption_mode \
+           SELECT w.id, w.integration_id, w.provider_code, w.encryption_mode \
            FROM iam_oauth_webhook_config w \
            WHERE w.tenant_id = ra.tenant_id AND w.resource_account_id = ra.id \
              AND w.webhook_kind = 'message_push' AND w.status = 'active' \
            ORDER BY w.created_at DESC, w.id DESC \
            LIMIT 1 \
          ) wc ON TRUE \
+         LEFT JOIN iam_oauth_integration i \
+           ON i.id = COALESCE(NULLIF(wc.integration_id, ''), ra.integration_id) \
          LEFT JOIN LATERAL ( \
            SELECT s.secret_ref \
            FROM iam_oauth_secret s \
@@ -511,6 +523,15 @@ pub async fn load_official_account_message_context(
         organization_id: row.get("organization_id"),
         notify_config,
         app_secret,
+        integration_id: row
+            .get::<Option<String>, _>("integration_id")
+            .unwrap_or_default(),
+        provider_code: row
+            .get::<Option<String>, _>("provider_code")
+            .unwrap_or_else(|| "wechat".to_string()),
+        integration_app_id: row
+            .get::<Option<String>, _>("integration_app_id")
+            .filter(|value| !value.trim().is_empty()),
         automation: OfficialAccountMessageAutomation::from_provider_config(&provider_config),
     })
 }
@@ -853,6 +874,81 @@ impl WechatOfficialAccountNotificationReceiver {
         self
     }
 
+    /// Writes an official-account follow/SCAN confirmation into the matching
+    /// QR login session so the desktop poll can complete the login.
+    ///
+    /// QR login dispatch is independent of `messageAutomation`: an operator who
+    /// disabled welcome replies must still be able to sign in by scanning.
+    /// A dispatch failure is logged and never changes the callback
+    /// acknowledgement, because WeChat only retries failed acknowledgements and
+    /// the QR session can be retried by scanning again.
+    async fn dispatch_follow_login_confirmation(
+        &self,
+        envelope: &OfficialAccountNotificationEnvelope,
+        message_id: Option<i64>,
+    ) {
+        let Some(payload) = follow_login_event_payload(&envelope.notification) else {
+            return;
+        };
+        if envelope.context.integration_id.trim().is_empty() {
+            let error = "account has no OAuth integration";
+            tracing::error!(
+                target: "sdkwork_iam_official_account_message",
+                tenant_id = %envelope.tenant_id,
+                account_id = %envelope.notification.account_id,
+                event = ?envelope.notification.event,
+                error = %error,
+                "official-account scan login skipped: account has no OAuth integration"
+            );
+            if let Some(message_id) = message_id {
+                let _ = mark_follow_login_dispatch_error(&self.pool, message_id, error).await;
+            }
+            return;
+        }
+        match crate::wechat_mp::record_oauth_follow_login_confirmation(
+            &self.pool,
+            &envelope.tenant_id,
+            &envelope.context.integration_id,
+            &envelope.context.provider_code,
+            envelope.context.integration_app_id.as_deref(),
+            &payload,
+        )
+        .await
+        {
+            Ok(Some(confirmation)) => {
+                tracing::info!(
+                    target: "sdkwork_iam_official_account_message",
+                    tenant_id = %confirmation.tenant_id,
+                    account_id = %envelope.notification.account_id,
+                    scene = %confirmation.scene,
+                    provider = %confirmation.provider_code,
+                    "official-account follow login confirmation recorded"
+                );
+            }
+            Ok(None) => {
+                tracing::debug!(
+                    target: "sdkwork_iam_official_account_message",
+                    tenant_id = %envelope.tenant_id,
+                    account_id = %envelope.notification.account_id,
+                    "official-account follow event did not match a live QR login session"
+                );
+            }
+            Err(error) => {
+                tracing::error!(
+                    target: "sdkwork_iam_official_account_message",
+                    tenant_id = %envelope.tenant_id,
+                    account_id = %envelope.notification.account_id,
+                    event = ?envelope.notification.event,
+                    error = %error,
+                    "official-account follow login dispatch failed"
+                );
+                if let Some(message_id) = message_id {
+                    let _ = mark_follow_login_dispatch_error(&self.pool, message_id, &error).await;
+                }
+            }
+        }
+    }
+
     fn schedule_agent_reply(
         &self,
         envelope: &OfficialAccountNotificationEnvelope,
@@ -973,6 +1069,8 @@ impl OfficialAccountNotificationReceiver for WechatOfficialAccountNotificationRe
                 message_id,
             });
         }
+        self.dispatch_follow_login_confirmation(&envelope, message_id)
+            .await;
         let outcome = match &decision {
             OfficialAccountMessageDecision::ReplyText { text, rule_id } => {
                 let response = passive_text_response(&envelope, text);
@@ -1008,6 +1106,41 @@ impl OfficialAccountNotificationReceiver for WechatOfficialAccountNotificationRe
             message_id,
         })
     }
+}
+
+/// Builds the provider-event payload accepted by
+/// [`crate::wechat_mp::record_oauth_follow_login_confirmation`] from a verified
+/// channel-neutral notification.
+fn follow_login_event_payload(notification: &WechatNotification) -> Option<Value> {
+    if notification.channel != WechatNotifyChannel::OfficialAccount {
+        return None;
+    }
+    let event = notification.event.as_deref()?.trim();
+    if !event.eq_ignore_ascii_case("subscribe") && !event.eq_ignore_ascii_case("SCAN") {
+        return None;
+    }
+    let event_key = notification.event_key.as_deref()?.trim();
+    if event_key.is_empty() {
+        return None;
+    }
+    // Only scan-login QR sessions use the generated `sdkwork-qr-` key prefix.
+    // Other parameterized follow QRs (for example `follow:<accountId>`) must not
+    // be mistaken for a login confirmation.
+    let login_scene = event_key
+        .strip_prefix(crate::wechat_mp::OAUTH_QR_SCENE_EVENT_KEY_PREFIX)
+        .unwrap_or(event_key)
+        .trim();
+    if !login_scene.starts_with("sdkwork-qr-") {
+        return None;
+    }
+    Some(json!({
+        "MsgType": notification.msg_type,
+        "Event": notification.event,
+        "EventKey": notification.event_key,
+        "FromUserName": notification.from_user,
+        "UnionId": notification.union_id,
+        "AccountId": notification.account_id,
+    }))
 }
 
 fn fallback_text(agent: &OfficialAccountAgentBinding) -> String {
@@ -1255,6 +1388,26 @@ async fn mark_agent_result(
     .map_err(|error| format!("mark official-account agent result failed: {error}"))
 }
 
+/// Persists a scan-login dispatch failure against the verified delivery so it
+/// can be investigated without relying on process logs alone.
+async fn mark_follow_login_dispatch_error(
+    pool: &PgPool,
+    message_id: i64,
+    error: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        "UPDATE iam_official_account_message \
+         SET error = $2, updated_at = NOW() \
+         WHERE id = $1",
+    )
+    .bind(message_id)
+    .bind(error)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|error| format!("mark official-account follow login error failed: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1277,6 +1430,7 @@ mod tests {
             event: event.map(str::to_string),
             event_key: None,
             content: content.map(str::to_string),
+            union_id: None,
             duplicate: false,
         }
     }
@@ -1522,5 +1676,52 @@ mod tests {
         let bare = parse_agent_reply(r#"{"replyText":"world"}"#).expect("bare");
         assert_eq!(bare.reply_text.as_deref(), Some("world"));
         assert!(parse_agent_reply(r#"{"data":{}}"#).is_err());
+    }
+
+    #[test]
+    fn extracts_a_subscribe_follow_login_payload_for_the_qr_session() {
+        let mut subscribe = notification(None, Some("subscribe"));
+        subscribe.event_key = Some("qrscene_sdkwork-qr-abc123".to_string());
+        let payload = follow_login_event_payload(&subscribe).expect("follow payload");
+        assert_eq!(
+            crate::wechat_mp::parse_oauth_follow_login_scene(&payload).as_deref(),
+            Some("sdkwork-qr-abc123")
+        );
+    }
+
+    #[test]
+    fn extracts_a_scan_follow_login_payload_for_an_existing_follower() {
+        let mut scan = notification(None, Some("SCAN"));
+        scan.event_key = Some("sdkwork-qr-abc123".to_string());
+        let payload = follow_login_event_payload(&scan).expect("follow payload");
+        assert_eq!(
+            crate::wechat_mp::parse_oauth_follow_login_scene(&payload).as_deref(),
+            Some("sdkwork-qr-abc123")
+        );
+    }
+
+    #[test]
+    fn ignores_non_login_official_account_events() {
+        let mut text = notification(Some("hello"), None);
+        text.event_key = Some("sdkwork-qr-abc123".to_string());
+        assert!(follow_login_event_payload(&text).is_none());
+
+        let mut unsubscribe = notification(None, Some("unsubscribe"));
+        unsubscribe.event_key = Some("sdkwork-qr-abc123".to_string());
+        assert!(follow_login_event_payload(&unsubscribe).is_none());
+
+        let mut no_key = notification(None, Some("subscribe"));
+        no_key.event_key = None;
+        assert!(follow_login_event_payload(&no_key).is_none());
+
+        let mut mini_program = notification(None, Some("subscribe"));
+        mini_program.channel = WechatNotifyChannel::MiniProgram;
+        mini_program.event_key = Some("sdkwork-qr-abc123".to_string());
+        assert!(follow_login_event_payload(&mini_program).is_none());
+
+        // A marketing follow QR (`follow:<accountId>`) is not a login QR.
+        let mut marketing = notification(None, Some("subscribe"));
+        marketing.event_key = Some("qrscene_follow:acct-1".to_string());
+        assert!(follow_login_event_payload(&marketing).is_none());
     }
 }

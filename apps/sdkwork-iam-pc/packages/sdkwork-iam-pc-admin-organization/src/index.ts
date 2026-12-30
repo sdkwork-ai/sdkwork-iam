@@ -30,6 +30,14 @@ export {
   type SdkworkIamDepartmentPath,
   type SdkworkIamDepartmentPathNode,
 } from "./department/department-path";
+export {
+  resolveSdkworkIamCascadeLabel,
+  resolveSdkworkIamCascadePath,
+  SdkworkIamCascadeSelect,
+  type SdkworkIamCascadeOption,
+  type SdkworkIamCascadeSelectCopy,
+  type SdkworkIamCascadeSelectProps,
+} from "./components/SdkworkIamCascadeSelect";
 export { OrganizationSuperAdminDialog } from "./superAdmin/OrganizationSuperAdminDialog";
 export * from "./i18n";
 export { IAM_PC_ADMIN_ORGANIZATION_ROUTES } from "./routes/organization-admin-routes";

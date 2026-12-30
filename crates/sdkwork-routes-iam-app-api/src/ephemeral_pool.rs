@@ -296,6 +296,7 @@ fn qr_session_to_payload(session: &LocalQrSession) -> Result<Value, String> {
         "fallbackUrl": session.fallback_url,
         "followLogin": session.follow_login.clone(),
         "organizationSelection": session.organization_selection.clone(),
+        "ownerTenantId": session.owner_tenant_id,
         "policyAppId": session.policy_app_id,
         "purpose": session.purpose,
         "qrContent": session.qr_content,
@@ -339,6 +340,8 @@ fn qr_session_from_payload(payload: &Value, session_key: &str) -> Option<LocalQr
         fallback_url: optional_string(payload.get("fallbackUrl"))?,
         follow_login: payload.get("followLogin").cloned(),
         organization_selection: payload.get("organizationSelection").cloned(),
+        owner_tenant_id: optional_string(payload.get("ownerTenantId"))
+            .or_else(|| optional_string(payload.get("owner_tenant_id"))),
         policy_app_id: optional_string(payload.get("policyAppId"))
             .or_else(|| optional_string(payload.get("policy_app_id"))),
         poll_secret: optional_string(payload.get("pollSecretEncrypted"))

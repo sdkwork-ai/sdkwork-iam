@@ -80,11 +80,14 @@ import {
 } from "../auth-controller.ts";
 import {
   SdkworkAuthLoginBindingRequiredError,
+  SdkworkAuthOAuthContactBindingRequiredError,
   SdkworkAuthOrganizationSelectionRequiredError,
   type SdkworkAuthLoginBindingChallenge,
+  type SdkworkAuthOAuthContactChallenge,
   type SdkworkAuthOrganizationSelectionChallenge,
 } from "../auth-service.ts";
 import { SdkworkAuthLoginBindingPanel } from "../components/auth/LoginBindingPanel.tsx";
+import { SdkworkAuthOAuthContactBindingPanel } from "../components/auth/OAuthContactBindingPanel.tsx";
 import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import {
   SdkworkAuthPageRouterContextBoundary,
@@ -158,6 +161,8 @@ function SdkworkAuthOAuthCallbackPageContent({
     useState<SdkworkAuthOrganizationSelectionChallenge | null>(null);
   const [loginBindingChallenge, setLoginBindingChallenge] =
     useState<SdkworkAuthLoginBindingChallenge | null>(null);
+  const [oauthContactChallenge, setOAuthContactChallenge] =
+    useState<SdkworkAuthOAuthContactChallenge | null>(null);
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
@@ -232,10 +237,11 @@ function SdkworkAuthOAuthCallbackPageContent({
     setSelectedOrganizationId(resolvedOrganizationId);
     setOrganizationSelectionErrorMessage("");
     try {
-      await controller.selectOrganization({
+      const session = await controller.selectOrganization({
         continuationToken: organizationSelectionChallenge.continuationToken,
         organizationId: resolvedOrganizationId,
       });
+      controller.applySession(session);
       setOrganizationSelectionChallenge(null);
       startTransition(() => {
         navigate(redirectTarget, { replace: true });
@@ -264,9 +270,10 @@ function SdkworkAuthOAuthCallbackPageContent({
     setSelectingPersonalLogin(true);
     setOrganizationSelectionErrorMessage("");
     try {
-      await controller.selectPersonalLogin({
+      const session = await controller.selectPersonalLogin({
         continuationToken: organizationSelectionChallenge.continuationToken,
       });
+      controller.applySession(session);
       setOrganizationSelectionChallenge(null);
       startTransition(() => {
         navigate(redirectTarget, { replace: true });
@@ -365,13 +372,23 @@ function SdkworkAuthOAuthCallbackPageContent({
 
         if (error instanceof SdkworkAuthOrganizationSelectionRequiredError) {
           setOrganizationSelectionChallenge(error.challenge);
+          setOAuthContactChallenge(null);
+          setLoginBindingChallenge(null);
           setOrganizationSelectionErrorMessage("");
           setSelectedOrganizationId("");
           setIsProcessing(false);
           return;
         }
+        if (error instanceof SdkworkAuthOAuthContactBindingRequiredError) {
+          setOAuthContactChallenge(error.challenge);
+          setLoginBindingChallenge(null);
+          setOrganizationSelectionChallenge(null);
+          setIsProcessing(false);
+          return;
+        }
         if (error instanceof SdkworkAuthLoginBindingRequiredError) {
           setLoginBindingChallenge(error.challenge);
+          setOAuthContactChallenge(null);
           setOrganizationSelectionChallenge(null);
           setIsProcessing(false);
           return;
@@ -455,7 +472,36 @@ function SdkworkAuthOAuthCallbackPageContent({
         </div>
 
         <div className="space-y-6 px-8 py-8">
-          {loginBindingChallenge ? (
+          {oauthContactChallenge ? (
+            <SdkworkAuthOAuthContactBindingPanel
+              challenge={oauthContactChallenge}
+              onAuthenticated={async (session) => {
+                setOAuthContactChallenge(null);
+                controller.applySession(session);
+                await finishCallbackSession();
+              }}
+              onBindingRequired={(challenge) => {
+                setOAuthContactChallenge(null);
+                setOrganizationSelectionChallenge(null);
+                setLoginBindingChallenge(challenge);
+              }}
+              onCancel={() => navigate(loginRoute, { replace: true })}
+              onOAuthContactChallenge={(challenge) => {
+                setLoginBindingChallenge(null);
+                setOrganizationSelectionChallenge(null);
+                setOAuthContactChallenge(challenge);
+              }}
+              onOrganizationSelection={(challenge) => {
+                setOAuthContactChallenge(null);
+                setLoginBindingChallenge(null);
+                setOrganizationSelectionChallenge(challenge);
+                setOrganizationSelectionErrorMessage("");
+                setSelectedOrganizationId("");
+                setSelectingPersonalLogin(false);
+              }}
+              service={controller.service}
+            />
+          ) : loginBindingChallenge ? (
             <SdkworkAuthLoginBindingPanel
               challenge={loginBindingChallenge}
               oauthRedirectUri={(providerCode) => buildSdkworkAuthOAuthCallbackUri(
@@ -463,16 +509,19 @@ function SdkworkAuthOAuthCallbackPageContent({
                 redirectTarget,
                 { basePath, fallbackRoute: homePath },
               )}
-              onAuthenticated={async () => {
+              onAuthenticated={async (session) => {
                 setLoginBindingChallenge(null);
+                controller.applySession(session);
                 await finishCallbackSession();
               }}
               onBindingRequired={(challenge) => {
+                setOAuthContactChallenge(null);
                 setOrganizationSelectionChallenge(null);
                 setLoginBindingChallenge(challenge);
               }}
               onCancel={() => navigate(loginRoute, { replace: true })}
               onOrganizationSelection={(challenge) => {
+                setOAuthContactChallenge(null);
                 setLoginBindingChallenge(null);
                 setOrganizationSelectionChallenge(challenge);
                 setOrganizationSelectionErrorMessage("");

@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Search, ShieldCheck, UserPlus } from "lucide-react";
-
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ShieldCheck, UserPlus, UserRound } from "lucide-react";
+import {
+  SdkworkIamUserPickerDialog,
+  type SdkworkIamUserPickerCopy,
+  type SdkworkIamUserPickerCreateDraft,
+  type SdkworkIamUserPickerPage,
+  type SdkworkIamUserPickerQuery,
+  type SdkworkIamUserPickerUser,
+} from "@sdkwork/iam-pc-admin-core";
 import {
   Button,
-  Input,
   Modal,
   ModalBody,
   ModalContent,
@@ -11,536 +17,482 @@ import {
   ModalFooter,
   ModalHeader,
   ModalTitle,
-  SegmentedControl,
   StatusBadge,
   StatusNotice,
 } from "@sdkwork/ui-pc-react";
 
 import { useSdkworkIamOrganizationAdminMessages } from "../i18n";
+import type { SdkworkIamOrganizationAdminMessages } from "../types/organization-admin-messages";
 import type {
   SdkworkIamOrganizationSuperAdmin,
   SdkworkIamOrganizationSuperAdminCandidate,
   SdkworkIamOrganizationSuperAdminUserDraft,
 } from "../types/organization-admin-types";
 
-/** Debounce before the picker asks the server again. */
-const SEARCH_DEBOUNCE_MS = 300;
-/// Usernames are the account handle, so the picker keeps them to the same safe
-/// shape the organization drawer uses for its business codes.
-const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$/u;
-const USERNAME_MAX_LENGTH = 64;
-const DISPLAY_NAME_MAX_LENGTH = 64;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-const PHONE_PATTERN = /^[+()0-9][0-9+()\s-]{3,31}$/u;
-const INITIAL_PASSWORD_MIN_LENGTH = 8;
-
-type DialogMode = "select" | "create";
-
-const emptyUserDraft = (): SdkworkIamOrganizationSuperAdminUserDraft => ({
-  displayName: "",
-  email: "",
-  initialPassword: "",
-  phone: "",
-  username: "",
-});
+type SuperAdminCopy = SdkworkIamOrganizationAdminMessages["superAdmin"];
 
 export interface OrganizationSuperAdminDialogProps {
   /** Inline user creation requires `iam.users.create` on the host session. */
   createUserAllowed: boolean;
+  /** True while the host is still reading the current super administrator. */
+  loading?: boolean;
+  /** Localized failure of the initial current-super-administrator read. */
+  loadError?: string;
   /** The organization the handover targets; already loaded by the workspace. */
-  organizationName: string;
   organizationId: string;
+  organizationName: string;
   onClose: () => void;
   /** Creates the not-yet-registered account and returns it for selection. */
   onCreateCandidate: (
     draft: SdkworkIamOrganizationSuperAdminUserDraft,
   ) => Promise<SdkworkIamOrganizationSuperAdminCandidate>;
-  /** Applies the handover; resolves the persisted super administrator. */
-  onSave: (userId: string) => Promise<SdkworkIamOrganizationSuperAdmin>;
   /** Applies certification for this organization only. */
   onCertificationChange?: (certified: boolean) => Promise<SdkworkIamOrganizationSuperAdmin>;
-  /** Server-side user search used by the picker. */
-  onSearchCandidates: (query: string) => Promise<readonly SdkworkIamOrganizationSuperAdminCandidate[]>;
+  /** One server page of selectable users for the child picker dialog. */
+  onLoadCandidates: (query: SdkworkIamUserPickerQuery) => Promise<SdkworkIamUserPickerPage>;
+  /** Retries the initial current-super-administrator read after a failure. */
+  onRetryLoad?: () => void;
+  /** Applies the handover; resolves the persisted super administrator. */
+  onSave: (userId: string) => Promise<SdkworkIamOrganizationSuperAdmin>;
   open: boolean;
   /** Current super administrator, when the workspace already loaded it. */
   superAdmin?: SdkworkIamOrganizationSuperAdmin;
 }
 
 /**
- * Organization super-administrator picker.
+ * Organization super-administrator management dialog.
  *
- * Two paths live in one dialog because they answer the same question ("who runs
- * this organization's enterprise console?"): pick an already registered person,
- * or register the person first and pick them. The create path deliberately
- * creates the account and then hands control back to the select path, so the
- * operator always confirms the final appointment — a failed handover leaves a
- * normal user account behind instead of a half-appointed administrator.
+ * The first dialog presents the current state (current owner or the unset
+ * state) and the certification switch. Selecting or replacing the owner opens
+ * a separate user-selector dialog; that picker owns search, paging, optional
+ * inline user creation and the final save action. Keeping the two layers
+ * separate means the operator can read the current owner without the list
+ * pushing the certification controls off screen, and can close the selector
+ * without leaving the management dialog.
  */
 export function OrganizationSuperAdminDialog({
   createUserAllowed,
+  loading = false,
+  loadError,
   organizationId,
   organizationName,
   onClose,
   onCreateCandidate,
   onCertificationChange,
+  onLoadCandidates,
+  onRetryLoad,
   onSave,
-  onSearchCandidates,
   open,
   superAdmin,
 }: OrganizationSuperAdminDialogProps) {
   const messages = useSdkworkIamOrganizationAdminMessages();
   const copy = messages.superAdmin;
-  const [mode, setMode] = useState<DialogMode>("select");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [candidates, setCandidates] = useState<readonly SdkworkIamOrganizationSuperAdminCandidate[]>([]);
-  const [selectedUserId, setSelectedUserId] = useState<string>();
-  const [searching, setSearching] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [savedSuperAdmin, setSavedSuperAdmin] = useState<SdkworkIamOrganizationSuperAdmin>();
+  // Statuses of the rows the child picker most recently loaded, keyed by user
+  // id, so inactive accounts and the current owner can be rendered inert with a
+  // reason instead of silently failing after selection.
+  const [candidateStatuses, setCandidateStatuses] = useState<Record<string, string | undefined>>({});
   const [changingCertification, setChangingCertification] = useState(false);
-  const [userDraft, setUserDraft] = useState<SdkworkIamOrganizationSuperAdminUserDraft>(emptyUserDraft);
-  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  // Reads the latest search callback without restarting the debounce timer when
-  // the host re-creates it on every render.
-  const searchRef = useRef(onSearchCandidates);
-  searchRef.current = onSearchCandidates;
 
-  const currentUserId = superAdmin?.assigned ? superAdmin.userId ?? undefined : undefined;
-  const certified = superAdmin?.certified === true;
-  const certificationTarget = useRef(superAdmin);
-  certificationTarget.current = superAdmin;
-  const selectedCandidate = useMemo(
-    () => candidates.find((candidate) => candidate.id === selectedUserId),
-    [candidates, selectedUserId],
-  );
-  // Appointing the person who already holds the role is a no-op the backend
-  // accepts idempotently; the primary action still reads as "already set".
-  const unchanged = Boolean(currentUserId && selectedUserId === currentUserId);
+  const current = savedSuperAdmin ?? superAdmin;
+  const currentUserId = current?.assigned ? current.userId ?? undefined : undefined;
+  const certified = current?.certified === true;
+  const loadingCurrent = loading && !current;
+  const failedToLoad = !loading && Boolean(loadError) && !current;
 
-  const runSearch = useCallback(async (query: string) => {
-    setSearching(true);
-    setError(undefined);
-    try {
-      setCandidates(await searchRef.current(query));
-    } catch {
-      setCandidates([]);
-      setError(copy.searchError);
-    } finally {
-      setSearching(false);
-    }
-  }, [copy.searchError]);
-
-  // Reset per opening so a previous handover's pick cannot leak into the next
-  // organization's dialog.
+  // Every opening starts from the organization's server snapshot and a closed
+  // picker so a previous handover cannot leak into the next organization.
   useEffect(() => {
-    if (!open) return;
-    setMode("select");
-    setSearchTerm("");
-    setCandidates([]);
-    setSelectedUserId(undefined);
-    setUserDraft(emptyUserDraft());
-    setSubmitAttempted(false);
+    setPickerOpen(false);
+    setSavedSuperAdmin(undefined);
+    setCandidateStatuses({});
     setChangingCertification(false);
     setError(undefined);
     setNotice(undefined);
   }, [open, organizationId]);
 
-  // One debounced server search covers both the first page on open and every
-  // keystroke, so the picker never issues a request per character and a
-  // superseded term is cancelled with its timer.
-  useEffect(() => {
-    if (!open) return;
-    const handle = setTimeout(() => {
-      void runSearch(searchTerm.trim());
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(handle);
-  }, [open, runSearch, searchTerm]);
+  const loadCandidates = useCallback(async (query: SdkworkIamUserPickerQuery) => {
+    const page = await onLoadCandidates(query);
+    setCandidateStatuses((existing) => {
+      let changed = false;
+      const next = { ...existing };
+      for (const user of page.items) {
+        if (next[user.id] !== user.status) {
+          next[user.id] = user.status;
+          changed = true;
+        }
+      }
+      return changed ? next : existing;
+    });
+    return page;
+  }, [onLoadCandidates]);
 
-  useEffect(() => {
-    if (!open || selectedUserId || !currentUserId) return;
-    setSelectedUserId(currentUserId);
-  }, [currentUserId, open, selectedUserId]);
+  const unavailableReasons = useMemo(() => {
+    const reasons: Record<string, string> = {};
+    for (const [id, status] of Object.entries(candidateStatuses)) {
+      if (id === currentUserId) {
+        continue;
+      }
+      if (!isActiveCandidateStatus(status)) {
+        reasons[id] = copy.picker.unavailableDisabledUser;
+      }
+    }
+    if (currentUserId) {
+      reasons[currentUserId] = copy.picker.alreadySelected;
+    }
+    return reasons;
+  }, [candidateStatuses, copy.picker, currentUserId]);
 
-  const usernameError = !userDraft.username.trim()
-    ? copy.createUsernameRequired
-    : !USERNAME_PATTERN.test(userDraft.username.trim())
-      ? copy.createUsernameInvalid
-      : undefined;
-  const displayNameError = userDraft.displayName.trim() ? undefined : copy.createDisplayNameRequired;
-  const emailError = userDraft.email?.trim() && !EMAIL_PATTERN.test(userDraft.email.trim())
-    ? copy.createEmailInvalid
-    : undefined;
-  const phoneError = userDraft.phone?.trim() && !PHONE_PATTERN.test(userDraft.phone.trim())
-    ? copy.createPhoneInvalid
-    : undefined;
-  const passwordError = userDraft.initialPassword && userDraft.initialPassword.length < INITIAL_PASSWORD_MIN_LENGTH
-    ? copy.createPasswordTooShort
-    : undefined;
-  const createFormValid = !usernameError && !displayNameError && !emailError && !phoneError && !passwordError;
+  const pickerCopy = useMemo<SdkworkIamUserPickerCopy>(() => ({
+    ...copy.picker,
+    allUnavailableDescription: formatTemplate(copy.picker.allUnavailableDescription, {
+      name: organizationName,
+    }),
+    description: formatTemplate(copy.picker.description, { name: organizationName }),
+    pagination: {
+      next: messages.pagination.next,
+      pageSize: messages.pagination.pageSize,
+      previous: messages.pagination.previous,
+      total: messages.pagination.total,
+    },
+  }), [copy.picker, messages.pagination, organizationName]);
 
-  /**
-   * Registers the person and lands on the select path with them chosen.
-   *
-   * The account creation is its own request: if it succeeds the operator keeps
-   * the account and can retry the appointment; if it fails nothing is appointed.
-   */
-  const submitCreateUser = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSubmitAttempted(true);
-    if (!createFormValid) return;
-    setCreating(true);
+  const openPicker = () => {
     setError(undefined);
     setNotice(undefined);
-    try {
-      const created = await onCreateCandidate({
-        displayName: userDraft.displayName.trim(),
-        email: userDraft.email?.trim() || undefined,
-        initialPassword: userDraft.initialPassword || undefined,
-        phone: userDraft.phone?.trim() || undefined,
-        username: userDraft.username.trim(),
-      });
-      setCandidates((current) => [
-        created,
-        ...current.filter((candidate) => candidate.id !== created.id),
-      ]);
-      setSelectedUserId(created.id);
-      setMode("select");
-      setSubmitAttempted(false);
-      setNotice(copy.createdNoticeTemplate.replace("{name}", created.displayName || created.username));
-    } catch (createError) {
-      setError(toErrorMessage(createError, copy.createError));
-    } finally {
-      setCreating(false);
-    }
+    setCandidateStatuses({});
+    setPickerOpen(true);
   };
 
-  const submitSelection = async () => {
-    if (!selectedUserId) {
-      setError(copy.selectRequired);
+  const saveSelection = async (users: readonly SdkworkIamUserPickerUser[]) => {
+    const picked = users[0];
+    if (!picked) {
       return;
     }
-    setSaving(true);
     setError(undefined);
     setNotice(undefined);
     try {
-      await onSave(selectedUserId);
-      onClose();
+      const assigned = await onSave(picked.id);
+      setSavedSuperAdmin(assigned);
+      setNotice(formatTemplate(copy.assignedNoticeTemplate, {
+        name: assigned.displayName || assigned.username || picked.displayName || picked.username || "",
+        username: assigned.username || picked.username || "",
+      }));
     } catch (saveError) {
-      setError(toErrorMessage(saveError, copy.saveError));
-    } finally {
-      setSaving(false);
+      // The picker catches a rejected confirm promise and renders the message
+      // in its own footer, keeping the operator's selection while they retry.
+      throw new Error(resolveSaveError(saveError, copy));
     }
   };
 
+  const createCandidate = createUserAllowed
+    ? async (draft: SdkworkIamUserPickerCreateDraft) => {
+      const created = await onCreateCandidate({
+        displayName: draft.displayName,
+        email: draft.email,
+        initialPassword: draft.initialPassword,
+        phone: draft.phone,
+        username: draft.username,
+      });
+      return toPickerUser(created);
+    }
+    : undefined;
+
+  const describeCreateError = (createError: unknown) => resolveCreateError(createError, copy);
+
   const changeCertification = async (desired: boolean) => {
-    if (!onCertificationChange || changingCertification || saving || certificationTarget.current?.certified === desired || (!desired && !superAdmin?.assigned)) return;
+    if (
+      !onCertificationChange
+      || changingCertification
+      || certified === desired
+      || (!desired && !current?.assigned)
+    ) {
+      return;
+    }
     setChangingCertification(true);
     setError(undefined);
     setNotice(undefined);
     try {
       const updated = await onCertificationChange(desired);
-      certificationTarget.current = updated;
+      setSavedSuperAdmin(updated);
+      setNotice(
+        desired
+          ? messages.notices.organizationCertified
+          : messages.notices.organizationCertificationRevoked,
+      );
     } catch (reason) {
-      setError(toErrorMessage(reason, messages.common.operationError));
+      setError(resolveCertificationError(reason, copy));
     } finally {
       setChangingCertification(false);
     }
   };
 
-  const switchMode = (value: string) => {
-    if (value !== "select" && value !== "create") return;
-    setMode(value);
-    setError(undefined);
-    if (value === "create" && !userDraft.username && searchTerm.trim()) {
-      // Carry the operator's typed search into the create form: they searched
-      // for someone who is not registered, so the search term is their handle.
-      setUserDraft((current) => ({ ...current, username: searchTerm.trim() }));
-    }
-  };
-
   return (
-    <Modal onOpenChange={(next) => { if (!next) onClose(); }} open={open}>
-      <ModalContent data-sdk-ui="iam-organization-super-admin-dialog" size="md">
-        <ModalHeader>
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] text-[var(--sdk-color-brand-primary)]">
-              <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-            </span>
-            <div className="flex min-w-0 flex-col gap-1">
-              <ModalTitle>{copy.title}</ModalTitle>
-              <ModalDescription>
-                {copy.descriptionTemplate.replace("{name}", organizationName)}
-              </ModalDescription>
+    <>
+      <Modal
+        onOpenChange={(next) => {
+          if (!next && !pickerOpen) {
+            onClose();
+          }
+        }}
+        open={open}
+      >
+        <ModalContent data-sdk-ui="iam-organization-super-admin-dialog" size="md">
+          <ModalHeader>
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] text-[var(--sdk-color-brand-primary)]">
+                <ShieldCheck aria-hidden="true" className="h-5 w-5" />
+              </span>
+              <div className="flex min-w-0 flex-col gap-1">
+                <ModalTitle>{copy.title}</ModalTitle>
+                <ModalDescription>
+                  {copy.descriptionTemplate.replace("{name}", organizationName)}
+                </ModalDescription>
+              </div>
             </div>
-          </div>
-        </ModalHeader>
+          </ModalHeader>
 
-        <ModalBody className="flex flex-col gap-4">
-          {/* Announce the failure to assistive technology; the dialog stays open
-              so the operator can correct the pick instead of losing the work. */}
-          {error ? <StatusNotice role="alert" tone="danger">{error}</StatusNotice> : null}
-          {notice ? <StatusNotice role="status" tone="success">{notice}</StatusNotice> : null}
+          <ModalBody className="flex flex-col gap-4">
+            {/* Announce the result to assistive technology; the dialog stays
+                open so the operator can continue with certification. */}
+            {error ? <StatusNotice role="alert" tone="danger">{error}</StatusNotice> : null}
+            {notice ? <StatusNotice role="status" tone="success">{notice}</StatusNotice> : null}
 
-              {superAdmin?.assigned ? (
-            <section
-              aria-label={copy.currentTitle}
-              className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] p-3"
-            >
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sdk-color-text-muted)]">
-                {copy.currentTitle}
-              </p>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-[var(--sdk-color-text-primary)]">
-                  {superAdmin.displayName || superAdmin.username || superAdmin.userId}
-                </span>
-                {superAdmin.username ? (
-                  <span className="text-sm text-[var(--sdk-color-text-muted)]">{superAdmin.username}</span>
-                ) : null}
-                <StatusBadge label={copy.currentBadge} showIcon status="active" />
-              </div>
-              {superAdmin.email ? (
-                <p className="mt-1 text-sm text-[var(--sdk-color-text-muted)]">{superAdmin.email}</p>
-              ) : null}
-              <p className="mt-2 text-sm text-[var(--sdk-color-text-muted)]">{copy.replaceHint}</p>
-              <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">{copy.handoverWarning}</p>
-            </section>
-          ) : (
-            <StatusNotice tone="warning">{copy.emptyCurrentNotice}</StatusNotice>
-          )}
-
-          {onCertificationChange ? (
-            <section aria-labelledby="organization-certification-title" className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] p-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-semibold" id="organization-certification-title">{copy.certificationTitle}</h3>
-                  <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">{copy.certificationDescription}</p>
-                </div>
-                <StatusBadge label={certified ? copy.certifiedBadge : copy.uncertifiedBadge} status={certified ? "active" : "unknown"} />
-              </div>
-              <p className="mt-2 text-xs text-[var(--sdk-color-text-muted)]">{copy.delegationNotice}</p>
-              {!superAdmin?.assigned ? <p className="mt-1 text-xs" role="status">{copy.superAdminRequired}</p> : null}
-              <Button
-                className="mt-3"
-                disabled={!superAdmin?.assigned || saving}
-                loading={changingCertification}
-                onClick={() => void changeCertification(!certified)}
-                type="button"
-                variant={certified ? "outline" : "primary"}
+            {loadingCurrent ? (
+              <section
+                aria-busy="true"
+                aria-label={copy.currentTitle}
+                className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] p-4"
               >
-                {changingCertification ? copy.certifying : certified ? copy.revokeCertification : copy.certify}
-              </Button>
-            </section>
-          ) : null}
-
-          <SegmentedControl
-            aria-label={copy.modeLabel}
-            onValueChange={switchMode}
-            options={[
-              { label: copy.modeSelect, value: "select" },
-              ...(createUserAllowed ? [{ label: copy.modeCreate, value: "create" }] : []),
-            ]}
-            value={mode}
-          />
-
-          {mode === "select" ? (
-            <div className="flex flex-col gap-3">
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void runSearch(searchTerm.trim());
-                }}
-                role="search"
-              >
-                <label className="relative min-w-0 flex-1">
-                  <span className="sr-only">{copy.searchLabel}</span>
-                  <Search
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--sdk-color-text-muted)]"
-                  />
-                  <Input
-                    aria-label={copy.searchLabel}
-                    className="pl-9"
-                    onChange={(event) => setSearchTerm(event.target.value)}
-                    placeholder={copy.searchPlaceholder}
-                    value={searchTerm}
-                  />
-                </label>
-                <Button disabled={searching} type="submit" variant="outline">
-                  {copy.searchAction}
-                </Button>
-              </form>
-
-              <div
-                aria-busy={searching}
-                aria-label={copy.candidatesLabel}
-                className="max-h-64 overflow-y-auto rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)]"
-                role="listbox"
-              >
-                {searching ? (
-                  <p className="p-4 text-sm text-[var(--sdk-color-text-muted)]" role="status">
-                    {copy.searching}
-                  </p>
-                ) : candidates.length === 0 ? (
-                  <div className="flex flex-col items-start gap-2 p-4">
-                    <p className="text-sm text-[var(--sdk-color-text-muted)]">{copy.noCandidates}</p>
-                    {createUserAllowed ? (
-                      <Button onClick={() => switchMode("create")} size="sm" type="button" variant="outline">
-                        <UserPlus className="h-3.5 w-3.5" />
-                        {copy.createAction}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : (
-                  candidates.map((candidate) => {
-                    const selected = candidate.id === selectedUserId;
-                    const active = candidate.status === undefined || candidate.status === "active" || candidate.status === "1";
-                    return (
-                      <button
-                        aria-selected={selected}
-                        className={`flex w-full flex-col items-start gap-0.5 border-b border-[var(--sdk-color-border-subtle)] px-3 py-2 text-left transition-colors last:border-b-0 ${
-                          selected
-                            ? "bg-[var(--sdk-color-brand-primary-soft)]"
-                            : "hover:bg-[var(--sdk-color-surface-panel-muted)]"
-                        }`}
-                        disabled={!active}
-                        key={candidate.id}
-                        onClick={() => setSelectedUserId(candidate.id)}
-                        role="option"
-                        type="button"
-                      >
-                        <span className="flex w-full items-center justify-between gap-2">
-                          <span className="min-w-0 truncate text-sm font-medium text-[var(--sdk-color-text-primary)]">
-                            {candidate.displayName}
-                          </span>
-                          {active ? null : (
-                            <StatusBadge label={copy.inactiveBadge} showIcon status="disabled" />
-                          )}
-                        </span>
-                        <span className="min-w-0 truncate text-xs text-[var(--sdk-color-text-muted)]">
-                          {[candidate.username, candidate.email].filter(Boolean).join(" · ")}
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {selectedCandidate ? (
-                <p className="text-sm text-[var(--sdk-color-text-secondary)]">
-                  {copy.selectedTemplate
-                    .replace("{name}", selectedCandidate.displayName || selectedCandidate.username)
-                    .replace("{username}", selectedCandidate.username)}
+                <p className="text-sm text-[var(--sdk-color-text-muted)]" role="status">
+                  {copy.loadingCurrent}
                 </p>
-              ) : (
-                <p className="text-sm text-[var(--sdk-color-text-muted)]">{copy.selectRequired}</p>
-              )}
-            </div>
-          ) : (
-            <form className="flex flex-col gap-3" onSubmit={submitCreateUser}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1">
-                  <span className="text-sm font-medium text-[var(--sdk-color-text-primary)]">{copy.createUsername}</span>
-                  <Input
-                    aria-invalid={submitAttempted && Boolean(usernameError)}
-                    maxLength={USERNAME_MAX_LENGTH}
-                    onChange={(event) => setUserDraft((current) => ({ ...current, username: event.target.value }))}
-                    placeholder={copy.createUsernamePlaceholder}
-                    value={userDraft.username}
-                  />
-                  {submitAttempted && usernameError ? (
-                    <span className="text-xs text-[var(--sdk-color-state-danger)]">{usernameError}</span>
-                  ) : null}
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-sm font-medium text-[var(--sdk-color-text-primary)]">{copy.createDisplayName}</span>
-                  <Input
-                    aria-invalid={submitAttempted && Boolean(displayNameError)}
-                    maxLength={DISPLAY_NAME_MAX_LENGTH}
-                    onChange={(event) => setUserDraft((current) => ({ ...current, displayName: event.target.value }))}
-                    placeholder={copy.createDisplayNamePlaceholder}
-                    value={userDraft.displayName}
-                  />
-                  {submitAttempted && displayNameError ? (
-                    <span className="text-xs text-[var(--sdk-color-state-danger)]">{displayNameError}</span>
-                  ) : null}
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-sm font-medium text-[var(--sdk-color-text-primary)]">{copy.createEmail}</span>
-                  <Input
-                    aria-invalid={submitAttempted && Boolean(emailError)}
-                    onChange={(event) => setUserDraft((current) => ({ ...current, email: event.target.value }))}
-                    placeholder={copy.createEmailPlaceholder}
-                    type="email"
-                    value={userDraft.email ?? ""}
-                  />
-                  {submitAttempted && emailError ? (
-                    <span className="text-xs text-[var(--sdk-color-state-danger)]">{emailError}</span>
-                  ) : null}
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-sm font-medium text-[var(--sdk-color-text-primary)]">{copy.createPhone}</span>
-                  <Input
-                    aria-invalid={submitAttempted && Boolean(phoneError)}
-                    onChange={(event) => setUserDraft((current) => ({ ...current, phone: event.target.value }))}
-                    placeholder={copy.createPhonePlaceholder}
-                    value={userDraft.phone ?? ""}
-                  />
-                  {submitAttempted && phoneError ? (
-                    <span className="text-xs text-[var(--sdk-color-state-danger)]">{phoneError}</span>
-                  ) : null}
-                </label>
-              </div>
-              <label className="flex flex-col gap-1">
-                <span className="text-sm font-medium text-[var(--sdk-color-text-primary)]">{copy.createPassword}</span>
-                <Input
-                  aria-invalid={submitAttempted && Boolean(passwordError)}
-                  autoComplete="new-password"
-                  onChange={(event) => setUserDraft((current) => ({ ...current, initialPassword: event.target.value }))}
-                  placeholder={copy.createPasswordPlaceholder}
-                  type="password"
-                  value={userDraft.initialPassword ?? ""}
-                />
-                <span className="text-xs text-[var(--sdk-color-text-muted)]">{copy.createPasswordHint}</span>
-                {submitAttempted && passwordError ? (
-                  <span className="text-xs text-[var(--sdk-color-state-danger)]">{passwordError}</span>
+              </section>
+            ) : failedToLoad ? (
+              <section
+                aria-label={copy.currentTitle}
+                className="flex flex-col gap-3 rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] p-4"
+              >
+                <StatusNotice role="alert" tone="danger">{loadError}</StatusNotice>
+                {onRetryLoad ? (
+                  <div className="flex justify-end">
+                    <Button onClick={onRetryLoad} size="sm" type="button" variant="outline">
+                      {copy.retry}
+                    </Button>
+                  </div>
                 ) : null}
-              </label>
-              <div className="flex justify-end">
-                <Button disabled={creating} type="submit" variant="outline">
-                  <UserPlus className="h-4 w-4" />
-                  {creating ? copy.creating : copy.createSubmit}
-                </Button>
-              </div>
-            </form>
-          )}
-        </ModalBody>
+              </section>
+            ) : current?.assigned && currentUserId ? (
+              <section
+                aria-label={copy.currentTitle}
+                className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] p-4"
+              >
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--sdk-color-text-muted)]">
+                  {copy.currentTitle}
+                </p>
+                <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel)] text-[var(--sdk-color-text-secondary)]"
+                    >
+                      <UserRound className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--sdk-color-text-primary)]">
+                          {current.displayName || current.username || current.userId}
+                        </span>
+                        <StatusBadge label={copy.currentBadge} showIcon status="active" />
+                      </div>
+                      <p className="mt-0.5 break-all text-xs text-[var(--sdk-color-text-muted)]">
+                        {[current.username, current.email, current.phone].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                  </div>
+                  <Button onClick={openPicker} size="sm" type="button" variant="outline">
+                    <UserPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                    {copy.replaceAction}
+                  </Button>
+                </div>
+                <p className="mt-3 text-sm text-[var(--sdk-color-text-muted)]">{copy.replaceHint}</p>
+                <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">{copy.handoverWarning}</p>
+              </section>
+            ) : (
+              <section
+                aria-label={copy.currentTitle}
+                className="rounded-[var(--sdk-radius-control)] border border-dashed border-[var(--sdk-color-border-default)] p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--sdk-color-border-default)] bg-[var(--sdk-color-surface-panel-muted)] text-[var(--sdk-color-brand-primary)]"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[var(--sdk-color-text-primary)]">
+                        {copy.currentTitle}
+                      </p>
+                      <p className="mt-1 text-sm text-[var(--sdk-color-text-muted)]">
+                        {copy.emptyCurrentNotice}
+                      </p>
+                    </div>
+                  </div>
+                  <Button onClick={openPicker} type="button">
+                    <UserPlus aria-hidden="true" className="h-4 w-4" />
+                    {copy.selectAction}
+                  </Button>
+                </div>
+              </section>
+            )}
 
-        <ModalFooter>
-          <Button onClick={onClose} type="button" variant="secondary">
-            {messages.common.cancel}
-          </Button>
-          <Button
-            disabled={mode !== "select" || !selectedUserId || unchanged}
-            loading={saving}
-            onClick={() => void submitSelection()}
-            type="button"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            {saving ? copy.saving : unchanged ? copy.alreadyAssigned : copy.submit}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+            {onCertificationChange ? (
+              <section
+                aria-labelledby="organization-certification-title"
+                className="rounded-[var(--sdk-radius-control)] border border-[var(--sdk-color-border-default)] p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold" id="organization-certification-title">
+                      {copy.certificationTitle}
+                    </h3>
+                    <p className="mt-1 text-xs text-[var(--sdk-color-text-muted)]">
+                      {copy.certificationDescription}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    label={certified ? copy.certifiedBadge : copy.uncertifiedBadge}
+                    status={certified ? "active" : "unknown"}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-[var(--sdk-color-text-muted)]">{copy.delegationNotice}</p>
+                {!current?.assigned ? (
+                  <p className="mt-1 text-xs" role="status">{copy.superAdminRequired}</p>
+                ) : null}
+                <Button
+                  className="mt-3"
+                  disabled={!current?.assigned || loading}
+                  loading={changingCertification}
+                  onClick={() => void changeCertification(!certified)}
+                  type="button"
+                  variant={certified ? "outline" : "primary"}
+                >
+                  {changingCertification
+                    ? copy.certifying
+                    : certified
+                      ? copy.revokeCertification
+                      : copy.certify}
+                </Button>
+              </section>
+            ) : null}
+          </ModalBody>
+
+          <ModalFooter>
+            <Button onClick={onClose} type="button" variant="secondary">
+              {messages.common.close}
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+
+      {pickerOpen ? (
+        <SdkworkIamUserPickerDialog
+          copy={pickerCopy}
+          createUser={createCandidate}
+          describeCreateError={describeCreateError}
+          loadUsers={loadCandidates}
+          onConfirm={saveSelection}
+          onOpenChange={setPickerOpen}
+          open={pickerOpen}
+          selectionMode="single"
+          unavailableReasons={unavailableReasons}
+        />
+      ) : null}
+    </>
   );
 }
 
-/** Presents the thrown value, preferring an SDK problem detail over a generic message. */
-function toErrorMessage(error: unknown, fallback: string): string {
+/** Maps a loaded candidate onto the shared user-picker row shape. */
+function toPickerUser(candidate: SdkworkIamOrganizationSuperAdminCandidate): SdkworkIamUserPickerUser {
+  return {
+    displayName: candidate.displayName || candidate.username || candidate.id,
+    email: candidate.email ?? undefined,
+    id: candidate.id,
+    phone: candidate.phone ?? undefined,
+    status: candidate.status ?? undefined,
+    username: candidate.username,
+  };
+}
+
+function isActiveCandidateStatus(status: string | undefined): boolean {
+  const normalized = status?.trim().toLowerCase();
+  return normalized === undefined || normalized === "" || normalized === "active" || normalized === "1";
+}
+
+function formatTemplate(template: string, values: Record<string, string>): string {
+  return Object.entries(values).reduce(
+    (result, [key, value]) => result.replaceAll(`{${key}}`, value),
+    template,
+  );
+}
+
+function resolveSaveError(error: unknown, copy: SuperAdminCopy): string {
   const message = error instanceof Error ? error.message.trim() : "";
-  return message || fallback;
+  if (!message || /internal error|internal server error|50001/iu.test(message)) {
+    return copy.saveError;
+  }
+  if (/not an active user/iu.test(message)) {
+    return copy.inactiveUserError;
+  }
+  if (/must be active and verified/iu.test(message)) {
+    return copy.organizationIneligibleError;
+  }
+  if (/role is not materialized/iu.test(message)) {
+    return copy.roleMissingError;
+  }
+  if (/permission|forbidden|unauthorized/iu.test(message)) {
+    return copy.permissionError;
+  }
+  return message;
+}
+
+function resolveCertificationError(error: unknown, copy: SuperAdminCopy): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  if (!message || /internal error|internal server error|50001/iu.test(message)) {
+    return copy.saveError;
+  }
+  if (/assign a super administrator/iu.test(message)) {
+    return copy.superAdminRequired;
+  }
+  if (/permission|forbidden|unauthorized/iu.test(message)) {
+    return copy.permissionError;
+  }
+  return message;
+}
+
+function resolveCreateError(error: unknown, copy: SuperAdminCopy): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  if (!message || /internal error|internal server error|50001/iu.test(message)) {
+    return copy.picker.createFailed;
+  }
+  if (/email/iu.test(message)) {
+    return copy.picker.emailTaken;
+  }
+  if (/phone/iu.test(message)) {
+    return copy.picker.phoneTaken;
+  }
+  if (/username|already exists|conflict/iu.test(message)) {
+    return copy.picker.usernameTaken;
+  }
+  if (/permission|forbidden|unauthorized/iu.test(message)) {
+    return copy.permissionError;
+  }
+  return message;
 }
 
 export default OrganizationSuperAdminDialog;

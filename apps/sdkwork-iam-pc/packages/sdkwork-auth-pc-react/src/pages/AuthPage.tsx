@@ -129,13 +129,16 @@ import { SdkworkOAuthProviderGrid } from "../components/oauth-provider-grid.tsx"
 import { SdkworkOrganizationSelectionPanel } from "../components/organization-selection-panel.tsx";
 import { SdkworkQrLoginPanel } from "../components/qr-login-panel.tsx";
 import { SdkworkAuthLoginBindingPanel } from "../components/auth/LoginBindingPanel.tsx";
+import { SdkworkAuthOAuthContactBindingPanel } from "../components/auth/OAuthContactBindingPanel.tsx";
 import {
   SdkworkAuthLoginBindingRequiredError,
+  SdkworkAuthOAuthContactBindingRequiredError,
   SdkworkAuthOrganizationSelectionRequiredError,
   type SdkworkAuthLoginBindingChallenge,
   type SdkworkAuthLoginQrCode,
   type SdkworkAuthLoginQrCodeConfirmInput,
   type SdkworkAuthLoginQrCodeStatusResult,
+  type SdkworkAuthOAuthContactChallenge,
   type SdkworkAuthOrganizationSelectionChallenge,
   type SdkworkAuthScanLoginMode,
 } from "../auth-service.ts";
@@ -1044,6 +1047,8 @@ function SdkworkAuthPageContent({
     useState<SdkworkAuthOrganizationSelectionChallenge | null>(null);
   const [loginBindingChallenge, setLoginBindingChallenge] =
     useState<SdkworkAuthLoginBindingChallenge | null>(null);
+  const [oauthContactChallenge, setOAuthContactChallenge] =
+    useState<SdkworkAuthOAuthContactChallenge | null>(null);
   const [organizationSelectionErrorMessage, setOrganizationSelectionErrorMessage] = useState("");
   const [selectingPersonalLogin, setSelectingPersonalLogin] = useState(false);
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
@@ -1317,6 +1322,7 @@ function SdkworkAuthPageContent({
   const showOrganizationSelection = (
     challenge: SdkworkAuthOrganizationSelectionChallenge,
   ) => {
+    setOAuthContactChallenge(null);
     setLoginBindingChallenge(null);
     setOrganizationSelectionChallenge(challenge);
     setOrganizationSelectionErrorMessage("");
@@ -1325,18 +1331,38 @@ function SdkworkAuthPageContent({
   };
 
   const showLoginBinding = (challenge: SdkworkAuthLoginBindingChallenge) => {
+    setOAuthContactChallenge(null);
     setOrganizationSelectionChallenge(null);
     setOrganizationSelectionErrorMessage("");
     setLoginBindingChallenge(challenge);
+  };
+
+  const showOAuthContactChallenge = (challenge: SdkworkAuthOAuthContactChallenge) => {
+    setLoginBindingChallenge(null);
+    setOrganizationSelectionChallenge(null);
+    setOrganizationSelectionErrorMessage("");
+    setOAuthContactChallenge(challenge);
   };
 
   const cancelLoginBinding = () => {
     setLoginBindingChallenge(null);
   };
 
+  const cancelOAuthContactBinding = () => {
+    setOAuthContactChallenge(null);
+  };
+
   const handleLoginBindingChallenge = (error: unknown): boolean => {
     if (error instanceof SdkworkAuthLoginBindingRequiredError) {
       showLoginBinding(error.challenge);
+      return true;
+    }
+    return false;
+  };
+
+  const handleOAuthContactChallenge = (error: unknown): boolean => {
+    if (error instanceof SdkworkAuthOAuthContactBindingRequiredError) {
+      showOAuthContactChallenge(error.challenge);
       return true;
     }
     return false;
@@ -1386,6 +1412,9 @@ function SdkworkAuthPageContent({
       if (handleLoginBindingChallenge(error)) {
         return false;
       }
+      if (handleOAuthContactChallenge(error)) {
+        return false;
+      }
       throw error;
     }
   };
@@ -1393,6 +1422,10 @@ function SdkworkAuthPageContent({
   const handleQrCompletionResult = (
     result: SdkworkAuthLoginQrCodeStatusResult | undefined,
   ): boolean => {
+    if (result?.oauthContactChallenge) {
+      showOAuthContactChallenge(result.oauthContactChallenge);
+      return true;
+    }
     if (result?.loginBindingChallenge) {
       showLoginBinding(result.loginBindingChallenge);
       return true;
@@ -1832,9 +1865,21 @@ function SdkworkAuthPageContent({
         currentPollState = statusResult.status;
         setQrState(statusResult.status);
 
+        if (statusResult.oauthContactChallenge) {
+          clearPollTimer();
+          showOAuthContactChallenge(statusResult.oauthContactChallenge);
+          return;
+        }
+
         if (statusResult.loginBindingChallenge) {
           clearPollTimer();
           showLoginBinding(statusResult.loginBindingChallenge);
+          return;
+        }
+
+        if (statusResult.organizationSelection) {
+          clearPollTimer();
+          showOrganizationSelection(statusResult.organizationSelection);
           return;
         }
 
@@ -2474,15 +2519,30 @@ function SdkworkAuthPageContent({
 
         {mode === "login" ? (
           <div className="space-y-6">
-            {loginBindingChallenge ? (
+            {oauthContactChallenge ? (
+              <SdkworkAuthOAuthContactBindingPanel
+                challenge={oauthContactChallenge}
+                onAuthenticated={async (session) => {
+                  setOAuthContactChallenge(null);
+                  controller.applySession(session);
+                  await completeAuthFlow();
+                }}
+                onBindingRequired={showLoginBinding}
+                onCancel={cancelOAuthContactBinding}
+                onOAuthContactChallenge={showOAuthContactChallenge}
+                onOrganizationSelection={showOrganizationSelection}
+                service={controller.service}
+              />
+            ) : loginBindingChallenge ? (
               <SdkworkAuthLoginBindingPanel
                 challenge={loginBindingChallenge}
                 oauthRedirectUri={(provider) => buildSdkworkAuthOAuthCallbackUri(provider, redirectTarget, {
                   basePath,
                   fallbackRoute: homePath,
                 })}
-                onAuthenticated={async () => {
+                onAuthenticated={async (session) => {
                   setLoginBindingChallenge(null);
+                  controller.applySession(session);
                   await completeAuthFlow();
                 }}
                 onBindingRequired={showLoginBinding}
@@ -2771,15 +2831,30 @@ function SdkworkAuthPageContent({
 
         {mode === "register" ? (
           <>
-            {loginBindingChallenge ? (
+            {oauthContactChallenge ? (
+              <SdkworkAuthOAuthContactBindingPanel
+                challenge={oauthContactChallenge}
+                onAuthenticated={async (session) => {
+                  setOAuthContactChallenge(null);
+                  controller.applySession(session);
+                  await completeAuthFlow();
+                }}
+                onBindingRequired={showLoginBinding}
+                onCancel={cancelOAuthContactBinding}
+                onOAuthContactChallenge={showOAuthContactChallenge}
+                onOrganizationSelection={showOrganizationSelection}
+                service={controller.service}
+              />
+            ) : loginBindingChallenge ? (
               <SdkworkAuthLoginBindingPanel
                 challenge={loginBindingChallenge}
                 oauthRedirectUri={(provider) => buildSdkworkAuthOAuthCallbackUri(provider, redirectTarget, {
                   basePath,
                   fallbackRoute: homePath,
                 })}
-                onAuthenticated={async () => {
+                onAuthenticated={async (session) => {
                   setLoginBindingChallenge(null);
+                  controller.applySession(session);
                   await completeAuthFlow();
                 }}
                 onBindingRequired={showLoginBinding}

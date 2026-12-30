@@ -6,6 +6,7 @@ import {
   type SdkworkAuthLoginBindingChallenge,
   type SdkworkAuthOrganizationSelectionChallenge,
   type SdkworkAuthService,
+  type SdkworkAuthSession,
 } from "../../auth-service.ts";
 import { useSdkworkAuthIntl } from "../../auth-intl.tsx";
 import {
@@ -20,7 +21,7 @@ export interface SdkworkAuthLoginBindingPanelProps {
   service: SdkworkAuthService;
   /** Builds the provider callback URI for the OAuth binding round trip. */
   oauthRedirectUri: (provider: string) => string;
-  onAuthenticated: () => void | Promise<void>;
+  onAuthenticated: (session: SdkworkAuthSession) => void | Promise<void>;
   onBindingRequired: (challenge: SdkworkAuthLoginBindingChallenge) => void;
   onOrganizationSelection: (
     challenge: SdkworkAuthOrganizationSelectionChallenge,
@@ -91,7 +92,24 @@ export function SdkworkAuthLoginBindingPanel({
       onOrganizationSelection(error.challenge);
       return;
     }
-    setErrorMessage(error instanceof Error ? error.message : copy.common.requestFailed);
+    const message = error instanceof Error ? error.message : "";
+    const normalized = message.toLowerCase();
+    if (normalized.includes("already bound")) {
+      setErrorMessage(copy.bindingError.contactBound);
+      return;
+    }
+    if (
+      normalized.includes("verification code")
+      && (normalized.includes("invalid") || normalized.includes("required") || normalized.includes("expired"))
+    ) {
+      setErrorMessage(copy.bindingError.codeInvalid);
+      return;
+    }
+    if (normalized.includes("not configured") || normalized.includes("unavailable")) {
+      setErrorMessage(copy.bindingError.verificationUnavailable);
+      return;
+    }
+    setErrorMessage(message || copy.common.requestFailed);
   };
 
   const sendCode = async () => {
@@ -140,13 +158,13 @@ export function SdkworkAuthLoginBindingPanel({
     setBusy(true);
     setErrorMessage(undefined);
     try {
-      await service.completeLoginBinding({
+      const session = await service.completeLoginBinding({
         continuationToken: challenge.continuationToken,
         channel: active,
         target,
         verificationCode,
       });
-      await onAuthenticated();
+      await onAuthenticated(session);
     } catch (error) {
       handleFailure(error);
     } finally {

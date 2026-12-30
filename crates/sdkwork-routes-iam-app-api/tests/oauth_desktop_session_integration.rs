@@ -30,7 +30,7 @@ use sdkwork_iam_web_adapter::{
 use sdkwork_web_core::bootstrap_access_token_jwt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use tower::ServiceExt;
 
 #[path = "unified_database_env.rs"]
@@ -2238,4 +2238,331 @@ async fn hosted_oauth_credential_entry_enforces_the_target_application_policy() 
     clear_policy()
         .await
         .expect("clean desktop e2e application login policy");
+}
+
+#[tokio::test]
+async fn official_account_follow_login_confirmation_is_tenant_scoped() {
+    let _env_guard = lock_local_iam_env();
+    configure_desktop_e2e_env();
+    let pg = postgres_pool_for_tests().await;
+
+    let tenant_id = DESKTOP_E2E_TENANT_ID;
+    let scene = format!("sdkwork-qr-follow-{}", uuid::Uuid::now_v7());
+    let artifact_key = format!("__local__:qr_session:{scene}");
+    let now = chrono::Utc::now();
+    let expires_at = now + chrono::Duration::minutes(5);
+    let session_payload = json!({
+        "expireTimeMs": (expires_at.timestamp_millis() as u64),
+        "fallbackUrl": "https://example.invalid/auth/qr",
+        "followLogin": null,
+        "organizationSelection": null,
+        "ownerTenantId": tenant_id,
+        "policyAppId": test_deploy_application_id(tenant_id),
+        "purpose": "login",
+        "qrContent": "https://example.invalid/auth/login",
+        "qrContentMode": "url",
+        "qrImageUrl": null,
+        "pollSecret": "qrpoll-tenant-test",
+        "sessionExchanged": false,
+        "sessionKey": scene,
+        "status": "pending",
+    });
+
+    sqlx::query(
+        "INSERT INTO iam_ephemeral_artifact \
+         (artifact_key, tenant_id, artifact_kind, payload_json, expires_at, created_at, updated_at) \
+         VALUES ($1, $2, 'qr_session', $3, $4, $5, $5) \
+         ON CONFLICT (artifact_key) DO UPDATE SET \
+           payload_json = EXCLUDED.payload_json, expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at",
+    )
+    .bind(&artifact_key)
+    .bind(tenant_id)
+    .bind(sqlx::types::Json(session_payload))
+    .bind(expires_at)
+    .bind(now)
+    .execute(&pg)
+    .await
+    .expect("insert QR follow-login fixture");
+
+    let subscribe_event = json!({
+        "MsgType": "event",
+        "Event": "subscribe",
+        "EventKey": format!("qrscene_{scene}"),
+        "FromUserName": "openid-follow-1",
+        "UnionId": "union-follow-1",
+    });
+
+    // A webhook from another tenant must not overwrite the session even
+    // though pre-session QR artifacts live in the shared `__local__` scope.
+    let cross_tenant = sdkwork_iam_web_adapter::record_oauth_follow_login_confirmation(
+        &pg,
+        "tenant_other",
+        "integration-other",
+        "wechat",
+        Some("app-other"),
+        &subscribe_event,
+    )
+    .await
+    .expect("cross-tenant follow event does not fail the webhook");
+    assert!(cross_tenant.is_none());
+
+    let stored_row = sqlx::query(
+        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .fetch_one(&pg)
+    .await
+    .expect("load unchanged QR session");
+    let stored: sqlx::types::Json<Value> = stored_row.get(0);
+    assert_eq!(stored.0["status"], json!("pending"));
+    assert!(stored.0["followLogin"].is_null());
+
+    let confirmation = sdkwork_iam_web_adapter::record_oauth_follow_login_confirmation(
+        &pg,
+        tenant_id,
+        "integration-owner",
+        "wechat",
+        Some("app-owner"),
+        &subscribe_event,
+    )
+    .await
+    .expect("owner follow event succeeds")
+    .expect("owner follow event matches the live QR session");
+    assert_eq!(confirmation.scene, scene);
+    assert_eq!(confirmation.openid, "openid-follow-1");
+
+    let stored_row = sqlx::query(
+        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .fetch_one(&pg)
+    .await
+    .expect("load confirmed QR session");
+    let stored: sqlx::types::Json<Value> = stored_row.get(0);
+    assert_eq!(stored.0["status"], json!("follow_confirmed"));
+    assert_eq!(stored.0["followLogin"]["openid"], json!("openid-follow-1"));
+    assert_eq!(stored.0["followLogin"]["unionId"], json!("union-follow-1"));
+    assert_eq!(stored.0["followLogin"]["tenantId"], json!(tenant_id));
+
+    // A terminal session is never resurrected by a late replay/scan event.
+    sqlx::query(
+        "UPDATE iam_ephemeral_artifact \
+         SET payload_json = jsonb_set(payload_json, '{status}', '\"completed\"'::jsonb) \
+         WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .execute(&pg)
+    .await
+    .expect("mark QR session completed");
+    let late_rescan = json!({
+        "MsgType": "event",
+        "Event": "SCAN",
+        "EventKey": scene,
+        "FromUserName": "openid-follow-2",
+    });
+    let late = sdkwork_iam_web_adapter::record_oauth_follow_login_confirmation(
+        &pg,
+        tenant_id,
+        "integration-owner",
+        "wechat",
+        Some("app-owner"),
+        &late_rescan,
+    )
+    .await
+    .expect("late scan event does not fail");
+    assert!(late.is_none());
+
+    let stored_row = sqlx::query(
+        "SELECT payload_json FROM iam_ephemeral_artifact WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .fetch_one(&pg)
+    .await
+    .expect("load terminal QR session");
+    let stored: sqlx::types::Json<Value> = stored_row.get(0);
+    assert_eq!(stored.0["followLogin"]["openid"], json!("openid-follow-1"));
+
+    sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+        .bind(&artifact_key)
+        .execute(&pg)
+        .await
+        .expect("cleanup QR follow-login fixture");
+}
+
+#[tokio::test]
+async fn official_account_follow_scan_completes_qr_session_through_poll_and_exchange() {
+    let _env_guard = lock_local_iam_env();
+    configure_desktop_e2e_env();
+    let app = build_desktop_e2e_app().await;
+    let pg = postgres_pool_for_tests().await;
+    seed_desktop_e2e_fixtures(&pg).await;
+
+    let tenant_id = DESKTOP_E2E_TENANT_ID;
+    let deploy_app_id = test_deploy_application_id(tenant_id);
+    let session_key = format!("sdkwork-qr-follow-e2e-{}", uuid::Uuid::now_v7());
+    let poll_secret = format!("qrpoll-{}", uuid::Uuid::now_v7());
+    let scan_token = format!("qrs-{}", uuid::Uuid::now_v7());
+    let artifact_key = format!("__local__:qr_session:{session_key}");
+    let now = chrono::Utc::now();
+    let expires_at = now + chrono::Duration::minutes(5);
+    let session_payload = json!({
+        "expireTimeMs": (expires_at.timestamp_millis() as u64),
+        "fallbackUrl": "https://example.invalid/auth/qr",
+        "followLogin": null,
+        "organizationSelection": null,
+        "ownerTenantId": tenant_id,
+        "policyAppId": &deploy_app_id,
+        "pollSecret": &poll_secret,
+        "purpose": "login",
+        "qrContent": "https://example.invalid/auth/login",
+        "qrContentMode": "url",
+        "qrImageUrl": null,
+        "scanToken": &scan_token,
+        "sessionExchanged": false,
+        "sessionKey": &session_key,
+        "status": "pending",
+    });
+    sqlx::query(
+        "INSERT INTO iam_ephemeral_artifact \
+         (artifact_key, tenant_id, artifact_kind, payload_json, expires_at, created_at, updated_at) \
+         VALUES ($1, $2, 'qr_session', $3, $4, $5, $5) \
+         ON CONFLICT (artifact_key) DO UPDATE SET \
+           payload_json = EXCLUDED.payload_json, expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at",
+    )
+    .bind(&artifact_key)
+    .bind(tenant_id)
+    .bind(sqlx::types::Json(session_payload))
+    .bind(expires_at)
+    .bind(now)
+    .execute(&pg)
+    .await
+    .expect("insert QR session fixture");
+
+    let openid = format!("openid-follow-e2e-{}", uuid::Uuid::now_v7());
+    let event = json!({
+        "MsgType": "event",
+        "Event": "subscribe",
+        "EventKey": format!("qrscene_{session_key}"),
+        "FromUserName": openid,
+        "UnionId": format!("union-{openid}"),
+    });
+    let confirmation = sdkwork_iam_web_adapter::record_oauth_follow_login_confirmation(
+        &pg,
+        tenant_id,
+        "integration-follow-e2e",
+        "wechat",
+        Some(deploy_app_id.as_str()),
+        &event,
+    )
+    .await
+    .expect("follow login dispatch succeeds")
+    .expect("follow login matches the live QR session");
+    assert_eq!(confirmation.scene, session_key);
+    let persisted_status: Option<String> = sqlx::query_scalar(
+        "SELECT payload_json->>'status' FROM iam_ephemeral_artifact WHERE artifact_key = $1",
+    )
+    .bind(&artifact_key)
+    .fetch_optional(&pg)
+    .await
+    .expect("read persisted QR session status");
+    assert_eq!(
+        persisted_status.as_deref(),
+        Some("follow_confirmed"),
+        "QR session artifact was not persisted under {artifact_key}"
+    );
+
+    // Two concurrent polls race for the resolution claim; both must return a
+    // valid poll payload without corrupting the session, and the final poll
+    // must surface the completed session.
+    let poll_uri = format!("/app/v3/api/oauth/device_authorizations/{session_key}");
+    let first_poll = app.clone().oneshot(
+        Request::builder()
+            .method(Method::GET)
+            .uri(poll_uri.as_str())
+            .body(Body::empty())
+            .unwrap(),
+    );
+    let second_poll = app.clone().oneshot(
+        Request::builder()
+            .method(Method::GET)
+            .uri(poll_uri.as_str())
+            .body(Body::empty())
+            .unwrap(),
+    );
+    let (first_poll, second_poll) = tokio::join!(first_poll, second_poll);
+    let first_poll = first_poll.expect("first poll");
+    let first_status = first_poll.status();
+    let first_body = read_json(first_poll).await;
+    assert_eq!(
+        first_status,
+        StatusCode::OK,
+        "first poll failed: {}",
+        serde_json::to_string(&first_body).unwrap_or_default()
+    );
+    let second_poll = second_poll.expect("second poll");
+    let second_status = second_poll.status();
+    let second_body = read_json(second_poll).await;
+    assert_eq!(
+        second_status,
+        StatusCode::OK,
+        "second poll failed: {}",
+        serde_json::to_string(&second_body).unwrap_or_default()
+    );
+
+    let completed_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri(poll_uri.as_str())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("completed poll");
+    let completed_status = completed_response.status();
+    let completed_body = read_json(completed_response).await;
+    assert_eq!(completed_status, StatusCode::OK);
+    assert_eq!(
+        completed_body["data"]["status"],
+        json!("completed"),
+        "follow-login QR poll did not complete: {}",
+        serde_json::to_string(&completed_body).unwrap_or_default()
+    );
+    assert_eq!(completed_body["data"]["sessionReady"], json!(true));
+    assert!(completed_body["data"]["authToken"].is_null());
+
+    let exchange_response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!(
+                    "/app/v3/api/oauth/device_authorizations/{session_key}/session_exchanges"
+                ))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "pollSecret": poll_secret }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .expect("QR session exchange");
+    let exchange_status = exchange_response.status();
+    let exchange_body = read_json(exchange_response).await;
+    assert_eq!(
+        exchange_status,
+        StatusCode::OK,
+        "QR session exchange failed: {}",
+        serde_json::to_string(&exchange_body).unwrap_or_default()
+    );
+    assert!(exchange_body["data"]["authToken"].as_str().is_some());
+    assert!(exchange_body["data"]["user"]["username"]
+        .as_str()
+        .unwrap_or_default()
+        .contains(openid.as_str()));
+
+    sqlx::query("DELETE FROM iam_ephemeral_artifact WHERE artifact_key = $1")
+        .bind(&artifact_key)
+        .execute(&pg)
+        .await
+        .expect("cleanup QR follow-login flow fixture");
 }
