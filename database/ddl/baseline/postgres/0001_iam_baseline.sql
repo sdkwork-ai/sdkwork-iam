@@ -8149,6 +8149,15 @@ WHERE role.id = translation.role_id
   AND role.code = 'org_moderator'
   AND translation.locale = 'zh-CN'
   AND translation.label IS DISTINCT FROM '组织内容审核员';
+
+-- folded migration: migrations/postgres/0089_iam_tenant_profile_columns_reconcile.up.sql
+ALTER TABLE iam_tenant
+  ADD COLUMN IF NOT EXISTS logo_resource_snapshot TEXT,
+  ADD COLUMN IF NOT EXISTS industry_category TEXT,
+  ADD COLUMN IF NOT EXISTS description TEXT,
+  ADD COLUMN IF NOT EXISTS contact_phone TEXT,
+  ADD COLUMN IF NOT EXISTS contact_email TEXT,
+  ADD COLUMN IF NOT EXISTS address TEXT;
 -- end folded migrations
 
 -- Reference/FK and tenant-scope supporting indexes (DATABASE_SPEC.md section 10.1,

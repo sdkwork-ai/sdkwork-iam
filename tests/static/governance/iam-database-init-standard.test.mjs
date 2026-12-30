@@ -701,6 +701,8 @@ const FOLDED_BLOCK_ORDER = [
   "migrations/postgres/0084_iam_organization_console_role_class_reconcile.up.sql",
   "migrations/postgres/0086_iam_developer_account_identity.up.sql",
   "migrations/postgres/0087_iam_commercial_platform_role_catalog.up.sql",
+  "migrations/postgres/0088_iam_org_moderator_label_reconcile.up.sql",
+  "migrations/postgres/0089_iam_tenant_profile_columns_reconcile.up.sql",
 ];
 
 const FOLDED_BLOCKS_WITHOUT_SOURCE = [
