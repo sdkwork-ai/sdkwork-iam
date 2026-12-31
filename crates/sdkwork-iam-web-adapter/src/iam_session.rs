@@ -59,7 +59,7 @@ fn iam_session_principal_active(timestamp_param: &str) -> String {
             JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
             WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
               AND m.user_id = COALESCE(s.principal_id, s.user_id) AND m.status = 'active' \
-              AND o.status = 'active' AND o.verification_status = 'verified'))) \
+              AND o.status = 'active'))) \
           OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
               AND sac.status = 'active' \
               AND (sac.expires_at IS NULL OR sac.expires_at > {timestamp_param}::timestamptz)))"
@@ -1723,8 +1723,26 @@ mod tests {
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("iam_authz_epoch"));
         assert!(IAM_SESSION_CONTEXT_SELECT.contains("enterprise_console_membership_id"));
         let active = iam_session_principal_active("$2");
-        assert!(active.contains("o.verification_status = 'verified'"));
         assert!(active.contains("o.status = 'active'"));
+        // KYB certification state gates certified-only capabilities, never login
+        // or session resolution (`e96534f1` decoupled verification status from
+        // login eligibility; certified-only checks live in console authorization).
+        assert!(!active.contains("verification_status"));
+    }
+
+    /// Regression anchor for enterprise login after self-service enterprise
+    /// registration: the organization starts `unverified`, yet the session
+    /// issued by a successful login must resolve. Requiring `verified` in the
+    /// session liveness predicate turned every authenticated request into 401
+    /// `invalid or expired IAM session` (`40103`) while personal TENANT logins
+    /// kept working.
+    #[test]
+    fn organization_session_resolution_accepts_an_unverified_active_organization() {
+        for timestamp_param in ["$2", "$3"] {
+            let predicate = iam_session_principal_active(timestamp_param);
+            assert!(predicate.contains("o.status = 'active'"));
+            assert!(!predicate.contains("verification_status"));
+        }
     }
 
     #[test]
