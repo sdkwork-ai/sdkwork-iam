@@ -355,8 +355,10 @@ fn sqlite_session_context_query(token_predicate: &str, allow_no_expiry: bool) ->
            AND u.status = 'active' AND u.is_deleted = 0 \
            AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
              SELECT 1 FROM iam_organization_membership m \
+             JOIN iam_organization o ON o.tenant_id = m.tenant_id AND o.id = m.organization_id \
              WHERE m.tenant_id = s.tenant_id AND m.organization_id = s.organization_id \
-               AND m.user_id = s.user_id AND m.status = 'active')) LIMIT 1"
+               AND m.user_id = s.user_id AND m.status = 'active' \
+               AND o.status = 'active')) LIMIT 1"
     )
 }
 
@@ -1905,6 +1907,7 @@ mod tests {
             assert!(query.contains("m.organization_id = s.organization_id"));
             assert!(query.contains("m.user_id = s.user_id"));
             assert!(query.contains("m.status = 'active'"));
+            assert!(query.contains("o.status = 'active'"));
         }
     }
 

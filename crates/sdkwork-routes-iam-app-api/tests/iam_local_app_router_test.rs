@@ -1801,8 +1801,9 @@ async fn local_app_router_revalidates_organization_active_on_login_continuation(
     assert_problem_detail_code(
         &selection_body,
         StatusCode::FORBIDDEN,
-        "iam_login_context_forbidden",
+        "iam_login_organization_disabled",
     );
+    assert_eq!(selection_body["detail"], "selected organization is disabled");
     assert!(selection_body["data"]["authToken"].is_null());
     assert!(selection_body["data"]["accessToken"].is_null());
 }

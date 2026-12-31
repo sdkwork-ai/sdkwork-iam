@@ -2271,6 +2271,35 @@ async fn create_session_organization_selection(
         )
         .await;
     }
+    match organization_status(pg, &continuation.user.tenant_id, &organization_id).await.as_deref() {
+        Some("active") => {}
+        Some(_) => {
+            return release_rejected_login_continuation(
+                pg,
+                &continuation_token,
+                continuation,
+                appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_login_organization_disabled",
+                    "selected organization is disabled",
+                ),
+            )
+            .await;
+        }
+        None => {
+            return release_rejected_login_continuation(
+                pg,
+                &continuation_token,
+                continuation,
+                appbase_error(
+                    StatusCode::FORBIDDEN,
+                    "iam_organization_selection_forbidden",
+                    "selected organization is no longer available",
+                ),
+            )
+            .await;
+        }
+    }
     if !has_active_organization_membership(
         pg,
         &continuation.user.tenant_id,
@@ -2448,6 +2477,26 @@ async fn resolve_login_context_selection(
                     "iam_login_context_forbidden",
                     "selected organization is not allowed for this login",
                 ));
+            }
+            match organization_status(pg, &continuation.user.tenant_id, &organization_id)
+                .await
+                .as_deref()
+            {
+                Some("active") => {}
+                Some(_) => {
+                    return Err(appbase_error(
+                        StatusCode::FORBIDDEN,
+                        "iam_login_organization_disabled",
+                        "selected organization is disabled",
+                    ));
+                }
+                None => {
+                    return Err(appbase_error(
+                        StatusCode::FORBIDDEN,
+                        "iam_login_context_forbidden",
+                        "selected organization is no longer available",
+                    ));
+                }
             }
             if !has_active_organization_membership(
                 pg,
@@ -9628,6 +9677,24 @@ fn organization_membership_status(raw: String) -> String {
     } else {
         raw
     }
+}
+
+async fn organization_status(
+    pg: &PgPool,
+    tenant_id: &str,
+    organization_id: &str,
+) -> Option<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT status FROM iam_organization \
+         WHERE tenant_id = $1 AND id = $2 AND COALESCE(is_deleted, 0) = 0 \
+         LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(organization_id)
+    .fetch_optional(pg)
+    .await
+    .ok()
+    .flatten()
 }
 
 async fn has_active_organization_membership(

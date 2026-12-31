@@ -35,6 +35,12 @@ const SCOPE_SELECT: &str = "SELECT s.id, s.tenant_id, s.organization_id, s.login
             OR (s.principal_kind = 'service_account' AND sa.status = 'active' \
                 AND sac.status = 'active' \
                 AND (sac.expires_at IS NULL OR sac.expires_at > $3::timestamptz))) \
+       AND (s.login_scope <> 'ORGANIZATION' OR EXISTS ( \
+         SELECT 1 FROM iam_organization o \
+         JOIN iam_organization_membership m ON m.tenant_id = o.tenant_id AND m.organization_id = o.id \
+         WHERE o.tenant_id = s.tenant_id AND o.id = s.organization_id \
+           AND o.status = 'active' AND m.user_id = COALESCE(s.principal_id, s.user_id) \
+           AND m.status = 'active')) \
      LIMIT 1";
 
 /// Loads authorization scope from the authoritative IAM session row.
@@ -170,5 +176,19 @@ pub async fn iam_authorization_scope_provider_from_env(
             IamSessionAuthorizationScopeSource::new(Arc::new(pg.clone())),
         )),
         None => AuthorizationScopeProvider::deny_all(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SCOPE_SELECT;
+
+    #[test]
+    fn organization_scope_resolution_requires_an_active_organization_membership() {
+        assert!(SCOPE_SELECT.contains("s.login_scope <> 'ORGANIZATION'"));
+        assert!(SCOPE_SELECT.contains("o.status = 'active'"));
+        assert!(SCOPE_SELECT.contains("m.status = 'active'"));
+        assert!(SCOPE_SELECT.contains("m.user_id = COALESCE(s.principal_id, s.user_id)"));
+        assert!(!SCOPE_SELECT.contains("s.login_scope = 'ORGANIZATION' AND 1 = 0"));
     }
 }
