@@ -152,9 +152,15 @@ export function createSdkworkAppbasePcAuthRuntime(
   options: CreateSdkworkAppbasePcAuthRuntimeOptions,
 ): SdkworkAppbasePcAuthRuntimeComposition {
   const tokenManager = options.tokenManager ?? createTokenManager();
+  // Credential-entry SDK calls send only the public application Access-Token
+  // of the selected OEM build, never a stale session pair left in the shared
+  // TokenManager. Seed it before the IAM runtime hydrates any persisted session.
   const bootstrapAccessToken = readBootstrapAccessTokenFromProcessEnv();
   if (options.credentialEntry?.prepareTokens) {
     options.credentialEntry.prepareTokens();
+  }
+  if (bootstrapAccessToken) {
+    initializeCredentialEntryTokenManager(tokenManager, () => bootstrapAccessToken);
   }
   const sessionBridge = options.sessionBridge
     ? createSdkworkAppbasePcAuthSessionBridge(options.sessionBridge)
@@ -170,16 +176,12 @@ export function createSdkworkAppbasePcAuthRuntime(
   const clearRuntimeSession = () => {
     void runtimeForSessionAuth?.clearSession();
   };
-  const rawAppbaseApp = wrapCredentialEntryClient(
-    (options.createAppbaseAppClient ?? createAppbaseAppClient)({
-      authMode: "dual-token",
-      baseUrl: appSdkBaseUrl,
-      platform,
-      tokenManager,
-    }),
+  const rawAppbaseApp = (options.createAppbaseAppClient ?? createAppbaseAppClient)({
+    authMode: "dual-token",
+    baseUrl: appSdkBaseUrl,
+    platform,
     tokenManager,
-    bootstrapAccessToken,
-  );
+  });
   const appbaseApp = wrapAppbaseAppClientWithSessionAuth(
     rawAppbaseApp,
     options,
@@ -396,25 +398,6 @@ function resolveSessionAuthIntegrationOptions(
       ?? clearRuntimeSession
       ?? options.sessionBridge?.clearSession,
   };
-}
-
-/**
- * Wraps a credential-entry IAM app SDK client so its TokenManager is prepared
- * with the bootstrap Access-Token before any credential-entry method call.
- *
- * When no real IAM session exists yet, the bootstrap Access-Token lets
- * credential-entry routes (login, registration, device authorization) run
- * without a fully persisted session; the token is never written to storage.
- */
-export function wrapCredentialEntryClient(
-  client: AppbaseAppSdkClient,
-  tokenManager: AuthTokenManager,
-  bootstrapAccessToken?: string,
-): AppbaseAppSdkClient {
-  if (bootstrapAccessToken) {
-    initializeCredentialEntryTokenManager(tokenManager, () => bootstrapAccessToken);
-  }
-  return client;
 }
 
 function wrapAppbaseAppClientWithSessionAuth(

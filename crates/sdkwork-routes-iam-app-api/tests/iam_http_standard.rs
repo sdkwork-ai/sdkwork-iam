@@ -58,7 +58,7 @@ fn auth_manifest_profiles_cover_path_templates() {
         (
             "POST",
             "/app/v3/api/oauth/device_authorizations",
-            RouteAuth::CredentialEntryBootstrap,
+            RouteAuth::Public,
         ),
         (
             "GET",
@@ -114,6 +114,7 @@ fn iam_app_api_limits_anonymous_operations_to_qr_login_component_requests() {
         IAM_ANONYMOUS_OPERATION_IDS,
         &[
             "sessions.current.logout",
+            "deviceAuthorizations.create",
             "deviceAuthorizations.retrieve",
             "deviceAuthorizations.sessionExchanges.create",
             "authorizations.create",
@@ -253,7 +254,7 @@ fn mounted_app_api_routes_have_manifest_rows_with_expected_auth() {
         (
             "POST",
             "/app/v3/api/oauth/device_authorizations",
-            RouteAuth::CredentialEntryBootstrap,
+            RouteAuth::Public,
         ),
         (
             "GET",
@@ -794,7 +795,7 @@ fn app_route_manifest_matches_the_standard_operation_surface() {
             "oauth",
             "authorizations.completions.create",
         ),
-        HttpRoute::credential_entry_bootstrap(
+        HttpRoute::public(
             HttpMethod::Post,
             "/app/v3/api/oauth/device_authorizations",
             "oauth",
@@ -1212,10 +1213,10 @@ async fn credential_entry_login_requires_only_access_token() {
 }
 
 #[tokio::test]
-async fn qr_login_component_requests_bind_tenant_from_bootstrap_and_poll_anonymously() {
+async fn qr_login_component_requests_bind_default_tenant_and_poll_anonymously() {
     let _guard = lock_local_iam_env();
     if !postgres_integration_ready(
-        "qr_login_component_requests_bind_tenant_from_bootstrap_and_poll_anonymously",
+        "qr_login_component_requests_bind_default_tenant_and_poll_anonymously",
     )
     .await
     {
@@ -1226,7 +1227,25 @@ async fn qr_login_component_requests_bind_tenant_from_bootstrap_and_poll_anonymo
     let router = build_postgres_integration_router().await;
     let bootstrap_access_token = test_bootstrap_access_token();
 
-    let (missing_token_status, missing_token_body, _) = request_app_route_with_headers(
+    let (credential_rejected_status, credential_rejected_body, _) =
+        request_app_route_with_headers(
+            router.clone(),
+            Method::POST,
+            "/app/v3/api/oauth/device_authorizations",
+            Some(r#"{"purpose":"login"}"#),
+            &[
+                ("access-token", bootstrap_access_token.as_str()),
+                ("origin", "https://chat.example.test"),
+            ],
+        )
+        .await;
+    assert_eq!(
+        StatusCode::BAD_REQUEST,
+        credential_rejected_status,
+        "anonymous device authorization must reject caller-attached Access-Token: {credential_rejected_body}"
+    );
+
+    let (create_status, create_body, create_payload) = request_app_route_with_headers(
         router.clone(),
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -1235,26 +1254,9 @@ async fn qr_login_component_requests_bind_tenant_from_bootstrap_and_poll_anonymo
     )
     .await;
     assert_eq!(
-        StatusCode::UNAUTHORIZED,
-        missing_token_status,
-        "device authorization create must resolve the tenant from the bootstrap Access-Token: {missing_token_body}"
-    );
-
-    let (create_status, create_body, create_payload) = request_app_route_with_headers(
-        router.clone(),
-        Method::POST,
-        "/app/v3/api/oauth/device_authorizations",
-        Some(r#"{"purpose":"login"}"#),
-        &[
-            ("access-token", bootstrap_access_token.as_str()),
-            ("origin", "https://chat.example.test"),
-        ],
-    )
-    .await;
-    assert_eq!(
         StatusCode::OK,
         create_status,
-        "device authorization create must succeed: {create_body}"
+        "anonymous device authorization create must succeed without credentials: {create_body}"
     );
     let session_key = create_payload["data"]["sessionKey"]
         .as_str()
@@ -1354,11 +1356,6 @@ async fn credential_entry_routes_reject_contaminating_headers() {
             Method::POST,
             "/app/v3/api/oauth/authorization_urls",
             r#"{"provider":"github","redirectUri":"https://app.sdkwork.ai/auth/callback"}"#,
-        ),
-        (
-            Method::POST,
-            "/app/v3/api/oauth/device_authorizations",
-            r#"{"purpose":"login"}"#,
         ),
         (
             Method::POST,

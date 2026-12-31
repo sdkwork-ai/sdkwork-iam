@@ -81,17 +81,27 @@ describe('@sdkwork/iam-credential-entry', () => {
     expect(tokenManager.setAccessToken).toHaveBeenCalledWith('bootstrap-token');
   });
 
-  it('preserves an existing application access token', () => {
+  it('replaces stale session credentials with the bootstrap access token', () => {
     const readBootstrapToken = vi.fn(() => 'bootstrap-token');
     const tokenManager = {
       hasAccessToken: vi.fn(() => true),
-      setAccessToken: vi.fn(),
+      setTokens: vi.fn(),
     } as unknown as AuthTokenManager;
 
     prepareCredentialEntryTokens(tokenManager, readBootstrapToken);
 
-    expect(readBootstrapToken).not.toHaveBeenCalled();
-    expect(tokenManager.setAccessToken).not.toHaveBeenCalled();
+    expect(readBootstrapToken).toHaveBeenCalledTimes(1);
+    expect(tokenManager.setTokens).toHaveBeenCalledWith({ accessToken: 'bootstrap-token' });
+  });
+
+  it('keeps token state untouched when no bootstrap access token is available', () => {
+    const tokenManager = {
+      setTokens: vi.fn(),
+    } as unknown as AuthTokenManager;
+
+    prepareCredentialEntryTokens(tokenManager, () => undefined);
+
+    expect(tokenManager.setTokens).not.toHaveBeenCalled();
   });
 
   it('wraps credential-entry methods and prepares bootstrap tokens before invocation', async () => {

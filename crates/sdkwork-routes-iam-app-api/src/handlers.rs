@@ -6966,13 +6966,33 @@ async fn create_oauth_device_authorization(
             "OAuth device authorization purpose must be login or register",
         );
     }
-    // The bootstrap Access-Token is the authority for the tenant. Binding the
-    // QR session and its scan-login configuration to that verified tenant keeps
-    // the generated QR content on the tenant's configured login origin instead
-    // of an arbitrary first database row or the API request host.
-    let tenant_id = match require_credential_entry_tenant_id(&ctx) {
-        Ok(tenant_id) => tenant_id.to_string(),
-        Err(response) => return response,
+    // The browser login entry is a pure anonymous QR operation. Bind the new
+    // QR session to the deployment's resolved default tenant instead of a
+    // caller credential; the scanner proves identity when it completes the
+    // flow, and the gateway rejects any caller-attached credential header.
+    let tenant_id = match ctx
+        .tenant_id()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+    {
+        Some(tenant_id) => tenant_id,
+        None => {
+            let pg = match postgres_pool_or_error(&state) {
+                Ok(pg) => pg,
+                Err(response) => return response,
+            };
+            match crate::directory::resolve_open_registration_tenant_id(pg).await {
+                Ok(tenant_id) => tenant_id,
+                Err(error) => {
+                    return appbase_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "iam_oauth_device_authorization_tenant_unavailable",
+                        &error,
+                    );
+                }
+            }
+        }
     };
 
     // The tenant master switch disables the whole QR surface. Existing QR

@@ -32,14 +32,15 @@ export function initializeCredentialEntryTokenManager(
   tokenManager: AuthTokenManager,
   readBootstrapToken: () => string | undefined = readBootstrapAccessTokenFromProcessEnv,
 ): void {
-  if (tokenManager.hasAccessToken()) {
+  const bootstrapAccessToken = readBootstrapToken();
+  if (!bootstrapAccessToken) {
     return;
   }
 
-  const bootstrapAccessToken = readBootstrapToken();
-  if (bootstrapAccessToken) {
-    tokenManager.setAccessToken(bootstrapAccessToken);
-  }
+  // Credential-entry requests are pre-session operations: they must carry the
+  // selected OEM build's public application Access-Token and never a stale
+  // session pair retained in the shared TokenManager.
+  tokenManager.setTokens({ accessToken: bootstrapAccessToken });
 }
 
 /** @deprecated Initialize the application TokenManager once during runtime bootstrap. */
