@@ -9686,7 +9686,7 @@ async fn organization_status(
 ) -> Option<String> {
     sqlx::query_scalar::<_, String>(
         "SELECT status FROM iam_organization \
-         WHERE tenant_id = $1 AND id = $2 AND COALESCE(is_deleted, 0) = 0 \
+         WHERE tenant_id = $1 AND id = $2 \
          LIMIT 1",
     )
     .bind(tenant_id)
