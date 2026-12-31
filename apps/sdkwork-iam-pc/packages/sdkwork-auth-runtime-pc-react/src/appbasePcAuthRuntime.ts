@@ -9,7 +9,7 @@ import {
 import {
   createIamRuntime,
   createMemoryIamTokenStore,
-  isIamLoginContextSelectionChallenge,
+  isAuthContinuationChallenge,
   type AuthTokenManager,
   type AuthTokens,
   type IamContextStore,
@@ -272,7 +272,7 @@ function createServiceWithHooks(
       registrations: {
         create: async (body) => {
           const session = await service.auth.registrations.create(body);
-          if (!isIamLoginContextSelectionChallenge(session)) {
+          if (!isAuthContinuationChallenge(session)) {
             await emitSessionChanged(session);
           }
           return session;
@@ -282,7 +282,7 @@ function createServiceWithHooks(
         ...service.auth.sessions,
         create: async (body) => {
           const session = await service.auth.sessions.create(body);
-          if (!isIamLoginContextSelectionChallenge(session)) {
+          if (!isAuthContinuationChallenge(session)) {
             await emitSessionChanged(session);
           }
           return session;
@@ -316,7 +316,7 @@ function createServiceWithHooks(
       sessions: {
         create: async (body) => {
           const session = await service.oauth.sessions.create(body);
-          if (!isIamLoginContextSelectionChallenge(session)) {
+          if (!isAuthContinuationChallenge(session)) {
             await emitSessionChanged(session);
           }
           return session;

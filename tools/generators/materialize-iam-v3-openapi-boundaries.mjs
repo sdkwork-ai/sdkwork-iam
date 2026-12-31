@@ -516,6 +516,18 @@ function buildOperation(surface, route) {
     }));
   }
 
+  if (route.operationId === 'applicationLoginPolicies.delete') {
+    // The route handler revision-guards the reset: a stale expected revision
+    // is refused with 409 instead of deleting a newer override.
+    operation.parameters.push(queryParameter('expected_revision', {
+      type: 'string',
+      format: 'int64',
+      pattern: '^[0-9]+$',
+      'x-sdkwork-int64-string': true,
+      description: 'Revision the caller loaded; the reset is refused with 409 when it is stale.',
+    }));
+  }
+
   if (route.operationId === 'iam.oauth.providerCallbacks.create') {
     operation.parameters.push(
       queryParameter('signature', { type: 'string' }),

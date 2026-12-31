@@ -31,6 +31,7 @@ export interface IamLoginContextSelectionChallenge {
   expiresAt?: number | string;
   options?: IamLoginContextSelectionOption[];
   organizations: IamLoginContextOrganizationChoice[];
+  [key: string]: unknown;
 }
 
 function optionalString(value: unknown): string | undefined {

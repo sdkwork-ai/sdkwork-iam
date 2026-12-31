@@ -2242,6 +2242,10 @@ export interface IamApplicationLoginPoliciesListParams {
   q?: string;
 }
 
+export interface IamApplicationLoginPoliciesDeleteParams {
+  expectedRevision?: string;
+}
+
 export class IamApplicationLoginPoliciesApi {
   private client: HttpClient;
 
@@ -2263,8 +2267,11 @@ export class IamApplicationLoginPoliciesApi {
   }
 
 /** Application Login Policies delete. */
-  async delete(applicationId: string, requestOptions?: ApiRequestOptions): Promise<void> {
-    return this.client.request<void>(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'DELETE' as any });
+  async delete(applicationId: string, params?: IamApplicationLoginPoliciesDeleteParams, requestOptions?: ApiRequestOptions): Promise<void> {
+    const query = buildQueryString([
+      { name: 'expected_revision', value: params?.expectedRevision, style: 'form', explode: true, allowReserved: false },
+    ]);
+    return this.client.request<void>(appendQueryString(backendApiPath(`/iam/application_login_policies/${serializePathParameter(applicationId, { name: 'applicationId', style: 'simple', explode: false })}`), query), { ...(requestOptions?.signal !== undefined ? { signal: requestOptions.signal } : {}), ...(requestOptions?.timeout !== undefined ? { timeout: requestOptions.timeout } : {}), method: 'DELETE' as any });
   }
 
 /** Application Login Policies retrieve. */

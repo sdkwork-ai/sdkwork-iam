@@ -480,5 +480,6 @@ function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
 }
 
 export { isIamLoginContextSelectionChallenge, SdkworkIamOrganizationLoginRequiredError } from "@sdkwork/iam-contracts";
+export { isAuthContinuationChallenge } from "@sdkwork/iam-service";
 export type { IamSession, IamStoredSession, SdkworkIamService } from "@sdkwork/iam-service";
 export type { AuthTokenManager, AuthTokens } from "@sdkwork/sdk-common";

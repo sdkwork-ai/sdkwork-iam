@@ -64,6 +64,7 @@ export interface IamSession {
   refreshToken?: string;
   sessionId?: string;
   user?: IamUser;
+  [key: string]: unknown;
 }
 
 export type { IamLoginContextSelectionChallenge } from "@sdkwork/iam-contracts";
@@ -1206,7 +1207,7 @@ const AUTH_CONTINUATION_CHALLENGE_TYPES = new Set([
  * challenge type to render the matching next step, so the shared service must
  * pass the payload through instead of rejecting it as a token-less session.
  */
-function isAuthContinuationChallenge(value: unknown): value is IamCredentialChallenge {
+export function isAuthContinuationChallenge(value: unknown): value is IamCredentialChallenge {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }

@@ -1229,6 +1229,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expected_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "int64",
+              "pattern": "^[0-9]+$",
+              "x-sdkwork-int64-string": true,
+              "description": "Revision the caller loaded; the reset is refused with 409 when it is stale."
+            }
           }
         ],
         "responses": {
