@@ -189,6 +189,7 @@ mod tests {
         assert!(SCOPE_SELECT.contains("o.status = 'active'"));
         assert!(SCOPE_SELECT.contains("m.status = 'active'"));
         assert!(SCOPE_SELECT.contains("m.user_id = COALESCE(s.principal_id, s.user_id)"));
-        assert!(!SCOPE_SELECT.contains("s.login_scope = 'ORGANIZATION' AND 1 = 0"));
+        assert!(SCOPE_SELECT.contains("JOIN iam_organization o"));
+        assert!(SCOPE_SELECT.contains("JOIN iam_organization_membership m"));
     }
 }
