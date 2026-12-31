@@ -68,7 +68,7 @@
     },
     {
       "path": "src/api/oauth.ts",
-      "sha256": "c7b0eee8dc76f60f628ee088feba97486ff7de976d8df57c9620915aa0c25a44"
+      "sha256": "231c283f10499c338c16f45fe6fdf144a3b068d77821b991c4af221796aa78a2"
     },
     {
       "path": "src/api/paths.ts",

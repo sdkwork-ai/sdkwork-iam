@@ -9478,12 +9478,8 @@
             }
           }
         },
-        "security": [
-          {
-            "AccessToken": []
-          }
-        ],
-        "x-sdkwork-auth-mode": "credential-entry-bootstrap",
+        "security": [],
+        "x-sdkwork-auth-mode": "anonymous",
         "x-sdkwork-forbid-credential-headers": true,
         "x-sdkwork-owner": "sdkwork-iam",
         "x-sdkwork-api-authority": "sdkwork-iam-app-api",

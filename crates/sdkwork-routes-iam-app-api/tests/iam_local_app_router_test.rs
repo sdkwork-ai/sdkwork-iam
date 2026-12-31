@@ -848,7 +848,7 @@ fn response_tree_nodes(payload: &Value) -> Vec<Value> {
 async fn local_app_router_serves_oauth_device_authorization_creation() {
     let app = build_router_without_bootstrap().await;
 
-    let response = request_open_registration_json(
+    let response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -925,10 +925,6 @@ async fn local_app_router_builds_oauth_device_entry_from_request_origin() {
                 .header("content-type", "application/json")
                 .header("origin", "https://chat.example.test")
                 .header("host", "api.example.test")
-                .header(
-                    "access-token",
-                    test_open_registration_bootstrap_access_token(),
-                )
                 .body(Body::from(json!({ "purpose": "login" }).to_string()))
                 .expect("request should build"),
         )
@@ -970,7 +966,7 @@ async fn local_app_router_builds_oauth_device_entry_from_request_origin() {
 async fn local_app_router_does_not_emit_oauth_device_display_copy() {
     let app = build_router_without_bootstrap().await;
 
-    let response = request_open_registration_json(
+    let response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5118,7 +5114,7 @@ async fn local_app_router_oauth_device_password_completion_requires_valid_creden
         "open registration setup failed: {register_body}"
     );
 
-    let device_response = request_open_registration_json(
+    let device_response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5269,7 +5265,7 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
 ) {
     let app = build_router_with_multiple_organizations().await;
 
-    let device_response = request_json(
+    let device_response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5409,7 +5405,7 @@ async fn local_app_router_oauth_device_password_completion_requires_organization
 async fn local_app_router_oauth_device_scan_requires_poll_secret() {
     let app = build_router_with_bootstrap().await;
 
-    let device_response = request_json(
+    let device_response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5475,7 +5471,7 @@ async fn local_app_router_oauth_device_registration_completes_qr_session() {
     );
     let password = "QrRegisterPass#2026";
 
-    let device_response = request_open_registration_json(
+    let device_response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5563,7 +5559,7 @@ async fn local_app_router_oauth_device_registration_completes_qr_session() {
 #[tokio::test]
 async fn local_app_router_oauth_device_scan_token_is_sufficient_and_scoped() {
     let app = build_router_with_bootstrap().await;
-    let device_response = request_json(
+    let device_response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5653,7 +5649,7 @@ async fn local_app_router_oauth_device_scan_token_is_sufficient_and_scoped() {
 #[tokio::test]
 async fn local_app_router_oauth_device_rejects_disabled_scan_mode() {
     let app = build_router_with_bootstrap().await;
-    let response = request_json(
+    let response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",
@@ -5677,7 +5673,7 @@ async fn local_app_router_oauth_device_rejects_disabled_scan_mode() {
 #[tokio::test]
 async fn local_app_router_oauth_device_rejects_follow_only_mode_for_registration() {
     let app = build_router_with_bootstrap().await;
-    let response = request_json(
+    let response = request_public_json(
         &app,
         Method::POST,
         "/app/v3/api/oauth/device_authorizations",

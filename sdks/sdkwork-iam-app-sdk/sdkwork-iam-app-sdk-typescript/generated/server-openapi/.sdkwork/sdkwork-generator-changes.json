@@ -9,7 +9,7 @@
     "protocol": "http",
     "packageName": "@sdkwork/iam-app-sdk"
   },
-  "changeFingerprint": "3beaeb15f32cc13298977512e26a6be298d61d92f6e0cc669d6f249ef01edd4c",
+  "changeFingerprint": "74fb2c7df416bbdf832985892e2c5fcf2cbcd7c618c717f7b9845c5158436193",
   "changes": {
     "createdGeneratedFiles": [],
     "updatedGeneratedFiles": [
