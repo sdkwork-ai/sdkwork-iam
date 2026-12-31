@@ -1,0 +1,3305 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.sdk.capabilities",
+  "templateVersion": "1",
+  "sourceFingerprint": "sha256:b80469926b2504241d2c3e35002d1dd9645101f4b2cfedefdf913ccb092673f1",
+  "generatedBy": "sdkwork-specs/tools/sync-sdk-docs.mjs",
+  "sdkFamily": "sdkwork-iam-backend-sdk",
+  "sdkName": "sdkwork-iam-backend-sdk",
+  "title": "SDKWork IAM Backend API SDK",
+  "sdkOwner": "sdkwork-iam",
+  "apiAuthority": "sdkwork-iam-backend-api",
+  "apiPrefix": "/backend/v3/api",
+  "surface": "backend-api",
+  "protocol": "http-openapi",
+  "authModes": [
+    "bootstrap-body",
+    "dual-token"
+  ],
+  "primaryClient": null,
+  "packageName": "@sdkwork/iam-backend-sdk",
+  "languages": [
+    {
+      "language": "typescript",
+      "packageName": "@sdkwork/iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-typescript",
+      "generatedOutput": "sdkwork-iam-backend-sdk-typescript/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-typescript/generated/server-openapi/README.md",
+      "install": "npm install @sdkwork/iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "python",
+      "packageName": "sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-python",
+      "generatedOutput": "sdkwork-iam-backend-sdk-python/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-python/generated/server-openapi/README.md",
+      "install": "pip install sdkwork-iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "go",
+      "packageName": "github.com/sdkwork/sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-go",
+      "generatedOutput": "sdkwork-iam-backend-sdk-go/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-go/generated/server-openapi/README.md",
+      "install": "go get github.com/sdkwork/sdkwork-iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "java",
+      "packageName": "com.sdkwork:sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-java",
+      "generatedOutput": "sdkwork-iam-backend-sdk-java/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-java/generated/server-openapi/README.md",
+      "install": "mvn dependency:get -Dartifact=com.sdkwork:sdkwork-iam-backend-sdk:LATEST",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "kotlin",
+      "packageName": "com.sdkwork:sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-kotlin",
+      "generatedOutput": "sdkwork-iam-backend-sdk-kotlin/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-kotlin/generated/server-openapi/README.md",
+      "install": "implementation(\"com.sdkwork:sdkwork-iam-backend-sdk:LATEST\")",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "rust",
+      "packageName": "sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-rust",
+      "generatedOutput": "sdkwork-iam-backend-sdk-rust/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-rust/generated/server-openapi/README.md",
+      "install": "cargo add sdkwork-iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "csharp",
+      "packageName": "SDKWork.Iam.BackendSdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-csharp",
+      "generatedOutput": "sdkwork-iam-backend-sdk-csharp/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-csharp/generated/server-openapi/README.md",
+      "install": "dotnet add package SDKWork.Iam.BackendSdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "swift",
+      "packageName": "sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-swift",
+      "generatedOutput": "sdkwork-iam-backend-sdk-swift/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-swift/generated/server-openapi/README.md",
+      "install": "# Add package dependency: sdkwork-iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "dart",
+      "packageName": "sdkwork_iam_backend_sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-dart",
+      "generatedOutput": "sdkwork-iam-backend-sdk-dart/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-dart/generated/server-openapi/README.md",
+      "install": "dart pub add sdkwork_iam_backend_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "flutter",
+      "packageName": "sdkwork_iam_backend_sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-flutter",
+      "generatedOutput": "sdkwork-iam-backend-sdk-flutter/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-flutter/generated/server-openapi/README.md",
+      "install": "flutter pub add sdkwork_iam_backend_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "php",
+      "packageName": "sdkwork/iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-php",
+      "generatedOutput": "sdkwork-iam-backend-sdk-php/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-php/generated/server-openapi/README.md",
+      "install": "composer require sdkwork/iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "ruby",
+      "packageName": "sdkwork-iam-backend-sdk",
+      "transportPackageName": "sdkwork-iam-backend-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-backend-sdk-ruby",
+      "generatedOutput": "sdkwork-iam-backend-sdk-ruby/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-backend-sdk-ruby/generated/server-openapi/README.md",
+      "install": "gem install sdkwork-iam-backend-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    }
+  ],
+  "resources": [
+    {
+      "name": "iam.accessCredentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "accessCredentials.create",
+          "callPath": "iam.accessCredentials.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/access_credentials",
+          "auth": "bootstrap-body",
+          "summary": "Access Credentials create."
+        }
+      ]
+    },
+    {
+      "name": "iam.accountBindingPolicy",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "accountBindingPolicy.retrieve",
+          "callPath": "iam.accountBindingPolicy.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/account_binding_policy",
+          "auth": "dual-token",
+          "summary": "Account Binding Policy retrieve."
+        },
+        {
+          "operationId": "accountBindingPolicy.update",
+          "callPath": "iam.accountBindingPolicy.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/account_binding_policy",
+          "auth": "dual-token",
+          "summary": "Account Binding Policy update."
+        }
+      ]
+    },
+    {
+      "name": "iam.apiKeys",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "apiKeys.list",
+          "callPath": "iam.apiKeys.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/api_keys",
+          "auth": "dual-token",
+          "summary": "Api Keys list."
+        },
+        {
+          "operationId": "apiKeys.create",
+          "callPath": "iam.apiKeys.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/api_keys",
+          "auth": "dual-token",
+          "summary": "Api Keys create."
+        },
+        {
+          "operationId": "apiKeys.revoke",
+          "callPath": "iam.apiKeys.revoke",
+          "action": "revoke",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/api_keys/{apiKeyId}/revoke",
+          "auth": "dual-token",
+          "summary": "Api Keys revoke."
+        },
+        {
+          "operationId": "apiKeys.rotate",
+          "callPath": "iam.apiKeys.rotate",
+          "action": "rotate",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/api_keys/{apiKeyId}/rotate",
+          "auth": "dual-token",
+          "summary": "Api Keys rotate."
+        }
+      ]
+    },
+    {
+      "name": "iam.applicationLoginPolicies",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "applicationLoginPolicies.list",
+          "callPath": "iam.applicationLoginPolicies.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/application_login_policies",
+          "auth": "dual-token",
+          "summary": "Application Login Policies list."
+        },
+        {
+          "operationId": "applicationLoginPolicies.retrieve",
+          "callPath": "iam.applicationLoginPolicies.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/application_login_policies/{applicationId}",
+          "auth": "dual-token",
+          "summary": "Application Login Policies retrieve."
+        },
+        {
+          "operationId": "applicationLoginPolicies.update",
+          "callPath": "iam.applicationLoginPolicies.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/application_login_policies/{applicationId}",
+          "auth": "dual-token",
+          "summary": "Application Login Policies update."
+        },
+        {
+          "operationId": "applicationLoginPolicies.delete",
+          "callPath": "iam.applicationLoginPolicies.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/application_login_policies/{applicationId}",
+          "auth": "dual-token",
+          "summary": "Application Login Policies delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.applicationSsoLoginPolicies",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "applicationSsoLoginPolicies.retrieve",
+          "callPath": "iam.applicationSsoLoginPolicies.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}",
+          "auth": "dual-token",
+          "summary": "Application Sso Login Policies retrieve."
+        },
+        {
+          "operationId": "applicationSsoLoginPolicies.update",
+          "callPath": "iam.applicationSsoLoginPolicies.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}",
+          "auth": "dual-token",
+          "summary": "Application Sso Login Policies update."
+        },
+        {
+          "operationId": "applicationSsoLoginPolicies.reaccept",
+          "callPath": "iam.applicationSsoLoginPolicies.reaccept",
+          "action": "reaccept",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/application_sso_login_policies/{applicationId}/{environment}/reaccept",
+          "auth": "dual-token",
+          "summary": "Application Sso Login Policies reaccept."
+        }
+      ]
+    },
+    {
+      "name": "iam.auditEvents",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "auditEvents.list",
+          "callPath": "iam.auditEvents.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/audit_events",
+          "auth": "dual-token",
+          "summary": "Audit Events list."
+        },
+        {
+          "operationId": "auditEvents.retrieve",
+          "callPath": "iam.auditEvents.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/audit_events/{auditEventId}",
+          "auth": "dual-token",
+          "summary": "Audit Events retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.departmentAssignments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departmentAssignments.list",
+          "callPath": "iam.departmentAssignments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/department_assignments",
+          "auth": "dual-token",
+          "summary": "Department Assignments list."
+        },
+        {
+          "operationId": "departmentAssignments.create",
+          "callPath": "iam.departmentAssignments.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/department_assignments",
+          "auth": "dual-token",
+          "summary": "Department Assignments create."
+        },
+        {
+          "operationId": "departmentAssignments.update",
+          "callPath": "iam.departmentAssignments.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/department_assignments/{assignmentId}",
+          "auth": "dual-token",
+          "summary": "Department Assignments update."
+        }
+      ]
+    },
+    {
+      "name": "iam.departments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departments.list",
+          "callPath": "iam.departments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/departments",
+          "auth": "dual-token",
+          "summary": "Departments list."
+        },
+        {
+          "operationId": "departments.create",
+          "callPath": "iam.departments.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/departments",
+          "auth": "dual-token",
+          "summary": "Departments create."
+        },
+        {
+          "operationId": "departments.retrieve",
+          "callPath": "iam.departments.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/departments/{departmentId}",
+          "auth": "dual-token",
+          "summary": "Departments retrieve."
+        },
+        {
+          "operationId": "departments.update",
+          "callPath": "iam.departments.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/departments/{departmentId}",
+          "auth": "dual-token",
+          "summary": "Departments update."
+        },
+        {
+          "operationId": "departments.delete",
+          "callPath": "iam.departments.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/departments/{departmentId}",
+          "auth": "dual-token",
+          "summary": "Departments delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.departments.tree",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departments.tree.retrieve",
+          "callPath": "iam.departments.tree.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/departments/tree",
+          "auth": "dual-token",
+          "summary": "Departments tree retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.departmentTemplates",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departmentTemplates.list",
+          "callPath": "iam.departmentTemplates.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/department_templates",
+          "auth": "dual-token",
+          "summary": "Department Templates list."
+        },
+        {
+          "operationId": "departmentTemplates.create",
+          "callPath": "iam.departmentTemplates.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/department_templates",
+          "auth": "dual-token",
+          "summary": "Department Templates create."
+        },
+        {
+          "operationId": "departmentTemplates.retrieve",
+          "callPath": "iam.departmentTemplates.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/department_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Department Templates retrieve."
+        },
+        {
+          "operationId": "departmentTemplates.update",
+          "callPath": "iam.departmentTemplates.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/department_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Department Templates update."
+        },
+        {
+          "operationId": "departmentTemplates.delete",
+          "callPath": "iam.departmentTemplates.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/department_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Department Templates delete."
+        },
+        {
+          "operationId": "departmentTemplates.apply",
+          "callPath": "iam.departmentTemplates.apply",
+          "action": "apply",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/department_templates/{templateId}/apply",
+          "auth": "dual-token",
+          "summary": "Department Templates apply."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseApplications",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseApplications.list",
+          "callPath": "iam.enterpriseApplications.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_applications",
+          "auth": "dual-token",
+          "summary": "Enterprise Applications list."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseCertifications",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseCertifications.list",
+          "callPath": "iam.enterpriseCertifications.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/enterprise_certifications",
+          "auth": "dual-token",
+          "summary": "Enterprise Certifications list."
+        },
+        {
+          "operationId": "enterpriseCertifications.retrieve",
+          "callPath": "iam.enterpriseCertifications.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/enterprise_certifications/{certificationId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Certifications retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseCertifications.approval",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseCertifications.approval.create",
+          "callPath": "iam.enterpriseCertifications.approval.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/enterprise_certifications/{certificationId}/approval",
+          "auth": "dual-token",
+          "summary": "Enterprise Certifications approval create."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseCertifications.rejection",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseCertifications.rejection.create",
+          "callPath": "iam.enterpriseCertifications.rejection.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/enterprise_certifications/{certificationId}/rejection",
+          "auth": "dual-token",
+          "summary": "Enterprise Certifications rejection create."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseGrants",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseGrants.list",
+          "callPath": "iam.enterpriseGrants.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders",
+          "auth": "dual-token",
+          "summary": "Enterprise Grants list."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseOrderAuthorizations",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseOrderAuthorizations.create",
+          "callPath": "iam.enterpriseOrderAuthorizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_order_authorizations",
+          "auth": "dual-token",
+          "summary": "Enterprise Order Authorizations create."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseOrders",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseOrders.list",
+          "callPath": "iam.enterpriseOrders.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders list."
+        },
+        {
+          "operationId": "enterpriseOrders.create",
+          "callPath": "iam.enterpriseOrders.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders create."
+        },
+        {
+          "operationId": "enterpriseOrders.cancel",
+          "callPath": "iam.enterpriseOrders.cancel",
+          "action": "cancel",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/cancel",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders cancel."
+        },
+        {
+          "operationId": "enterpriseOrders.terminate",
+          "callPath": "iam.enterpriseOrders.terminate",
+          "action": "terminate",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/terminate",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders terminate."
+        },
+        {
+          "operationId": "enterpriseOrders.retrieve",
+          "callPath": "iam.enterpriseOrders.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders retrieve."
+        },
+        {
+          "operationId": "enterpriseOrders.update",
+          "callPath": "iam.enterpriseOrders.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders update."
+        },
+        {
+          "operationId": "enterpriseOrders.subscribe",
+          "callPath": "iam.enterpriseOrders.subscribe",
+          "action": "subscribe",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/subscribe",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders subscribe."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseOrders.events",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseOrders.events.list",
+          "callPath": "iam.enterpriseOrders.events.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}/events",
+          "auth": "dual-token",
+          "summary": "Enterprise Orders events list."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseOrderTerminations",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseOrderTerminations.create",
+          "callPath": "iam.enterpriseOrderTerminations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_order_terminations",
+          "auth": "dual-token",
+          "summary": "Enterprise Order Terminations create."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseSeatBlacklist",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseSeatBlacklist.list",
+          "callPath": "iam.enterpriseSeatBlacklist.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_blacklist",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Blacklist list."
+        },
+        {
+          "operationId": "enterpriseSeatBlacklist.create",
+          "callPath": "iam.enterpriseSeatBlacklist.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_blacklist",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Blacklist create."
+        },
+        {
+          "operationId": "enterpriseSeatBlacklist.delete",
+          "callPath": "iam.enterpriseSeatBlacklist.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_blacklist/{entryId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Blacklist delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseSeatPolicies",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseSeatPolicies.list",
+          "callPath": "iam.enterpriseSeatPolicies.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_policies",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Policies list."
+        },
+        {
+          "operationId": "enterpriseSeatPolicies.create",
+          "callPath": "iam.enterpriseSeatPolicies.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_policies",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Policies create."
+        },
+        {
+          "operationId": "enterpriseSeatPolicies.retrieve",
+          "callPath": "iam.enterpriseSeatPolicies.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Policies retrieve."
+        },
+        {
+          "operationId": "enterpriseSeatPolicies.update",
+          "callPath": "iam.enterpriseSeatPolicies.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Policies update."
+        },
+        {
+          "operationId": "enterpriseSeatPolicies.delete",
+          "callPath": "iam.enterpriseSeatPolicies.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seat_policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Seat Policies delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseSeats",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseSeats.list",
+          "callPath": "iam.enterpriseSeats.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats",
+          "auth": "dual-token",
+          "summary": "Enterprise Seats list."
+        },
+        {
+          "operationId": "enterpriseSeats.create",
+          "callPath": "iam.enterpriseSeats.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats",
+          "auth": "dual-token",
+          "summary": "Enterprise Seats create."
+        },
+        {
+          "operationId": "enterpriseSeats.delete",
+          "callPath": "iam.enterpriseSeats.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats/{seatId}",
+          "auth": "dual-token",
+          "summary": "Enterprise Seats delete."
+        },
+        {
+          "operationId": "enterpriseSeats.bulkRelease",
+          "callPath": "iam.enterpriseSeats.bulkRelease",
+          "action": "bulkRelease",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats/bulk_release",
+          "auth": "dual-token",
+          "summary": "Enterprise Seats bulk Release."
+        },
+        {
+          "operationId": "enterpriseSeats.export",
+          "callPath": "iam.enterpriseSeats.export",
+          "action": "export",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/enterprise_orders/{orderId}/seats/export",
+          "auth": "dual-token",
+          "summary": "Enterprise Seats export."
+        }
+      ]
+    },
+    {
+      "name": "iam.groups",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "groups.list",
+          "callPath": "iam.groups.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/groups",
+          "auth": "dual-token",
+          "summary": "Groups list."
+        },
+        {
+          "operationId": "groups.create",
+          "callPath": "iam.groups.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/groups",
+          "auth": "dual-token",
+          "summary": "Groups create."
+        },
+        {
+          "operationId": "groups.retrieve",
+          "callPath": "iam.groups.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/groups/{groupId}",
+          "auth": "dual-token",
+          "summary": "Groups retrieve."
+        },
+        {
+          "operationId": "groups.update",
+          "callPath": "iam.groups.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/groups/{groupId}",
+          "auth": "dual-token",
+          "summary": "Groups update."
+        },
+        {
+          "operationId": "groups.delete",
+          "callPath": "iam.groups.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/groups/{groupId}",
+          "auth": "dual-token",
+          "summary": "Groups delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.groups.members",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "groups.members.list",
+          "callPath": "iam.groups.members.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/groups/{groupId}/members",
+          "auth": "dual-token",
+          "summary": "Groups members list."
+        },
+        {
+          "operationId": "groups.members.create",
+          "callPath": "iam.groups.members.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/groups/{groupId}/members",
+          "auth": "dual-token",
+          "summary": "Groups members create."
+        },
+        {
+          "operationId": "groups.members.delete",
+          "callPath": "iam.groups.members.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/groups/{groupId}/members/{memberId}",
+          "auth": "dual-token",
+          "summary": "Groups members delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.create",
+          "callPath": "iam.installations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/installations",
+          "auth": "bootstrap-body",
+          "summary": "Installations create."
+        },
+        {
+          "operationId": "installations.retrieve",
+          "callPath": "iam.installations.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/installations/{installationId}",
+          "auth": "dual-token",
+          "summary": "Installations retrieve."
+        },
+        {
+          "operationId": "installations.update",
+          "callPath": "iam.installations.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/installations/{installationId}",
+          "auth": "bootstrap-body",
+          "summary": "Installations update."
+        },
+        {
+          "operationId": "installations.enable",
+          "callPath": "iam.installations.enable",
+          "action": "enable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/installations/{installationId}/enable",
+          "auth": "bootstrap-body",
+          "summary": "Installations enable."
+        },
+        {
+          "operationId": "installations.reconcile",
+          "callPath": "iam.installations.reconcile",
+          "action": "reconcile",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/installations/{installationId}/reconcile",
+          "auth": "bootstrap-body",
+          "summary": "Installations reconcile."
+        },
+        {
+          "operationId": "installations.list",
+          "callPath": "iam.installations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations",
+          "auth": "dual-token",
+          "summary": "Installations list."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.credentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.credentials.list",
+          "callPath": "iam.installations.credentials.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/credentials",
+          "auth": "dual-token",
+          "summary": "Installations credentials list."
+        },
+        {
+          "operationId": "installations.credentials.create",
+          "callPath": "iam.installations.credentials.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/credentials",
+          "auth": "dual-token",
+          "summary": "Installations credentials create."
+        },
+        {
+          "operationId": "installations.credentials.revoke",
+          "callPath": "iam.installations.credentials.revoke",
+          "action": "revoke",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/credentials/{credentialId}/revoke",
+          "auth": "dual-token",
+          "summary": "Installations credentials revoke."
+        },
+        {
+          "operationId": "installations.credentials.rotate",
+          "callPath": "iam.installations.credentials.rotate",
+          "action": "rotate",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/credentials/{credentialId}/rotate",
+          "auth": "dual-token",
+          "summary": "Installations credentials rotate."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.credentials.policy",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.credentials.policy.update",
+          "callPath": "iam.installations.credentials.policy.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/credentials/{credentialId}/policy",
+          "auth": "dual-token",
+          "summary": "Installations credentials policy update."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.environments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.environments.list",
+          "callPath": "iam.installations.environments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/environments",
+          "auth": "dual-token",
+          "summary": "Installations environments list."
+        },
+        {
+          "operationId": "installations.environments.update",
+          "callPath": "iam.installations.environments.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/environments/{environmentKey}",
+          "auth": "dual-token",
+          "summary": "Installations environments update."
+        },
+        {
+          "operationId": "installations.environments.delete",
+          "callPath": "iam.installations.environments.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/environments/{environmentKey}",
+          "auth": "dual-token",
+          "summary": "Installations environments delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.management",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.management.create",
+          "callPath": "iam.installations.management.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations",
+          "auth": "dual-token",
+          "summary": "Installations management create."
+        },
+        {
+          "operationId": "installations.management.update",
+          "callPath": "iam.installations.management.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}",
+          "auth": "dual-token",
+          "summary": "Installations management update."
+        },
+        {
+          "operationId": "installations.management.disable",
+          "callPath": "iam.installations.management.disable",
+          "action": "disable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/disable",
+          "auth": "dual-token",
+          "summary": "Installations management disable."
+        },
+        {
+          "operationId": "installations.management.enable",
+          "callPath": "iam.installations.management.enable",
+          "action": "enable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/{installationId}/enable",
+          "auth": "dual-token",
+          "summary": "Installations management enable."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.management.byDeployApplication",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.management.byDeployApplication.disable",
+          "callPath": "iam.installations.management.byDeployApplication.disable",
+          "action": "disable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/installations/by_deploy_application/{deployApplicationId}/disable",
+          "auth": "bootstrap-body",
+          "summary": "Installations management by Deploy Application disable."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.readiness",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.readiness.retrieve",
+          "callPath": "iam.installations.readiness.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/installations/{installationId}/readiness",
+          "auth": "dual-token",
+          "summary": "Installations readiness retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.installations.summary",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "installations.summary.retrieve",
+          "callPath": "iam.installations.summary.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/installations/summary",
+          "auth": "dual-token",
+          "summary": "Installations summary retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.inviteCodes",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "inviteCodes.list",
+          "callPath": "iam.inviteCodes.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_codes",
+          "auth": "dual-token",
+          "summary": "Invite Codes list."
+        },
+        {
+          "operationId": "inviteCodes.create",
+          "callPath": "iam.inviteCodes.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_codes",
+          "auth": "dual-token",
+          "summary": "Invite Codes create."
+        },
+        {
+          "operationId": "inviteCodes.retrieve",
+          "callPath": "iam.inviteCodes.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_codes/{inviteCodeId}",
+          "auth": "dual-token",
+          "summary": "Invite Codes retrieve."
+        },
+        {
+          "operationId": "inviteCodes.disable",
+          "callPath": "iam.inviteCodes.disable",
+          "action": "disable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_codes/{inviteCodeId}/disable",
+          "auth": "dual-token",
+          "summary": "Invite Codes disable."
+        },
+        {
+          "operationId": "inviteCodes.enable",
+          "callPath": "iam.inviteCodes.enable",
+          "action": "enable",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_codes/{inviteCodeId}/enable",
+          "auth": "dual-token",
+          "summary": "Invite Codes enable."
+        },
+        {
+          "operationId": "inviteCodes.revoke",
+          "callPath": "iam.inviteCodes.revoke",
+          "action": "revoke",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_codes/{inviteCodeId}/revoke",
+          "auth": "dual-token",
+          "summary": "Invite Codes revoke."
+        }
+      ]
+    },
+    {
+      "name": "iam.inviteRewardGrants",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "inviteRewardGrants.list",
+          "callPath": "iam.inviteRewardGrants.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_reward_grants",
+          "auth": "dual-token",
+          "summary": "Invite Reward Grants list."
+        },
+        {
+          "operationId": "inviteRewardGrants.hold",
+          "callPath": "iam.inviteRewardGrants.hold",
+          "action": "hold",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_reward_grants/{grantId}/hold",
+          "auth": "dual-token",
+          "summary": "Invite Reward Grants hold."
+        },
+        {
+          "operationId": "inviteRewardGrants.reverse",
+          "callPath": "iam.inviteRewardGrants.reverse",
+          "action": "reverse",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_reward_grants/{grantId}/reverse",
+          "auth": "dual-token",
+          "summary": "Invite Reward Grants reverse."
+        }
+      ]
+    },
+    {
+      "name": "iam.inviteRewardRules",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "inviteRewardRules.list",
+          "callPath": "iam.inviteRewardRules.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_reward_rules",
+          "auth": "dual-token",
+          "summary": "Invite Reward Rules list."
+        },
+        {
+          "operationId": "inviteRewardRules.create",
+          "callPath": "iam.inviteRewardRules.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/invite_reward_rules",
+          "auth": "dual-token",
+          "summary": "Invite Reward Rules create."
+        },
+        {
+          "operationId": "inviteRewardRules.retrieve",
+          "callPath": "iam.inviteRewardRules.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+          "auth": "dual-token",
+          "summary": "Invite Reward Rules retrieve."
+        },
+        {
+          "operationId": "inviteRewardRules.update",
+          "callPath": "iam.inviteRewardRules.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+          "auth": "dual-token",
+          "summary": "Invite Reward Rules update."
+        },
+        {
+          "operationId": "inviteRewardRules.delete",
+          "callPath": "iam.inviteRewardRules.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/invite_reward_rules/{ruleId}",
+          "auth": "dual-token",
+          "summary": "Invite Reward Rules delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.inviteSettings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "inviteSettings.retrieve",
+          "callPath": "iam.inviteSettings.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/invite_settings",
+          "auth": "dual-token",
+          "summary": "Invite Settings retrieve."
+        },
+        {
+          "operationId": "inviteSettings.update",
+          "callPath": "iam.inviteSettings.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/invite_settings",
+          "auth": "dual-token",
+          "summary": "Invite Settings update."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizationMemberships",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizationMemberships.list",
+          "callPath": "iam.organizationMemberships.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organization_memberships",
+          "auth": "dual-token",
+          "summary": "Organization Memberships list."
+        },
+        {
+          "operationId": "organizationMemberships.create",
+          "callPath": "iam.organizationMemberships.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/organization_memberships",
+          "auth": "dual-token",
+          "summary": "Organization Memberships create."
+        },
+        {
+          "operationId": "organizationMemberships.update",
+          "callPath": "iam.organizationMemberships.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/organization_memberships/{membershipId}",
+          "auth": "dual-token",
+          "summary": "Organization Memberships update."
+        },
+        {
+          "operationId": "organizationMemberships.delete",
+          "callPath": "iam.organizationMemberships.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/organization_memberships/{membershipId}",
+          "auth": "dual-token",
+          "summary": "Organization Memberships delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizationMemberships.departments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizationMemberships.departments.update",
+          "callPath": "iam.organizationMemberships.departments.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/organization_memberships/{membershipId}/departments",
+          "auth": "dual-token",
+          "summary": "Organization Memberships departments update."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizationMemberships.roster",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizationMemberships.roster.list",
+          "callPath": "iam.organizationMemberships.roster.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organization_memberships/roster",
+          "auth": "dual-token",
+          "summary": "Organization Memberships roster list."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.list",
+          "callPath": "iam.organizations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organizations",
+          "auth": "dual-token",
+          "summary": "Organizations list."
+        },
+        {
+          "operationId": "organizations.create",
+          "callPath": "iam.organizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/organizations",
+          "auth": "dual-token",
+          "summary": "Organizations create."
+        },
+        {
+          "operationId": "organizations.retrieve",
+          "callPath": "iam.organizations.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}",
+          "auth": "dual-token",
+          "summary": "Organizations retrieve."
+        },
+        {
+          "operationId": "organizations.update",
+          "callPath": "iam.organizations.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}",
+          "auth": "dual-token",
+          "summary": "Organizations update."
+        },
+        {
+          "operationId": "organizations.delete",
+          "callPath": "iam.organizations.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}",
+          "auth": "dual-token",
+          "summary": "Organizations delete."
+        },
+        {
+          "operationId": "organizations.initializeResources",
+          "callPath": "iam.organizations.initializeResources",
+          "action": "initializeResources",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}/initialize_resources",
+          "auth": "dual-token",
+          "summary": "Organizations initialize Resources."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.superAdmin",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.superAdmin.retrieve",
+          "callPath": "iam.organizations.superAdmin.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
+          "auth": "dual-token",
+          "summary": "Organizations super Admin retrieve."
+        },
+        {
+          "operationId": "organizations.superAdmin.update",
+          "callPath": "iam.organizations.superAdmin.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/organizations/{organizationId}/super_admin",
+          "auth": "dual-token",
+          "summary": "Organizations super Admin update."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.tree",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.tree.retrieve",
+          "callPath": "iam.organizations.tree.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/organizations/tree",
+          "auth": "dual-token",
+          "summary": "Organizations tree retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.permissions",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "permissions.list",
+          "callPath": "iam.permissions.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/permissions",
+          "auth": "dual-token",
+          "summary": "Permissions list."
+        },
+        {
+          "operationId": "permissions.create",
+          "callPath": "iam.permissions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/permissions",
+          "auth": "dual-token",
+          "summary": "Permissions create."
+        },
+        {
+          "operationId": "permissions.retrieve",
+          "callPath": "iam.permissions.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/permissions/{permissionId}",
+          "auth": "dual-token",
+          "summary": "Permissions retrieve."
+        },
+        {
+          "operationId": "permissions.update",
+          "callPath": "iam.permissions.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/permissions/{permissionId}",
+          "auth": "dual-token",
+          "summary": "Permissions update."
+        },
+        {
+          "operationId": "permissions.delete",
+          "callPath": "iam.permissions.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/permissions/{permissionId}",
+          "auth": "dual-token",
+          "summary": "Permissions delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.permissions.resources",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "permissions.resources.list",
+          "callPath": "iam.permissions.resources.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/permissions/resources",
+          "auth": "dual-token",
+          "summary": "Permissions resources list."
+        }
+      ]
+    },
+    {
+      "name": "iam.policies",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "policies.list",
+          "callPath": "iam.policies.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/policies",
+          "auth": "dual-token",
+          "summary": "Policies list."
+        },
+        {
+          "operationId": "policies.create",
+          "callPath": "iam.policies.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/policies",
+          "auth": "dual-token",
+          "summary": "Policies create."
+        },
+        {
+          "operationId": "policies.retrieve",
+          "callPath": "iam.policies.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Policies retrieve."
+        },
+        {
+          "operationId": "policies.update",
+          "callPath": "iam.policies.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Policies update."
+        },
+        {
+          "operationId": "policies.delete",
+          "callPath": "iam.policies.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Policies delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.positionAssignments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "positionAssignments.list",
+          "callPath": "iam.positionAssignments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/position_assignments",
+          "auth": "dual-token",
+          "summary": "Position Assignments list."
+        },
+        {
+          "operationId": "positionAssignments.create",
+          "callPath": "iam.positionAssignments.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/position_assignments",
+          "auth": "dual-token",
+          "summary": "Position Assignments create."
+        },
+        {
+          "operationId": "positionAssignments.update",
+          "callPath": "iam.positionAssignments.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/position_assignments/{assignmentId}",
+          "auth": "dual-token",
+          "summary": "Position Assignments update."
+        }
+      ]
+    },
+    {
+      "name": "iam.positions",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "positions.list",
+          "callPath": "iam.positions.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/positions",
+          "auth": "dual-token",
+          "summary": "Positions list."
+        },
+        {
+          "operationId": "positions.create",
+          "callPath": "iam.positions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/positions",
+          "auth": "dual-token",
+          "summary": "Positions create."
+        },
+        {
+          "operationId": "positions.update",
+          "callPath": "iam.positions.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/positions/{positionId}",
+          "auth": "dual-token",
+          "summary": "Positions update."
+        },
+        {
+          "operationId": "positions.delete",
+          "callPath": "iam.positions.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/positions/{positionId}",
+          "auth": "dual-token",
+          "summary": "Positions delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.providerAccounts",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "providerAccounts.list",
+          "callPath": "iam.providerAccounts.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/provider_accounts",
+          "auth": "dual-token",
+          "summary": "Provider Accounts list."
+        },
+        {
+          "operationId": "providerAccounts.create",
+          "callPath": "iam.providerAccounts.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/provider_accounts",
+          "auth": "dual-token",
+          "summary": "Provider Accounts create."
+        },
+        {
+          "operationId": "providerAccounts.retrieve",
+          "callPath": "iam.providerAccounts.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}",
+          "auth": "dual-token",
+          "summary": "Provider Accounts retrieve."
+        },
+        {
+          "operationId": "providerAccounts.update",
+          "callPath": "iam.providerAccounts.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}",
+          "auth": "dual-token",
+          "summary": "Provider Accounts update."
+        },
+        {
+          "operationId": "providerAccounts.delete",
+          "callPath": "iam.providerAccounts.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}",
+          "auth": "dual-token",
+          "summary": "Provider Accounts delete."
+        },
+        {
+          "operationId": "providerAccounts.default",
+          "callPath": "iam.providerAccounts.default",
+          "action": "default",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}/default",
+          "auth": "dual-token",
+          "summary": "Provider Accounts default."
+        }
+      ]
+    },
+    {
+      "name": "iam.providerAccounts.credentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "providerAccounts.credentials.list",
+          "callPath": "iam.providerAccounts.credentials.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}/credentials",
+          "auth": "dual-token",
+          "summary": "Provider Accounts credentials list."
+        },
+        {
+          "operationId": "providerAccounts.credentials.create",
+          "callPath": "iam.providerAccounts.credentials.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}/credentials",
+          "auth": "dual-token",
+          "summary": "Provider Accounts credentials create."
+        }
+      ]
+    },
+    {
+      "name": "iam.providerAccounts.credentials.reveal",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "providerAccounts.credentials.reveal.retrieve",
+          "callPath": "iam.providerAccounts.credentials.reveal.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/provider_accounts/{providerAccountId}/credentials/reveal",
+          "auth": "dual-token",
+          "summary": "Provider Accounts credentials reveal retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.providerAccounts.resolve",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "providerAccounts.resolve.retrieve",
+          "callPath": "iam.providerAccounts.resolve.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/provider_accounts/resolve",
+          "auth": "dual-token",
+          "summary": "Provider Accounts resolve retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.providerCredentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "providerCredentials.revoke",
+          "callPath": "iam.providerCredentials.revoke",
+          "action": "revoke",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/provider_credentials/{credentialId}/revoke",
+          "auth": "dual-token",
+          "summary": "Provider Credentials revoke."
+        }
+      ]
+    },
+    {
+      "name": "iam.publisherEnterpriseOrders",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "publisherEnterpriseOrders.retrieve",
+          "callPath": "iam.publisherEnterpriseOrders.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/applications/{applicationId}/enterprise_orders/{orderId}",
+          "auth": "dual-token",
+          "summary": "Publisher Enterprise Orders retrieve."
+        },
+        {
+          "operationId": "publisherEnterpriseOrders.list",
+          "callPath": "iam.publisherEnterpriseOrders.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/publisher_enterprise_orders",
+          "auth": "dual-token",
+          "summary": "Publisher Enterprise Orders list."
+        }
+      ]
+    },
+    {
+      "name": "iam.roleBindings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roleBindings.list",
+          "callPath": "iam.roleBindings.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/role_bindings",
+          "auth": "dual-token",
+          "summary": "Role Bindings list."
+        },
+        {
+          "operationId": "roleBindings.create",
+          "callPath": "iam.roleBindings.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/role_bindings",
+          "auth": "dual-token",
+          "summary": "Role Bindings create."
+        },
+        {
+          "operationId": "roleBindings.update",
+          "callPath": "iam.roleBindings.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/role_bindings/{roleBindingId}",
+          "auth": "dual-token",
+          "summary": "Role Bindings update."
+        },
+        {
+          "operationId": "roleBindings.delete",
+          "callPath": "iam.roleBindings.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/role_bindings/{roleBindingId}",
+          "auth": "dual-token",
+          "summary": "Role Bindings delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.roles",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roles.list",
+          "callPath": "iam.roles.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/roles",
+          "auth": "dual-token",
+          "summary": "Roles list."
+        },
+        {
+          "operationId": "roles.create",
+          "callPath": "iam.roles.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/roles",
+          "auth": "dual-token",
+          "summary": "Roles create."
+        },
+        {
+          "operationId": "roles.retrieve",
+          "callPath": "iam.roles.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/roles/{roleId}",
+          "auth": "dual-token",
+          "summary": "Roles retrieve."
+        },
+        {
+          "operationId": "roles.update",
+          "callPath": "iam.roles.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/roles/{roleId}",
+          "auth": "dual-token",
+          "summary": "Roles update."
+        },
+        {
+          "operationId": "roles.delete",
+          "callPath": "iam.roles.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/roles/{roleId}",
+          "auth": "dual-token",
+          "summary": "Roles delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.roles.menuPolicy",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roles.menuPolicy.retrieve",
+          "callPath": "iam.roles.menuPolicy.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/roles/{roleId}/menu_policy",
+          "auth": "dual-token",
+          "summary": "Roles menu Policy retrieve."
+        },
+        {
+          "operationId": "roles.menuPolicy.update",
+          "callPath": "iam.roles.menuPolicy.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/backend/v3/api/iam/roles/{roleId}/menu_policy",
+          "auth": "dual-token",
+          "summary": "Roles menu Policy update."
+        }
+      ]
+    },
+    {
+      "name": "iam.roles.permissions",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roles.permissions.list",
+          "callPath": "iam.roles.permissions.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/roles/{roleId}/permissions",
+          "auth": "dual-token",
+          "summary": "Roles permissions list."
+        },
+        {
+          "operationId": "roles.permissions.create",
+          "callPath": "iam.roles.permissions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/roles/{roleId}/permissions",
+          "auth": "dual-token",
+          "summary": "Roles permissions create."
+        },
+        {
+          "operationId": "roles.permissions.delete",
+          "callPath": "iam.roles.permissions.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/roles/{roleId}/permissions/{permissionId}",
+          "auth": "dual-token",
+          "summary": "Roles permissions delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.roleTemplates",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roleTemplates.list",
+          "callPath": "iam.roleTemplates.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/role_templates",
+          "auth": "dual-token",
+          "summary": "Role Templates list."
+        },
+        {
+          "operationId": "roleTemplates.create",
+          "callPath": "iam.roleTemplates.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/role_templates",
+          "auth": "dual-token",
+          "summary": "Role Templates create."
+        },
+        {
+          "operationId": "roleTemplates.retrieve",
+          "callPath": "iam.roleTemplates.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/role_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Role Templates retrieve."
+        },
+        {
+          "operationId": "roleTemplates.update",
+          "callPath": "iam.roleTemplates.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/role_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Role Templates update."
+        },
+        {
+          "operationId": "roleTemplates.delete",
+          "callPath": "iam.roleTemplates.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/role_templates/{templateId}",
+          "auth": "dual-token",
+          "summary": "Role Templates delete."
+        },
+        {
+          "operationId": "roleTemplates.apply",
+          "callPath": "iam.roleTemplates.apply",
+          "action": "apply",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/role_templates/{templateId}/apply",
+          "auth": "dual-token",
+          "summary": "Role Templates apply."
+        }
+      ]
+    },
+    {
+      "name": "iam.securityEvents",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "securityEvents.list",
+          "callPath": "iam.securityEvents.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/security_events",
+          "auth": "dual-token",
+          "summary": "Security Events list."
+        },
+        {
+          "operationId": "securityEvents.retrieve",
+          "callPath": "iam.securityEvents.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/security_events/{securityEventId}",
+          "auth": "dual-token",
+          "summary": "Security Events retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.serviceAccountCredentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "serviceAccountCredentials.revoke",
+          "callPath": "iam.serviceAccountCredentials.revoke",
+          "action": "revoke",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/service_account_credentials/{credentialId}/revoke",
+          "auth": "dual-token",
+          "summary": "Service Account Credentials revoke."
+        }
+      ]
+    },
+    {
+      "name": "iam.serviceAccounts",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "serviceAccounts.list",
+          "callPath": "iam.serviceAccounts.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/service_accounts",
+          "auth": "dual-token",
+          "summary": "Service Accounts list."
+        },
+        {
+          "operationId": "serviceAccounts.create",
+          "callPath": "iam.serviceAccounts.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/service_accounts",
+          "auth": "dual-token",
+          "summary": "Service Accounts create."
+        },
+        {
+          "operationId": "serviceAccounts.retrieve",
+          "callPath": "iam.serviceAccounts.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/service_accounts/{serviceAccountId}",
+          "auth": "dual-token",
+          "summary": "Service Accounts retrieve."
+        },
+        {
+          "operationId": "serviceAccounts.update",
+          "callPath": "iam.serviceAccounts.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/service_accounts/{serviceAccountId}",
+          "auth": "dual-token",
+          "summary": "Service Accounts update."
+        },
+        {
+          "operationId": "serviceAccounts.delete",
+          "callPath": "iam.serviceAccounts.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/service_accounts/{serviceAccountId}",
+          "auth": "dual-token",
+          "summary": "Service Accounts delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.serviceAccounts.credentials",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "serviceAccounts.credentials.create",
+          "callPath": "iam.serviceAccounts.credentials.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/service_accounts/{serviceAccountId}/credentials",
+          "auth": "dual-token",
+          "summary": "Service Accounts credentials create."
+        }
+      ]
+    },
+    {
+      "name": "iam.serviceAccountTokens",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "serviceAccountTokens.create",
+          "callPath": "iam.serviceAccountTokens.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/service_account_tokens",
+          "auth": "bootstrap-body",
+          "summary": "Service Account Tokens create."
+        }
+      ]
+    },
+    {
+      "name": "iam.tenants",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "tenants.list",
+          "callPath": "iam.tenants.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants",
+          "auth": "dual-token",
+          "summary": "Tenants list."
+        },
+        {
+          "operationId": "tenants.create",
+          "callPath": "iam.tenants.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants",
+          "auth": "dual-token",
+          "summary": "Tenants create."
+        },
+        {
+          "operationId": "tenants.retrieve",
+          "callPath": "iam.tenants.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}",
+          "auth": "dual-token",
+          "summary": "Tenants retrieve."
+        },
+        {
+          "operationId": "tenants.update",
+          "callPath": "iam.tenants.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}",
+          "auth": "dual-token",
+          "summary": "Tenants update."
+        },
+        {
+          "operationId": "tenants.delete",
+          "callPath": "iam.tenants.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}",
+          "auth": "dual-token",
+          "summary": "Tenants delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.tenants.members",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "tenants.members.list",
+          "callPath": "iam.tenants.members.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/members",
+          "auth": "dual-token",
+          "summary": "Tenants members list."
+        },
+        {
+          "operationId": "tenants.members.create",
+          "callPath": "iam.tenants.members.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/members",
+          "auth": "dual-token",
+          "summary": "Tenants members create."
+        },
+        {
+          "operationId": "tenants.members.update",
+          "callPath": "iam.tenants.members.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/members/{userId}",
+          "auth": "dual-token",
+          "summary": "Tenants members update."
+        },
+        {
+          "operationId": "tenants.members.delete",
+          "callPath": "iam.tenants.members.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/tenants/{tenantId}/members/{userId}",
+          "auth": "dual-token",
+          "summary": "Tenants members delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.users",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.list",
+          "callPath": "iam.users.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/users",
+          "auth": "dual-token",
+          "summary": "Users list."
+        },
+        {
+          "operationId": "users.create",
+          "callPath": "iam.users.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/users",
+          "auth": "dual-token",
+          "summary": "Users create."
+        },
+        {
+          "operationId": "users.retrieve",
+          "callPath": "iam.users.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/users/{userId}",
+          "auth": "dual-token",
+          "summary": "Users retrieve."
+        },
+        {
+          "operationId": "users.update",
+          "callPath": "iam.users.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/users/{userId}",
+          "auth": "dual-token",
+          "summary": "Users update."
+        },
+        {
+          "operationId": "users.delete",
+          "callPath": "iam.users.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/users/{userId}",
+          "auth": "dual-token",
+          "summary": "Users delete."
+        },
+        {
+          "operationId": "users.ban",
+          "callPath": "iam.users.ban",
+          "action": "ban",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/users/{userId}/ban",
+          "auth": "dual-token",
+          "summary": "Users ban."
+        },
+        {
+          "operationId": "users.unban",
+          "callPath": "iam.users.unban",
+          "action": "unban",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/users/{userId}/unban",
+          "auth": "dual-token",
+          "summary": "Users unban."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.accountLinks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.accountLinks.list",
+          "callPath": "iamOauth.iam.oauth.accountLinks.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/account_links",
+          "auth": "dual-token",
+          "summary": "Iam oauth account Links list."
+        },
+        {
+          "operationId": "iam.oauth.accountLinks.update",
+          "callPath": "iamOauth.iam.oauth.accountLinks.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/account_links/{accountLinkId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth account Links update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.callbackEvents",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.callbackEvents.list",
+          "callPath": "iamOauth.iam.oauth.callbackEvents.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/callback_events",
+          "auth": "dual-token",
+          "summary": "Iam oauth callback Events list."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.claimMappings",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.claimMappings.list",
+          "callPath": "iamOauth.iam.oauth.claimMappings.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/claim_mappings",
+          "auth": "dual-token",
+          "summary": "Iam oauth claim Mappings list."
+        },
+        {
+          "operationId": "iam.oauth.claimMappings.create",
+          "callPath": "iamOauth.iam.oauth.claimMappings.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/claim_mappings",
+          "auth": "dual-token",
+          "summary": "Iam oauth claim Mappings create."
+        },
+        {
+          "operationId": "iam.oauth.claimMappings.update",
+          "callPath": "iamOauth.iam.oauth.claimMappings.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/claim_mappings/{mappingId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth claim Mappings update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.clients",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.clients.list",
+          "callPath": "iamOauth.iam.oauth.clients.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/clients",
+          "auth": "dual-token",
+          "summary": "Iam oauth clients list."
+        },
+        {
+          "operationId": "iam.oauth.clients.create",
+          "callPath": "iamOauth.iam.oauth.clients.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/clients",
+          "auth": "dual-token",
+          "summary": "Iam oauth clients create."
+        },
+        {
+          "operationId": "iam.oauth.clients.retrieve",
+          "callPath": "iamOauth.iam.oauth.clients.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/clients/{oauthClientId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth clients retrieve."
+        },
+        {
+          "operationId": "iam.oauth.clients.update",
+          "callPath": "iamOauth.iam.oauth.clients.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/clients/{oauthClientId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth clients update."
+        },
+        {
+          "operationId": "iam.oauth.clients.delete",
+          "callPath": "iamOauth.iam.oauth.clients.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/clients/{oauthClientId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth clients delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.diagnosticRuns",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.diagnosticRuns.list",
+          "callPath": "iamOauth.iam.oauth.diagnosticRuns.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/diagnostic_runs",
+          "auth": "dual-token",
+          "summary": "Iam oauth diagnostic Runs list."
+        },
+        {
+          "operationId": "iam.oauth.diagnosticRuns.create",
+          "callPath": "iamOauth.iam.oauth.diagnosticRuns.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/diagnostic_runs",
+          "auth": "dual-token",
+          "summary": "Iam oauth diagnostic Runs create."
+        },
+        {
+          "operationId": "iam.oauth.diagnosticRuns.retrieve",
+          "callPath": "iamOauth.iam.oauth.diagnosticRuns.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/diagnostic_runs/{diagnosticRunId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth diagnostic Runs retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.flowConfigs",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.flowConfigs.list",
+          "callPath": "iamOauth.iam.oauth.flowConfigs.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/flow_configs",
+          "auth": "dual-token",
+          "summary": "Iam oauth flow Configs list."
+        },
+        {
+          "operationId": "iam.oauth.flowConfigs.create",
+          "callPath": "iamOauth.iam.oauth.flowConfigs.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/flow_configs",
+          "auth": "dual-token",
+          "summary": "Iam oauth flow Configs create."
+        },
+        {
+          "operationId": "iam.oauth.flowConfigs.update",
+          "callPath": "iamOauth.iam.oauth.flowConfigs.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/flow_configs/{flowConfigId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth flow Configs update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.grants",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.grants.list",
+          "callPath": "iamOauth.iam.oauth.grants.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/grants",
+          "auth": "dual-token",
+          "summary": "Iam oauth grants list."
+        },
+        {
+          "operationId": "iam.oauth.grants.delete",
+          "callPath": "iamOauth.iam.oauth.grants.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/grants/{grantId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth grants delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.integrations",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.integrations.list",
+          "callPath": "iamOauth.iam.oauth.integrations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/integrations",
+          "auth": "dual-token",
+          "summary": "Iam oauth integrations list."
+        },
+        {
+          "operationId": "iam.oauth.integrations.create",
+          "callPath": "iamOauth.iam.oauth.integrations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/integrations",
+          "auth": "dual-token",
+          "summary": "Iam oauth integrations create."
+        },
+        {
+          "operationId": "iam.oauth.integrations.retrieve",
+          "callPath": "iamOauth.iam.oauth.integrations.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/integrations/{integrationId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth integrations retrieve."
+        },
+        {
+          "operationId": "iam.oauth.integrations.update",
+          "callPath": "iamOauth.iam.oauth.integrations.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/integrations/{integrationId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth integrations update."
+        },
+        {
+          "operationId": "iam.oauth.integrations.delete",
+          "callPath": "iamOauth.iam.oauth.integrations.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/integrations/{integrationId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth integrations delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.loginFollowQr",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.loginFollowQr.retrieve",
+          "callPath": "iamOauth.iam.oauth.loginFollowQr.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/login_follow_qr",
+          "auth": "dual-token",
+          "summary": "Iam oauth login Follow Qr retrieve."
+        },
+        {
+          "operationId": "iam.oauth.loginFollowQr.update",
+          "callPath": "iamOauth.iam.oauth.loginFollowQr.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/login_follow_qr",
+          "auth": "dual-token",
+          "summary": "Iam oauth login Follow Qr update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operationalResources",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operationalResources.list",
+          "callPath": "iamOauth.iam.oauth.operationalResources.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/operational_resources",
+          "auth": "dual-token",
+          "summary": "Iam oauth operational Resources list."
+        },
+        {
+          "operationId": "iam.oauth.operationalResources.create",
+          "callPath": "iamOauth.iam.oauth.operationalResources.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operational_resources",
+          "auth": "dual-token",
+          "summary": "Iam oauth operational Resources create."
+        },
+        {
+          "operationId": "iam.oauth.operationalResources.update",
+          "callPath": "iamOauth.iam.oauth.operationalResources.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/operational_resources/{resourceId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth operational Resources update."
+        },
+        {
+          "operationId": "iam.oauth.operationalResources.delete",
+          "callPath": "iamOauth.iam.oauth.operationalResources.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/operational_resources/{resourceId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth operational Resources delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operationalResources.publishes",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operationalResources.publishes.create",
+          "callPath": "iamOauth.iam.oauth.operationalResources.publishes.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operational_resources/{resourceId}/publishes",
+          "auth": "dual-token",
+          "summary": "Iam oauth operational Resources publishes create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operatorPlatforms",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operatorPlatforms.list",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms list."
+        },
+        {
+          "operationId": "iam.oauth.operatorPlatforms.create",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms create."
+        },
+        {
+          "operationId": "iam.oauth.operatorPlatforms.update",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms/{operatorPlatformId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operatorPlatforms.componentCredentials",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operatorPlatforms.componentCredentials.create",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.componentCredentials.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms/{operatorPlatformId}/component_credentials",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms component Credentials create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operatorPlatforms.connectivityChecks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operatorPlatforms.connectivityChecks.create",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.connectivityChecks.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms/{operatorPlatformId}/connectivity_checks",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms connectivity Checks create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.operatorPlatforms.preAuthorizations",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.operatorPlatforms.preAuthorizations.create",
+          "callPath": "iamOauth.iam.oauth.operatorPlatforms.preAuthorizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/operator_platforms/{operatorPlatformId}/pre_authorizations",
+          "auth": "dual-token",
+          "summary": "Iam oauth operator Platforms pre Authorizations create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.policies",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.policies.list",
+          "callPath": "iamOauth.iam.oauth.policies.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/policies",
+          "auth": "dual-token",
+          "summary": "Iam oauth policies list."
+        },
+        {
+          "operationId": "iam.oauth.policies.create",
+          "callPath": "iamOauth.iam.oauth.policies.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/policies",
+          "auth": "dual-token",
+          "summary": "Iam oauth policies create."
+        },
+        {
+          "operationId": "iam.oauth.policies.update",
+          "callPath": "iamOauth.iam.oauth.policies.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/policies/{policyId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth policies update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.providerCatalog",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.providerCatalog.list",
+          "callPath": "iamOauth.iam.oauth.providerCatalog.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/provider_catalog",
+          "auth": "dual-token",
+          "summary": "Iam oauth provider Catalog list."
+        },
+        {
+          "operationId": "iam.oauth.providerCatalog.create",
+          "callPath": "iamOauth.iam.oauth.providerCatalog.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/provider_catalog",
+          "auth": "dual-token",
+          "summary": "Iam oauth provider Catalog create."
+        },
+        {
+          "operationId": "iam.oauth.providerCatalog.retrieve",
+          "callPath": "iamOauth.iam.oauth.providerCatalog.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/provider_catalog/{providerCatalogId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth provider Catalog retrieve."
+        },
+        {
+          "operationId": "iam.oauth.providerCatalog.update",
+          "callPath": "iamOauth.iam.oauth.providerCatalog.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/provider_catalog/{providerCatalogId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth provider Catalog update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.list",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts list."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.create",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts create."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.update",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts update."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.delete",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts.authorizationRefreshes",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.authorizationRefreshes.create",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.authorizationRefreshes.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/authorization_refreshes",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts authorization Refreshes create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts.customMenus",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.customMenus.retrieve",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.customMenus.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/custom_menus",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts custom Menus retrieve."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.customMenus.update",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.customMenus.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/custom_menus",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts custom Menus update."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.customMenus.publish",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.customMenus.publish",
+          "action": "publish",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/custom_menus/publish",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts custom Menus publish."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.customMenus.rollback",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.customMenus.rollback",
+          "action": "rollback",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/custom_menus/rollback",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts custom Menus rollback."
+        },
+        {
+          "operationId": "iam.oauth.resourceAccounts.customMenus.sync",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.customMenus.sync",
+          "action": "sync",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/custom_menus/sync",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts custom Menus sync."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts.followQrCodes",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.followQrCodes.create",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.followQrCodes.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/follow_qr_codes",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts follow Qr Codes create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts.miniProgramLoginChecks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.miniProgramLoginChecks.create",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.miniProgramLoginChecks.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/mini_program_login_checks",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts mini Program Login Checks create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAccounts.verifications",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAccounts.verifications.create",
+          "callPath": "iamOauth.iam.oauth.resourceAccounts.verifications.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_accounts/{resourceAccountId}/verifications",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Accounts verifications create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAuthorizations",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAuthorizations.list",
+          "callPath": "iamOauth.iam.oauth.resourceAuthorizations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/resource_authorizations",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Authorizations list."
+        },
+        {
+          "operationId": "iam.oauth.resourceAuthorizations.create",
+          "callPath": "iamOauth.iam.oauth.resourceAuthorizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_authorizations",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Authorizations create."
+        },
+        {
+          "operationId": "iam.oauth.resourceAuthorizations.update",
+          "callPath": "iamOauth.iam.oauth.resourceAuthorizations.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/resource_authorizations/{authorizationId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Authorizations update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.resourceAuthorizations.capabilityInvocations",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.resourceAuthorizations.capabilityInvocations.create",
+          "callPath": "iamOauth.iam.oauth.resourceAuthorizations.capabilityInvocations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/resource_authorizations/{authorizationId}/capability_invocations",
+          "auth": "dual-token",
+          "summary": "Iam oauth resource Authorizations capability Invocations create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.scanLoginPreviews",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.scanLoginPreviews.create",
+          "callPath": "iamOauth.iam.oauth.scanLoginPreviews.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/scan_login_previews",
+          "auth": "dual-token",
+          "summary": "Iam oauth scan Login Previews create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.scanLoginSettings",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.scanLoginSettings.retrieve",
+          "callPath": "iamOauth.iam.oauth.scanLoginSettings.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/scan_login_settings",
+          "auth": "dual-token",
+          "summary": "Iam oauth scan Login Settings retrieve."
+        },
+        {
+          "operationId": "iam.oauth.scanLoginSettings.update",
+          "callPath": "iamOauth.iam.oauth.scanLoginSettings.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/scan_login_settings",
+          "auth": "dual-token",
+          "summary": "Iam oauth scan Login Settings update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.scopeProfiles",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.scopeProfiles.list",
+          "callPath": "iamOauth.iam.oauth.scopeProfiles.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/scope_profiles",
+          "auth": "dual-token",
+          "summary": "Iam oauth scope Profiles list."
+        },
+        {
+          "operationId": "iam.oauth.scopeProfiles.create",
+          "callPath": "iamOauth.iam.oauth.scopeProfiles.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/scope_profiles",
+          "auth": "dual-token",
+          "summary": "Iam oauth scope Profiles create."
+        },
+        {
+          "operationId": "iam.oauth.scopeProfiles.update",
+          "callPath": "iamOauth.iam.oauth.scopeProfiles.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/scope_profiles/{scopeProfileId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth scope Profiles update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.secrets",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.secrets.list",
+          "callPath": "iamOauth.iam.oauth.secrets.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/secrets",
+          "auth": "dual-token",
+          "summary": "Iam oauth secrets list."
+        },
+        {
+          "operationId": "iam.oauth.secrets.create",
+          "callPath": "iamOauth.iam.oauth.secrets.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/secrets",
+          "auth": "dual-token",
+          "summary": "Iam oauth secrets create."
+        },
+        {
+          "operationId": "iam.oauth.secrets.delete",
+          "callPath": "iamOauth.iam.oauth.secrets.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/secrets/{secretId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth secrets delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.surfaces",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.surfaces.list",
+          "callPath": "iamOauth.iam.oauth.surfaces.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/surfaces",
+          "auth": "dual-token",
+          "summary": "Iam oauth surfaces list."
+        },
+        {
+          "operationId": "iam.oauth.surfaces.create",
+          "callPath": "iamOauth.iam.oauth.surfaces.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/surfaces",
+          "auth": "dual-token",
+          "summary": "Iam oauth surfaces create."
+        },
+        {
+          "operationId": "iam.oauth.surfaces.update",
+          "callPath": "iamOauth.iam.oauth.surfaces.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/surfaces/{surfaceId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth surfaces update."
+        },
+        {
+          "operationId": "iam.oauth.surfaces.delete",
+          "callPath": "iamOauth.iam.oauth.surfaces.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/surfaces/{surfaceId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth surfaces delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.tenantBindings",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.tenantBindings.list",
+          "callPath": "iamOauth.iam.oauth.tenantBindings.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/tenant_bindings",
+          "auth": "dual-token",
+          "summary": "Iam oauth tenant Bindings list."
+        },
+        {
+          "operationId": "iam.oauth.tenantBindings.create",
+          "callPath": "iamOauth.iam.oauth.tenantBindings.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/tenant_bindings",
+          "auth": "dual-token",
+          "summary": "Iam oauth tenant Bindings create."
+        },
+        {
+          "operationId": "iam.oauth.tenantBindings.update",
+          "callPath": "iamOauth.iam.oauth.tenantBindings.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/tenant_bindings/{bindingId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth tenant Bindings update."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.webhookConfigs",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.webhookConfigs.list",
+          "callPath": "iamOauth.iam.oauth.webhookConfigs.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/backend/v3/api/iam/oauth/webhook_configs",
+          "auth": "dual-token",
+          "summary": "Iam oauth webhook Configs list."
+        },
+        {
+          "operationId": "iam.oauth.webhookConfigs.create",
+          "callPath": "iamOauth.iam.oauth.webhookConfigs.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/webhook_configs",
+          "auth": "dual-token",
+          "summary": "Iam oauth webhook Configs create."
+        },
+        {
+          "operationId": "iam.oauth.webhookConfigs.update",
+          "callPath": "iamOauth.iam.oauth.webhookConfigs.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/backend/v3/api/iam/oauth/webhook_configs/{webhookConfigId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth webhook Configs update."
+        },
+        {
+          "operationId": "iam.oauth.webhookConfigs.delete",
+          "callPath": "iamOauth.iam.oauth.webhookConfigs.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/backend/v3/api/iam/oauth/webhook_configs/{webhookConfigId}",
+          "auth": "dual-token",
+          "summary": "Iam oauth webhook Configs delete."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.webhookConfigs.verifications",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.webhookConfigs.verifications.create",
+          "callPath": "iamOauth.iam.oauth.webhookConfigs.verifications.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/backend/v3/api/iam/oauth/webhook_configs/{webhookConfigId}/verifications",
+          "auth": "dual-token",
+          "summary": "Iam oauth webhook Configs verifications create."
+        }
+      ]
+    }
+  ],
+  "dependencies": [],
+  "docs": {
+    "readme": "README.md",
+    "agents": "AGENTS.md",
+    "capabilities": "sdk-capabilities.json",
+    "skill": "skills/iam-backend-sdk-integration/SKILL.md",
+    "repoIndex": "sdks/README.md",
+    "generatedReadmes": [
+      "sdkwork-iam-backend-sdk-typescript/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-python/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-go/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-java/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-kotlin/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-rust/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-csharp/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-swift/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-dart/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-flutter/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-php/generated/server-openapi/README.md",
+      "sdkwork-iam-backend-sdk-ruby/generated/server-openapi/README.md"
+    ]
+  },
+  "regenerate": {
+    "generate": "node sdks/sdkwork-iam-backend-sdk/bin/generate-sdk.mjs",
+    "syncDocs": "node ../sdkwork-specs/tools/sync-sdk-docs.mjs --repo .",
+    "checkDocs": "node ../sdkwork-specs/tools/check-sdk-docs-standard.mjs --repo .",
+    "verify": [
+      "node --input-type=module -e \"import { readFileSync } from 'node:fs'; JSON.parse(readFileSync('specs/component.spec.json','utf8'));\"",
+      "node tools/generators/materialize-iam-v3-openapi-boundaries.mjs",
+      "node sdks/sdkwork-iam-backend-sdk/bin/generate-sdk.mjs"
+    ]
+  },
+  "constraints": [
+    "no-raw-http-for-missing-methods",
+    "no-generated-output-edits",
+    "no-local-dto-forks",
+    "no-manual-auth-headers",
+    "no-tenant-selector-parameters",
+    "no-client-generated-trace-id",
+    "no-dependency-api-regeneration",
+    "no-backend-sdk-outside-backend-admin",
+    "no-hardcoded-credentials"
+  ]
+}

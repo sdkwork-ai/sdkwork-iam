@@ -1,0 +1,1360 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.sdk.capabilities",
+  "templateVersion": "1",
+  "sourceFingerprint": "sha256:d6583af0f34cfa0b881e3b4779d11dbe2f8020b91ab186864d0720c403ccbb81",
+  "generatedBy": "sdkwork-specs/tools/sync-sdk-docs.mjs",
+  "sdkFamily": "sdkwork-iam-app-sdk",
+  "sdkName": "sdkwork-iam-app-sdk",
+  "title": "SDKWork IAM App API SDK",
+  "sdkOwner": "sdkwork-iam",
+  "apiAuthority": "sdkwork-iam-app-api",
+  "apiPrefix": "/app/v3/api",
+  "surface": "app-api",
+  "protocol": "http-openapi",
+  "authModes": [
+    "anonymous",
+    "credential-entry-bootstrap",
+    "dual-token",
+    "refresh-token"
+  ],
+  "primaryClient": null,
+  "packageName": "@sdkwork/iam-app-sdk",
+  "languages": [
+    {
+      "language": "typescript",
+      "packageName": "@sdkwork/iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-typescript",
+      "generatedOutput": "sdkwork-iam-app-sdk-typescript/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-typescript/generated/server-openapi/README.md",
+      "install": "npm install @sdkwork/iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "python",
+      "packageName": "sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-python",
+      "generatedOutput": "sdkwork-iam-app-sdk-python/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-python/generated/server-openapi/README.md",
+      "install": "pip install sdkwork-iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "go",
+      "packageName": "github.com/sdkwork/sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-go",
+      "generatedOutput": "sdkwork-iam-app-sdk-go/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-go/generated/server-openapi/README.md",
+      "install": "go get github.com/sdkwork/sdkwork-iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "java",
+      "packageName": "com.sdkwork:sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-java",
+      "generatedOutput": "sdkwork-iam-app-sdk-java/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-java/generated/server-openapi/README.md",
+      "install": "mvn dependency:get -Dartifact=com.sdkwork:sdkwork-iam-app-sdk:LATEST",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "kotlin",
+      "packageName": "com.sdkwork:sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-kotlin",
+      "generatedOutput": "sdkwork-iam-app-sdk-kotlin/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-kotlin/generated/server-openapi/README.md",
+      "install": "implementation(\"com.sdkwork:sdkwork-iam-app-sdk:LATEST\")",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "rust",
+      "packageName": "sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-rust",
+      "generatedOutput": "sdkwork-iam-app-sdk-rust/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-rust/generated/server-openapi/README.md",
+      "install": "cargo add sdkwork-iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "csharp",
+      "packageName": "SDKWork.Iam.AppSdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-csharp",
+      "generatedOutput": "sdkwork-iam-app-sdk-csharp/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-csharp/generated/server-openapi/README.md",
+      "install": "dotnet add package SDKWork.Iam.AppSdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "swift",
+      "packageName": "sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-swift",
+      "generatedOutput": "sdkwork-iam-app-sdk-swift/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-swift/generated/server-openapi/README.md",
+      "install": "# Add package dependency: sdkwork-iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "dart",
+      "packageName": "sdkwork_iam_app_sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-dart",
+      "generatedOutput": "sdkwork-iam-app-sdk-dart/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-dart/generated/server-openapi/README.md",
+      "install": "dart pub add sdkwork_iam_app_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "flutter",
+      "packageName": "sdkwork_iam_app_sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-flutter",
+      "generatedOutput": "sdkwork-iam-app-sdk-flutter/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-flutter/generated/server-openapi/README.md",
+      "install": "flutter pub add sdkwork_iam_app_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "php",
+      "packageName": "sdkwork/iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-php",
+      "generatedOutput": "sdkwork-iam-app-sdk-php/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-php/generated/server-openapi/README.md",
+      "install": "composer require sdkwork/iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "ruby",
+      "packageName": "sdkwork-iam-app-sdk",
+      "transportPackageName": "sdkwork-iam-app-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-app-sdk-ruby",
+      "generatedOutput": "sdkwork-iam-app-sdk-ruby/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-app-sdk-ruby/generated/server-openapi/README.md",
+      "install": "gem install sdkwork-iam-app-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    }
+  ],
+  "resources": [
+    {
+      "name": "auth.bindingSessions",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "bindingSessions.create",
+          "callPath": "auth.bindingSessions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/binding_sessions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Binding Sessions create."
+        }
+      ]
+    },
+    {
+      "name": "auth.bindingSessions.verificationCodeRequests",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "bindingSessions.verificationCodeRequests.create",
+          "callPath": "auth.bindingSessions.verificationCodeRequests.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/binding_sessions/verification_code_requests",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Binding Sessions verification Code Requests create."
+        }
+      ]
+    },
+    {
+      "name": "auth.passwordResetRequests",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "passwordResetRequests.create",
+          "callPath": "auth.passwordResetRequests.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/password_reset_requests",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Password Reset Requests create."
+        }
+      ]
+    },
+    {
+      "name": "auth.passwordResets",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "passwordResets.create",
+          "callPath": "auth.passwordResets.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/password_resets",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Password Resets create."
+        }
+      ]
+    },
+    {
+      "name": "auth.registrations",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "registrations.create",
+          "callPath": "auth.registrations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/registrations",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Registrations create."
+        }
+      ]
+    },
+    {
+      "name": "auth.sessions",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "sessions.create",
+          "callPath": "auth.sessions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/sessions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Sessions create."
+        },
+        {
+          "operationId": "sessions.refresh",
+          "callPath": "auth.sessions.refresh",
+          "action": "refresh",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/sessions/refresh",
+          "auth": "refresh-token",
+          "summary": "Sessions refresh."
+        }
+      ]
+    },
+    {
+      "name": "auth.sessions.current",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "sessions.current.retrieve",
+          "callPath": "auth.sessions.current.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/auth/sessions/current",
+          "auth": "dual-token",
+          "summary": "Sessions current retrieve."
+        },
+        {
+          "operationId": "sessions.current.update",
+          "callPath": "auth.sessions.current.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/auth/sessions/current",
+          "auth": "dual-token",
+          "summary": "Sessions current update."
+        },
+        {
+          "operationId": "sessions.current.delete",
+          "callPath": "auth.sessions.current.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/auth/sessions/current",
+          "auth": "dual-token",
+          "summary": "Sessions current delete."
+        },
+        {
+          "operationId": "sessions.current.logout",
+          "callPath": "auth.sessions.current.logout",
+          "action": "logout",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/sessions/current/logout",
+          "auth": "anonymous",
+          "summary": "Sessions current logout."
+        }
+      ]
+    },
+    {
+      "name": "auth.sessions.loginContextSelection",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "sessions.loginContextSelection.create",
+          "callPath": "auth.sessions.loginContextSelection.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/sessions/login_context_selection",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Sessions login Context Selection create."
+        }
+      ]
+    },
+    {
+      "name": "auth.sessions.organizationSelection",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "sessions.organizationSelection.create",
+          "callPath": "auth.sessions.organizationSelection.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/sessions/organization_selection",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Sessions organization Selection create."
+        }
+      ]
+    },
+    {
+      "name": "auth.verificationCodeRequests",
+      "tag": "auth",
+      "operations": [
+        {
+          "operationId": "verificationCodeRequests.create",
+          "callPath": "auth.verificationCodeRequests.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/auth/verification_code_requests",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Verification Code Requests create."
+        }
+      ]
+    },
+    {
+      "name": "iam.appAccessTokens",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "appAccessTokens.create",
+          "callPath": "iam.appAccessTokens.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/app_access_tokens",
+          "auth": "dual-token",
+          "summary": "App Access Tokens create."
+        }
+      ]
+    },
+    {
+      "name": "iam.departmentAssignments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departmentAssignments.list",
+          "callPath": "iam.departmentAssignments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/department_assignments",
+          "auth": "dual-token",
+          "summary": "Department Assignments list."
+        }
+      ]
+    },
+    {
+      "name": "iam.departments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departments.list",
+          "callPath": "iam.departments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/departments",
+          "auth": "dual-token",
+          "summary": "Departments list."
+        }
+      ]
+    },
+    {
+      "name": "iam.departments.tree",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "departments.tree.retrieve",
+          "callPath": "iam.departments.tree.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/departments/tree",
+          "auth": "dual-token",
+          "summary": "Departments tree retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseCertificationEvidence",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseCertificationEvidence.create",
+          "callPath": "iam.enterpriseCertificationEvidence.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/enterprise_certifications/evidence",
+          "auth": "dual-token",
+          "summary": "Enterprise Certification Evidence create."
+        }
+      ]
+    },
+    {
+      "name": "iam.enterpriseCertificationProfiles",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "enterpriseCertificationProfiles.list",
+          "callPath": "iam.enterpriseCertificationProfiles.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/enterprise_certification_profiles",
+          "auth": "dual-token",
+          "summary": "Enterprise Certification Profiles list."
+        }
+      ]
+    },
+    {
+      "name": "iam.invite.policy",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invite.policy.retrieve",
+          "callPath": "iam.invite.policy.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/invite/policy",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Invite policy retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.claim",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.claim.create",
+          "callPath": "iam.invites.claim.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/invites/claim",
+          "auth": "dual-token",
+          "summary": "Invites claim create."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.me",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.me.retrieve",
+          "callPath": "iam.invites.me.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/invites/me",
+          "auth": "dual-token",
+          "summary": "Invites me retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.records",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.records.list",
+          "callPath": "iam.invites.records.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/invites/records",
+          "auth": "dual-token",
+          "summary": "Invites records list."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.rewards",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.rewards.list",
+          "callPath": "iam.invites.rewards.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/invites/rewards",
+          "auth": "dual-token",
+          "summary": "Invites rewards list."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.statistics",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.statistics.retrieve",
+          "callPath": "iam.invites.statistics.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/invites/statistics",
+          "auth": "dual-token",
+          "summary": "Invites statistics retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.invites.validate",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "invites.validate.create",
+          "callPath": "iam.invites.validate.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/invites/validate",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Invites validate create."
+        }
+      ]
+    },
+    {
+      "name": "iam.oauth.officialAccounts",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "oauth.officialAccounts.list",
+          "callPath": "iam.oauth.officialAccounts.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/oauth/official_accounts",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts list."
+        },
+        {
+          "operationId": "oauth.officialAccounts.create",
+          "callPath": "iam.oauth.officialAccounts.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/oauth/official_accounts",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts create."
+        },
+        {
+          "operationId": "oauth.officialAccounts.retrieve",
+          "callPath": "iam.oauth.officialAccounts.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts retrieve."
+        },
+        {
+          "operationId": "oauth.officialAccounts.update",
+          "callPath": "iam.oauth.officialAccounts.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts update."
+        },
+        {
+          "operationId": "oauth.officialAccounts.delete",
+          "callPath": "iam.oauth.officialAccounts.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.oauth.officialAccounts.customMenus",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "oauth.officialAccounts.customMenus.publish",
+          "callPath": "iam.oauth.officialAccounts.customMenus.publish",
+          "action": "publish",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}/custom_menus/publish",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts custom Menus publish."
+        },
+        {
+          "operationId": "oauth.officialAccounts.customMenus.rollback",
+          "callPath": "iam.oauth.officialAccounts.customMenus.rollback",
+          "action": "rollback",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}/custom_menus/rollback",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts custom Menus rollback."
+        },
+        {
+          "operationId": "oauth.officialAccounts.customMenus.sync",
+          "callPath": "iam.oauth.officialAccounts.customMenus.sync",
+          "action": "sync",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/oauth/official_accounts/{officialAccountId}/custom_menus/sync",
+          "auth": "dual-token",
+          "summary": "Oauth official Accounts custom Menus sync."
+        }
+      ]
+    },
+    {
+      "name": "iam.oauth.officialAccountSettings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "oauth.officialAccountSettings.retrieve",
+          "callPath": "iam.oauth.officialAccountSettings.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/oauth/official_account_settings",
+          "auth": "dual-token",
+          "summary": "Oauth official Account Settings retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizationMemberships",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizationMemberships.list",
+          "callPath": "iam.organizationMemberships.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/organization_memberships",
+          "auth": "dual-token",
+          "summary": "Organization Memberships list."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.list",
+          "callPath": "iam.organizations.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/organizations",
+          "auth": "dual-token",
+          "summary": "Organizations list."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.enterpriseCertification",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.enterpriseCertification.retrieve",
+          "callPath": "iam.organizations.enterpriseCertification.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification",
+          "auth": "dual-token",
+          "summary": "Organizations enterprise Certification retrieve."
+        },
+        {
+          "operationId": "organizations.enterpriseCertification.create",
+          "callPath": "iam.organizations.enterpriseCertification.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification",
+          "auth": "dual-token",
+          "summary": "Organizations enterprise Certification create."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.enterpriseCertification.resubmissions",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.enterpriseCertification.resubmissions.create",
+          "callPath": "iam.organizations.enterpriseCertification.resubmissions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/organizations/{organizationId}/enterprise_certification/resubmissions",
+          "auth": "dual-token",
+          "summary": "Organizations enterprise Certification resubmissions create."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.members",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.members.list",
+          "callPath": "iam.organizations.members.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/organizations/{organizationId}/members",
+          "auth": "dual-token",
+          "summary": "Organizations members list."
+        }
+      ]
+    },
+    {
+      "name": "iam.organizations.tree",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "organizations.tree.retrieve",
+          "callPath": "iam.organizations.tree.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/organizations/tree",
+          "auth": "dual-token",
+          "summary": "Organizations tree retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.personaCatalog",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "personaCatalog.retrieve",
+          "callPath": "iam.personaCatalog.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/persona_catalog",
+          "auth": "dual-token",
+          "summary": "Persona Catalog retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iam.positionAssignments",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "positionAssignments.list",
+          "callPath": "iam.positionAssignments.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/position_assignments",
+          "auth": "dual-token",
+          "summary": "Position Assignments list."
+        }
+      ]
+    },
+    {
+      "name": "iam.positions",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "positions.list",
+          "callPath": "iam.positions.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/positions",
+          "auth": "dual-token",
+          "summary": "Positions list."
+        }
+      ]
+    },
+    {
+      "name": "iam.roleBindings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "roleBindings.list",
+          "callPath": "iam.roleBindings.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/role_bindings",
+          "auth": "dual-token",
+          "summary": "Role Bindings list."
+        }
+      ]
+    },
+    {
+      "name": "iam.users.current",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.current.retrieve",
+          "callPath": "iam.users.current.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/users/current",
+          "auth": "dual-token",
+          "summary": "Users current retrieve."
+        },
+        {
+          "operationId": "users.current.update",
+          "callPath": "iam.users.current.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/iam/users/current",
+          "auth": "dual-token",
+          "summary": "Users current update."
+        }
+      ]
+    },
+    {
+      "name": "iam.users.current.emailBindings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.current.emailBindings.create",
+          "callPath": "iam.users.current.emailBindings.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/users/current/email_bindings",
+          "auth": "dual-token",
+          "summary": "Users current email Bindings create."
+        },
+        {
+          "operationId": "users.current.emailBindings.delete",
+          "callPath": "iam.users.current.emailBindings.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/iam/users/current/email_bindings",
+          "auth": "dual-token",
+          "summary": "Users current email Bindings delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.users.current.password",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.current.password.update",
+          "callPath": "iam.users.current.password.update",
+          "action": "update",
+          "httpMethod": "PATCH",
+          "path": "/app/v3/api/iam/users/current/password",
+          "auth": "dual-token",
+          "summary": "Users current password update."
+        }
+      ]
+    },
+    {
+      "name": "iam.users.current.persona",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.current.persona.retrieve",
+          "callPath": "iam.users.current.persona.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/iam/users/current/persona",
+          "auth": "dual-token",
+          "summary": "Users current persona retrieve."
+        },
+        {
+          "operationId": "users.current.persona.update",
+          "callPath": "iam.users.current.persona.update",
+          "action": "update",
+          "httpMethod": "PUT",
+          "path": "/app/v3/api/iam/users/current/persona",
+          "auth": "dual-token",
+          "summary": "Users current persona update."
+        },
+        {
+          "operationId": "users.current.persona.delete",
+          "callPath": "iam.users.current.persona.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/iam/users/current/persona",
+          "auth": "dual-token",
+          "summary": "Users current persona delete."
+        }
+      ]
+    },
+    {
+      "name": "iam.users.current.phoneBindings",
+      "tag": "iam",
+      "operations": [
+        {
+          "operationId": "users.current.phoneBindings.create",
+          "callPath": "iam.users.current.phoneBindings.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/iam/users/current/phone_bindings",
+          "auth": "dual-token",
+          "summary": "Users current phone Bindings create."
+        },
+        {
+          "operationId": "users.current.phoneBindings.delete",
+          "callPath": "iam.users.current.phoneBindings.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/iam/users/current/phone_bindings",
+          "auth": "dual-token",
+          "summary": "Users current phone Bindings delete."
+        }
+      ]
+    },
+    {
+      "name": "oauth.accountLinks",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "accountLinks.list",
+          "callPath": "oauth.accountLinks.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/account_links",
+          "auth": "dual-token",
+          "summary": "Account Links list."
+        },
+        {
+          "operationId": "accountLinks.delete",
+          "callPath": "oauth.accountLinks.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/oauth/account_links/{accountLinkId}",
+          "auth": "dual-token",
+          "summary": "Account Links delete."
+        }
+      ]
+    },
+    {
+      "name": "oauth.authorizations",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "authorizations.create",
+          "callPath": "oauth.authorizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/authorizations",
+          "auth": "anonymous",
+          "summary": "Authorizations create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.authorizations.completions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "authorizations.completions.create",
+          "callPath": "oauth.authorizations.completions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/authorizations/{authorizationStateId}/completions",
+          "auth": "dual-token",
+          "summary": "Authorizations completions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.authorizationUrls",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "authorizationUrls.create",
+          "callPath": "oauth.authorizationUrls.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/authorization_urls",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Authorization Urls create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.callbacks",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "callbacks.retrieve",
+          "callPath": "oauth.callbacks.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/callbacks/{providerCode}",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Callbacks retrieve."
+        },
+        {
+          "operationId": "callbacks.create",
+          "callPath": "oauth.callbacks.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/callbacks/{providerCode}",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Callbacks create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.deviceAuthorizations",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "deviceAuthorizations.create",
+          "callPath": "oauth.deviceAuthorizations.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/device_authorizations",
+          "auth": "anonymous",
+          "summary": "Device Authorizations create."
+        },
+        {
+          "operationId": "deviceAuthorizations.retrieve",
+          "callPath": "oauth.deviceAuthorizations.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/device_authorizations/{deviceAuthorizationId}",
+          "auth": "anonymous",
+          "summary": "Device Authorizations retrieve."
+        }
+      ]
+    },
+    {
+      "name": "oauth.deviceAuthorizations.passwordCompletions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "deviceAuthorizations.passwordCompletions.create",
+          "callPath": "oauth.deviceAuthorizations.passwordCompletions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/device_authorizations/{deviceAuthorizationId}/password_completions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Device Authorizations password Completions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.deviceAuthorizations.scans",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "deviceAuthorizations.scans.create",
+          "callPath": "oauth.deviceAuthorizations.scans.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/device_authorizations/{deviceAuthorizationId}/scans",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Device Authorizations scans create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.deviceAuthorizations.sessionCompletions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "deviceAuthorizations.sessionCompletions.create",
+          "callPath": "oauth.deviceAuthorizations.sessionCompletions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/device_authorizations/{deviceAuthorizationId}/session_completions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Device Authorizations session Completions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.deviceAuthorizations.sessionExchanges",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "deviceAuthorizations.sessionExchanges.create",
+          "callPath": "oauth.deviceAuthorizations.sessionExchanges.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/device_authorizations/{deviceAuthorizationId}/session_exchanges",
+          "auth": "anonymous",
+          "summary": "Device Authorizations session Exchanges create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.grants",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "grants.list",
+          "callPath": "oauth.grants.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/grants",
+          "auth": "dual-token",
+          "summary": "Grants list."
+        },
+        {
+          "operationId": "grants.delete",
+          "callPath": "oauth.grants.delete",
+          "action": "delete",
+          "httpMethod": "DELETE",
+          "path": "/app/v3/api/oauth/grants/{grantId}",
+          "auth": "dual-token",
+          "summary": "Grants delete."
+        }
+      ]
+    },
+    {
+      "name": "oauth.loginFollowQr",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "loginFollowQr.retrieve",
+          "callPath": "oauth.loginFollowQr.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/login_follow_qr",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Login Follow Qr retrieve."
+        }
+      ]
+    },
+    {
+      "name": "oauth.miniProgramSessions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "miniProgramSessions.create",
+          "callPath": "oauth.miniProgramSessions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/mini_program_sessions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Mini Program Sessions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.phoneBindingSessions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "phoneBindingSessions.create",
+          "callPath": "oauth.phoneBindingSessions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/phone_binding_sessions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Phone Binding Sessions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.phoneBindingSessions.verificationCodeRequests",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "phoneBindingSessions.verificationCodeRequests.create",
+          "callPath": "oauth.phoneBindingSessions.verificationCodeRequests.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/phone_binding_sessions/verification_code_requests",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Phone Binding Sessions verification Code Requests create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.providers",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "providers.list",
+          "callPath": "oauth.providers.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/providers",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Providers list."
+        }
+      ]
+    },
+    {
+      "name": "oauth.scanLoginModes",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "scanLoginModes.list",
+          "callPath": "oauth.scanLoginModes.list",
+          "action": "list",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/scan_login_modes",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Scan Login Modes list."
+        }
+      ]
+    },
+    {
+      "name": "oauth.sessionExchanges",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "sessionExchanges.create",
+          "callPath": "oauth.sessionExchanges.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/session_exchanges",
+          "auth": "anonymous",
+          "summary": "Session Exchanges create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.sessions",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "sessions.create",
+          "callPath": "oauth.sessions.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/app/v3/api/oauth/sessions",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Sessions create."
+        }
+      ]
+    },
+    {
+      "name": "oauth.wechatPaymentOauth",
+      "tag": "oauth",
+      "operations": [
+        {
+          "operationId": "wechatPaymentOauth.callback",
+          "callPath": "oauth.wechatPaymentOauth.callback",
+          "action": "callback",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/wechat/payment/callback",
+          "auth": "anonymous",
+          "summary": "Wechat Payment Oauth callback."
+        },
+        {
+          "operationId": "wechatPaymentOauth.cashierStart",
+          "callPath": "oauth.wechatPaymentOauth.cashierStart",
+          "action": "cashierStart",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/wechat/payment/cashier/start",
+          "auth": "anonymous",
+          "summary": "Wechat Payment Oauth cashier Start."
+        },
+        {
+          "operationId": "wechatPaymentOauth.start",
+          "callPath": "oauth.wechatPaymentOauth.start",
+          "action": "start",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/oauth/wechat/payment/start",
+          "auth": "dual-token",
+          "summary": "Wechat Payment Oauth start."
+        }
+      ]
+    },
+    {
+      "name": "system.iam.accountBindingPolicy",
+      "tag": "system",
+      "operations": [
+        {
+          "operationId": "iam.accountBindingPolicy.retrieve",
+          "callPath": "system.iam.accountBindingPolicy.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/system/iam/account_binding_policy",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Iam account Binding Policy retrieve."
+        }
+      ]
+    },
+    {
+      "name": "system.iam.runtime",
+      "tag": "system",
+      "operations": [
+        {
+          "operationId": "iam.runtime.retrieve",
+          "callPath": "system.iam.runtime.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/system/iam/runtime",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Iam runtime retrieve."
+        }
+      ]
+    },
+    {
+      "name": "system.iam.verificationPolicy",
+      "tag": "system",
+      "operations": [
+        {
+          "operationId": "iam.verificationPolicy.retrieve",
+          "callPath": "system.iam.verificationPolicy.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/app/v3/api/system/iam/verification_policy",
+          "auth": "credential-entry-bootstrap",
+          "summary": "Iam verification Policy retrieve."
+        }
+      ]
+    }
+  ],
+  "dependencies": [],
+  "docs": {
+    "readme": "README.md",
+    "agents": "AGENTS.md",
+    "capabilities": "sdk-capabilities.json",
+    "skill": "skills/iam-app-sdk-integration/SKILL.md",
+    "repoIndex": "sdks/README.md",
+    "generatedReadmes": [
+      "sdkwork-iam-app-sdk-typescript/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-python/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-go/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-java/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-kotlin/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-rust/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-csharp/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-swift/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-dart/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-flutter/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-php/generated/server-openapi/README.md",
+      "sdkwork-iam-app-sdk-ruby/generated/server-openapi/README.md"
+    ]
+  },
+  "regenerate": {
+    "generate": "node sdks/sdkwork-iam-app-sdk/bin/generate-sdk.mjs",
+    "syncDocs": "node ../sdkwork-specs/tools/sync-sdk-docs.mjs --repo .",
+    "checkDocs": "node ../sdkwork-specs/tools/check-sdk-docs-standard.mjs --repo .",
+    "verify": [
+      "node --input-type=module -e \"import { readFileSync } from 'node:fs'; JSON.parse(readFileSync('specs/component.spec.json','utf8'));\"",
+      "node tools/generators/materialize-iam-v3-openapi-boundaries.mjs",
+      "node sdks/sdkwork-iam-app-sdk/bin/generate-sdk.mjs"
+    ]
+  },
+  "constraints": [
+    "no-raw-http-for-missing-methods",
+    "no-generated-output-edits",
+    "no-local-dto-forks",
+    "no-manual-auth-headers",
+    "no-tenant-selector-parameters",
+    "no-client-generated-trace-id",
+    "no-dependency-api-regeneration",
+    "no-backend-sdk-outside-backend-admin",
+    "no-hardcoded-credentials"
+  ]
+}

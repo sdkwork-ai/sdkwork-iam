@@ -1,0 +1,416 @@
+{
+  "schemaVersion": 1,
+  "kind": "sdkwork.sdk.capabilities",
+  "templateVersion": "1",
+  "sourceFingerprint": "sha256:1e4a2e35d2709494bd18ea03b3610198a8b4f6d6885702cd5cad418355282bfb",
+  "generatedBy": "sdkwork-specs/tools/sync-sdk-docs.mjs",
+  "sdkFamily": "sdkwork-iam-open-sdk",
+  "sdkName": "sdkwork-iam-open-sdk",
+  "title": "SDKWork IAM Open API SDK",
+  "sdkOwner": "sdkwork-iam",
+  "apiAuthority": "sdkwork-iam-open-api",
+  "apiPrefix": "/iam/v3/api",
+  "surface": "open-api",
+  "protocol": "http-openapi",
+  "authModes": [
+    "anonymous",
+    "open-api-flexible"
+  ],
+  "primaryClient": null,
+  "packageName": "@sdkwork/iam-open-sdk",
+  "languages": [
+    {
+      "language": "typescript",
+      "packageName": "@sdkwork/iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-typescript",
+      "generatedOutput": "sdkwork-iam-open-sdk-typescript/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-typescript/generated/server-openapi/README.md",
+      "install": "npm install @sdkwork/iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "python",
+      "packageName": "sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-python",
+      "generatedOutput": "sdkwork-iam-open-sdk-python/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-python/generated/server-openapi/README.md",
+      "install": "pip install sdkwork-iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "go",
+      "packageName": "github.com/sdkwork/sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-go",
+      "generatedOutput": "sdkwork-iam-open-sdk-go/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-go/generated/server-openapi/README.md",
+      "install": "go get github.com/sdkwork/sdkwork-iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "java",
+      "packageName": "com.sdkwork:sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-java",
+      "generatedOutput": "sdkwork-iam-open-sdk-java/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-java/generated/server-openapi/README.md",
+      "install": "mvn dependency:get -Dartifact=com.sdkwork:sdkwork-iam-open-sdk:LATEST",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "kotlin",
+      "packageName": "com.sdkwork:sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-kotlin",
+      "generatedOutput": "sdkwork-iam-open-sdk-kotlin/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-kotlin/generated/server-openapi/README.md",
+      "install": "implementation(\"com.sdkwork:sdkwork-iam-open-sdk:LATEST\")",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "rust",
+      "packageName": "sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-rust",
+      "generatedOutput": "sdkwork-iam-open-sdk-rust/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-rust/generated/server-openapi/README.md",
+      "install": "cargo add sdkwork-iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "csharp",
+      "packageName": "SDKWork.Iam.OpenSdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-csharp",
+      "generatedOutput": "sdkwork-iam-open-sdk-csharp/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-csharp/generated/server-openapi/README.md",
+      "install": "dotnet add package SDKWork.Iam.OpenSdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "swift",
+      "packageName": "sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-swift",
+      "generatedOutput": "sdkwork-iam-open-sdk-swift/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-swift/generated/server-openapi/README.md",
+      "install": "# Add package dependency: sdkwork-iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "dart",
+      "packageName": "sdkwork_iam_open_sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-dart",
+      "generatedOutput": "sdkwork-iam-open-sdk-dart/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-dart/generated/server-openapi/README.md",
+      "install": "dart pub add sdkwork_iam_open_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "flutter",
+      "packageName": "sdkwork_iam_open_sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-flutter",
+      "generatedOutput": "sdkwork-iam-open-sdk-flutter/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-flutter/generated/server-openapi/README.md",
+      "install": "flutter pub add sdkwork_iam_open_sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "php",
+      "packageName": "sdkwork/iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-php",
+      "generatedOutput": "sdkwork-iam-open-sdk-php/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-php/generated/server-openapi/README.md",
+      "install": "composer require sdkwork/iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    },
+    {
+      "language": "ruby",
+      "packageName": "sdkwork-iam-open-sdk",
+      "transportPackageName": "sdkwork-iam-open-sdk-generated-typescript",
+      "workspace": "sdkwork-iam-open-sdk-ruby",
+      "generatedOutput": "sdkwork-iam-open-sdk-ruby/generated/server-openapi",
+      "generatedReadme": "sdkwork-iam-open-sdk-ruby/generated/server-openapi/README.md",
+      "install": "gem install sdkwork-iam-open-sdk",
+      "status": "materialized",
+      "version": "1.0.0"
+    }
+  ],
+  "resources": [
+    {
+      "name": "iamOauth.iam.oauth.authorizationServerMetadata",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.authorizationServerMetadata.retrieve",
+          "callPath": "iamOauth.iam.oauth.authorizationServerMetadata.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/system/oauth/authorization_server_metadata",
+          "auth": "anonymous",
+          "summary": "Iam oauth authorization Server Metadata retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.authorize",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.authorize.handleGet",
+          "callPath": "iamOauth.iam.oauth.authorize.handleGet",
+          "action": "handleGet",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/oauth/authorize",
+          "auth": "anonymous",
+          "summary": "Iam oauth authorize handle Get."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.introspect",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.introspect.create",
+          "callPath": "iamOauth.iam.oauth.introspect.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/oauth/introspect",
+          "auth": "anonymous",
+          "summary": "Iam oauth introspect create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.jwks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.jwks.retrieve",
+          "callPath": "iamOauth.iam.oauth.jwks.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/oauth/jwks",
+          "auth": "anonymous",
+          "summary": "Iam oauth jwks retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.officialAccounts.wechatNotify",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.officialAccounts.wechatNotify.verify",
+          "callPath": "iamOauth.iam.oauth.officialAccounts.wechatNotify.verify",
+          "action": "verify",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/iam/oauth/official_accounts/{accountId}/wechat/notify",
+          "auth": "anonymous",
+          "summary": "Iam oauth official Accounts wechat Notify verify."
+        },
+        {
+          "operationId": "iam.oauth.officialAccounts.wechatNotify.receive",
+          "callPath": "iamOauth.iam.oauth.officialAccounts.wechatNotify.receive",
+          "action": "receive",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/iam/oauth/official_accounts/{accountId}/wechat/notify",
+          "auth": "anonymous",
+          "summary": "Iam oauth official Accounts wechat Notify receive."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.openidConfiguration",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.openidConfiguration.retrieve",
+          "callPath": "iamOauth.iam.oauth.openidConfiguration.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/system/oauth/openid_configuration",
+          "auth": "anonymous",
+          "summary": "Iam oauth openid Configuration retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.providerCallbacks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.providerCallbacks.retrieve",
+          "callPath": "iamOauth.iam.oauth.providerCallbacks.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/oauth/provider_callbacks/{callbackPublicId}",
+          "auth": "open-api-flexible",
+          "summary": "Iam oauth provider Callbacks retrieve."
+        },
+        {
+          "operationId": "iam.oauth.providerCallbacks.create",
+          "callPath": "iamOauth.iam.oauth.providerCallbacks.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/oauth/provider_callbacks/{callbackPublicId}",
+          "auth": "open-api-flexible",
+          "summary": "Iam oauth provider Callbacks create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.revoke",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.revoke.create",
+          "callPath": "iamOauth.iam.oauth.revoke.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/oauth/revoke",
+          "auth": "anonymous",
+          "summary": "Iam oauth revoke create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.token",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.token.create",
+          "callPath": "iamOauth.iam.oauth.token.create",
+          "action": "create",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/oauth/token",
+          "auth": "anonymous",
+          "summary": "Iam oauth token create."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.userinfo",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.userinfo.retrieve",
+          "callPath": "iamOauth.iam.oauth.userinfo.retrieve",
+          "action": "retrieve",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/oauth/userinfo",
+          "auth": "open-api-flexible",
+          "summary": "Iam oauth userinfo retrieve."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.wechatAuthorizerCallbacks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.wechatAuthorizerCallbacks.verify",
+          "callPath": "iamOauth.iam.oauth.wechatAuthorizerCallbacks.verify",
+          "action": "verify",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/iam/oauth/wechat/authorizer_callbacks/{callbackPublicId}/{authorizerAppId}",
+          "auth": "anonymous",
+          "summary": "Iam oauth wechat Authorizer Callbacks verify."
+        },
+        {
+          "operationId": "iam.oauth.wechatAuthorizerCallbacks.receive",
+          "callPath": "iamOauth.iam.oauth.wechatAuthorizerCallbacks.receive",
+          "action": "receive",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/iam/oauth/wechat/authorizer_callbacks/{callbackPublicId}/{authorizerAppId}",
+          "auth": "anonymous",
+          "summary": "Iam oauth wechat Authorizer Callbacks receive."
+        }
+      ]
+    },
+    {
+      "name": "iamOauth.iam.oauth.wechatComponentCallbacks",
+      "tag": "iamOauth",
+      "operations": [
+        {
+          "operationId": "iam.oauth.wechatComponentCallbacks.verify",
+          "callPath": "iamOauth.iam.oauth.wechatComponentCallbacks.verify",
+          "action": "verify",
+          "httpMethod": "GET",
+          "path": "/iam/v3/api/iam/oauth/wechat/component_callbacks/{callbackPublicId}",
+          "auth": "anonymous",
+          "summary": "Iam oauth wechat Component Callbacks verify."
+        },
+        {
+          "operationId": "iam.oauth.wechatComponentCallbacks.receive",
+          "callPath": "iamOauth.iam.oauth.wechatComponentCallbacks.receive",
+          "action": "receive",
+          "httpMethod": "POST",
+          "path": "/iam/v3/api/iam/oauth/wechat/component_callbacks/{callbackPublicId}",
+          "auth": "anonymous",
+          "summary": "Iam oauth wechat Component Callbacks receive."
+        }
+      ]
+    }
+  ],
+  "dependencies": [],
+  "docs": {
+    "readme": "README.md",
+    "agents": "AGENTS.md",
+    "capabilities": "sdk-capabilities.json",
+    "skill": "skills/iam-open-sdk-integration/SKILL.md",
+    "repoIndex": "sdks/README.md",
+    "generatedReadmes": [
+      "sdkwork-iam-open-sdk-typescript/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-python/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-go/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-java/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-kotlin/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-rust/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-csharp/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-swift/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-dart/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-flutter/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-php/generated/server-openapi/README.md",
+      "sdkwork-iam-open-sdk-ruby/generated/server-openapi/README.md"
+    ]
+  },
+  "regenerate": {
+    "generate": "node sdks/sdkwork-iam-open-sdk/bin/generate-sdk.mjs",
+    "syncDocs": "node ../sdkwork-specs/tools/sync-sdk-docs.mjs --repo .",
+    "checkDocs": "node ../sdkwork-specs/tools/check-sdk-docs-standard.mjs --repo .",
+    "verify": [
+      "node --input-type=module -e \"import { readFileSync } from 'node:fs'; JSON.parse(readFileSync('specs/component.spec.json','utf8'));\"",
+      "node tools/generators/materialize-iam-v3-openapi-boundaries.mjs",
+      "node sdks/sdkwork-iam-open-sdk/bin/generate-sdk.mjs"
+    ]
+  },
+  "constraints": [
+    "no-raw-http-for-missing-methods",
+    "no-generated-output-edits",
+    "no-local-dto-forks",
+    "no-manual-auth-headers",
+    "no-tenant-selector-parameters",
+    "no-client-generated-trace-id",
+    "no-dependency-api-regeneration",
+    "no-backend-sdk-outside-backend-admin",
+    "no-hardcoded-credentials"
+  ]
+}
