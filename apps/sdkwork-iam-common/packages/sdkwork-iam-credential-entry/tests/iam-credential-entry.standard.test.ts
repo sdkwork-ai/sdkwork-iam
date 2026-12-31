@@ -73,12 +73,12 @@ describe('@sdkwork/iam-credential-entry', () => {
   it('initializes an empty token manager from the bootstrap access token', () => {
     const tokenManager = {
       hasAccessToken: vi.fn(() => false),
-      setAccessToken: vi.fn(),
+      setTokens: vi.fn(),
     } as unknown as AuthTokenManager;
 
     initializeCredentialEntryTokenManager(tokenManager, () => 'bootstrap-token');
 
-    expect(tokenManager.setAccessToken).toHaveBeenCalledWith('bootstrap-token');
+    expect(tokenManager.setTokens).toHaveBeenCalledWith({ accessToken: 'bootstrap-token' });
   });
 
   it('replaces stale session credentials with the bootstrap access token', () => {
