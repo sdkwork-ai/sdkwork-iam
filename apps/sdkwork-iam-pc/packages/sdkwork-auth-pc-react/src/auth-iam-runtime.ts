@@ -119,6 +119,25 @@ export interface SdkworkIamRuntimeQrAuthSessionLike extends SdkworkAuthLoginQrCo
   type?: unknown;
 }
 
+/** Mirrors `IamOauthPhoneBindingVerificationCodeRequestInput` (@sdkwork/iam-service). */
+export interface SdkworkIamRuntimePhoneBindingVerificationCodeRequestInput {
+  continuationToken: string;
+  channel?: "email" | "phone";
+  phone?: string;
+  email?: string;
+}
+
+/** Mirrors `IamOauthPhoneBindingSessionCreateInput` (@sdkwork/iam-service). */
+export interface SdkworkIamRuntimePhoneBindingSessionCreateInput {
+  continuationToken: string;
+  channel?: "email" | "phone";
+  deviceId?: string;
+  phone?: string;
+  email?: string;
+  verificationCode: string;
+  surfaceCode?: string;
+}
+
 export interface SdkworkIamRuntimeAuthRuntimeLike {
   contextStore?: {
     clear?: () => Promise<void> | void;
@@ -177,9 +196,13 @@ export interface SdkworkIamRuntimeAuthRuntimeLike {
         create?(body: Record<string, unknown>): Promise<SdkworkIamRuntimeAuthSessionLike>;
       };
       phoneBindingSessions?: {
-        create?(body: Record<string, unknown>): Promise<unknown>;
+        create?(
+          body: SdkworkIamRuntimePhoneBindingSessionCreateInput,
+        ): Promise<unknown>;
         verificationCodeRequests?: {
-          create?(body: Record<string, unknown>): Promise<unknown>;
+          create?(
+            body: SdkworkIamRuntimePhoneBindingVerificationCodeRequestInput,
+          ): Promise<unknown>;
         };
       };
       deviceAuthorizations?: {
