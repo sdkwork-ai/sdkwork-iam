@@ -6966,10 +6966,13 @@ async fn create_oauth_device_authorization(
             "OAuth device authorization purpose must be login or register",
         );
     }
-    // The browser login entry is a pure anonymous QR operation. Bind the new
-    // QR session to the deployment's resolved default tenant instead of a
-    // caller credential; the scanner proves identity when it completes the
-    // flow, and the gateway rejects any caller-attached credential header.
+    // The browser login entry is an anonymous QR operation. The application
+    // `Access-Token`, when the caller sends one, scopes the QR session to that
+    // tenant (the framework resolves it as optional tenant context on the
+    // anonymous route); without one the session binds to the deployment's
+    // resolved default tenant. The scanner proves identity when it completes
+    // the flow; user credentials (`Authorization`, `X-API-Key`) are still
+    // rejected above.
     let tenant_id = match ctx
         .tenant_id()
         .map(str::trim)

@@ -1227,7 +1227,7 @@ async fn qr_login_component_requests_bind_default_tenant_and_poll_anonymously() 
     let router = build_postgres_integration_router().await;
     let bootstrap_access_token = test_bootstrap_access_token();
 
-    let (credential_rejected_status, credential_rejected_body, _) =
+    let (credential_status, credential_body, credential_payload) =
         request_app_route_with_headers(
             router.clone(),
             Method::POST,
@@ -1240,9 +1240,13 @@ async fn qr_login_component_requests_bind_default_tenant_and_poll_anonymously() 
         )
         .await;
     assert_eq!(
-        StatusCode::BAD_REQUEST,
-        credential_rejected_status,
-        "anonymous device authorization must reject caller-attached Access-Token: {credential_rejected_body}"
+        StatusCode::OK,
+        credential_status,
+        "anonymous device authorization must accept the optional Access-Token for tenant context: {credential_body}"
+    );
+    assert!(
+        credential_payload["data"]["sessionKey"].as_str().is_some(),
+        "anonymous device authorization with Access-Token must still create a QR session: {credential_body}"
     );
 
     let (create_status, create_body, create_payload) = request_app_route_with_headers(
