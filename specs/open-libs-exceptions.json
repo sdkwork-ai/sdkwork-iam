@@ -2,28 +2,6 @@
   "schemaVersion": 1,
   "standard": "OPEN_LIBS_SPEC.md",
   "repository": "sdkwork-iam",
-  "exceptions": [
-    {
-      "path": "crates/sdkwork-iam-web-adapter/src/wechat_mp.rs",
-      "capability": "wechat.official-account.qr-login",
-      "providers": [
-        "wechat"
-      ],
-      "reason": "WeChat official-account QR login/token/message helpers are still local; OAuth provider login exchange has already moved to sdkwork-open-libs.",
-      "owner": "sdkwork-iam maintainers",
-      "expires": "2027-03-31",
-      "replacement": "Consume sdkwork-wechat-official-account/miniprogram clients for token, QR, and message calls."
-    },
-    {
-      "path": "crates/sdkwork-iam-web-adapter/src/wechat_component_api.rs",
-      "capability": "wechat.open-platform.component",
-      "providers": [
-        "wechat"
-      ],
-      "reason": "WeChat component/third-party-platform runtime still uses its local API wrapper; OAuth login exchange has already moved to sdkwork-open-libs.",
-      "owner": "sdkwork-iam maintainers",
-      "expires": "2027-03-31",
-      "replacement": "Consume sdkwork-wechat-open-platform component token/authorizer APIs and remove the local wrapper."
-    }
-  ]
+  "exceptions": []
 }
+

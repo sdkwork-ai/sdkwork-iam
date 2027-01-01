@@ -69,7 +69,9 @@ pub trait AuthorizerTokenProvider: Send + Sync {
 }
 
 #[async_trait]
-impl<T: WechatComponentTransport> AuthorizerTokenProvider for PgAuthorizerTokenService<T> {
+impl<T: WechatComponentTransport + 'static> AuthorizerTokenProvider
+    for PgAuthorizerTokenService<T>
+{
     async fn access_token(
         &self,
         authorization_id: &str,
@@ -117,13 +119,13 @@ impl From<WechatComponentApiError> for WechatCapabilityError {
 /// Runs provider capabilities for one authorization.
 pub struct WechatAuthorizerCapabilityService<
     P: AuthorizerTokenProvider,
-    T: WechatComponentTransport,
+    T: WechatComponentTransport + 'static,
 > {
     provider: P,
     api: WechatComponentApi<T>,
 }
 
-impl<P: AuthorizerTokenProvider, T: WechatComponentTransport>
+impl<P: AuthorizerTokenProvider, T: WechatComponentTransport + 'static>
     WechatAuthorizerCapabilityService<P, T>
 {
     /// Builds the service.

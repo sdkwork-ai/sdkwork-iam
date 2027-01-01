@@ -1,74 +1,82 @@
-// open-libs-exception: pending open-libs capability migration; see specs/open-libs-exceptions.json
 //! WeChat Open Platform third-party-platform (component) API client.
 //!
-//! The component runtime needs exactly six provider calls before an authorized
-//! mini program or official account can be operated:
+//! The component runtime needs provider calls before an authorized mini program
+//! or official account can be operated: component access token, ticket-push
+//! restart, pre-authorization code, authorization-code exchange, and authorizer
+//! token refresh.
 //!
-//! 1. `POST /cgi-bin/component/api_component_token` — component access token.
-//! 2. `POST /cgi-bin/component/api_start_push_ticket` — recover a stopped
-//!    verification-ticket push.
-//! 3. `POST /cgi-bin/component/api_create_preauthcode` — authorization entry
-//!    code.
-//! 4. `POST /cgi-bin/component/api_query_auth` — exchange `auth_code` for the
-//!    authorizer identity, tokens, and granted permission set.
-//! 5. `POST /cgi-bin/component/api_authorizer_token` — refresh an authorizer
-//!    token (the reply carries a new refresh token that must replace the old
-//!    one).
-//!
-//! Every call is a JSON POST with a provider-level `errcode` convention: HTTP
-//! status is not the verdict, and a 200 body can still be a failure. The client
-//! keeps the transport behind [`WechatComponentTransport`] so unit tests and
-//! future gateways never need a live WeChat endpoint, and it never logs, stores,
-//! or returns credentials beyond the typed response.
+//! Every call is a JSON POST with a provider-level errcode convention: HTTP
+//! status is not the verdict, and a 200 body can still be a failure. This module
+//! keeps the transport behind WechatComponentTransport so unit tests and future
+//! gateways never need a live WeChat endpoint, while the provider protocol and
+//! endpoint paths are owned by sdkwork-open-libs.
 use async_trait::async_trait;
+use sdkwork_open::wechat::miniprogram::MiniProgramClient;
+use sdkwork_open::wechat::official_account::{OfficialAccountClient, OfficialAccountKind};
+use sdkwork_open::wechat::open_platform::{OpenPlatformClient, StaticVerifyTicketProvider};
+use sdkwork_open::wechat::protocol::{HttpRequest, HttpResponse};
+use sdkwork_open::wechat::{
+    AppCredentials, Error as WechatError, HttpMethod, WechatApp, WechatConfig, WechatTransport,
+};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::wechat_mp::wechat_mp_api_base;
 
-/// Component access token path.
-pub const COMPONENT_TOKEN_PATH: &str = "/cgi-bin/component/api_component_token";
-/// Restart a stopped verification-ticket push path.
-pub const START_PUSH_TICKET_PATH: &str = "/cgi-bin/component/api_start_push_ticket";
-/// Pre-authorization code path.
-pub const PRE_AUTH_CODE_PATH: &str = "/cgi-bin/component/api_create_preauthcode";
-/// Authorization-code exchange path.
-pub const QUERY_AUTH_PATH: &str = "/cgi-bin/component/api_query_auth";
-/// Authorizer token refresh path.
-pub const AUTHORIZER_TOKEN_PATH: &str = "/cgi-bin/component/api_authorizer_token";
-/// Customer-service text message path (authorizer token, not a component token).
-pub const CUSTOM_TEXT_MESSAGE_PATH: &str = "/cgi-bin/message/custom/send";
-/// Authorizer account information path (component token).
-pub const AUTHORIZER_INFO_PATH: &str = "/cgi-bin/component/api_get_authorizer_info";
-/// Official-account custom menu create path (authorizer token).
-pub const OFFICIAL_ACCOUNT_MENU_CREATE_PATH: &str = "/cgi-bin/menu/create";
-/// Official-account custom menu read path (authorizer token).
-pub const OFFICIAL_ACCOUNT_MENU_GET_PATH: &str = "/cgi-bin/menu/get";
-/// Official-account custom menu delete path (authorizer token).
-pub const OFFICIAL_ACCOUNT_MENU_DELETE_PATH: &str = "/cgi-bin/menu/delete";
 /// Mini-program code upload path (authorizer token).
-pub const MINI_PROGRAM_COMMIT_PATH: &str = "/wxa/commit";
-/// Mini-program review submission path (authorizer token).
-pub const MINI_PROGRAM_SUBMIT_AUDIT_PATH: &str = "/wxa/submit_audit";
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::COMMIT_PATH as MINI_PROGRAM_COMMIT_PATH;
 /// Mini-program review status path (authorizer token).
-pub const MINI_PROGRAM_AUDIT_STATUS_PATH: &str = "/wxa/get_auditstatus";
-/// Mini-program release path (authorizer token).
-pub const MINI_PROGRAM_RELEASE_PATH: &str = "/wxa/release";
-/// Mini-program version rollback path (authorizer token).
-pub const MINI_PROGRAM_REVERT_PATH: &str = "/wxa/revertcoderelease";
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::GET_AUDIT_STATUS_PATH as MINI_PROGRAM_AUDIT_STATUS_PATH;
 /// Mini-program gray release path (authorizer token).
-pub const MINI_PROGRAM_GRAY_RELEASE_PATH: &str = "/wxa/grayrelease";
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::GRAY_RELEASE_PATH as MINI_PROGRAM_GRAY_RELEASE_PATH;
 /// Mini-program server-domain path (authorizer token).
-pub const MINI_PROGRAM_MODIFY_DOMAIN_PATH: &str = "/wxa/modify_domain";
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::MODIFY_DOMAIN_PATH as MINI_PROGRAM_MODIFY_DOMAIN_PATH;
 /// Mini-program privacy declaration path (authorizer token).
-pub const MINI_PROGRAM_PRIVACY_PATH: &str = "/cgi-bin/component/setprivacysetting";
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::PRIVACY_PATH as MINI_PROGRAM_PRIVACY_PATH;
+/// Mini-program release path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::RELEASE_PATH as MINI_PROGRAM_RELEASE_PATH;
+/// Mini-program version rollback path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::REVERT_RELEASE_PATH as MINI_PROGRAM_REVERT_PATH;
+/// Mini-program review submission path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::miniprogram::operations::SUBMIT_AUDIT_PATH as MINI_PROGRAM_SUBMIT_AUDIT_PATH;
+/// Official-account custom menu create path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::official_account::menu::CREATE_PATH as OFFICIAL_ACCOUNT_MENU_CREATE_PATH;
+/// Official-account custom menu delete path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::official_account::menu::DELETE_PATH as OFFICIAL_ACCOUNT_MENU_DELETE_PATH;
+/// Official-account custom menu read path (authorizer token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::official_account::menu::GET_PATH as OFFICIAL_ACCOUNT_MENU_GET_PATH;
+/// Customer-service text message path (authorizer token, not a component token).
+pub use sdkwork_open::wechat::official_account::message::CUSTOM_SEND_PATH as CUSTOM_TEXT_MESSAGE_PATH;
+/// Authorizer account information path (component token).
+#[cfg(test)]
+pub use sdkwork_open::wechat::open_platform::client::AUTHORIZER_INFO_PATH;
+/// Pre-authorization code path.
+pub use sdkwork_open::wechat::open_platform::client::PRE_AUTH_CODE_PATH;
+/// Authorization-code exchange path.
+pub use sdkwork_open::wechat::open_platform::client::QUERY_AUTH_PATH;
+/// Restart a stopped verification-ticket push path.
+pub use sdkwork_open::wechat::open_platform::client::START_PUSH_TICKET_PATH;
+/// Authorizer token refresh path.
+pub use sdkwork_open::wechat::open_platform::token::AUTHORIZER_TOKEN_PATH;
+/// Component access token path.
+pub use sdkwork_open::wechat::open_platform::token::COMPONENT_TOKEN_PATH;
 
-/// PC authorization entry page.
-pub const COMPONENT_PC_AUTHORIZATION_PAGE: &str =
-    "https://mp.weixin.qq.com/cgi-bin/componentloginpage";
 /// Mobile authorization entry page.
-pub const COMPONENT_H5_AUTHORIZATION_PAGE: &str =
-    "https://open.weixin.qq.com/wxaopen/safe/bindcomponent";
+pub use sdkwork_open::wechat::open_platform::client::MOBILE_AUTHORIZATION_PAGE as COMPONENT_H5_AUTHORIZATION_PAGE;
+/// PC authorization entry page.
+pub use sdkwork_open::wechat::open_platform::client::PC_AUTHORIZATION_PAGE as COMPONENT_PC_AUTHORIZATION_PAGE;
 
 /// Refresh a component token this many seconds before it actually expires.
 pub const COMPONENT_TOKEN_REFRESH_LEAD_SECONDS: i64 = 600;
@@ -296,23 +304,75 @@ impl WechatComponentTransport for ReqwestWechatComponentTransport {
 
 /// A component API client over a pluggable transport.
 pub struct WechatComponentApi<T: WechatComponentTransport> {
-    transport: T,
+    transport: Arc<T>,
     base_url: String,
+}
+
+struct ComponentTransportBridge<T> {
+    inner: Arc<T>,
+}
+
+fn map_component_transport_error(error: WechatComponentApiError) -> WechatError {
+    match error {
+        WechatComponentApiError::Provider { errcode, errmsg } => WechatError::api(errcode, errmsg),
+        WechatComponentApiError::Transport(detail) => WechatError::Transport(detail),
+        WechatComponentApiError::InvalidResponse(detail) => WechatError::InvalidResponse(detail),
+        WechatComponentApiError::InvalidRequest(detail) => WechatError::InvalidInput(detail),
+    }
+}
+
+fn map_wechat_error(error: WechatError) -> WechatComponentApiError {
+    match error {
+        WechatError::Api { errcode, errmsg } => {
+            WechatComponentApiError::Provider { errcode, errmsg }
+        }
+        WechatError::Transport(detail) => WechatComponentApiError::Transport(detail),
+        WechatError::InvalidInput(detail) => WechatComponentApiError::InvalidRequest(detail),
+        other => WechatComponentApiError::InvalidResponse(other.to_string()),
+    }
+}
+
+#[async_trait]
+impl<T: WechatComponentTransport + 'static> WechatTransport for ComponentTransportBridge<T> {
+    async fn send(&self, request: HttpRequest) -> sdkwork_open::wechat::Result<HttpResponse> {
+        let body = match request.body.as_deref() {
+            Some(bytes) => Some(serde_json::from_slice::<Value>(bytes).map_err(|error| {
+                WechatError::InvalidResponse(format!(
+                    "component request body is not valid json: {error}"
+                ))
+            })?),
+            None => None,
+        };
+        let raw = match request.method {
+            HttpMethod::Post => {
+                let body = body.unwrap_or(Value::Null);
+                self.inner.post_json(&request.url, &body).await
+            }
+            HttpMethod::Get => self.inner.get_json(&request.url).await,
+            other => Err(WechatComponentApiError::InvalidRequest(format!(
+                "component transport does not support {}",
+                other.as_str()
+            ))),
+        }
+        .map_err(map_component_transport_error)?;
+        Ok(HttpResponse {
+            status: 200,
+            headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+            body: raw.into_bytes(),
+        })
+    }
 }
 
 impl<T: WechatComponentTransport> WechatComponentApi<T> {
     /// Builds a client against the configured WeChat base URL.
     pub fn new(transport: T) -> Self {
-        Self {
-            transport,
-            base_url: wechat_mp_api_base(),
-        }
+        Self::with_base_url(transport, wechat_mp_api_base())
     }
 
     /// Builds a client against an explicit base URL (gateway or test double).
     pub fn with_base_url(transport: T, base_url: impl Into<String>) -> Self {
         Self {
-            transport,
+            transport: Arc::new(transport),
             base_url: base_url.into(),
         }
     }
@@ -320,6 +380,51 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
     /// Borrows the underlying transport, mainly for request assertions in tests.
     pub fn transport(&self) -> &T {
         &self.transport
+    }
+}
+
+impl<T: WechatComponentTransport + 'static> WechatComponentApi<T> {
+    fn wechat_transport(&self) -> Arc<dyn WechatTransport> {
+        Arc::new(ComponentTransportBridge {
+            inner: self.transport.clone(),
+        })
+    }
+
+    fn wechat_config(&self) -> WechatConfig {
+        WechatConfig::default().with_base_url(self.base_url.clone())
+    }
+
+    fn open_platform_client(
+        &self,
+        component_app_id: &str,
+        component_access_token: &str,
+    ) -> OpenPlatformClient {
+        OpenPlatformClient::with_component_access_token(
+            component_app_id,
+            component_access_token,
+            self.wechat_transport(),
+            self.wechat_config(),
+        )
+    }
+
+    fn authorizer_app(&self, authorizer_access_token: &str) -> WechatApp {
+        WechatApp::with_static_token(
+            AppCredentials::direct("", ""),
+            authorizer_access_token,
+            self.wechat_transport(),
+            self.wechat_config(),
+        )
+    }
+
+    fn official_account_client(&self, authorizer_access_token: &str) -> OfficialAccountClient {
+        OfficialAccountClient::new(
+            self.authorizer_app(authorizer_access_token),
+            OfficialAccountKind::Service,
+        )
+    }
+
+    fn mini_program_client(&self, authorizer_access_token: &str) -> MiniProgramClient {
+        MiniProgramClient::new(self.authorizer_app(authorizer_access_token))
     }
 
     /// Exchanges the current verification ticket for a component token.
@@ -332,19 +437,20 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         require_non_empty(component_app_id, "component_app_id")?;
         require_non_empty(component_app_secret, "component_app_secret")?;
         require_non_empty(component_verify_ticket, "component_verify_ticket")?;
-        let value = self
-            .post(
-                COMPONENT_TOKEN_PATH,
-                json!({
-                    "component_appid": component_app_id,
-                    "component_appsecret": component_app_secret,
-                    "component_verify_ticket": component_verify_ticket,
-                }),
-            )
-            .await?;
+        let client = OpenPlatformClient::new(
+            component_app_id,
+            component_app_secret,
+            Arc::new(StaticVerifyTicketProvider::new(component_verify_ticket)),
+            self.wechat_transport(),
+            self.wechat_config(),
+        );
+        let token = client
+            .component_access_token()
+            .await
+            .map_err(map_wechat_error)?;
         Ok(ComponentAccessToken {
-            access_token: required_str(&value, "component_access_token")?,
-            expires_in: required_i64(&value, "expires_in")?,
+            access_token: token.value,
+            expires_in: i64::try_from(token.expires_in).unwrap_or(i64::MAX),
         })
     }
 
@@ -356,15 +462,14 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
     ) -> Result<(), WechatComponentApiError> {
         require_non_empty(component_app_id, "component_app_id")?;
         require_non_empty(component_app_secret, "component_app_secret")?;
-        self.post(
-            START_PUSH_TICKET_PATH,
-            json!({
-                "component_appid": component_app_id,
-                "component_appsecret": component_app_secret,
-            }),
-        )
-        .await?;
-        Ok(())
+        let client = OpenPlatformClient::new(
+            component_app_id,
+            component_app_secret,
+            Arc::new(StaticVerifyTicketProvider::new("")),
+            self.wechat_transport(),
+            self.wechat_config(),
+        );
+        client.start_push_ticket().await.map_err(map_wechat_error)
     }
 
     /// Creates a one-time authorization entry code.
@@ -373,16 +478,15 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         component_access_token: &str,
         component_app_id: &str,
     ) -> Result<PreAuthCode, WechatComponentApiError> {
-        let value = self
-            .post_with_token(
-                PRE_AUTH_CODE_PATH,
-                component_access_token,
-                json!({ "component_appid": component_app_id }),
-            )
-            .await?;
+        require_non_empty(component_access_token, "component_access_token")?;
+        let client = self.open_platform_client(component_app_id, component_access_token);
+        let code = client
+            .create_pre_auth_code()
+            .await
+            .map_err(map_wechat_error)?;
         Ok(PreAuthCode {
-            pre_auth_code: required_str(&value, "pre_auth_code")?,
-            expires_in: required_i64(&value, "expires_in")?,
+            pre_auth_code: code.pre_auth_code,
+            expires_in: i64::try_from(code.expires_in).unwrap_or(i64::MAX),
         })
     }
 
@@ -393,26 +497,35 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         component_app_id: &str,
         authorization_code: &str,
     ) -> Result<AuthorizerAuthorization, WechatComponentApiError> {
+        require_non_empty(component_access_token, "component_access_token")?;
         require_non_empty(authorization_code, "authorization_code")?;
-        let value = self
-            .post_with_token(
-                QUERY_AUTH_PATH,
-                component_access_token,
-                json!({
-                    "component_appid": component_app_id,
-                    "authorization_code": authorization_code,
-                }),
-            )
-            .await?;
-        let info = value.get("authorization_info").ok_or_else(|| {
-            WechatComponentApiError::InvalidResponse("authorization_info is missing".to_string())
-        })?;
+        let client = self.open_platform_client(component_app_id, component_access_token);
+        let response = client
+            .query_auth(authorization_code)
+            .await
+            .map_err(map_wechat_error)?;
+        let info = response.authorization_info;
+        if info.authorizer_appid.is_empty() {
+            return Err(WechatComponentApiError::InvalidResponse(
+                "authorization_info is missing".to_string(),
+            ));
+        }
         Ok(AuthorizerAuthorization {
-            authorizer_app_id: required_str(info, "authorizer_appid")?,
-            authorizer_access_token: required_str(info, "authorizer_access_token")?,
-            expires_in: required_i64(info, "expires_in")?,
-            authorizer_refresh_token: optional_str(info, "authorizer_refresh_token"),
-            func_scopes: parse_func_scopes(info)?,
+            authorizer_app_id: info.authorizer_appid,
+            authorizer_access_token: info.authorizer_access_token,
+            expires_in: i64::try_from(info.expires_in).unwrap_or(i64::MAX),
+            authorizer_refresh_token: if info.authorizer_refresh_token.is_empty() {
+                None
+            } else {
+                Some(info.authorizer_refresh_token)
+            },
+            func_scopes: info
+                .func_info
+                .into_iter()
+                .map(|scope| AuthorizationFuncScope {
+                    category_id: scope.funcscope_category.id,
+                })
+                .collect(),
         })
     }
 
@@ -424,30 +537,26 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         authorizer_app_id: &str,
         authorizer_refresh_token: &str,
     ) -> Result<AuthorizerAccessToken, WechatComponentApiError> {
+        require_non_empty(component_access_token, "component_access_token")?;
         require_non_empty(authorizer_app_id, "authorizer_app_id")?;
         require_non_empty(authorizer_refresh_token, "authorizer_refresh_token")?;
-        let value = self
-            .post_with_token(
-                AUTHORIZER_TOKEN_PATH,
-                component_access_token,
-                json!({
-                    "component_appid": component_app_id,
-                    "authorizer_appid": authorizer_app_id,
-                    "authorizer_refresh_token": authorizer_refresh_token,
-                }),
-            )
-            .await?;
+        let client = self.open_platform_client(component_app_id, component_access_token);
+        let token = client
+            .refresh_authorizer_token(authorizer_app_id, authorizer_refresh_token)
+            .await
+            .map_err(map_wechat_error)?;
         Ok(AuthorizerAccessToken {
-            authorizer_access_token: required_str(&value, "authorizer_access_token")?,
-            expires_in: required_i64(&value, "expires_in")?,
-            authorizer_refresh_token: optional_str(&value, "authorizer_refresh_token"),
+            authorizer_access_token: token.authorizer_access_token,
+            expires_in: i64::try_from(token.expires_in).unwrap_or(i64::MAX),
+            authorizer_refresh_token: if token.authorizer_refresh_token.is_empty() {
+                None
+            } else {
+                Some(token.authorizer_refresh_token)
+            },
         })
     }
 
     /// Sends a customer-service text message with an authorizer access token.
-    ///
-    /// This is the second half of the `QUERY_AUTH_CODE` full-release probe: the
-    /// callback returns an empty body, then sends `$code_from_api` this way.
     pub async fn send_custom_text(
         &self,
         authorizer_access_token: &str,
@@ -456,19 +565,11 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
     ) -> Result<(), WechatComponentApiError> {
         require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         require_non_empty(to_user, "to_user")?;
-        self.post(
-            &format!(
-                "{CUSTOM_TEXT_MESSAGE_PATH}?access_token={}",
-                urlencoding::encode(authorizer_access_token)
-            ),
-            json!({
-                "touser": to_user,
-                "msgtype": "text",
-                "text": { "content": content },
-            }),
-        )
-        .await?;
-        Ok(())
+        self.official_account_client(authorizer_access_token)
+            .message()
+            .send_custom_text(to_user, content)
+            .await
+            .map_err(map_wechat_error)
     }
 
     /// Fetches provider-side account information for one authorizer.
@@ -478,37 +579,28 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         component_app_id: &str,
         authorizer_app_id: &str,
     ) -> Result<AuthorizerInfo, WechatComponentApiError> {
+        require_non_empty(component_access_token, "component_access_token")?;
         require_non_empty(authorizer_app_id, "authorizer_app_id")?;
-        let value = self
-            .post_with_token(
-                AUTHORIZER_INFO_PATH,
-                component_access_token,
-                json!({
-                    "component_appid": component_app_id,
-                    "authorizer_appid": authorizer_app_id,
-                }),
-            )
-            .await?;
-        let info = value.get("authorizer_info").ok_or_else(|| {
+        let client = self.open_platform_client(component_app_id, component_access_token);
+        let response = client
+            .get_authorizer_info(authorizer_app_id)
+            .await
+            .map_err(map_wechat_error)?;
+        let info = response.authorizer_info.ok_or_else(|| {
             WechatComponentApiError::InvalidResponse("authorizer_info is missing".to_string())
         })?;
         Ok(AuthorizerInfo {
-            nick_name: optional_str(info, "nick_name"),
-            head_img: optional_str(info, "head_img"),
-            service_type: info
-                .get("service_type_info")
-                .and_then(|value| value.get("id"))
-                .and_then(Value::as_i64),
-            verify_type: info
-                .get("verify_type_info")
-                .and_then(|value| value.get("id"))
-                .and_then(Value::as_i64),
-            original_id: optional_str(info, "user_name"),
-            principal_name: optional_str(info, "principal_name"),
-            qrcode_url: optional_str(info, "qrcode_url"),
-            func_category_ids: parse_func_scopes(info)?
+            nick_name: info.nick_name,
+            head_img: info.head_img,
+            service_type: info.service_type_info.map(|value| value.id),
+            verify_type: info.verify_type_info.map(|value| value.id),
+            original_id: info.user_name,
+            principal_name: info.principal_name,
+            qrcode_url: info.qrcode_url,
+            func_category_ids: info
+                .func_info
                 .into_iter()
-                .map(|scope| scope.category_id)
+                .map(|scope| scope.funcscope_category.id)
                 .collect(),
         })
     }
@@ -519,13 +611,12 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         authorizer_access_token: &str,
         menu: Value,
     ) -> Result<(), WechatComponentApiError> {
-        self.post_authorizer(
-            OFFICIAL_ACCOUNT_MENU_CREATE_PATH,
-            authorizer_access_token,
-            menu,
-        )
-        .await?;
-        Ok(())
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
+        self.official_account_client(authorizer_access_token)
+            .menu()
+            .create_raw(&menu)
+            .await
+            .map_err(map_wechat_error)
     }
 
     /// Reads the official account's default custom menu.
@@ -533,8 +624,12 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         &self,
         authorizer_access_token: &str,
     ) -> Result<Value, WechatComponentApiError> {
-        self.get_authorizer(OFFICIAL_ACCOUNT_MENU_GET_PATH, authorizer_access_token)
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
+        self.official_account_client(authorizer_access_token)
+            .menu()
+            .get()
             .await
+            .map_err(map_wechat_error)
     }
 
     /// Deletes the official account's default custom menu.
@@ -542,9 +637,12 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         &self,
         authorizer_access_token: &str,
     ) -> Result<(), WechatComponentApiError> {
-        self.get_authorizer(OFFICIAL_ACCOUNT_MENU_DELETE_PATH, authorizer_access_token)
-            .await?;
-        Ok(())
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
+        self.official_account_client(authorizer_access_token)
+            .menu()
+            .delete()
+            .await
+            .map_err(map_wechat_error)
     }
 
     /// Uploads mini-program code from a template and creates a development version.
@@ -556,6 +654,7 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         user_version: &str,
         user_desc: &str,
     ) -> Result<(), WechatComponentApiError> {
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         require_non_empty(template_id, "template_id")?;
         require_non_empty(user_version, "user_version")?;
         let mut body = json!({
@@ -566,8 +665,11 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         if let Some(ext_json) = ext_json {
             body["ext_json"] = json!(ext_json);
         }
-        self.post_authorizer(MINI_PROGRAM_COMMIT_PATH, authorizer_access_token, body)
-            .await?;
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .commit_code_raw(&body)
+            .await
+            .map_err(map_wechat_error)?;
         Ok(())
     }
 
@@ -578,6 +680,7 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         items: Vec<Value>,
         feedback: Option<&str>,
     ) -> Result<String, WechatComponentApiError> {
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         if items.is_empty() {
             return Err(WechatComponentApiError::InvalidRequest(
                 "item_list is empty".to_string(),
@@ -588,29 +691,28 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
             body["feedback_info"] = json!(feedback);
         }
         let value = self
-            .post_authorizer(
-                MINI_PROGRAM_SUBMIT_AUDIT_PATH,
-                authorizer_access_token,
-                body,
-            )
-            .await?;
+            .mini_program_client(authorizer_access_token)
+            .operations()
+            .submit_audit_raw(&body)
+            .await
+            .map_err(map_wechat_error)?;
         required_str(&value, "auditid")
     }
 
-    /// Returns the documented audit status code (`0..=4`).
+    /// Returns the documented audit status code (0..=4).
     pub async fn get_mini_program_audit_status(
         &self,
         authorizer_access_token: &str,
         audit_id: &str,
     ) -> Result<i64, WechatComponentApiError> {
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         require_non_empty(audit_id, "audit_id")?;
         let value = self
-            .post_authorizer(
-                MINI_PROGRAM_AUDIT_STATUS_PATH,
-                authorizer_access_token,
-                json!({ "auditid": audit_id }),
-            )
-            .await?;
+            .mini_program_client(authorizer_access_token)
+            .operations()
+            .get_audit_status_raw(audit_id)
+            .await
+            .map_err(map_wechat_error)?;
         required_i64(&value, "status")
     }
 
@@ -619,31 +721,26 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         &self,
         authorizer_access_token: &str,
     ) -> Result<(), WechatComponentApiError> {
-        // WeChat rejects an empty request without a JSON body (`44002`), so the
-        // body is explicitly `{}` rather than omitted.
-        self.post_authorizer(
-            MINI_PROGRAM_RELEASE_PATH,
-            authorizer_access_token,
-            json!({}),
-        )
-        .await?;
-        Ok(())
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .release_code()
+            .await
+            .map_err(map_wechat_error)
     }
 
-    /// Lists rollback candidates or rolls back to `app_version`.
+    /// Lists rollback candidates or rolls back to app_version.
     pub async fn revert_mini_program_code(
         &self,
         authorizer_access_token: &str,
         app_version: Option<&str>,
     ) -> Result<Value, WechatComponentApiError> {
-        let path = match app_version {
-            Some(version) => format!(
-                "{MINI_PROGRAM_REVERT_PATH}?app_version={}",
-                urlencoding::encode(version)
-            ),
-            None => format!("{MINI_PROGRAM_REVERT_PATH}?action=get_history_version"),
-        };
-        self.get_authorizer(&path, authorizer_access_token).await
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .revert_code_release_to(app_version)
+            .await
+            .map_err(map_wechat_error)
     }
 
     /// Starts or adjusts a gray release.
@@ -654,21 +751,22 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         support_debuger_first: bool,
         support_experiencer_first: bool,
     ) -> Result<(), WechatComponentApiError> {
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         if gray_percentage > 100 {
             return Err(WechatComponentApiError::InvalidRequest(
                 "gray_percentage must be between 0 and 100".to_string(),
             ));
         }
-        self.post_authorizer(
-            MINI_PROGRAM_GRAY_RELEASE_PATH,
-            authorizer_access_token,
-            json!({
-                "gray_percentage": gray_percentage,
-                "support_debuger_first": support_debuger_first,
-                "support_experiencer_first": support_experiencer_first,
-            }),
-        )
-        .await?;
+        let body = json!({
+            "gray_percentage": gray_percentage,
+            "support_debuger_first": support_debuger_first,
+            "support_experiencer_first": support_experiencer_first,
+        });
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .gray_release(&body)
+            .await
+            .map_err(map_wechat_error)?;
         Ok(())
     }
 
@@ -679,22 +777,13 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         action: &str,
         request_domains: &[String],
     ) -> Result<(), WechatComponentApiError> {
+        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
         require_non_empty(action, "action")?;
-        self.post_authorizer(
-            MINI_PROGRAM_MODIFY_DOMAIN_PATH,
-            authorizer_access_token,
-            json!({
-                "action": action,
-                "requestdomain": request_domains,
-                "wsrequestdomain": [],
-                "uploaddomain": [],
-                "downloaddomain": [],
-                "udpdomain": [],
-                "tcpdomain": [],
-            }),
-        )
-        .await?;
-        Ok(())
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .modify_request_domains(action, request_domains)
+            .await
+            .map_err(map_wechat_error)
     }
 
     /// Sets the mini-program privacy declaration.
@@ -703,67 +792,12 @@ impl<T: WechatComponentTransport> WechatComponentApi<T> {
         authorizer_access_token: &str,
         privacy: Value,
     ) -> Result<(), WechatComponentApiError> {
-        self.post_authorizer(MINI_PROGRAM_PRIVACY_PATH, authorizer_access_token, privacy)
-            .await?;
-        Ok(())
-    }
-
-    async fn post_authorizer(
-        &self,
-        path: &str,
-        authorizer_access_token: &str,
-        body: Value,
-    ) -> Result<Value, WechatComponentApiError> {
         require_non_empty(authorizer_access_token, "authorizer_access_token")?;
-        self.post(&with_access_token(path, authorizer_access_token), body)
+        self.mini_program_client(authorizer_access_token)
+            .operations()
+            .set_privacy_setting(&privacy)
             .await
-    }
-
-    async fn get_authorizer(
-        &self,
-        path: &str,
-        authorizer_access_token: &str,
-    ) -> Result<Value, WechatComponentApiError> {
-        require_non_empty(authorizer_access_token, "authorizer_access_token")?;
-        self.get(&with_access_token(path, authorizer_access_token))
-            .await
-    }
-
-    async fn get(&self, path: &str) -> Result<Value, WechatComponentApiError> {
-        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
-        let raw = self.transport.get_json(&url).await?;
-        let value: Value = serde_json::from_str(&raw).map_err(|_| {
-            WechatComponentApiError::InvalidResponse("body is not valid json".to_string())
-        })?;
-        reject_provider_error(&value)?;
-        Ok(value)
-    }
-
-    async fn post_with_token(
-        &self,
-        path: &str,
-        component_access_token: &str,
-        body: Value,
-    ) -> Result<Value, WechatComponentApiError> {
-        require_non_empty(component_access_token, "component_access_token")?;
-        self.post(
-            &format!(
-                "{path}?component_access_token={}",
-                urlencoding::encode(component_access_token)
-            ),
-            body,
-        )
-        .await
-    }
-
-    async fn post(&self, path: &str, body: Value) -> Result<Value, WechatComponentApiError> {
-        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
-        let raw = self.transport.post_json(&url, &body).await?;
-        let value: Value = serde_json::from_str(&raw).map_err(|_| {
-            WechatComponentApiError::InvalidResponse("body is not valid json".to_string())
-        })?;
-        reject_provider_error(&value)?;
-        Ok(value)
+            .map_err(map_wechat_error)
     }
 }
 
@@ -799,8 +833,8 @@ impl WechatComponentAuthorizationScope {
 ///
 /// @param surface - PC scan page or mobile bind page.
 /// @param component_app_id - the component's AppID.
-/// @param pre_auth_code - code from [`WechatComponentApi::create_pre_auth_code`].
-/// @param redirect_uri - absolute callback that receives `auth_code`.
+/// @param pre_auth_code - code from [WechatComponentApi::create_pre_auth_code].
+/// @param redirect_uri - absolute callback that receives auth_code.
 /// @param scope - accepted resource kinds.
 /// @returns the URL to open or encode as a QR code.
 pub fn authorization_entry_url(
@@ -818,19 +852,24 @@ pub fn authorization_entry_url(
             "redirect_uri must be an absolute http(s) url".to_string(),
         ));
     }
-    let redirect = urlencoding::encode(redirect_uri);
+    let auth_type = scope.as_i64().to_string();
     let url = match surface {
-        WechatComponentAuthorizationSurface::PcScan => format!(
-            "{COMPONENT_PC_AUTHORIZATION_PAGE}?component_appid={component_app_id}\
-             &pre_auth_code={pre_auth_code}&redirect_uri={redirect}&auth_type={}",
-            scope.as_i64()
-        ),
-        WechatComponentAuthorizationSurface::H5 => format!(
-            "{COMPONENT_H5_AUTHORIZATION_PAGE}?action=bindcomponent&no_scan=1\
-             &component_appid={component_app_id}&pre_auth_code={pre_auth_code}\
-             &redirect_uri={redirect}&auth_type={}",
-            scope.as_i64()
-        ),
+        WechatComponentAuthorizationSurface::PcScan => {
+            sdkwork_open::wechat::open_platform::client::pc_authorization_url(
+                component_app_id,
+                pre_auth_code,
+                redirect_uri,
+                Some(&auth_type),
+            )
+        }
+        WechatComponentAuthorizationSurface::H5 => {
+            sdkwork_open::wechat::open_platform::client::mobile_authorization_url(
+                component_app_id,
+                pre_auth_code,
+                redirect_uri,
+                Some(&auth_type),
+            )
+        }
     };
     Ok(url)
 }
@@ -851,57 +890,6 @@ pub fn component_token_is_usable(expires_at: i64, now: i64) -> bool {
     now + COMPONENT_TOKEN_SAFETY_MARGIN_SECONDS < expires_at
 }
 
-fn reject_provider_error(value: &Value) -> Result<(), WechatComponentApiError> {
-    let code = match value.get("errcode") {
-        None => return Ok(()),
-        Some(code) => match code.as_i64() {
-            Some(code) => code,
-            None => {
-                return Err(WechatComponentApiError::InvalidResponse(
-                    "errcode is not an integer".to_string(),
-                ))
-            }
-        },
-    };
-    if code == 0 {
-        return Ok(());
-    }
-    let errmsg = value
-        .get("errmsg")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown provider error")
-        .to_string();
-    Err(WechatComponentApiError::Provider {
-        errcode: code,
-        errmsg,
-    })
-}
-
-fn parse_func_scopes(info: &Value) -> Result<Vec<AuthorizationFuncScope>, WechatComponentApiError> {
-    let Some(entries) = info.get("func_info") else {
-        return Ok(Vec::new());
-    };
-    let entries = entries.as_array().ok_or_else(|| {
-        WechatComponentApiError::InvalidResponse("func_info is not an array".to_string())
-    })?;
-    let mut scopes = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let category = entry
-            .get("funcscope_category")
-            .and_then(|category| category.get("id"))
-            .and_then(Value::as_i64)
-            .ok_or_else(|| {
-                WechatComponentApiError::InvalidResponse(
-                    "funcscope_category.id is missing".to_string(),
-                )
-            })?;
-        scopes.push(AuthorizationFuncScope {
-            category_id: category,
-        });
-    }
-    Ok(scopes)
-}
-
 fn required_str(value: &Value, field: &str) -> Result<String, WechatComponentApiError> {
     value
         .get(field)
@@ -909,14 +897,6 @@ fn required_str(value: &Value, field: &str) -> Result<String, WechatComponentApi
         .filter(|item| !item.trim().is_empty())
         .map(str::to_string)
         .ok_or_else(|| WechatComponentApiError::InvalidResponse(format!("{field} is missing")))
-}
-
-fn optional_str(value: &Value, field: &str) -> Option<String> {
-    value
-        .get(field)
-        .and_then(Value::as_str)
-        .filter(|item| !item.trim().is_empty())
-        .map(str::to_string)
 }
 
 fn required_i64(value: &Value, field: &str) -> Result<i64, WechatComponentApiError> {
@@ -932,14 +912,6 @@ fn require_non_empty(value: &str, field: &str) -> Result<(), WechatComponentApiE
         )));
     }
     Ok(())
-}
-
-fn with_access_token(path: &str, access_token: &str) -> String {
-    let separator = if path.contains('?') { '&' } else { '?' };
-    format!(
-        "{path}{separator}access_token={}",
-        urlencoding::encode(access_token)
-    )
 }
 
 #[cfg(test)]

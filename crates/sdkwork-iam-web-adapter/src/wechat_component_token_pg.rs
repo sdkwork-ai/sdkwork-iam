@@ -91,7 +91,7 @@ impl ComponentTokenCache for PgComponentTokenCache {
     }
 }
 
-impl<T: WechatComponentTransport> WechatComponentTokenService<PgComponentTokenCache, T> {
+impl<T: WechatComponentTransport + 'static> WechatComponentTokenService<PgComponentTokenCache, T> {
     /// Resolves a component token with cross-replica single flight.
     ///
     /// Prefer this over [`WechatComponentTokenService::resolve`] in production:

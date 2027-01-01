@@ -151,12 +151,17 @@ impl ComponentTokenCache for InMemoryComponentTokenCache {
 }
 
 /// Resolves and caches component access tokens.
-pub struct WechatComponentTokenService<C: ComponentTokenCache, T: WechatComponentTransport> {
+pub struct WechatComponentTokenService<
+    C: ComponentTokenCache,
+    T: WechatComponentTransport + 'static,
+> {
     cache: C,
     api: WechatComponentApi<T>,
 }
 
-impl<C: ComponentTokenCache, T: WechatComponentTransport> WechatComponentTokenService<C, T> {
+impl<C: ComponentTokenCache, T: WechatComponentTransport + 'static>
+    WechatComponentTokenService<C, T>
+{
     /// Builds the service from a cache and a provider client.
     pub fn new(cache: C, api: WechatComponentApi<T>) -> Self {
         Self { cache, api }

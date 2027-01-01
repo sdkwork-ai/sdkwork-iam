@@ -139,14 +139,14 @@ struct AuthorizationRow {
 }
 
 /// Resolves authorizer access tokens for one database.
-pub struct PgAuthorizerTokenService<T: WechatComponentTransport> {
+pub struct PgAuthorizerTokenService<T: WechatComponentTransport + 'static> {
     pool: PgPool,
     tokens: WechatComponentTokenService<PgComponentTokenCache, T>,
     api: WechatComponentApi<T>,
     reader: PgComponentPlatformConfigReader,
 }
 
-impl<T: WechatComponentTransport> PgAuthorizerTokenService<T> {
+impl<T: WechatComponentTransport + 'static> PgAuthorizerTokenService<T> {
     /// Builds the service.
     pub fn new(
         pool: PgPool,

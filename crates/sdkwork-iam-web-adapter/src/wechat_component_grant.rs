@@ -235,7 +235,7 @@ pub async fn complete_authorization<R, T, S>(
 ) -> Result<CompletedAuthorization, WechatComponentGrantError>
 where
     R: ComponentPlatformConfigReader,
-    T: WechatComponentTransport,
+    T: WechatComponentTransport + 'static,
     S: AuthorizerGrantStore,
 {
     validate_resource_account_kind(request.resource_account_kind)?;

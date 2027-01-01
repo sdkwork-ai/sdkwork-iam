@@ -153,7 +153,7 @@ pub async fn begin_authorization<R, T>(
 ) -> Result<ComponentAuthorizationEntry, WechatComponentAuthorizationError>
 where
     R: ComponentPlatformConfigReader,
-    T: WechatComponentTransport,
+    T: WechatComponentTransport + 'static,
 {
     let config = reader.load(request.platform_id).await?.ok_or_else(|| {
         WechatComponentAuthorizationError::PlatformNotFound(request.platform_id.to_string())

@@ -1,4 +1,3 @@
-// open-libs-exception: pending open-libs capability migration; see specs/open-libs-exceptions.json
 //! WeChat Official Account (公众号) capabilities for IAM scan login.
 //!
 //! Two scan-login modes are supported on top of the shared QR session flow
@@ -23,10 +22,21 @@ use base64::{
 };
 use chrono::{DateTime, Utc};
 use rand_core::{OsRng, RngCore};
-use reqwest::header::ACCEPT;
+use sdkwork_open::wechat::miniprogram::qrcode::{UnlimitedWxaCodeRequest, UrlLinkRequest};
+use sdkwork_open::wechat::official_account::qrcode::{
+    show_qrcode_image_url, QrActionInfo, QrCodeCreateRequest, QrScene,
+};
+use sdkwork_open::wechat::protocol::config::DEFAULT_API_BASE_URL;
+use sdkwork_open::wechat::protocol::token::ClientCredentialTokenProvider;
+use sdkwork_open::wechat::protocol::transport::ReqwestTransport;
+use sdkwork_open::wechat::protocol::{AppCredentials, TokenConfig, WechatApp, WechatConfig};
+use sdkwork_open::wechat::{
+    AccessTokenProvider, MiniProgramClient, OfficialAccountClient, OfficialAccountKind,
+};
 use serde_json::{json, Value};
 use sqlx::{types::Json, PgPool, Row};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Ephemeral artifact scope used for pre-auth QR login sessions.
 ///
@@ -46,8 +56,6 @@ pub const OAUTH_QR_FOLLOW_LOGIN_FIELD: &str = "followLogin";
 
 const KIND_WECHAT_TOKEN: &str = "wechat_mp_token";
 const KIND_WECHAT_STABLE_TOKEN: &str = "wechat_mp_stable_token";
-const WECHAT_API_BASE_DEFAULT: &str = "https://api.weixin.qq.com";
-const WECHAT_QR_IMAGE_BASE: &str = "https://mp.weixin.qq.com/cgi-bin/showqrcode";
 const WECHAT_UNSUPPORTED_MENU_ACTION_BYTE_LIMIT: usize = 4096;
 const WECHAT_UNSUPPORTED_MENU_ACTION_DEPTH_LIMIT: usize = 4;
 
@@ -96,32 +104,15 @@ pub async fn retrieve_wechat_mp_custom_menu(
 ) -> Result<Value, String> {
     for attempt in 0..2 {
         let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
-        let response = http_client()?
-            .get(format!(
-                "{}/cgi-bin/menu/get?access_token={}",
-                wechat_mp_api_base(),
-                access_token
-            ))
-            .header(ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| format!("WeChat custom menu request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read WeChat custom menu response failed: {error}"))?;
-        if !status.is_success() {
-            return Err(format!(
-                "WeChat custom menu request failed with status {}",
-                status.as_u16()
-            ));
+        let client = wechat_mp_official_account_client(app_id, app_secret, &access_token)?;
+        match client.menu().get().await {
+            Ok(payload) => return parse_wechat_custom_menu_value(payload),
+            Err(error) if error.errcode() == Some(46003) => return Ok(json!({ "buttons": [] })),
+            Err(error) if attempt == 0 && error.is_token_invalid() => {
+                invalidate_wechat_mp_access_token(pg, app_id, app_secret, &access_token).await?;
+            }
+            Err(error) => return Err(format!("WeChat custom menu request failed: {error}")),
         }
-        if attempt == 0 && is_wechat_access_token_error(&body) {
-            invalidate_wechat_mp_access_token(pg, app_id, app_secret, &access_token).await?;
-            continue;
-        }
-        return parse_wechat_custom_menu_response(&body);
     }
     Err("WeChat custom menu request failed after refreshing access token".to_string())
 }
@@ -138,40 +129,26 @@ pub async fn publish_wechat_mp_custom_menu(
     let request_body = wechat_custom_menu_create_body(menu)?;
     for attempt in 0..2 {
         let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
-        let response = http_client()?
-            .post(format!(
-                "{}/cgi-bin/menu/create?access_token={}",
-                wechat_mp_api_base(),
-                access_token
-            ))
-            .header(ACCEPT, "application/json")
-            .json(&request_body)
-            .send()
-            .await
-            .map_err(|error| format!("WeChat custom menu publish failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read WeChat custom menu publish response failed: {error}"))?;
-        if !status.is_success() {
-            return Err(format!(
-                "WeChat custom menu publish failed with status {}",
-                status.as_u16()
-            ));
+        let client = wechat_mp_official_account_client(app_id, app_secret, &access_token)?;
+        match client.menu().create_raw(&request_body).await {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt == 0 && error.is_token_invalid() => {
+                invalidate_wechat_mp_access_token(pg, app_id, app_secret, &access_token).await?;
+            }
+            Err(error) => return Err(format!("WeChat custom menu publish failed: {error}")),
         }
-        if attempt == 0 && is_wechat_access_token_error(&body) {
-            invalidate_wechat_mp_access_token(pg, app_id, app_secret, &access_token).await?;
-            continue;
-        }
-        return ensure_wechat_success_response(&body, "custom menu publish");
     }
     Err("WeChat custom menu publish failed after refreshing access token".to_string())
 }
 
+#[cfg(test)]
 fn parse_wechat_custom_menu_response(body: &str) -> Result<Value, String> {
     let payload: Value = serde_json::from_str(body)
         .map_err(|error| format!("WeChat custom menu response is invalid: {error}"))?;
+    parse_wechat_custom_menu_value(payload)
+}
+
+fn parse_wechat_custom_menu_value(payload: Value) -> Result<Value, String> {
     let object = payload
         .as_object()
         .ok_or_else(|| "WeChat custom menu response must be an object".to_string())?;
@@ -707,6 +684,7 @@ fn required_menu_string(button: &Value, field: &str, path: &str) -> Result<Strin
         .ok_or_else(|| format!("custom menu button {path} is missing {field}"))
 }
 
+#[cfg(test)]
 fn ensure_wechat_success_response(body: &str, operation: &str) -> Result<(), String> {
     let payload: Value = serde_json::from_str(body)
         .map_err(|error| format!("WeChat {operation} response is invalid: {error}"))?;
@@ -738,6 +716,7 @@ fn ensure_wechat_success_payload(payload: &Value, operation: &str) -> Result<(),
     Ok(())
 }
 
+#[cfg(test)]
 fn is_wechat_access_token_error(body: &str) -> bool {
     serde_json::from_str::<Value>(body)
         .ok()
@@ -763,7 +742,7 @@ pub fn wechat_mp_api_base() -> String {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| WECHAT_API_BASE_DEFAULT.to_string())
+        .unwrap_or_else(|| DEFAULT_API_BASE_URL.to_string())
 }
 
 fn current_millis() -> u128 {
@@ -818,11 +797,32 @@ pub fn generate_wechat_mp_scene(kind: &str) -> String {
     format!("{kind}-{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
+fn wechat_transport() -> Result<Arc<ReqwestTransport>, String> {
+    ReqwestTransport::new(Duration::from_secs(10))
+        .map(Arc::new)
         .map_err(|error| format!("create WeChat client failed: {error}"))
+}
+
+fn wechat_mp_app(app_id: &str, app_secret: &str, access_token: &str) -> Result<WechatApp, String> {
+    Ok(WechatApp::with_static_token(
+        AppCredentials::direct(app_id, app_secret),
+        access_token,
+        wechat_transport()?,
+        WechatConfig::default()
+            .with_base_url(wechat_mp_api_base())
+            .with_timeout(Duration::from_secs(10)),
+    ))
+}
+
+fn wechat_mp_official_account_client(
+    app_id: &str,
+    app_secret: &str,
+    access_token: &str,
+) -> Result<OfficialAccountClient, String> {
+    Ok(OfficialAccountClient::new(
+        wechat_mp_app(app_id, app_secret, access_token)?,
+        OfficialAccountKind::Service,
+    ))
 }
 
 /// Fetches (and caches in `iam_ephemeral_artifact`) the official account
@@ -878,53 +878,19 @@ pub async fn fetch_wechat_mp_access_token_details(
         }
     }
 
-    let client = http_client()?;
-    let response = client
-        .get(format!("{}/cgi-bin/token", wechat_mp_api_base()))
-        .query(&[
-            ("grant_type", "client_credential"),
-            ("appid", app_id),
-            ("secret", app_secret),
-        ])
-        .header(ACCEPT, "application/json")
-        .send()
+    let provider = ClientCredentialTokenProvider::new(
+        app_id,
+        app_secret,
+        wechat_transport()?,
+        wechat_mp_api_base(),
+        TokenConfig::classic(),
+    );
+    let fetched = provider
+        .access_token()
         .await
         .map_err(|error| format!("WeChat access token request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat access token response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat access token request failed with status {}",
-            status.as_u16()
-        ));
-    }
-    let payload: Value = serde_json::from_str(&body)
-        .map_err(|error| format!("WeChat access token response is invalid: {error}"))?;
-    if let Some(error_code) = payload.get("errcode").and_then(Value::as_i64) {
-        if error_code != 0 {
-            return Err(format!(
-                "WeChat access token request failed: {} {}",
-                error_code,
-                payload
-                    .get("errmsg")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error")
-            ));
-        }
-    }
-    let token = payload
-        .get("access_token")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "WeChat access token response is missing access_token".to_string())?;
-    let expires_in = payload
-        .get("expires_in")
-        .and_then(Value::as_u64)
-        .unwrap_or(7200);
+    let token = fetched.value;
+    let expires_in = fetched.expires_in;
     // Refresh slightly early; WeChat tokens live 7200s and must not be shared.
     let ttl_ms = ((expires_in.saturating_sub(300)).min(7000) as u128) * 1000;
     sqlx::query(
@@ -939,7 +905,7 @@ pub async fn fetch_wechat_mp_access_token_details(
     .bind(&cache_key)
     .bind(OAUTH_QR_SESSION_SCOPE)
     .bind(KIND_WECHAT_TOKEN)
-    .bind(Json(json!({ "accessToken": token, "expiresIn": expires_in })))
+    .bind(Json(json!({ "accessToken": token.as_str(), "expiresIn": expires_in })))
     .bind(millis_to_timestamp(current_millis() + ttl_ms))
     .bind(current_timestamp_utc())
     .bind(current_timestamp_utc())
@@ -948,7 +914,7 @@ pub async fn fetch_wechat_mp_access_token_details(
     .map_err(|error| format!("cache WeChat access token failed: {error}"))?;
 
     Ok(WechatMpAccessToken {
-        access_token: token.to_string(),
+        access_token: token,
         expires_in,
     })
 }
@@ -1001,31 +967,23 @@ pub async fn fetch_wechat_mp_stable_access_token(
         }
     }
 
-    let response = http_client()?
-        .post(format!("{}/cgi-bin/stable_token", wechat_mp_api_base()))
-        .header(ACCEPT, "application/json")
-        .json(&json!({
-            "grant_type": "client_credential",
-            "appid": app_id,
-            "secret": app_secret,
-            "force_refresh": force_refresh,
-        }))
-        .send()
-        .await
-        .map_err(|error| format!("WeChat stable access token request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat stable access token response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat stable access token request failed with status {}",
-            status.as_u16()
-        ));
+    let provider = ClientCredentialTokenProvider::new(
+        app_id,
+        app_secret,
+        wechat_transport()?,
+        wechat_mp_api_base(),
+        TokenConfig::stable(),
+    );
+    let fetched = if force_refresh {
+        provider.force_refresh().await
+    } else {
+        provider.access_token().await
     }
-
-    let token = parse_wechat_mp_stable_access_token_response(&body)?;
+    .map_err(|error| format!("WeChat stable access token request failed: {error}"))?;
+    let token = WechatMpStableAccessToken {
+        access_token: fetched.value,
+        expires_in: fetched.expires_in,
+    };
     let ttl_ms = ((token.expires_in.saturating_sub(300)).min(7000) as u128) * 1000;
     sqlx::query(
         "INSERT INTO iam_ephemeral_artifact \
@@ -1050,6 +1008,7 @@ pub async fn fetch_wechat_mp_stable_access_token(
     Ok(token)
 }
 
+#[cfg(test)]
 fn parse_wechat_mp_stable_access_token_response(
     body: &str,
 ) -> Result<WechatMpStableAccessToken, String> {
@@ -1159,42 +1118,40 @@ async fn create_wechat_mp_qr_code(
         return Err("WeChat QR scene exceeds the 64 character limit".to_string());
     }
     let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
-    let mut request_body = json!({
-        "action_name": action_name,
-        "action_info": {
-            "scene": { "scene_str": scene }
-        }
-    });
-    if let Some(seconds) = expire_seconds {
-        request_body["expire_seconds"] = json!(seconds);
-    }
-    let client = http_client()?;
-    let response = client
-        .post(format!(
-            "{}/cgi-bin/qrcode/create?access_token={}",
-            wechat_mp_api_base(),
-            access_token
-        ))
-        .header(ACCEPT, "application/json")
-        .json(&request_body)
-        .send()
+    let client = wechat_mp_official_account_client(app_id, app_secret, &access_token)?;
+    let request = QrCodeCreateRequest {
+        expire_seconds: expire_seconds
+            .map(|seconds| {
+                u32::try_from(seconds)
+                    .map_err(|_| "WeChat QR expire_seconds exceeds the supported range".to_string())
+            })
+            .transpose()?,
+        action_name: action_name.to_string(),
+        action_info: QrActionInfo {
+            scene: QrScene {
+                scene_id: None,
+                scene_str: Some(scene.to_string()),
+            },
+        },
+    };
+    let qr = client
+        .qrcode()
+        .create(&request)
         .await
-        .map_err(|error| format!("WeChat QR create request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat QR create response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat QR create request failed with status {}",
-            status.as_u16()
-        ));
+        .map_err(|error| format!("WeChat QR create failed: {error}"))?;
+    if qr.ticket.trim().is_empty() {
+        return Err("WeChat QR create response is missing ticket".to_string());
     }
-    let qr = parse_wechat_qr_create_response(&body, expire_seconds)?;
+    let qr_expire_seconds = if qr.expire_seconds != 0 {
+        u64::from(qr.expire_seconds)
+    } else {
+        expire_seconds.unwrap_or(0)
+    };
     Ok(WechatMpTempQrCode {
         scene: scene.to_string(),
-        ..qr
+        ticket: qr.ticket.clone(),
+        image_url: show_qrcode_image_url(&qr.ticket),
+        expire_seconds: qr_expire_seconds,
     })
 }
 
@@ -1220,68 +1177,29 @@ pub async fn create_wechat_mini_program_code(
         return Err("WeChat mini program page path is required".to_string());
     }
     let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
-    let mut body = json!({
-        "scene": scene,
-        "page": page,
-        "check_path": false,
-    });
-    if let Some(env_version) = env_version.map(str::trim).filter(|value| !value.is_empty()) {
-        body["env_version"] = json!(env_version);
-    }
-    let response = http_client()?
-        .post(format!(
-            "{}/wxa/getwxacodeunlimit?access_token={}",
-            wechat_mp_api_base(),
-            access_token
-        ))
-        .header(ACCEPT, "application/json")
-        .json(&body)
-        .send()
+    let client = MiniProgramClient::new(wechat_mp_app(app_id, app_secret, &access_token)?);
+    let request = UnlimitedWxaCodeRequest {
+        scene: scene.to_string(),
+        page: Some(page.to_string()),
+        check_path: Some(false),
+        env_version: env_version
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+        ..UnlimitedWxaCodeRequest::default()
+    };
+    let bytes = client
+        .qrcode()
+        .get_wxa_code_unlimited(&request)
         .await
-        .map_err(|error| format!("WeChat mini program code request failed: {error}"))?;
-    let status = response.status();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| format!("read WeChat mini program code response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat mini program code request failed with status {}",
-            status.as_u16()
-        ));
-    }
-    if content_type.to_ascii_lowercase().contains("json") {
-        let payload: Value = serde_json::from_slice(&bytes).map_err(|error| {
-            format!("WeChat mini program code error response is invalid: {error}")
-        })?;
-        let error_code = payload.get("errcode").and_then(Value::as_i64).unwrap_or(0);
-        return Err(format!(
-            "WeChat mini program code failed: {} {}",
-            error_code,
-            payload
-                .get("errmsg")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown error")
-        ));
-    }
+        .map_err(|error| format!("WeChat mini program code failed: {error}"))?;
     if bytes.is_empty() {
         return Err("WeChat mini program code response is empty".to_string());
     }
-    let mime = if content_type.trim().is_empty() {
-        "image/jpeg".to_string()
+    let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
     } else {
-        content_type
-            .split(';')
-            .next()
-            .unwrap_or("image/jpeg")
-            .trim()
-            .to_string()
+        "image/jpeg"
     };
     Ok(WechatMiniProgramCode {
         scene: scene.to_string(),
@@ -1310,57 +1228,27 @@ pub async fn create_wechat_mini_program_url_link(
     }
     let query = query.trim().trim_start_matches('?');
     let access_token = fetch_wechat_mp_access_token(pg, app_id, app_secret).await?;
-    let mut body = json!({
-        "path": path,
-        "query": query,
-        "expire_type": 1,
-        "expire_interval": 1,
-    });
-    if let Some(env_version) = env_version.map(str::trim).filter(|value| !value.is_empty()) {
-        body["env_version"] = json!(env_version);
-    }
-    let response = http_client()?
-        .post(format!(
-            "{}/wxa/generate_urllink?access_token={}",
-            wechat_mp_api_base(),
-            access_token
-        ))
-        .header(ACCEPT, "application/json")
-        .json(&body)
-        .send()
+    let client = MiniProgramClient::new(wechat_mp_app(app_id, app_secret, &access_token)?);
+    let request = UrlLinkRequest {
+        path: Some(path.to_string()),
+        query: Some(query.to_string()),
+        expire_type: Some(1),
+        expire_interval: Some(1),
+        env_version: env_version
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+        ..UrlLinkRequest::default()
+    };
+    let response = client
+        .qrcode()
+        .generate_url_link(&request)
         .await
-        .map_err(|error| format!("WeChat mini program URL link request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat mini program URL link response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat mini program URL link request failed with status {}",
-            status.as_u16()
-        ));
+        .map_err(|error| format!("WeChat mini program URL link failed: {error}"))?;
+    let url_link = response.url_link.trim();
+    if url_link.is_empty() {
+        return Err("WeChat mini program URL link response is missing url_link".to_string());
     }
-    let payload: Value = serde_json::from_str(&body)
-        .map_err(|error| format!("WeChat mini program URL link response is invalid: {error}"))?;
-    if let Some(error_code) = payload.get("errcode").and_then(Value::as_i64) {
-        if error_code != 0 {
-            return Err(format!(
-                "WeChat mini program URL link failed: {} {}",
-                error_code,
-                payload
-                    .get("errmsg")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error")
-            ));
-        }
-    }
-    let url_link = payload
-        .get("url_link")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "WeChat mini program URL link response is missing url_link".to_string())?;
     Ok(WechatMiniProgramUrlLink {
         url_link: url_link.to_string(),
     })
@@ -1368,6 +1256,7 @@ pub async fn create_wechat_mini_program_url_link(
 
 /// Parses a `cgi-bin/qrcode/create` response into a QR result. Permanent QRs
 /// carry no `expire_seconds`; 0 means the QR never expires.
+#[cfg(test)]
 fn parse_wechat_qr_create_response(
     body: &str,
     default_expire_seconds: Option<u64>,
@@ -1397,10 +1286,7 @@ fn parse_wechat_qr_create_response(
         .or(default_expire_seconds)
         .unwrap_or(0);
     Ok(WechatMpTempQrCode {
-        image_url: format!(
-            "{WECHAT_QR_IMAGE_BASE}?ticket={}",
-            urlencoding::encode(&ticket)
-        ),
+        image_url: show_qrcode_image_url(&ticket),
         scene: String::new(),
         ticket,
         expire_seconds: qr_expire_seconds,
@@ -1586,7 +1472,7 @@ pub async fn record_oauth_follow_login_confirmation(
     )
     .bind(&artifact_key)
     .bind(Json(session_payload))
-    .bind(&timestamp)
+    .bind(timestamp)
     .execute(&mut *tx)
     .await
     .map_err(|error| format!("update qr session for follow login failed: {error}"))?;
