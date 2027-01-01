@@ -1,3 +1,4 @@
+// open-libs-exception: pending open-libs capability migration; see specs/open-libs-exceptions.json
 //! WeChat Official Account (公众号) capabilities for IAM scan login.
 //!
 //! Two scan-login modes are supported on top of the shared QR session flow

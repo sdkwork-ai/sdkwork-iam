@@ -47,6 +47,7 @@ sha1 = "0.10"
 sqlx.workspace = true
 uuid = { version = "1", features = ["v7"] }
 sdkwork_utils_rust.workspace = true
+sdkwork-open = { path = "../../../sdkwork-open-libs/crates/sdkwork-open" }
 sdkwork-web-axum.workspace = true
 sdkwork-web-bootstrap.workspace = true
 sdkwork-web-core.workspace = true

@@ -185,9 +185,8 @@ pub use deploy_app_audience::{
 };
 pub use dev_runtime::allows_dev_authentication_fallback;
 pub use email_delivery::{
-    build_smtp_message, encode_email_header, postmark_mail_payload, resend_mail_payload,
-    send_email_http_api, send_email_smtp, sendgrid_mail_payload, validate_email_address,
-    SmtpDeliveryConfig, SmtpEncryption,
+    send_email_http_api, send_email_smtp, validate_email_address, SmtpDeliveryConfig,
+    SmtpEncryption,
 };
 pub use embedded_bootstrap::{
     connect_iam_postgres_bootstrap_pool, discover_application_manifest_roots,
@@ -249,13 +248,12 @@ pub use installation_readiness::{
 };
 pub use installation_scope_cache::invalidate_installation_scope;
 pub use messaging_verification::{
-    aliyun_percent_encode, aliyun_sms_signed_params, extract_verification_code_from_body,
-    generic_http_sms_payload, issue_messaging_verification_challenge,
-    mask_messaging_verification_target, messaging_verification_code_hash,
-    messaging_verification_enabled, messaging_verification_scope_numeric,
-    messaging_verification_table_available, messaging_verification_tables_available,
-    messaging_verification_target_hash, messaging_verification_usable,
-    render_messaging_verification_text, tencent_sms_headers,
+    extract_verification_code_from_body, generic_http_sms_payload,
+    issue_messaging_verification_challenge, mask_messaging_verification_target,
+    messaging_verification_code_hash, messaging_verification_enabled,
+    messaging_verification_scope_numeric, messaging_verification_table_available,
+    messaging_verification_tables_available, messaging_verification_target_hash,
+    messaging_verification_usable, render_messaging_verification_text,
     verify_and_consume_messaging_challenge, IssuedMessagingVerification,
     MessagingVerificationIssueRequest, MessagingVerificationRequest,
     MESSAGING_VERIFICATION_SCENE_BIND_EMAIL, MESSAGING_VERIFICATION_SCENE_BIND_PHONE,

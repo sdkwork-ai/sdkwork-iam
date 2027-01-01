@@ -1,14 +1,7 @@
-use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use std::collections::BTreeMap;
-
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
+use base64::Engine as _;
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool, Row};
 
-use crate::alipay_signature::{build_signed_request, parse_oauth_token_response};
-use crate::apple_client_secret::{
-    generate_apple_client_secret, is_apple_private_key, AppleClientSecretConfig,
-};
 use crate::oauth_login_local::LocalOAuthProviderProfile;
 use crate::oauth_provider_catalog::normalize_oauth_provider_code;
 use crate::signing_secrets::decode_signing_secret_ref;
@@ -113,7 +106,7 @@ fn decode_oidc_id_token_claims(
         return Err("OIDC id_token payload is not a JSON object".to_string());
     }
     if provider_code == "apple"
-        && claims.get("iss").and_then(Value::as_str) != Some("https://appleid.apple.com")
+        && claims.get("iss").and_then(Value::as_str) != Some(sdkwork_open::oauth::APPLE_ISSUER)
     {
         return Err("Apple id_token issuer is invalid".to_string());
     }
@@ -762,6 +755,37 @@ pub async fn exchange_oauth_authorization_code(
     )
 }
 
+fn mini_program_profile_from_claims(
+    claims: &Value,
+    union_scope_id: Option<&str>,
+) -> Result<LocalOAuthProviderProfile, String> {
+    let open_id = claims
+        .get("openid")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "WeChat mini program response is missing openid".to_string())?
+        .to_string();
+    let union_id = claims
+        .get("unionid")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    Ok(LocalOAuthProviderProfile {
+        provider: "wechat_mini_program".to_string(),
+        subject: open_id.clone(),
+        open_id: Some(open_id),
+        union_id,
+        union_scope_id: union_scope_id.map(str::to_string),
+        email: None,
+        phone: None,
+        phone_verified: false,
+        name: None,
+        avatar: None,
+    })
+}
+
 pub async fn exchange_wechat_mini_program_code(
     pg: &PgPool,
     tenant_id: &str,
@@ -784,35 +808,12 @@ pub async fn exchange_wechat_mini_program_code(
     else {
         return Err("WeChat mini program integration is not configured".to_string());
     };
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|error| format!("create WeChat mini program client failed: {error}"))?;
-    let response = client
-        .get(&ctx.token_endpoint)
-        .query(&[
-            ("appid", ctx.provider_client_id.as_str()),
-            ("secret", ctx.client_secret.as_str()),
-            ("js_code", code),
-            ("grant_type", "authorization_code"),
-        ])
-        .header(ACCEPT, "application/json")
-        .send()
+    let config = oauth_client_config(&ctx)?;
+    let claims = sdkwork_open::oauth::exchange_wechat_mini_program_code(&config, code)
         .await
-        .map_err(|error| format!("WeChat mini program code exchange failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat mini program response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat mini program code exchange failed with status {}",
-            status.as_u16()
-        ));
-    }
+        .map_err(|error| error.to_string())?;
     let profile =
-        parse_wechat_mini_program_response(&body, ctx.provider_union_scope_id.as_deref())?;
+        mini_program_profile_from_claims(&claims, ctx.provider_union_scope_id.as_deref())?;
     Ok((profile, ctx.integration_id))
 }
 
@@ -831,54 +832,10 @@ pub async fn probe_wechat_mini_program_configuration(
     )
     .await
     {
-        Err(error) if error.contains("(40029)") => Ok(()),
+        Err(error) if error.contains("40029") => Ok(()),
         Err(error) => Err(error),
         Ok(_) => Err("WeChat mini program diagnostic received an unexpected identity".to_string()),
     }
-}
-
-fn parse_wechat_mini_program_response(
-    body: &str,
-    union_scope_id: Option<&str>,
-) -> Result<LocalOAuthProviderProfile, String> {
-    let value: Value = serde_json::from_str(body)
-        .map_err(|error| format!("parse WeChat mini program response failed: {error}"))?;
-    if let Some(error_code) = value.get("errcode").and_then(Value::as_i64) {
-        if error_code != 0 {
-            let message = value
-                .get("errmsg")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown WeChat error");
-            return Err(format!(
-                "WeChat mini program exchange failed ({error_code}): {message}"
-            ));
-        }
-    }
-    let open_id = value
-        .get("openid")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "WeChat mini program response is missing openid".to_string())?
-        .to_string();
-    let union_id = value
-        .get("unionid")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    Ok(LocalOAuthProviderProfile {
-        provider: "wechat_mini_program".to_string(),
-        subject: open_id.clone(),
-        open_id: Some(open_id),
-        union_id,
-        union_scope_id: union_scope_id.map(str::to_string),
-        email: None,
-        phone: None,
-        phone_verified: false,
-        name: None,
-        avatar: None,
-    })
 }
 
 /// Exchanges a WeChat mini program `getPhoneNumber` code for the subscriber's
@@ -916,65 +873,14 @@ pub async fn exchange_wechat_mini_program_phone_number(
         &ctx.client_secret,
     )
     .await?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|error| format!("create WeChat mini program client failed: {error}"))?;
-    let response = client
-        .post(format!(
-            "{}/wxa/business/getuserphonenumber",
-            crate::wechat_mp::wechat_mp_api_base()
-        ))
-        .query(&[("access_token", access_token.as_str())])
-        .json(&serde_json::json!({ "code": phone_code }))
-        .header(ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|error| format!("WeChat mini program phone exchange failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read WeChat mini program phone response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "WeChat mini program phone exchange failed with status {}",
-            status.as_u16()
-        ));
-    }
-    parse_wechat_mini_program_phone_response(&body)
-}
-
-fn parse_wechat_mini_program_phone_response(body: &str) -> Result<String, String> {
-    let value: Value = serde_json::from_str(body)
-        .map_err(|error| format!("parse WeChat mini program phone response failed: {error}"))?;
-    if let Some(error_code) = value.get("errcode").and_then(Value::as_i64) {
-        if error_code != 0 {
-            let message = value
-                .get("errmsg")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown WeChat error");
-            return Err(format!(
-                "WeChat mini program phone exchange failed ({error_code}): {message}"
-            ));
-        }
-    }
-    let phone_info = value
-        .get("phone_info")
-        .or_else(|| value.get("phoneInfo"))
-        .ok_or_else(|| "WeChat mini program phone response is missing phone_info".to_string())?;
-    let phone = phone_info
-        .get("purePhoneNumber")
-        .or_else(|| phone_info.get("pure_phone_number"))
-        .or_else(|| phone_info.get("phoneNumber"))
-        .or_else(|| phone_info.get("phone_number"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            "WeChat mini program phone response is missing the phone number".to_string()
-        })?;
-    Ok(phone.to_string())
+    sdkwork_open::oauth::exchange_wechat_mini_program_phone_number(
+        &access_token,
+        phone_code,
+        &crate::wechat_mp::wechat_mp_api_base(),
+        None,
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 async fn resolve_oauth_client_secret_if_configured(
@@ -1133,233 +1039,50 @@ pub async fn oauth_integration_exchange_credentials_match(
     Ok(false)
 }
 
-/// Splits the Apple signing-key reference stored on the provider connection.
-fn parse_apple_key_reference(value: Option<&str>) -> Result<(&str, &str), String> {
-    let reference = value
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            "Apple connection requires providerAppId to carry `teamId:keyId`".to_string()
-        })?;
-    let (team_id, key_id) = reference
-        .split_once(':')
-        .ok_or_else(|| "Apple providerAppId must be `teamId:keyId`".to_string())?;
-    let team_id = team_id.trim();
-    let key_id = key_id.trim();
-    if team_id.is_empty() || key_id.is_empty() {
-        return Err("Apple providerAppId must be `teamId:keyId`".to_string());
-    }
-    Ok((team_id, key_id))
-}
-
-/// Alipay request timestamp (`yyyy-MM-dd HH:mm:ss` in GMT+8).
-fn alipay_request_timestamp() -> String {
-    use chrono::{FixedOffset, Utc};
-    let now = Utc::now();
-    match FixedOffset::east_opt(8 * 3600) {
-        Some(offset) => now
-            .with_timezone(&offset)
-            .format("%Y-%m-%d %H:%M:%S")
-            .to_string(),
-        None => now.format("%Y-%m-%d %H:%M:%S").to_string(),
-    }
-}
-
 async fn request_oauth_token(
     ctx: &OAuthIntegrationExchangeContext,
     code: &str,
     redirect_uri: &str,
     pkce_verifier: Option<&str>,
 ) -> Result<OAuthTokenResponse, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|error| format!("create oauth http client failed: {error}"))?;
+    let config = oauth_client_config(ctx)?;
+    let token = sdkwork_open::oauth::exchange_authorization_code(
+        &config,
+        code,
+        redirect_uri,
+        pkce_verifier,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(OAuthTokenResponse {
+        access_token: token.access_token,
+        open_id: token.open_id,
+        uid: token.uid,
+        union_id: token.union_id,
+        granted_scope: token.granted_scope,
+        id_token: token.id_token,
+        token_type: token.token_type,
+    })
+}
 
-    let mut request = client.post(&ctx.token_endpoint);
-    let auth_method = ctx.client_auth_method.trim().to_ascii_lowercase();
-
-    // Apple's client secret is a short-lived ES256 JWT signed with the `.p8`
-    // key the connection stores as its secret; `providerAppId` carries the
-    // `teamId:keyId` reference. A pre-signed JWT is passed through unchanged.
-    let effective_client_secret =
-        if ctx.provider_code == "apple" && is_apple_private_key(&ctx.client_secret) {
-            let (team_id, key_id) = parse_apple_key_reference(
-                ctx.provider_app_id
-                    .as_deref()
-                    .or(ctx.provider_tenant_id.as_deref()),
-            )?;
-            generate_apple_client_secret(
-                &AppleClientSecretConfig {
-                    client_id: &ctx.provider_client_id,
-                    team_id,
-                    key_id,
-                    private_key_pem: &ctx.client_secret,
-                },
-                chrono::Utc::now().timestamp().max(0) as u64,
-            )?
-        } else {
-            ctx.client_secret.clone()
-        };
-
-    // Alipay's OAuth methods are RSA2-signed gateway calls, not a plain token
-    // endpoint; the connection's secret is the application private key.
-    if ctx.provider_code == "alipay" {
-        let mut params = BTreeMap::new();
-        params.insert("grant_type".to_string(), "authorization_code".to_string());
-        params.insert("code".to_string(), code.to_string());
-        let signed = build_signed_request(
-            "alipay.system.oauth.token",
-            &ctx.provider_client_id,
-            params,
-            &ctx.client_secret,
-            &alipay_request_timestamp(),
-        )?;
-        let response = client
-            .post(&ctx.token_endpoint)
-            .header(ACCEPT, "application/json")
-            .form(&signed)
-            .send()
-            .await
-            .map_err(|error| format!("Alipay OAuth token exchange request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read Alipay OAuth token response failed: {error}"))?;
-        if !status.is_success() {
-            return Err(format!(
-                "Alipay OAuth token exchange failed with status {}: {}",
-                status.as_u16(),
-                summarize_oauth_error_body(&body)
-            ));
-        }
-        let token = parse_oauth_token_response(&body)?;
-        return Ok(OAuthTokenResponse {
-            access_token: token.access_token,
-            open_id: None,
-            uid: Some(token.user_id),
-            union_id: None,
-            granted_scope: None,
-            id_token: None,
-            token_type: Some("bearer".to_string()),
-        });
-    }
-
-    if matches!(ctx.provider_code.as_str(), "wechat" | "wechat_open") {
-        let response = client
-            .get(&ctx.token_endpoint)
-            .query(&[
-                ("appid", ctx.provider_client_id.as_str()),
-                ("secret", ctx.client_secret.as_str()),
-                ("code", code),
-                ("grant_type", "authorization_code"),
-            ])
-            .header(ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| format!("WeChat OAuth token exchange request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read WeChat OAuth token response failed: {error}"))?;
-        if !status.is_success() {
-            return Err(format!(
-                "WeChat OAuth token exchange failed with status {}",
-                status.as_u16()
-            ));
-        }
-        return parse_token_response(&body, &ctx.provider_code);
-    }
-
-    // Douyin's OAuth 2.0 token endpoint takes a JSON body (`client_key` /
-    // `client_secret`); the shared form encoding is rejected with a parameter
-    // error, so this provider gets its own request shape.
-    if ctx.provider_code == "douyin" {
-        let body = serde_json::json!({
-            "client_key": ctx.provider_client_id.clone(),
-            "client_secret": effective_client_secret.clone(),
-            "code": code,
-            "grant_type": "authorization_code",
-        });
-        let response = client
-            .post(&ctx.token_endpoint)
-            .header(CONTENT_TYPE, "application/json")
-            .header(ACCEPT, "application/json")
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| format!("Douyin OAuth token exchange request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read Douyin OAuth token response failed: {error}"))?;
-        if !status.is_success() {
-            return Err(format!(
-                "Douyin OAuth token exchange failed with status {}: {}",
-                status.as_u16(),
-                summarize_oauth_error_body(&body)
-            ));
-        }
-        return parse_token_response(&body, &ctx.provider_code);
-    }
-
-    if auth_method == "client_secret_basic" {
-        let credentials = BASE64_STANDARD.encode(format!(
-            "{}:{}",
-            ctx.provider_client_id, effective_client_secret
-        ));
-        request = request.header(AUTHORIZATION, format!("Basic {credentials}"));
-    }
-
-    let client_id_parameter = match ctx.provider_code.as_str() {
-        "douyin" | "tiktok" => "client_key",
-        _ => "client_id",
-    };
-    let mut form = vec![
-        ("grant_type".to_string(), "authorization_code".to_string()),
-        ("code".to_string(), code.to_string()),
-        ("redirect_uri".to_string(), redirect_uri.to_string()),
-        (
-            client_id_parameter.to_string(),
-            ctx.provider_client_id.clone(),
-        ),
-    ];
-    if auth_method != "client_secret_basic" && auth_method != "none" {
-        form.push(("client_secret".to_string(), effective_client_secret.clone()));
-    }
-    if let Some(verifier) = pkce_verifier
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        form.push(("code_verifier".to_string(), verifier.to_string()));
-    }
-
-    let response = request
-        .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(ACCEPT, "application/json")
-        .form(&form)
-        .send()
-        .await
-        .map_err(|error| format!("oauth token exchange request failed: {error}"))?;
-
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read oauth token response failed: {error}"))?;
-
-    if !status.is_success() {
-        return Err(format!(
-            "oauth token exchange failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(&body)
-        ));
-    }
-
-    parse_token_response(&body, &ctx.provider_code)
+/// Builds the open-libs OAuth client configuration from the IAM connection context.
+/// Provider protocol behavior stays in sdkwork-open-libs; IAM owns persistence and policy.
+fn oauth_client_config(
+    ctx: &OAuthIntegrationExchangeContext,
+) -> Result<sdkwork_open::oauth::OAuthClientConfig, String> {
+    let mut config = sdkwork_open::oauth::OAuthClientConfig::new(
+        &ctx.provider_code,
+        &ctx.provider_client_id,
+        &ctx.client_secret,
+    )
+    .map_err(|error| error.to_string())?;
+    config.token_endpoint = ctx.token_endpoint.clone();
+    config.userinfo_endpoint = ctx.userinfo_endpoint.clone();
+    config.client_auth_method = ctx.client_auth_method.clone();
+    config.provider_app_id = ctx.provider_app_id.clone();
+    config.provider_tenant_id = ctx.provider_tenant_id.clone();
+    config.supports_userinfo = ctx.supports_userinfo;
+    Ok(config)
 }
 
 async fn resolve_identity_claims(
@@ -1367,11 +1090,8 @@ async fn resolve_identity_claims(
     token: &OAuthTokenResponse,
     requested_scope: Option<&str>,
 ) -> Result<Value, String> {
-    if ctx.provider_code == "qq" {
-        return fetch_qq_userinfo_claims(ctx, token).await;
-    }
-    if ctx.provider_code == "alipay" {
-        return fetch_alipay_userinfo_claims(ctx, token).await;
+    if matches!(ctx.provider_code.as_str(), "qq" | "alipay") {
+        return fetch_userinfo_claims(ctx, token).await;
     }
     if should_fetch_userinfo(
         &ctx.provider_code,
@@ -1380,14 +1100,8 @@ async fn resolve_identity_claims(
     ) {
         if ctx.supports_userinfo {
             if let Some(endpoint) = ctx.userinfo_endpoint.as_deref() {
-                let mut claims = fetch_userinfo_claims(
-                    endpoint,
-                    &token.access_token,
-                    &ctx.provider_code,
-                    token.open_id.as_deref(),
-                    token.uid.as_deref(),
-                )
-                .await?;
+                let mut claims = fetch_userinfo_claims(ctx, token).await?;
+                let _ = endpoint;
                 if let Some(object) = claims.as_object_mut() {
                     if let Some(open_id) = token.open_id.as_deref() {
                         object
@@ -1407,13 +1121,14 @@ async fn resolve_identity_claims(
         // Providers that return an OIDC id_token instead of hosting a userinfo
         // endpoint (Apple) are resolved from that token's payload. For the
         // OIDC protocol family the RS256 signature must prove the provider
-        // issued this token (OIDC Core §3.1.3.7): known providers verify
+        // issued this token (OIDC Core 3.1.3.7); known providers verify
         // against their published JWKS, unknown OIDC providers fail closed
         // instead of trusting unverified claims from a TLS response alone.
         if let Some(id_token) = token.id_token.as_deref() {
             if ctx.protocol_family.eq_ignore_ascii_case("oidc") {
-                let keys = crate::oidc_jwks::provider_signing_keys(&ctx.provider_code).await?;
-                crate::oidc_jwks::verify_rs256_id_token(id_token, &keys)?;
+                sdkwork_open::oauth::verify_provider_id_token(&ctx.provider_code, id_token)
+                    .await
+                    .map_err(|error| error.to_string())?;
             }
             if let Some(claims) =
                 decode_oidc_id_token_claims(id_token, &ctx.provider_code, &ctx.provider_client_id)?
@@ -1431,7 +1146,7 @@ async fn resolve_identity_claims(
         return Err("OAuth provider identity claims are unavailable".to_string());
     }
 
-    // Silent WeChat authorization (`snsapi_base`): no userinfo was granted;
+    // Silent WeChat authorization (snsapi_base): no userinfo was granted;
     // the identity is the openid (plus unionid when the official account is
     // bound to an open platform account).
     let mut claims = serde_json::Map::new();
@@ -1448,342 +1163,24 @@ async fn resolve_identity_claims(
 }
 
 async fn fetch_userinfo_claims(
-    endpoint: &str,
-    access_token: &str,
-    provider_code: &str,
-    open_id: Option<&str>,
-    uid: Option<&str>,
-) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|error| format!("create oauth http client failed: {error}"))?;
-
-    // Alipay's user info is a signed gateway method, not a bearer call.
-    if provider_code == "alipay" {
-        return Err("Alipay user info requires the signed gateway request path".to_string());
-    }
-
-    // Douyin's userinfo endpoint takes the token in a JSON body.
-    if provider_code == "douyin" {
-        let response = client
-            .post(endpoint)
-            .header(CONTENT_TYPE, "application/json")
-            .header(ACCEPT, "application/json")
-            .json(&serde_json::json!({
-                "access_token": access_token,
-                "open_id": open_id.unwrap_or_default(),
-            }))
-            .send()
-            .await
-            .map_err(|error| format!("oauth userinfo request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read oauth userinfo response failed: {error}"))?;
-        return parse_userinfo_body(&body, status);
-    }
-
-    // Huawei's account service rejects a bearer header; the token travels in a
-    // form body.
-    if provider_code == "huawei" {
-        let response = client
-            .post(endpoint)
-            .header(ACCEPT, "application/json")
-            .form(&[("access_token", access_token)])
-            .send()
-            .await
-            .map_err(|error| format!("oauth userinfo request failed: {error}"))?;
-        let status = response.status();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("read oauth userinfo response failed: {error}"))?;
-        return parse_userinfo_body(&body, status);
-    }
-
-    let mut request = client.get(endpoint).header(ACCEPT, "application/json");
-    if matches!(provider_code, "wechat" | "wechat_open") {
-        request = request.query(&[
-            ("access_token", access_token),
-            ("openid", open_id.unwrap_or_default()),
-            ("lang", "zh_CN"),
-        ]);
-    } else if provider_code == "weibo" {
-        let Some(uid) = uid.filter(|value| !value.trim().is_empty()) else {
-            return Err("Weibo user info requires the token uid".to_string());
-        };
-        request = request.query(&[("access_token", access_token), ("uid", uid)]);
-    } else if provider_code == "baidu" {
-        // Baidu expects the access token as a query parameter.
-        request = request.query(&[("access_token", access_token)]);
-    } else {
-        request = request.header(AUTHORIZATION, format!("Bearer {access_token}"));
-    }
-
-    if provider_code == "github" {
-        request = request.header("User-Agent", "sdkwork-iam-oauth");
-    }
-    if provider_code == "tiktok" {
-        request = request.query(&[("fields", "open_id,union_id,avatar_url,display_name")]);
-    }
-
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("oauth userinfo request failed: {error}"))?;
-
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read oauth userinfo response failed: {error}"))?;
-
-    if !status.is_success() {
-        return Err(format!(
-            "oauth userinfo failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(&body)
-        ));
-    }
-
-    serde_json::from_str(&body)
-        .map_err(|error| format!("parse oauth userinfo response failed: {error}"))
-}
-
-async fn fetch_alipay_userinfo_claims(
     ctx: &OAuthIntegrationExchangeContext,
     token: &OAuthTokenResponse,
 ) -> Result<Value, String> {
-    let mut params = BTreeMap::new();
-    params.insert("auth_token".to_string(), token.access_token.clone());
-    let signed = build_signed_request(
-        "alipay.user.info.share",
-        &ctx.provider_client_id,
-        params,
-        &ctx.client_secret,
-        &alipay_request_timestamp(),
-    )?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|error| format!("create Alipay OAuth client failed: {error}"))?;
-    let response = client
-        .post(&ctx.token_endpoint)
-        .header(ACCEPT, "application/json")
-        .form(&signed)
-        .send()
+    let config = oauth_client_config(ctx)?;
+    let token = sdkwork_open::oauth::OAuthToken {
+        access_token: token.access_token.clone(),
+        token_type: token.token_type.clone(),
+        expires_in: None,
+        refresh_token: None,
+        granted_scope: token.granted_scope.clone(),
+        open_id: token.open_id.clone(),
+        union_id: token.union_id.clone(),
+        uid: token.uid.clone(),
+        id_token: token.id_token.clone(),
+    };
+    sdkwork_open::oauth::identity_claims(&config, &token)
         .await
-        .map_err(|error| format!("Alipay user info request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read Alipay user info response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "Alipay user info failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(&body)
-        ));
-    }
-    let value: Value = serde_json::from_str(&body)
-        .map_err(|_| "Alipay user info response is not valid JSON".to_string())?;
-    if let Some(error) = value.get("error_response") {
-        let code = error
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        let message = error
-            .get("sub_msg")
-            .or_else(|| error.get("msg"))
-            .and_then(Value::as_str)
-            .unwrap_or("unknown error");
-        return Err(format!("Alipay user info failed ({code}: {message})"));
-    }
-    value
-        .get("alipay_user_info_share_response")
-        .cloned()
-        .ok_or_else(|| "Alipay user info response is missing its payload".to_string())
-}
-
-fn parse_userinfo_body(body: &str, status: reqwest::StatusCode) -> Result<Value, String> {
-    if !status.is_success() {
-        return Err(format!(
-            "oauth userinfo failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(body)
-        ));
-    }
-    serde_json::from_str(body)
-        .map_err(|error| format!("parse oauth userinfo response failed: {error}"))
-}
-
-async fn fetch_qq_userinfo_claims(
-    ctx: &OAuthIntegrationExchangeContext,
-    token: &OAuthTokenResponse,
-) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|error| format!("create QQ OAuth client failed: {error}"))?;
-    let openid_response = client
-        .get("https://graph.qq.com/oauth2.0/me")
-        .query(&[
-            ("access_token", token.access_token.as_str()),
-            ("fmt", "json"),
-        ])
-        .header(ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|error| format!("QQ OAuth openid request failed: {error}"))?;
-    let status = openid_response.status();
-    let body = openid_response
-        .text()
-        .await
-        .map_err(|error| format!("read QQ OAuth openid response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "QQ OAuth openid request failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(&body)
-        ));
-    }
-    let openid_payload = parse_json_or_jsonp(&body)
-        .map_err(|error| format!("parse QQ OAuth openid response failed: {error}"))?;
-    let openid = pick_string_claim(&openid_payload, &["openid", "open_id"])
-        .ok_or_else(|| "QQ OAuth openid response is missing openid".to_string())?;
-    let userinfo_endpoint = ctx
-        .userinfo_endpoint
-        .as_deref()
-        .unwrap_or("https://graph.qq.com/user/get_user_info");
-    let response = client
-        .get(userinfo_endpoint)
-        .query(&[
-            ("access_token", token.access_token.as_str()),
-            ("oauth_consumer_key", ctx.provider_client_id.as_str()),
-            ("openid", openid.as_str()),
-        ])
-        .header(ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|error| format!("QQ OAuth userinfo request failed: {error}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|error| format!("read QQ OAuth userinfo response failed: {error}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "QQ OAuth userinfo failed with status {}: {}",
-            status.as_u16(),
-            summarize_oauth_error_body(&body)
-        ));
-    }
-    let mut claims: Value = serde_json::from_str(&body)
-        .map_err(|error| format!("parse QQ OAuth userinfo response failed: {error}"))?;
-    if claims.get("ret").and_then(Value::as_i64).unwrap_or(0) != 0 {
-        return Err(format!(
-            "QQ OAuth userinfo rejected the request: {}",
-            summarize_oauth_error_body(&body)
-        ));
-    }
-    if let Some(object) = claims.as_object_mut() {
-        object.insert("openid".to_string(), Value::String(openid));
-    }
-    Ok(claims)
-}
-
-fn parse_json_or_jsonp(body: &str) -> Result<Value, String> {
-    if let Ok(value) = serde_json::from_str(body.trim()) {
-        return Ok(value);
-    }
-    let start = body
-        .find('{')
-        .ok_or_else(|| "response does not contain a JSON object".to_string())?;
-    let end = body
-        .rfind('}')
-        .ok_or_else(|| "response does not contain a complete JSON object".to_string())?;
-    serde_json::from_str(&body[start..=end]).map_err(|error| error.to_string())
-}
-
-fn parse_token_response(body: &str, provider_code: &str) -> Result<OAuthTokenResponse, String> {
-    if let Ok(value) = serde_json::from_str::<Value>(body) {
-        return extract_token_response(value);
-    }
-
-    if provider_code == "github" || body.contains("access_token=") {
-        let mut access_token = None;
-        let mut granted_scope = None;
-        for segment in body.split('&') {
-            let Some((key, value)) = segment.split_once('=') else {
-                continue;
-            };
-            if key == "access_token" {
-                access_token = Some(value.to_string());
-            } else if key == "scope" {
-                granted_scope = Some(value.to_string());
-            }
-        }
-        if let Some(access_token) = access_token {
-            return Ok(OAuthTokenResponse {
-                access_token,
-                granted_scope,
-                open_id: None,
-                uid: None,
-                union_id: None,
-                id_token: None,
-                token_type: Some("bearer".to_string()),
-            });
-        }
-    }
-
-    Err(format!(
-        "parse oauth token response failed: {}",
-        summarize_oauth_error_body(body)
-    ))
-}
-
-fn extract_token_response(value: Value) -> Result<OAuthTokenResponse, String> {
-    if value.get("access_token").is_none() {
-        if let Some(data) = value.get("data") {
-            return extract_token_response(data.clone());
-        }
-    }
-    let access_token = value
-        .get("access_token")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .ok_or_else(|| "oauth token response is missing access_token".to_string())?;
-
-    Ok(OAuthTokenResponse {
-        access_token: access_token.to_string(),
-        granted_scope: value
-            .get("scope")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        open_id: value
-            .get("openid")
-            .or_else(|| value.get("open_id"))
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        uid: value.get("uid").and_then(Value::as_str).map(str::to_string),
-        union_id: value
-            .get("unionid")
-            .or_else(|| value.get("union_id"))
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        id_token: value
-            .get("id_token")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        token_type: value
-            .get("token_type")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    })
+        .map_err(|error| error.to_string())
 }
 
 fn map_claims_to_profile(
@@ -1967,139 +1364,19 @@ fn read_env_oauth_client_secret(provider_code: &str) -> Option<String> {
 }
 
 pub fn builtin_token_endpoint(provider_code: &str) -> Option<&'static str> {
-    match provider_code {
-        "google" => Some("https://oauth2.googleapis.com/token"),
-        "github" => Some("https://github.com/login/oauth/access_token"),
-        "twitter" => Some("https://api.twitter.com/2/oauth2/token"),
-        "facebook" => Some("https://graph.facebook.com/oauth/access_token"),
-        "microsoft" => Some("https://login.microsoftonline.com/common/oauth2/v2.0/token"),
-        "apple" => Some("https://appleid.apple.com/auth/token"),
-        "linkedin" => Some("https://www.linkedin.com/oauth/v2/accessToken"),
-        "line" => Some("https://api.line.me/oauth2/v2.1/token"),
-        "discord" => Some("https://discord.com/api/oauth2/token"),
-        "slack" => Some("https://slack.com/api/oauth.v2.access"),
-        "tiktok" => Some("https://open.tiktokapis.com/v2/oauth/token/"),
-        "amazon" => Some("https://api.amazon.com/auth/o2/token"),
-        "yahoo" => Some("https://api.login.yahoo.com/oauth2/get_token"),
-        "reddit" => Some("https://www.reddit.com/api/v1/access_token"),
-        "paypal" => Some("https://api-m.paypal.com/v1/oauth2/token"),
-        "wechat" | "wechat_open" => Some("https://api.weixin.qq.com/sns/oauth2/access_token"),
-        "wechat_mini_program" => Some("https://api.weixin.qq.com/sns/jscode2session"),
-        "qq" => Some("https://graph.qq.com/oauth2.0/token"),
-        "weibo" => Some("https://api.weibo.com/oauth2/access_token"),
-        "baidu" => Some("https://openapi.baidu.com/oauth/2.0/token"),
-        "huawei" => Some("https://oauth-login.cloud.huawei.com/oauth2/v3/token"),
-        "douyin" => Some("https://open.douyin.com/oauth/access_token/"),
-        "alipay" => Some("https://openapi.alipay.com/gateway.do"),
-        _ => None,
-    }
+    sdkwork_open::oauth::builtin_token_endpoint(provider_code)
 }
 
 pub fn builtin_userinfo_endpoint(provider_code: &str) -> Option<&'static str> {
-    match provider_code {
-        "google" => Some("https://openidconnect.googleapis.com/v1/userinfo"),
-        "github" => Some("https://api.github.com/user"),
-        "twitter" => Some("https://api.twitter.com/2/users/me?user.fields=profile_image_url"),
-        "facebook" => Some("https://graph.facebook.com/me?fields=id,name,email,picture"),
-        "microsoft" => Some("https://graph.microsoft.com/oidc/userinfo"),
-        "linkedin" => Some("https://api.linkedin.com/v2/userinfo"),
-        "line" => Some("https://api.line.me/v2/profile"),
-        "discord" => Some("https://discord.com/api/users/@me"),
-        "slack" => Some("https://slack.com/api/openid.connect.userInfo"),
-        "tiktok" => Some("https://open.tiktokapis.com/v2/user/info/"),
-        "amazon" => Some("https://api.amazon.com/user/profile"),
-        "yahoo" => Some("https://api.login.yahoo.com/openid/v1/userinfo"),
-        "reddit" => Some("https://oauth.reddit.com/api/v1/me"),
-        "paypal" => Some("https://api-m.paypal.com/v1/identity/oauth2/userinfo"),
-        "wechat" | "wechat_open" => Some("https://api.weixin.qq.com/sns/userinfo"),
-        "qq" => Some("https://graph.qq.com/user/get_user_info"),
-        "weibo" => Some("https://api.weibo.com/2/users/show.json"),
-        "baidu" => Some("https://openapi.baidu.com/rest/2.0/passport/users/getInfo"),
-        "huawei" => Some("https://account.cloud.huawei.com/rest.php?nsp_svc=GOpen.User.getInfo"),
-        "douyin" => Some("https://open.douyin.com/oauth/userinfo/"),
-        _ => None,
-    }
+    sdkwork_open::oauth::builtin_userinfo_endpoint(provider_code)
 }
 
 pub fn builtin_authorization_endpoint(provider_code: &str) -> Option<&'static str> {
-    match provider_code {
-        "google" => Some("https://accounts.google.com/o/oauth2/v2/auth"),
-        "github" => Some("https://github.com/login/oauth/authorize"),
-        "twitter" => Some("https://twitter.com/i/oauth2/authorize"),
-        "facebook" => Some("https://www.facebook.com/dialog/oauth"),
-        "microsoft" => Some("https://login.microsoftonline.com/common/oauth2/v2.0/authorize"),
-        "apple" => Some("https://appleid.apple.com/auth/authorize"),
-        "linkedin" => Some("https://www.linkedin.com/oauth/v2/authorization"),
-        "line" => Some("https://access.line.me/oauth2/v2.1/authorize"),
-        "discord" => Some("https://discord.com/api/oauth2/authorize"),
-        "slack" => Some("https://slack.com/openid/connect/authorize"),
-        "tiktok" => Some("https://www.tiktok.com/v2/auth/authorize/"),
-        "amazon" => Some("https://www.amazon.com/ap/oa"),
-        "yahoo" => Some("https://api.login.yahoo.com/oauth2/request_auth"),
-        "reddit" => Some("https://www.reddit.com/api/v1/authorize"),
-        "paypal" => Some("https://www.paypal.com/signin/authorize"),
-        "wechat" => Some("https://open.weixin.qq.com/connect/oauth2/authorize"),
-        "wechat_open" => Some("https://open.weixin.qq.com/connect/qrconnect"),
-        "qq" => Some("https://graph.qq.com/oauth2.0/authorize"),
-        "weibo" => Some("https://api.weibo.com/oauth2/authorize"),
-        "baidu" => Some("https://openapi.baidu.com/oauth/2.0/authorize"),
-        "huawei" => Some("https://oauth-login.cloud.huawei.com/oauth2/v3/authorize"),
-        "douyin" => Some("https://open.douyin.com/platform/oauth/connect/"),
-        "alipay" => Some("https://openauth.alipay.com/oauth2/publicAppAuthorize.htm"),
-        _ => None,
-    }
+    sdkwork_open::oauth::builtin_authorization_endpoint(provider_code)
 }
 
 pub fn builtin_default_scopes(provider_code: &str) -> Vec<String> {
-    match provider_code {
-        "google" | "microsoft" | "yahoo" | "paypal" => {
-            vec![
-                "openid".to_string(),
-                "email".to_string(),
-                "profile".to_string(),
-            ]
-        }
-        "github" => vec!["read:user".to_string(), "user:email".to_string()],
-        "twitter" => vec![
-            "tweet.read".to_string(),
-            "users.read".to_string(),
-            "offline.access".to_string(),
-        ],
-        "facebook" => vec!["email".to_string(), "public_profile".to_string()],
-        "linkedin" => vec![
-            "openid".to_string(),
-            "profile".to_string(),
-            "email".to_string(),
-        ],
-        "line" => vec![
-            "profile".to_string(),
-            "openid".to_string(),
-            "email".to_string(),
-        ],
-        "discord" => vec!["identify".to_string(), "email".to_string()],
-        "slack" => vec![
-            "openid".to_string(),
-            "profile".to_string(),
-            "email".to_string(),
-        ],
-        "tiktok" => vec!["user.info.basic".to_string()],
-        "reddit" => vec!["identity".to_string()],
-        "wechat" => vec!["snsapi_userinfo".to_string()],
-        "wechat_open" => vec!["snsapi_login".to_string()],
-        "qq" => vec!["get_user_info".to_string()],
-        "weibo" => vec!["email".to_string()],
-        "douyin" => vec!["user_info".to_string()],
-        "amazon" => vec!["profile".to_string()],
-        "alipay" => vec!["auth_user".to_string()],
-        "huawei" => vec!["openid".to_string(), "profile".to_string()],
-        "baidu" => vec!["basic".to_string()],
-        "sdkwork" => vec![
-            "openid".to_string(),
-            "profile".to_string(),
-            "email".to_string(),
-        ],
-        _ => Vec::new(),
-    }
+    sdkwork_open::oauth::builtin_default_scopes(provider_code)
 }
 
 pub async fn seed_builtin_oauth_provider_catalog(pg: &PgPool) -> Result<(), String> {
@@ -2434,26 +1711,27 @@ mod tests {
 
     #[test]
     fn parses_the_wechat_mini_program_phone_response() {
-        let phone = parse_wechat_mini_program_phone_response(
+        let phone = sdkwork_open::oauth::parse_wechat_mini_program_phone_response(
             r#"{"errcode":0,"errmsg":"ok","phone_info":{"phoneNumber":"+8613800008000","purePhoneNumber":"13800008000","countryCode":"86"}}"#,
         )
         .expect("phone");
         assert_eq!(phone, "13800008000");
 
-        let error = parse_wechat_mini_program_phone_response(
+        let error = sdkwork_open::oauth::parse_wechat_mini_program_phone_response(
             r#"{"errcode":40029,"errmsg":"invalid code"}"#,
         )
         .expect_err("provider error");
-        assert!(error.contains("40029"));
+        assert!(error.to_string().contains("40029"));
 
-        let missing = parse_wechat_mini_program_phone_response(r#"{"errcode":0}"#)
-            .expect_err("missing phone_info");
-        assert!(missing.contains("phone_info"));
+        let missing =
+            sdkwork_open::oauth::parse_wechat_mini_program_phone_response(r#"{"errcode":0}"#)
+                .expect_err("missing phone_info");
+        assert!(missing.to_string().contains("phone_info"));
     }
 
     #[test]
     fn parses_github_form_encoded_token_response() {
-        let token = parse_token_response(
+        let token = sdkwork_open::oauth::parse_oauth_token_response(
             "access_token=ghs_123&scope=read:user&token_type=bearer",
             "github",
         )
@@ -2464,7 +1742,7 @@ mod tests {
 
     #[test]
     fn keeps_the_weibo_uid_needed_for_userinfo() {
-        let token = parse_token_response(
+        let token = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"access_token":"token-1","uid":"2088000000000000"}"#,
             "weibo",
         )
@@ -2475,31 +1753,32 @@ mod tests {
     #[test]
     fn parses_the_apple_signing_key_reference() {
         assert_eq!(
-            parse_apple_key_reference(Some("TEAM123456:KEY1234567")).expect("reference"),
+            sdkwork_open::oauth::parse_apple_key_reference(Some("TEAM123456:KEY1234567"))
+                .expect("reference"),
             ("TEAM123456", "KEY1234567")
         );
-        assert!(parse_apple_key_reference(None).is_err());
-        assert!(parse_apple_key_reference(Some("TEAM123456")).is_err());
-        assert!(parse_apple_key_reference(Some(":KEY1234567")).is_err());
+        assert!(sdkwork_open::oauth::parse_apple_key_reference(None).is_err());
+        assert!(sdkwork_open::oauth::parse_apple_key_reference(Some("TEAM123456")).is_err());
+        assert!(sdkwork_open::oauth::parse_apple_key_reference(Some(":KEY1234567")).is_err());
     }
 
     #[test]
     fn parses_wechat_granted_scope_from_token_response() {
-        let silent = parse_token_response(
+        let silent = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"access_token":"token-1","openid":"openid-1","scope":"snsapi_base"}"#,
             "wechat",
         )
         .expect("silent token");
         assert_eq!(silent.granted_scope.as_deref(), Some("snsapi_base"));
 
-        let consent = parse_token_response(
+        let consent = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"access_token":"token-2","openid":"openid-1","scope":"snsapi_userinfo"}"#,
             "wechat",
         )
         .expect("consent token");
         assert_eq!(consent.granted_scope.as_deref(), Some("snsapi_userinfo"));
 
-        let plain = parse_token_response(
+        let plain = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"access_token":"token-3","openid":"openid-1"}"#,
             "wechat",
         )
@@ -2542,14 +1821,14 @@ mod tests {
     #[test]
     fn wechat_token_response_without_scope_uses_requested_scope() {
         let body = r#"{"access_token":"token-4","openid":"openid-1"}"#;
-        let token = parse_token_response(body, "wechat").expect("token");
+        let token = sdkwork_open::oauth::parse_oauth_token_response(body, "wechat").expect("token");
         assert_eq!(token.granted_scope, None);
         assert!(!should_fetch_userinfo("wechat", Some("snsapi_base"), None));
     }
 
     #[test]
     fn parses_douyin_and_tiktok_nested_payloads() {
-        let token = parse_token_response(
+        let token = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"data":{"access_token":"token-1","open_id":"open-1"}}"#,
             "douyin",
         )
@@ -2569,8 +1848,10 @@ mod tests {
 
     #[test]
     fn parses_qq_jsonp_and_facebook_nested_avatar() {
-        let qq = parse_json_or_jsonp(r#"callback( {"client_id":"qq-app","openid":"qq-user"} );"#)
-            .expect("QQ JSONP");
+        let qq = sdkwork_open::oauth::parse_json_or_jsonp(
+            r#"callback( {"client_id":"qq-app","openid":"qq-user"} );"#,
+        )
+        .expect("QQ JSONP");
         assert_eq!(qq.get("openid").and_then(Value::as_str), Some("qq-user"));
 
         let facebook = map_claims_to_profile(
@@ -2587,8 +1868,8 @@ mod tests {
 
     #[test]
     fn parses_wechat_mini_program_identity_without_retaining_session_key() {
-        let profile = parse_wechat_mini_program_response(
-            r#"{"openid":"openid-1","unionid":"unionid-1","session_key":"secret"}"#,
+        let profile = mini_program_profile_from_claims(
+            &json!({"openid":"openid-1","unionid":"unionid-1","session_key":"secret"}),
             Some("wx-open-platform-1"),
         )
         .expect("mini program profile");
@@ -2607,13 +1888,13 @@ mod tests {
 
     #[test]
     fn rejects_wechat_mini_program_provider_errors() {
-        let error = parse_wechat_mini_program_response(
+        let error = sdkwork_open::oauth::parse_oauth_token_response(
             r#"{"errcode":40029,"errmsg":"invalid code"}"#,
-            Some("wx-open-platform-1"),
+            "wechat_mini_program",
         )
         .expect_err("provider error must fail");
 
-        assert!(error.contains("40029"));
-        assert!(error.contains("invalid code"));
+        assert!(error.to_string().contains("40029"));
+        assert!(error.to_string().contains("invalid code"));
     }
 }

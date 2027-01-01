@@ -1,3 +1,4 @@
+// open-libs-exception: pending open-libs capability migration; see specs/open-libs-exceptions.json
 //! WeChat Open Platform third-party-platform (component) API client.
 //!
 //! The component runtime needs exactly six provider calls before an authorized
