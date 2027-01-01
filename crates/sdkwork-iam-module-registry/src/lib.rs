@@ -23,8 +23,9 @@ pub use bootstrap_subject::{
     DEFAULT_IAM_TENANT_SQL_ID,
 };
 pub use discover::{
-    discover_modules, discover_modules_with_manifests, discover_registry_modules_with_manifests_and_capabilities,
-    enabled_module_ids_for_capabilities, load_registry_config, merge_discovered, DiscoveredModule,
+    discover_modules, discover_modules_with_manifests,
+    discover_registry_modules_with_manifests_and_capabilities, enabled_module_ids_for_capabilities,
+    load_registry_config, merge_discovered, DiscoveredModule,
 };
 pub use manifest::IamModuleManifest;
 pub use materialize::{
@@ -73,8 +74,8 @@ mod federation_tests {
         assert!(!filtered.contains(&"ai".to_string()));
         assert!(!filtered.contains(&"iot".to_string()));
 
-        let defaulted = enabled_module_ids_for_capabilities(&root, &config, None)
-            .expect("default modules");
+        let defaulted =
+            enabled_module_ids_for_capabilities(&root, &config, None).expect("default modules");
         assert!(defaulted.len() > filtered.len());
     }
 

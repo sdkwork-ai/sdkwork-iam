@@ -18,12 +18,12 @@ use crate::bootstrap_subject::{
     DEFAULT_IAM_ORGANIZATION_VERIFICATION_STATUS, DEFAULT_IAM_TENANT_CODE, DEFAULT_IAM_TENANT_ID,
     DEFAULT_IAM_TENANT_NAME,
 };
+#[cfg(feature = "sqlite")]
+use crate::discover::discover_registry_modules_with_manifests;
 use crate::discover::{
     discover_registry_modules, discover_registry_modules_with_manifests_and_capabilities,
     load_registry_config, merge_discovered,
 };
-#[cfg(feature = "sqlite")]
-use crate::discover::discover_registry_modules_with_manifests;
 use crate::manifest::DepartmentTemplate;
 use crate::validate::validate_catalog;
 
@@ -219,8 +219,7 @@ async fn materialize_postgres_catalog_with_options(
         .map_err(|error| format!("begin materialize transaction failed: {error}"))?;
 
     upsert_postgres_default_subject(&mut tx, tenant_id).await?;
-    ensure_organization_closure_postgres(&mut tx, tenant_id, DEFAULT_IAM_ORGANIZATION_ID)
-        .await?;
+    ensure_organization_closure_postgres(&mut tx, tenant_id, DEFAULT_IAM_ORGANIZATION_ID).await?;
     upsert_postgres_permission_groups(&mut tx, &merged).await?;
     upsert_postgres_permissions_from_catalog(&mut tx, &merged).await?;
     retire_depleted_postgres_permission_groups(&mut tx).await?;

@@ -273,11 +273,9 @@ pub use oauth_authorization_server::{
     complete_authorization_state, create_pending_authorization_state, exchange_authorization_code,
     exchange_refresh_token, introspect_oauth_token, load_oauth_bearer_scopes,
     oauth_issuer_base_url, oauth_login_base_url, parse_relying_party_config,
-    redeem_authorization_code_session_context,
-    resolve_relying_party_client, revoke_oauth_token,
-    validate_authorize_request, validate_session_exchange_surface,
-    AuthorizationCompletion, AuthorizeRequest,
-    RedeemedAuthorizationContext, RelyingPartyConfig, ResolvedRelyingParty,
+    redeem_authorization_code_session_context, resolve_relying_party_client, revoke_oauth_token,
+    validate_authorize_request, validate_session_exchange_surface, AuthorizationCompletion,
+    AuthorizeRequest, RedeemedAuthorizationContext, RelyingPartyConfig, ResolvedRelyingParty,
     AUTHORIZATION_CODE_TTL_SECONDS,
 };
 pub use oauth_integration_exchange::{

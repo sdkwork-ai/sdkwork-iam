@@ -329,7 +329,10 @@ async fn run_postgres_bootstrap_hooks(
         Err(error) => return Err(format!("ensure bootstrap finance user failed: {error}")),
     }
     match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_content_operator_user(pg).await {
-        Ok(outcome) => tracing::info!(?outcome, "IAM bootstrap content operator user seed finished"),
+        Ok(outcome) => tracing::info!(
+            ?outcome,
+            "IAM bootstrap content operator user seed finished"
+        ),
         Err(error) => {
             return Err(format!(
                 "ensure bootstrap content operator user failed: {error}"

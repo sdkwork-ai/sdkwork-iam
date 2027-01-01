@@ -840,12 +840,9 @@ pub async fn ensure_postgres_bootstrap_publisher_user(
             DEFAULT_BOOTSTRAP_PUBLISHER_USER_ID.to_owned()
         }
     };
-    let publisher_exists = postgres_tenant_has_bootstrap_publisher(
-        pool,
-        DEFAULT_IAM_TENANT_ID,
-        &publisher_user_id,
-    )
-    .await?;
+    let publisher_exists =
+        postgres_tenant_has_bootstrap_publisher(pool, DEFAULT_IAM_TENANT_ID, &publisher_user_id)
+            .await?;
 
     let now = Utc::now();
     let password_hash = hash_password(&password);

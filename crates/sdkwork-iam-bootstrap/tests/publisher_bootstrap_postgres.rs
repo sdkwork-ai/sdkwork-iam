@@ -17,8 +17,8 @@ use sdkwork_iam_bootstrap::{
     ensure_postgres_deployment_account, iam_baseline_postgres_sql,
     resolve_bootstrap_publisher_password_from_env, resolve_deployment_account, standard_role_id,
     BootstrapPublisherUserOutcome, DeploymentAccountBinding, DeploymentAccountCreateOutcome,
-    APP_PUBLISHER_ROLE_CODE, SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV,
-    SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV, SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV,
+    APP_PUBLISHER_ROLE_CODE, SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV,
+    SDKWORK_IAM_BOOTSTRAP_PASSWORD_ENV, SDKWORK_IAM_CONTENT_OPERATOR_PASSWORD_ENV,
     SDKWORK_IAM_DEVELOPER_PASSWORD_ENV, SDKWORK_IAM_FINANCE_PASSWORD_ENV,
     SDKWORK_IAM_MANAGER_PASSWORD_ENV, SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV,
     SDKWORK_IAM_OPS_PASSWORD_ENV, SDKWORK_IAM_PUBLISHER_PASSWORD_ENV,
@@ -158,7 +158,10 @@ fn set_foreign_password_envs() {
         "foreign-bootstrap-secret",
     );
     std::env::set_var(SDKWORK_IAM_MANAGER_PASSWORD_ENV, "foreign-manager-secret");
-    std::env::set_var(SDKWORK_IAM_DEVELOPER_PASSWORD_ENV, "foreign-operator-secret");
+    std::env::set_var(
+        SDKWORK_IAM_DEVELOPER_PASSWORD_ENV,
+        "foreign-operator-secret",
+    );
     std::env::set_var(SDKWORK_IAM_OPEN_DEVELOPER_PASSWORD_ENV, "foreign-open-dev");
     std::env::set_var(SDKWORK_IAM_OPS_PASSWORD_ENV, "foreign-ops-secret");
     std::env::set_var(SDKWORK_IAM_FINANCE_PASSWORD_ENV, "foreign-finance-secret");
@@ -415,10 +418,7 @@ async fn publisher_bootstrap_without_env_generates_password_logs_and_audits() {
         std::process::id()
     ));
     let _ = std::fs::remove_file(&credential_log);
-    std::env::set_var(
-        SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV,
-        &credential_log,
-    );
+    std::env::set_var(SDKWORK_IAM_BOOTSTRAP_CREDENTIAL_LOG_ENV, &credential_log);
     clear_password_envs();
     set_foreign_password_envs();
 

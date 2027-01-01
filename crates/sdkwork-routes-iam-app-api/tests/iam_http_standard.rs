@@ -1227,18 +1227,17 @@ async fn qr_login_component_requests_bind_default_tenant_and_poll_anonymously() 
     let router = build_postgres_integration_router().await;
     let bootstrap_access_token = test_bootstrap_access_token();
 
-    let (credential_status, credential_body, credential_payload) =
-        request_app_route_with_headers(
-            router.clone(),
-            Method::POST,
-            "/app/v3/api/oauth/device_authorizations",
-            Some(r#"{"purpose":"login"}"#),
-            &[
-                ("access-token", bootstrap_access_token.as_str()),
-                ("origin", "https://chat.example.test"),
-            ],
-        )
-        .await;
+    let (credential_status, credential_body, credential_payload) = request_app_route_with_headers(
+        router.clone(),
+        Method::POST,
+        "/app/v3/api/oauth/device_authorizations",
+        Some(r#"{"purpose":"login"}"#),
+        &[
+            ("access-token", bootstrap_access_token.as_str()),
+            ("origin", "https://chat.example.test"),
+        ],
+    )
+    .await;
     assert_eq!(
         StatusCode::OK,
         credential_status,

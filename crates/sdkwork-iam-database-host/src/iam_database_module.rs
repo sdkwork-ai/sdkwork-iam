@@ -221,10 +221,9 @@ impl SeedProvider for IamDatabaseModule {
             }
         }
         match sdkwork_iam_bootstrap::ensure_postgres_bootstrap_open_developer_user(pg).await {
-            Ok(outcome) => tracing::info!(
-                ?outcome,
-                "IAM bootstrap open developer user seed finished"
-            ),
+            Ok(outcome) => {
+                tracing::info!(?outcome, "IAM bootstrap open developer user seed finished")
+            }
             Err(error) => {
                 return Err(SpiError::Seed(format!(
                     "ensure bootstrap open developer user failed: {error}"

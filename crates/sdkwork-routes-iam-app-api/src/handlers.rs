@@ -2271,7 +2271,10 @@ async fn create_session_organization_selection(
         )
         .await;
     }
-    match organization_status(pg, &continuation.user.tenant_id, &organization_id).await.as_deref() {
+    match organization_status(pg, &continuation.user.tenant_id, &organization_id)
+        .await
+        .as_deref()
+    {
         Some("active") => {}
         Some(_) => {
             return release_rejected_login_continuation(
