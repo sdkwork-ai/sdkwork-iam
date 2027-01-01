@@ -184,7 +184,6 @@ export interface SdkworkIamOrganizationAdminMessages {
     saveError: string;
     selectAction: string;
     inactiveUserError: string;
-    organizationIneligibleError: string;
     permissionError: string;
     roleMissingError: string;
     title: string;

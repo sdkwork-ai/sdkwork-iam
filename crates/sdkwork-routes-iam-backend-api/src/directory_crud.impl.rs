@@ -8267,7 +8267,12 @@ async fn update_organization_super_admin(
         Ok(scope) => scope,
         Err(response) => return response,
     };
-        let certification_scope = permission_scope.iter().any(|code| code == "*") && sdkwork_iam_context_service::has_permission_in_scope(&permission_scope, "iam.organization_enterprise_console.manage") && ctx.login_scope() != Some(sdkwork_web_core::WebLoginScope::Organization);
+    let certification_scope = permission_scope.iter().any(|code| code == "*")
+        && sdkwork_iam_context_service::has_permission_in_scope(
+            &permission_scope,
+            "iam.organization_enterprise_console.manage",
+        )
+        && ctx.login_scope() != Some(sdkwork_web_core::WebLoginScope::Organization);
     if certification.is_some() && !certification_scope {
         return appbase_error(StatusCode::FORBIDDEN, "iam_organization_certification_forbidden", "changing certification requires iam.organizations.update");
     }
@@ -8310,35 +8315,26 @@ async fn update_organization_super_admin(
             "the selected user is not an active user of this tenant",
         );
     }
-    // The appointed account exists to sign in with the enterprise identity.
-    // `login-eligible` organizations are the active, verified ones
-    // (`active_organization_memberships_for_user` in the app-api), so an
-    // appointment on any other organization would succeed and then never appear
-    // as a login option — refuse it instead of reporting a false success.
-    let organization_is_login_eligible: Option<i32> = if user_id.is_some() { sqlx::query_scalar(
-        "SELECT 1 FROM iam_organization \
-         WHERE tenant_id = $1 AND id = $2 AND status = 'active' \
-           AND verification_status = 'verified' \
+    // Appointing the super administrator is the precondition for certifying an
+    // organization, not a consequence of it: an active, unverified organization
+    // must be able to receive its super administrator so the operator can then
+    // certify it. Login eligibility only requires an active membership in an
+    // active organization (`active_organization_memberships_for_user`), so no
+    // verification-status gate belongs on this appointment.
+    // Prefer the organization's own standard role definition; the tenant-level
+    // template (`organization_id = '0'`) is the fallback for organizations that
+    // have not materialized their scoped copy yet. Without the explicit order a
+    // deployment holding both rows binds an arbitrary one.
+    let role_id: Option<String> = if user_id.is_some() { sqlx::query_scalar(
+        "SELECT id FROM iam_role \
+         WHERE tenant_id = $1 AND code = $2 AND status = 'active' \
+           AND (organization_id = $3 OR (organization_id = '0' AND standard = 1)) \
+         ORDER BY CASE WHEN organization_id = $3 THEN 0 ELSE 1 END, id \
          LIMIT 1",
     )
     .bind(&tenant_id)
-    .bind(&organization_id)
-    .fetch_optional(pg)
-    .await
-    .unwrap_or(None) } else { Some(1) };
-    if organization_is_login_eligible.is_none() {
-        return appbase_error(
-            StatusCode::CONFLICT,
-            "iam_organization_super_admin_organization_ineligible",
-            "the organization must be active and verified before it can have a super administrator",
-        );
-    }
-    let role_id: Option<String> = if user_id.is_some() { sqlx::query_scalar(
-        "SELECT id FROM iam_role \
-         WHERE tenant_id = $1 AND code = $2 AND status = 'active' LIMIT 1",
-    )
-    .bind(&tenant_id)
     .bind(ORGANIZATION_SUPER_ADMIN_ROLE_CODE)
+    .bind(&organization_id)
     .fetch_optional(pg)
     .await
     .unwrap_or(None) } else { None };
@@ -8757,11 +8753,10 @@ mod organization_super_admin_contract_tests {
         // A cross-tenant or disabled account is refused before any write.
         assert!(handler.contains("iam_user \\"));
         assert!(handler.contains("user_is_active"));
-        // An organization that would not become a login option is refused too,
-        // so the appointment can never report a success the login screen cannot
-        // honour.
-        assert!(handler.contains("organization_is_login_eligible"));
-        assert!(handler.contains("verification_status = 'verified'"));
+        // The appointment is the precondition for certification, so it must not
+        // require the organization to already be verified.
+        assert!(!handler.contains("organization_is_login_eligible"));
+        assert!(!handler.contains("verification_status = 'verified'"));
         // The appointment is audited on the organization aggregate.
         assert!(handler.contains("\"iam_organization.super_admin.update\""));
     }

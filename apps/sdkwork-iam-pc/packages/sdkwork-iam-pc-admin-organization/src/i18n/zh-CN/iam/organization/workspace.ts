@@ -280,7 +280,6 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
     inactiveUserError: "所选用户不是当前租户的有效用户，请重新选择。",
     loadError: "超级管理员信息加载失败，请重试。",
     loadingCurrent: "正在读取当前超级管理员…",
-    organizationIneligibleError: "组织需处于启用且已认证状态，才能设置超级管理员。",
     permissionError: "当前账号无权设置超级管理员。",
     replaceAction: "更换超级管理员",
     replaceHint: "更换后，原超级管理员将降级为组织管理员，仍可进入组织但不再拥有超级管理员权限。",

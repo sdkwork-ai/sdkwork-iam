@@ -8,7 +8,6 @@ use sqlx::{Postgres, Row, Transaction};
 
 const ORGANIZATION_ENTERPRISE_CONSOLE_ROLE_CODE: &str = "org_enterprise_console_admin";
 const CONSOLE_GRANTS: &[&str] = &[
-    "iam.self",
     "iam:self",
     "iam.organizations.read",
     // Tenant console administration, without turning organization members into
@@ -49,18 +48,20 @@ const CONSOLE_GRANTS: &[&str] = &[
     "iam.positions.update",
     "iam.positions.delete",
     "iam.security_events.read",
-    "providerAccounts.list",
-    "providerAccounts.retrieve",
-    "providerAccounts.create",
-    "providerAccounts.update",
-    "providerAccounts.delete",
-    "providerAccounts.default",
-    "providerAccounts.credentials.create",
-    "providerAccounts.credentials.list",
-    "providerAccounts.credentials.reveal",
-    "providerAccounts.credentials.update",
-    "providerAccounts.credentials.revoke",
-    "providerAccounts.credentials.delete",
+    // Catalog codes behind the `providerAccounts.*` backend operations. The
+    // operation ids are not permission codes, so the stored grants must use the
+    // catalog's `iam.provider_accounts.*` / `iam.provider_credentials.*` family.
+    "iam.provider_accounts.read",
+    "iam.provider_accounts.create",
+    "iam.provider_accounts.update",
+    "iam.provider_accounts.delete",
+    "iam.provider_accounts.manage_shared",
+    "iam.provider_accounts.resolve",
+    "iam.provider_credentials.read",
+    "iam.provider_credentials.create",
+    "iam.provider_credentials.reveal",
+    "iam.provider_credentials.revoke",
+    "iam.provider_credentials.delete",
     "agent.business.*",
     "agent.business.provider_binding.*",
     "ai.*",
@@ -91,11 +92,32 @@ const CONSOLE_GRANTS: &[&str] = &[
     "iam.oauth.read",
     "iam.oauth.manage",
     "iam.api_keys.read",
-    "iam.public_api_keys.read",
+    "iam.api_keys.create",
+    "iam.api_keys.rotate",
+    "iam.api_keys.revoke",
     "iam.client_credentials.*",
     "system.site.read",
     "system.settings.read",
 ];
+
+/// Whether an active catalog permission code satisfies a `CONSOLE_GRANTS` entry.
+///
+/// An entry is either an exact catalog code (including colon-namespaced codes
+/// such as `iam:self`) or a single-level wildcard `prefix.*` that matches one
+/// catalog segment below `prefix` without descending further.
+fn console_grant_matches(pattern: &str, code: &str) -> bool {
+    match pattern.strip_suffix(".*") {
+        Some(prefix) => code
+            .strip_prefix(prefix)
+            .and_then(|tail| tail.strip_prefix('.'))
+            .is_some_and(|tail| {
+                let mut segments = tail.split('.');
+                let head = segments.next().unwrap_or_default();
+                !head.is_empty() && segments.next().is_none()
+            }),
+        None => pattern == code,
+    }
+}
 
 /// Resolve active catalog codes matching the organization console's grants.
 ///
@@ -106,11 +128,12 @@ pub(crate) async fn organization_enterprise_console_grants_tx(
     tenant_id: &str,
 ) -> Result<Vec<(String, String)>, String> {
     // The IAM catalog is platform-wide; materialize only concrete grants.
-    // A LIKE pattern cannot be used literally here: '_' and '%' are wildcards.
+    // Colon-namespaced catalog codes such as `iam:self` carry no dot, so no
+    // dotted-code filter may run here; `CONSOLE_GRANTS` decides what is granted.
     let rows = sqlx::query(
         "SELECT id, code FROM iam_permission \
          WHERE COALESCE(status, 'active') = 'active' \
-           AND strpos(code, '.') > 1 AND code !~ '\\*' \
+           AND code !~ '\\*' \
          ORDER BY code LIMIT 10000",
     )
     .fetch_all(&mut **tx)
@@ -121,22 +144,9 @@ pub(crate) async fn organization_enterprise_console_grants_tx(
         .into_iter()
         .filter_map(|row| {
             let code: String = row.get("code");
-            let allowed = CONSOLE_GRANTS.iter().any(|pattern| {
-                pattern
-                    .ends_with(".*")
-                    .then(|| pattern.strip_suffix(".*").unwrap_or_default())
-                    .map_or_else(
-                        || pattern == &code,
-                        |prefix| {
-                            code.strip_prefix(&format!("{prefix}."))
-                                .is_some_and(|tail| {
-                                    let mut segments = tail.split('.');
-                                    let head = segments.next().unwrap_or_default();
-                                    !head.is_empty() && segments.next().is_none()
-                                })
-                        },
-                    )
-            });
+            let allowed = CONSOLE_GRANTS
+                .iter()
+                .any(|pattern| console_grant_matches(pattern, &code));
             allowed.then(|| (row.get("id"), code))
         })
         .collect())
@@ -174,10 +184,7 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
         return Ok(());
     }
     let grants = organization_enterprise_console_grants_tx(tx, tenant_id).await?;
-    if !grants
-        .iter()
-        .any(|(_, code)| code == "iam.self" || code == "iam:self")
-    {
+    if !grants.iter().any(|(_, code)| code == "iam:self") {
         return Err("organization enterprise console permission catalog is incomplete".to_owned());
     }
     let role_id = sdkwork_iam_bootstrap::standard_role_id(
@@ -190,11 +197,15 @@ pub(crate) async fn sync_organization_enterprise_console_tx(
         .map_err(|error| format!("organization console savepoint failed: {error}"))?;
     sqlx::query(
         "INSERT INTO iam_role \
-          (id, tenant_id, organization_id, code, name, description, status, standard, role_class, source, version, created_at, updated_at) \
-         VALUES ($1, $2, '0', $3, 'Enterprise Console Administrator', \
-                 'Full entitlement to the organization enterprise console', 'active', 1, 'platform_standard', 'organization', 1, $4, $4) \
+          (id, tenant_id, organization_id, code, name, status, role_class, module_id, surface, \
+           assignable, standard, binding_principal_kind, created_at, updated_at) \
+         VALUES ($1, $2, '0', $3, 'Enterprise Console Administrator', 'active', \
+                 'platform_standard', 'iam-kernel', 'organization', 1, 1, \
+                 'organization_membership', $4, $4) \
          ON CONFLICT (tenant_id, organization_id, code) DO UPDATE SET \
            status = 'active', standard = 1, role_class = 'platform_standard', \
+           module_id = 'iam-kernel', surface = 'organization', assignable = 1, \
+           binding_principal_kind = 'organization_membership', \
            updated_at = EXCLUDED.updated_at",
     )
     .bind(&role_id)
@@ -294,11 +305,11 @@ mod tests {
     const OWNER: &str = "owner";
     const EXPECTED_GRANTS: &[&str] = &[
         "iam.organizations.read",
+        "iam.provider_accounts.read",
         "iam.roles.manage",
-        "iam.self",
         "iam.users.read",
+        "iam:self",
         "knowledge.spaces.read",
-        "providerAccounts.list",
         "system.site.read",
     ];
     const CONSOLE_ROLE_MIGRATION: &str = include_str!(
@@ -360,9 +371,10 @@ mod tests {
             );
             CREATE TABLE iam_role (
                 id TEXT PRIMARY KEY, tenant_id TEXT, organization_id TEXT, code TEXT, name TEXT,
-                description TEXT, status TEXT, standard INTEGER,
-                role_class TEXT NOT NULL DEFAULT 'tenant_custom', source TEXT, version INTEGER,
-                created_at TEXT, updated_at TEXT, UNIQUE (tenant_id, organization_id, code)
+                status TEXT, created_at TEXT, updated_at TEXT,
+                role_class TEXT NOT NULL DEFAULT 'tenant_custom', module_id TEXT, surface TEXT,
+                assignable INTEGER NOT NULL DEFAULT 1, standard INTEGER NOT NULL DEFAULT 0,
+                binding_principal_kind TEXT, UNIQUE (tenant_id, organization_id, code)
             );
             CREATE TABLE iam_permission (id TEXT PRIMARY KEY, code TEXT, status TEXT);
             CREATE TABLE iam_role_permission (
@@ -392,11 +404,11 @@ mod tests {
                 (id, tenant_id, organization_id, user_id, status) VALUES
                 ('membership-owner', 'tenant-console', 'org-console', 'owner', 'active');
             INSERT INTO iam_permission VALUES
-                ('perm-self', 'iam.self', 'active'),
+                ('perm-self', 'iam:self', 'active'),
                 ('perm-organizations-read', 'iam.organizations.read', 'active'),
                 ('perm-roles-manage', 'iam.roles.manage', 'active'),
                 ('perm-users-read', 'iam.users.read', 'active'),
-                ('perm-provider-list', 'providerAccounts.list', 'active'),
+                ('perm-provider-read', 'iam.provider_accounts.read', 'active'),
                 ('perm-knowledge-read', 'knowledge.spaces.read', 'active'),
                 ('perm-system-read', 'system.site.read', 'active'),
                 ('perm-unrelated', 'other.permission', 'active');
@@ -489,6 +501,22 @@ mod tests {
         assert_eq!(binding_organization_id, ORGANIZATION);
         assert_eq!(scope_kind, "organization");
         assert_eq!(scope_id, ORGANIZATION);
+    }
+
+    #[test]
+    fn colon_namespaced_catalog_codes_match_exact_grants_only() {
+        assert!(console_grant_matches("iam:self", "iam:self"));
+        assert!(!console_grant_matches("iam:self", "iam.self"));
+        assert!(!console_grant_matches("iam.roles.*", "iam.roles"));
+        assert!(console_grant_matches("iam.roles.*", "iam.roles.read"));
+        assert!(!console_grant_matches(
+            "iam.roles.*",
+            "iam.roles.read.extra"
+        ));
+        assert!(!console_grant_matches(
+            "agent.business.*",
+            "agent.business.provider_binding.activate"
+        ));
     }
 
     #[tokio::test]

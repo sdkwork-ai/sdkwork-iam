@@ -291,7 +291,6 @@ export const sdkworkIamOrganizationAdminMessages: SdkworkIamOrganizationAdminMes
     inactiveUserError: "The selected user is not an active user of this tenant. Choose another one.",
     loadError: "The super administrator could not be loaded. Retry.",
     loadingCurrent: "Loading the current super administrator…",
-    organizationIneligibleError: "The organization must be active and certified before it can have a super administrator.",
     permissionError: "Your account cannot set the super administrator.",
     replaceAction: "Replace super administrator",
     replaceHint: "Replacing the super administrator demotes the current one to organization administrator: they keep organization access without the super-administrator role.",

@@ -449,9 +449,6 @@ function resolveSaveError(error: unknown, copy: SuperAdminCopy): string {
   if (/not an active user/iu.test(message)) {
     return copy.inactiveUserError;
   }
-  if (/must be active and verified/iu.test(message)) {
-    return copy.organizationIneligibleError;
-  }
   if (/role is not materialized/iu.test(message)) {
     return copy.roleMissingError;
   }
