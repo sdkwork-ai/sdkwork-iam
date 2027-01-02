@@ -1,6 +1,6 @@
 {
   "name": "@sdkwork/iam-open-sdk",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "SDKWork sdkwork-iam-open-sdk composed consumer facade.",
   "type": "module",
   "private": false,
