@@ -1,4 +1,3 @@
-use base64::Engine as _;
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool, Row};
 
@@ -1477,6 +1476,7 @@ mod tests {
 
     fn oidc_id_token(payload: serde_json::Value) -> String {
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine as _;
         format!(
             "{}.{}.{}",
             URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256"}"#),
