@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use sdkwork_iam_context_service::Environment;
 use sdkwork_iam_web_adapter::{
-    builtin_authorization_endpoint, exchange_oauth_authorization_code,
+    build_wechat_oauth_authorize_url, exchange_oauth_authorization_code,
     load_oauth_integration_exchange_context_for_client_any_state,
     load_oauth_integration_exchange_context_for_runtime_app,
 };
@@ -139,7 +139,16 @@ pub(crate) async fn start_wechat_payment_oauth(
     let state = generate_opaque_token("wpoauth");
     let callback_url = payment_oauth_callback_url(&headers);
     let authorize_url =
-        build_wechat_authorize_url(&provider_ctx.provider_client_id, &callback_url, &state);
+        match build_wechat_authorize_url(&provider_ctx.provider_client_id, &callback_url, &state) {
+            Ok(url) => url,
+            Err(error) => {
+                return appbase_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "iam_wechat_payment_oauth_authorize_url_failed",
+                    &error,
+                );
+            }
+        };
 
     let mut response = appbase_ok(json!({
         "authorizeUrl": authorize_url,
@@ -281,11 +290,20 @@ pub(crate) async fn start_wechat_payment_oauth_for_cashier(
     };
     let state_token = generate_opaque_token("wpoauth");
     let callback_url = payment_oauth_callback_url(&headers);
-    let authorize_url = build_wechat_authorize_url(
+    let authorize_url = match build_wechat_authorize_url(
         &provider_ctx.provider_client_id,
         &callback_url,
         &state_token,
-    );
+    ) {
+        Ok(url) => url,
+        Err(error) => {
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_wechat_payment_oauth_authorize_url_failed",
+                &error,
+            );
+        }
+    };
 
     let mut response = appbase_ok(json!({
         "authorizeUrl": authorize_url,
@@ -895,16 +913,12 @@ fn deploy_environment_for(environment: &Environment) -> &'static str {
 }
 
 /// Builds the WeChat web authorization URL with silent `snsapi_base` scope.
-fn build_wechat_authorize_url(app_id: &str, redirect_uri: &str, state: &str) -> String {
-    let endpoint =
-        builtin_authorization_endpoint("wechat").expect("builtin wechat authorization endpoint");
-    format!(
-        "{endpoint}?appid={}&redirect_uri={}&response_type=code&scope={}&state={}#wechat_redirect",
-        percent_encode_component(app_id),
-        percent_encode_component(redirect_uri),
-        WECHAT_PAYMENT_SCOPE,
-        percent_encode_component(state),
-    )
+fn build_wechat_authorize_url(
+    app_id: &str,
+    redirect_uri: &str,
+    state: &str,
+) -> Result<String, String> {
+    build_wechat_oauth_authorize_url(app_id, redirect_uri, WECHAT_PAYMENT_SCOPE, state)
 }
 
 /// Derives the payment OAuth callback URL from the request host. The host
@@ -1178,13 +1192,22 @@ mod tests {
     #[test]
     fn authorize_url_uses_snsapi_base_scope_and_wechat_redirect_fragment() {
         let url = build_wechat_authorize_url("wxappid", "https://im.sdkwork.com/cb", "state1");
-        assert!(url.starts_with("https://open.weixin.qq.com/connect/oauth2/authorize?"));
-        assert!(url.contains("appid=wxappid"));
-        assert!(url.contains("redirect_uri=https%3A%2F%2Fim.sdkwork.com%2Fcb"));
-        assert!(url.contains("response_type=code"));
-        assert!(url.contains(&format!("scope={}", WECHAT_PAYMENT_SCOPE)));
-        assert!(url.contains("state=state1"));
-        assert!(url.ends_with("#wechat_redirect"));
+        assert!(url.is_ok());
+        if let Ok(url) = url {
+            assert!(url.starts_with("https://open.weixin.qq.com/connect/oauth2/authorize?"));
+            assert!(url.contains("appid=wxappid"));
+            assert!(url.contains("redirect_uri=https%3A%2F%2Fim.sdkwork.com%2Fcb"));
+            assert!(url.contains("response_type=code"));
+            assert!(url.contains(&format!("scope={}", WECHAT_PAYMENT_SCOPE)));
+            assert!(url.contains("state=state1"));
+            assert!(url.ends_with("#wechat_redirect"));
+        }
+    }
+
+    #[test]
+    fn authorize_url_rejects_empty_state_or_redirect() {
+        assert!(build_wechat_authorize_url("wxappid", "", "state1").is_err());
+        assert!(build_wechat_authorize_url("wxappid", "https://im.sdkwork.com/cb", "").is_err());
     }
 
     #[test]

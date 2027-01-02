@@ -1379,6 +1379,21 @@ pub fn builtin_default_scopes(provider_code: &str) -> Vec<String> {
     sdkwork_open::oauth::builtin_default_scopes(provider_code)
 }
 
+/// Builds the WeChat web authorization URL for a direct app id.
+///
+/// # Errors
+///
+/// Returns the open-libs validation error when the redirect URI or state is empty.
+pub fn build_wechat_oauth_authorize_url(
+    app_id: &str,
+    redirect_uri: &str,
+    scope: &str,
+    state: &str,
+) -> Result<String, String> {
+    sdkwork_open::wechat::official_account::oauth::authorize_url(app_id, redirect_uri, scope, state)
+        .map_err(|error| error.to_string())
+}
+
 pub async fn seed_builtin_oauth_provider_catalog(pg: &PgPool) -> Result<(), String> {
     use crate::oauth_provider_catalog::builtin_oauth_provider_catalog;
 

@@ -277,8 +277,8 @@ pub use oauth_authorization_server::{
     AUTHORIZATION_CODE_TTL_SECONDS,
 };
 pub use oauth_integration_exchange::{
-    builtin_authorization_endpoint, builtin_default_scopes, builtin_token_endpoint,
-    builtin_userinfo_endpoint, exchange_oauth_authorization_code,
+    build_wechat_oauth_authorize_url, builtin_authorization_endpoint, builtin_default_scopes,
+    builtin_token_endpoint, builtin_userinfo_endpoint, exchange_oauth_authorization_code,
     exchange_wechat_mini_program_code, exchange_wechat_mini_program_phone_number,
     load_oauth_integration_exchange_context, load_oauth_integration_exchange_context_for_app,
     load_oauth_integration_exchange_context_for_client_any_state,
