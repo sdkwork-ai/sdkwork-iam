@@ -188,6 +188,22 @@ void main() {
     expect(find.text('Continue with SDKWork'), findsOneWidget);
   });
 
+  testWidgets('hidden account scope policy keeps the historical selector off',
+      (WidgetTester tester) async {
+    final fake = _FakeAuthDataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: IamMinimalLoginScreen(
+          controller: _controller(fake),
+          runtimeConfig: const IamFlutterMobileAuthRuntimeConfig(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(IamAuthMinimalKeys.loginPersonal), findsNothing);
+    expect(find.byKey(IamAuthMinimalKeys.loginEnterprise), findsNothing);
+  });
+
   testWidgets('login sends enterprise scope with phone code method',
       (WidgetTester tester) async {
     final fake = _FakeAuthDataSource();

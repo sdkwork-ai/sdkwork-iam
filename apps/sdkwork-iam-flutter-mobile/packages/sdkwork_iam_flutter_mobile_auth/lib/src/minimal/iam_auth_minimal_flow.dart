@@ -116,6 +116,7 @@ class _IamMinimalAuthFlowState extends State<IamMinimalAuthFlow> {
 
   void _handleState(IamFlutterMobileAuthState next) {
     if (!mounted) return;
+    final wasAuthenticated = _state.authenticated;
     final challenge = next.challenge;
     final enteringContext =
         next.status == IamFlutterMobileAuthStatus.selectingContext &&
@@ -125,10 +126,15 @@ class _IamMinimalAuthFlowState extends State<IamMinimalAuthFlow> {
     if (challenge != null) {
       _lastChallenge = challenge;
     }
+    if (!next.authenticated) {
+      _notifiedSignedIn = false;
+    }
     setState(() {
       _state = next;
       if (enteringContext) {
         _stage = IamMinimalAuthStage.contextSelection;
+      } else if (wasAuthenticated && !next.authenticated) {
+        _stage = IamMinimalAuthStage.login;
       }
     });
     if (enteringContext) {

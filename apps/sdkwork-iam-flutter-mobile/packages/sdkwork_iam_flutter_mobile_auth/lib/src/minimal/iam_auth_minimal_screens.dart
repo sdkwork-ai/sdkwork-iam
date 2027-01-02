@@ -415,7 +415,8 @@ class _IamMinimalLoginViewState extends State<IamMinimalLoginView> {
           palette: palette,
         ),
         const SizedBox(height: 20),
-        if (accountTypes.length > 1) ...<Widget>[
+        if (accountTypes.length > 1 &&
+            _config.hasLoginAccountScopePolicy) ...<Widget>[
           IamMinimalSegmentedControl<String>(
             segments: <IamMinimalSegment<String>>[
               for (final type in accountTypes)
