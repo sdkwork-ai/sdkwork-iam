@@ -760,19 +760,12 @@ pub fn parse_agent_reply(body: &str) -> Result<OfficialAccountAgentReply, String
 #[derive(Clone, Debug)]
 pub struct WechatMpCustomerServiceSender {
     pool: Arc<PgPool>,
-    client: reqwest::Client,
 }
 
 impl WechatMpCustomerServiceSender {
     /// Binds the sender to the IAM pool used for access-token caching.
     pub fn new(pool: Arc<PgPool>) -> Self {
-        Self {
-            pool,
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .build()
-                .unwrap_or_default(),
-        }
+        Self { pool }
     }
 }
 
@@ -794,37 +787,13 @@ impl OfficialAccountCustomerServiceSender for WechatMpCustomerServiceSender {
         }
         let access_token =
             crate::fetch_wechat_mp_access_token(&self.pool, app_id, app_secret).await?;
-        let response = self
-            .client
-            .post(format!(
-                "{}/cgi-bin/message/custom/send",
-                crate::wechat_mp_api_base()
-            ))
-            .query(&[("access_token", access_token.as_str())])
-            .json(&json!({
-                "touser": open_id,
-                "msgtype": "text",
-                "text": { "content": text },
-            }))
-            .send()
+        let client =
+            crate::wechat_mp::wechat_mp_official_account_client(app_id, app_secret, &access_token)?;
+        client
+            .message()
+            .send_custom_text(open_id, &text)
             .await
-            .map_err(|error| format!("customer-service send failed: {error}"))?;
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("customer-service response could not be read: {error}"))?;
-        let value: Value = serde_json::from_str(&body)
-            .map_err(|error| format!("customer-service response is not JSON: {error}"))?;
-        match value.get("errcode").and_then(Value::as_i64).unwrap_or(0) {
-            0 => Ok(()),
-            code => Err(format!(
-                "customer-service send was rejected (errcode {code}): {}",
-                value
-                    .get("errmsg")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown error")
-            )),
-        }
+            .map_err(|error| format!("customer-service send failed: {error}"))
     }
 }
 

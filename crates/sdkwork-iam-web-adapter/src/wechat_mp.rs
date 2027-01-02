@@ -814,7 +814,7 @@ fn wechat_mp_app(app_id: &str, app_secret: &str, access_token: &str) -> Result<W
     ))
 }
 
-fn wechat_mp_official_account_client(
+pub(crate) fn wechat_mp_official_account_client(
     app_id: &str,
     app_secret: &str,
     access_token: &str,
