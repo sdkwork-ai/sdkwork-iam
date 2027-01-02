@@ -18,7 +18,7 @@ use sdkwork_open::wechat::protocol::crypto::{
     decode_encrypted_envelope, signature, verify_signature, EnvelopeDecodeError,
 };
 use sdkwork_open::wechat::protocol::xml::extract_bounded_xml_tag;
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -283,7 +283,7 @@ fn ensure_receive_id_matches(receive_id: &str, app_id: &str) -> Result<(), Wecha
             "account AppID or decrypted receive id is empty".to_string(),
         ));
     }
-    if !sdkwork_utils_rust::secure_compare(receive_id.trim().as_bytes(), app_id.trim().as_bytes()) {
+    if !sdkwork_utils_rust::secure_compare(receive_id.trim(), app_id.trim()) {
         return Err(WechatNotifyError::VerificationFailed);
     }
     Ok(())

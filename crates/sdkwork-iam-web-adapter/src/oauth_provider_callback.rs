@@ -2,7 +2,7 @@ use quick_xml::events::Event;
 use quick_xml::Reader;
 use sdkwork_open::wechat::protocol::crypto::{decode_encrypted_envelope, verify_signature};
 use serde_json::{json, Map, Value};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 
