@@ -33,6 +33,7 @@ sdkwork-database-id.workspace = true
 sdkwork_utils_rust.workspace = true
 sdkwork_iam_context_service.workspace = true
 sdkwork_iam_module_registry = { workspace = true }
+sdkwork_database_lifecycle = { workspace = true }
 
 [dev-dependencies]
 tokio.workspace = true

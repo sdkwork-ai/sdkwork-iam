@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "sdkwork.iam.module",
   "moduleId": "cloudrouter",
-  "catalogVersion": "1.1.0",
+  "catalogVersion": "1.2.0",
   "domain": "cloudrouter",
   "owner": "sdkwork-cloudrouter",
   "displayName": "SDKWork Cloud Router Gateway",
@@ -51,24 +51,6 @@
         "action": "read",
         "status": "active",
         "since": "1.0.0",
-        "replacementCode": null
-      },
-      {
-        "code": "log.platform.read",
-        "name": "Read request logs platform-wide (cross-tenant)",
-        "resource": "log",
-        "action": "read",
-        "status": "active",
-        "since": "1.1.0",
-        "replacementCode": null
-      },
-      {
-        "code": "log.tenant.read",
-        "name": "Read request logs for the authenticated tenant",
-        "resource": "log",
-        "action": "read",
-        "status": "active",
-        "since": "1.1.0",
         "replacementCode": null
       }
     ],

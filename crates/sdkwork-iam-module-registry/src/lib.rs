@@ -34,12 +34,12 @@ pub use materialize::{
     materialize_postgres_catalog_for_oem, materialize_postgres_catalog_with_manifests,
     materialize_postgres_catalog_with_manifests_and_capabilities,
     materialize_postgres_catalog_with_manifests_for_oem, upsert_tenant_roles_postgres,
-    MaterializeReport,
+    upsert_tenant_roles_postgres_for_capabilities, MaterializeReport,
 };
 #[cfg(feature = "sqlite")]
 pub use materialize::{
     materialize_sqlite_catalog, materialize_sqlite_catalog_with_manifests,
-    upsert_tenant_roles_sqlite,
+    upsert_tenant_roles_sqlite, upsert_tenant_roles_sqlite_for_capabilities,
 };
 pub use merge::MergedIamCatalog;
 pub use validate::validate_catalog;
@@ -77,6 +77,71 @@ mod federation_tests {
         let defaulted =
             enabled_module_ids_for_capabilities(&root, &config, None).expect("default modules");
         assert!(defaulted.len() > filtered.len());
+    }
+
+    /// Request-time role materialization (registration/login/bootstrap) must
+    /// use the deployment OEM capability closure instead of every shipped
+    /// manifest, and the scoped catalog must validate on its own.
+    #[test]
+    fn capability_scoped_discovery_validates_and_excludes_unowned_modules() {
+        use crate::discover::discover_registry_modules_with_manifests_and_capabilities;
+
+        let root = app_root();
+        let config = load_registry_config(&root).expect("registry config");
+        let capabilities = vec!["iam-kernel".to_string()];
+        let modules = discover_registry_modules_with_manifests_and_capabilities(
+            &root,
+            &config,
+            &[],
+            Some(&capabilities),
+        )
+        .expect("discover capability-scoped modules");
+        let ids: Vec<&str> = modules
+            .iter()
+            .map(|module| module.module_id.as_str())
+            .collect();
+        assert!(ids.contains(&"iam-kernel"));
+        assert!(!ids.contains(&"cloudrouter"));
+        assert!(!ids.contains(&"log"));
+        validate_catalog(&modules).expect("validate capability-scoped catalog");
+        let merged = merge_discovered(&modules);
+        assert!(!merged.permissions.contains_key("log.tenant.read"));
+    }
+
+    /// `log.*` permissions are owned by the `log` domain module; another
+    /// module declaring them fails catalog validation.
+    #[test]
+    fn log_permissions_belong_to_the_log_module() {
+        let root = app_root();
+        let config = load_registry_config(&root).expect("registry config");
+        let modules = discover_registry_modules(&root, &config).expect("discover");
+        validate_catalog(&modules).expect("validate");
+        let log_module = modules
+            .iter()
+            .find(|module| module.module_id == "log")
+            .expect("log module manifest");
+        assert!(log_module
+            .manifest
+            .permissions
+            .catalog
+            .iter()
+            .any(|permission| permission.code == "log.tenant.read"));
+        assert!(log_module
+            .manifest
+            .permissions
+            .catalog
+            .iter()
+            .any(|permission| permission.code == "log.platform.read"));
+        let cloudrouter = modules
+            .iter()
+            .find(|module| module.module_id == "cloudrouter")
+            .expect("cloudrouter module manifest");
+        assert!(cloudrouter
+            .manifest
+            .permissions
+            .catalog
+            .iter()
+            .all(|permission| !permission.code.starts_with("log.")));
     }
 
     #[test]

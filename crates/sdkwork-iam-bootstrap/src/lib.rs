@@ -537,9 +537,18 @@ pub async fn upsert_postgres_standard_roles(
     pool: &PgPool,
     tenant_id: &str,
 ) -> Result<(), sqlx::Error> {
-    sdkwork_iam_module_registry::materialize::upsert_tenant_roles_postgres(pool, tenant_id, None)
-        .await
-        .map_err(sqlx::Error::Protocol)
+    let app_root = sdkwork_iam_module_registry::materialize::resolve_app_root(None);
+    let oem_scope =
+        sdkwork_database_lifecycle::oem_binding::resolve_oem_seed_scope(&app_root, None)
+            .map_err(sqlx::Error::Protocol)?;
+    sdkwork_iam_module_registry::materialize::upsert_tenant_roles_postgres_for_capabilities(
+        pool,
+        tenant_id,
+        Some(&app_root),
+        oem_scope.as_ref().map(|scope| scope.modules.as_slice()),
+    )
+    .await
+    .map_err(sqlx::Error::Protocol)
 }
 
 #[cfg(feature = "sqlite")]
@@ -547,9 +556,18 @@ pub async fn upsert_sqlite_standard_roles(
     pool: &SqlitePool,
     tenant_id: &str,
 ) -> Result<(), sqlx::Error> {
-    sdkwork_iam_module_registry::materialize::upsert_tenant_roles_sqlite(pool, tenant_id, None)
-        .await
-        .map_err(sqlx::Error::Protocol)
+    let app_root = sdkwork_iam_module_registry::materialize::resolve_app_root(None);
+    let oem_scope =
+        sdkwork_database_lifecycle::oem_binding::resolve_oem_seed_scope(&app_root, None)
+            .map_err(sqlx::Error::Protocol)?;
+    sdkwork_iam_module_registry::materialize::upsert_tenant_roles_sqlite_for_capabilities(
+        pool,
+        tenant_id,
+        Some(&app_root),
+        oem_scope.as_ref().map(|scope| scope.modules.as_slice()),
+    )
+    .await
+    .map_err(sqlx::Error::Protocol)
 }
 
 pub fn iam_baseline_postgres_sql() -> &'static str {

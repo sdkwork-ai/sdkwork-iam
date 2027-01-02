@@ -21,8 +21,8 @@ use crate::bootstrap_subject::{
 #[cfg(feature = "sqlite")]
 use crate::discover::discover_registry_modules_with_manifests;
 use crate::discover::{
-    discover_registry_modules, discover_registry_modules_with_manifests_and_capabilities,
-    load_registry_config, merge_discovered,
+    discover_registry_modules_with_manifests_and_capabilities, load_registry_config,
+    merge_discovered,
 };
 use crate::manifest::DepartmentTemplate;
 use crate::validate::validate_catalog;
@@ -658,9 +658,31 @@ pub async fn upsert_tenant_roles_postgres(
     tenant_id: &str,
     app_root: Option<&Path>,
 ) -> Result<(), String> {
+    upsert_tenant_roles_postgres_for_capabilities(pool, tenant_id, app_root, None).await
+}
+
+/// Materialize standard tenant roles for the given OEM module capability set.
+///
+/// `module_capabilities` restricts discovery to the declared module set plus
+/// its transitive dependency closure (an absent/empty list keeps the repository
+/// default enabled set). Request-time role materialization must use the same
+/// capability scope as startup catalog materialization, otherwise a valid OEM
+/// bundle can fail on an unrelated shipped module or materialize permissions
+/// the deployment does not own.
+pub async fn upsert_tenant_roles_postgres_for_capabilities(
+    pool: &PgPool,
+    tenant_id: &str,
+    app_root: Option<&Path>,
+    module_capabilities: Option<&[String]>,
+) -> Result<(), String> {
     let root = resolve_app_root(app_root);
     let config = load_registry_config(&root)?;
-    let modules = discover_registry_modules(&root, &config)?;
+    let modules = discover_registry_modules_with_manifests_and_capabilities(
+        &root,
+        &config,
+        &[],
+        module_capabilities,
+    )?;
     validate_catalog(&modules)?;
     let merged = merge_discovered(&modules);
     let mut tx = pool
@@ -685,9 +707,24 @@ pub async fn upsert_tenant_roles_sqlite(
     tenant_id: &str,
     app_root: Option<&Path>,
 ) -> Result<(), String> {
+    upsert_tenant_roles_sqlite_for_capabilities(pool, tenant_id, app_root, None).await
+}
+
+#[cfg(feature = "sqlite")]
+pub async fn upsert_tenant_roles_sqlite_for_capabilities(
+    pool: &SqlitePool,
+    tenant_id: &str,
+    app_root: Option<&Path>,
+    module_capabilities: Option<&[String]>,
+) -> Result<(), String> {
     let root = resolve_app_root(app_root);
     let config = load_registry_config(&root)?;
-    let modules = discover_registry_modules(&root, &config)?;
+    let modules = discover_registry_modules_with_manifests_and_capabilities(
+        &root,
+        &config,
+        &[],
+        module_capabilities,
+    )?;
     validate_catalog(&modules)?;
     let merged = merge_discovered(&modules);
     upsert_sqlite_roles(pool, tenant_id, &merged).await

@@ -3509,13 +3509,26 @@ async fn create_registration(
     {
         Ok(seed) => seed,
         Err(error) => {
+            tracing::error!(%error, tenant_id = %tenant_id, "registration directory seed resolution failed");
             return appbase_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "iam_directory_seed_failed",
-                &error,
-            )
+                "registration failed",
+            );
         }
     };
+    // Materialize the tenant role catalog before creating the account: a
+    // catalog/configuration failure must fail the request without leaving a
+    // half-registered account that turns every retry into a conflict.
+    if let Err(error) = sdkwork_iam_bootstrap::upsert_postgres_standard_roles(pg, &tenant_id).await
+    {
+        tracing::error!(%error, tenant_id = %tenant_id, "registration role catalog materialization failed");
+        return appbase_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "iam_registration_failed",
+            "registration failed",
+        );
+    }
 
     let Some(mut user) = local_user_with_contacts(
         &username,
@@ -3534,30 +3547,52 @@ async fn create_registration(
     user.email_verified = email_code_verified;
     user.phone_verified = phone_code_verified;
     if let Err(error) = set_user_password(pg, &user, &password, &state.config).await {
+        if error == "account already exists" {
+            return appbase_error(
+                StatusCode::CONFLICT,
+                "iam_account_already_exists",
+                "account already exists",
+            );
+        }
+        tracing::error!(%error, tenant_id = %tenant_id, username = %username, "registration user credential persistence failed");
         return appbase_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "iam_registration_failed",
-            &error,
+            "registration failed",
         );
     }
-    let directory_grant =
-        match crate::directory::resolve_registration_directory_grant(pg, &tenant_id).await {
-            Ok(grant) => grant,
-            Err(error) => {
-                return appbase_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "iam_directory_grant_failed",
-                    &error,
-                )
+    let directory_grant = match crate::directory::resolve_registration_directory_grant(
+        pg, &tenant_id,
+    )
+    .await
+    {
+        Ok(grant) => grant,
+        Err(error) => {
+            if let Err(rollback_error) =
+                crate::directory::rollback_registered_user(pg, &tenant_id, &user.id).await
+            {
+                tracing::error!(%rollback_error, tenant_id = %tenant_id, user_id = %user.id, "registration rollback after directory grant failure failed");
             }
-        };
+            tracing::error!(%error, tenant_id = %tenant_id, "registration directory grant resolution failed");
+            return appbase_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "iam_directory_grant_failed",
+                "registration failed",
+            );
+        }
+    };
     if let Err(error) =
         ensure_user_directory_db(pg, &directory_seed, &state.config, &user, directory_grant).await
     {
+        let rollback = crate::directory::rollback_registered_user(pg, &tenant_id, &user.id).await;
+        if let Err(rollback_error) = rollback {
+            tracing::error!(%rollback_error, tenant_id = %tenant_id, user_id = %user.id, "registration rollback after directory seed failure failed");
+        }
+        tracing::error!(%error, tenant_id = %tenant_id, "registration directory seeding failed");
         return appbase_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "iam_directory_seed_failed",
-            &error,
+            "registration failed",
         );
     }
     // An enterprise registration creates the organization the new account owns.
@@ -3573,10 +3608,16 @@ async fn create_registration(
         )
         .await
         {
+            let rollback =
+                crate::directory::rollback_registered_user(pg, &tenant_id, &user.id).await;
+            if let Err(rollback_error) = rollback {
+                tracing::error!(%rollback_error, tenant_id = %tenant_id, user_id = %user.id, "registration rollback after enterprise organization failure failed");
+            }
+            tracing::error!(%error, tenant_id = %tenant_id, "registration enterprise organization creation failed");
             return appbase_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "iam_enterprise_registration_failed",
-                &error,
+                "registration failed",
             );
         }
     }
@@ -3608,7 +3649,15 @@ async fn create_registration(
     {
         AuthenticatedSessionOutcome::Session(session) => appbase_ok(session_to_json(&session)),
         AuthenticatedSessionOutcome::Challenge(challenge) => appbase_ok(challenge),
-        AuthenticatedSessionOutcome::Error(response) => response,
+        AuthenticatedSessionOutcome::Error(response) => {
+            tracing::error!(
+                status = response.status().as_u16(),
+                tenant_id = %user.tenant_id,
+                user_id = %user.id,
+                "registration session issuance failed after account creation"
+            );
+            response
+        }
     }
 }
 

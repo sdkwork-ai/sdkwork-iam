@@ -12,12 +12,13 @@
   "mode": "apply",
   "hasChanges": true,
   "hasDestructiveChanges": true,
-  "changeFingerprint": "74fb2c7df416bbdf832985892e2c5fcf2cbcd7c618c717f7b9845c5158436193",
+  "changeFingerprint": "b880cec2c9241ac39d4cfb76ee3f67039be64e33e9a5cc2541e2ee128c10906e",
   "changeImpact": {
     "schemaVersion": 1,
     "areas": [
       "api-surface",
-      "models"
+      "models",
+      "runtime"
     ],
     "details": [
       {
@@ -28,9 +29,9 @@
           "src/api/iam.d.ts",
           "src/api/index.d.ts",
           "src/api/oauth.d.ts",
-          "src/api/oauth.ts",
           "src/api/paths.d.ts",
-          "src/api/system.d.ts"
+          "src/api/system.d.ts",
+          "src/http/client.ts"
         ]
       },
       {
@@ -79,10 +80,16 @@
           "src/types/sessions-current-logout-request.d.ts",
           "src/types/wechat-mini-program-session-create-command.d.ts"
         ]
+      },
+      {
+        "area": "runtime",
+        "paths": [
+          "src/http/client.ts"
+        ]
       }
     ],
     "requiresVerification": true,
-    "summary": "Detected impact areas: api-surface, models. Verification is required."
+    "summary": "Detected impact areas: api-surface, models, runtime. Verification is required."
   },
   "executionDecision": {
     "schemaVersion": 1,
@@ -106,7 +113,7 @@
         "id": "verify-check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, runtime.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -124,7 +131,7 @@
         "id": "verify-build",
         "title": "Unified package build",
         "required": true,
-        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models.",
+        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, runtime.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -143,13 +150,13 @@
   "verificationPlan": {
     "shouldRun": true,
     "runPhase": "now",
-    "summary": "Detected impact areas: api-surface, models. Verification is required. Run the required verification commands now against the generated SDK output.",
+    "summary": "Detected impact areas: api-surface, models, runtime. Verification is required. Run the required verification commands now against the generated SDK output.",
     "steps": [
       {
         "id": "check",
         "title": "Unified package check",
         "required": true,
-        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
+        "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, runtime.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -167,7 +174,7 @@
         "id": "build",
         "title": "Unified package build",
         "required": true,
-        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models.",
+        "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, runtime.",
         "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
         "command": "node",
         "args": [
@@ -211,11 +218,11 @@
     "skippedUnchangedGeneratedFiles": 64,
     "deletedGeneratedFiles": 49,
     "changeSummaryPath": ".sdkwork/sdkwork-generator-changes.json",
-    "changeFingerprint": "74fb2c7df416bbdf832985892e2c5fcf2cbcd7c618c717f7b9845c5158436193",
+    "changeFingerprint": "b880cec2c9241ac39d4cfb76ee3f67039be64e33e9a5cc2541e2ee128c10906e",
     "changes": {
       "createdGeneratedFiles": [],
       "updatedGeneratedFiles": [
-        "src/api/oauth.ts"
+        "src/http/client.ts"
       ],
       "unchangedGeneratedFiles": [
         "bin/publish-core.mjs",
@@ -232,10 +239,10 @@
         "src/api/base.ts",
         "src/api/iam.ts",
         "src/api/index.ts",
+        "src/api/oauth.ts",
         "src/api/paths.ts",
         "src/api/system.ts",
         "src/auth/index.ts",
-        "src/http/client.ts",
         "src/http/index.ts",
         "src/index.ts",
         "src/sdk.ts",
@@ -395,7 +402,8 @@
       "schemaVersion": 1,
       "areas": [
         "api-surface",
-        "models"
+        "models",
+        "runtime"
       ],
       "details": [
         {
@@ -406,9 +414,9 @@
             "src/api/iam.d.ts",
             "src/api/index.d.ts",
             "src/api/oauth.d.ts",
-            "src/api/oauth.ts",
             "src/api/paths.d.ts",
-            "src/api/system.d.ts"
+            "src/api/system.d.ts",
+            "src/http/client.ts"
           ]
         },
         {
@@ -457,21 +465,27 @@
             "src/types/sessions-current-logout-request.d.ts",
             "src/types/wechat-mini-program-session-create-command.d.ts"
           ]
+        },
+        {
+          "area": "runtime",
+          "paths": [
+            "src/http/client.ts"
+          ]
         }
       ],
       "requiresVerification": true,
-      "summary": "Detected impact areas: api-surface, models. Verification is required."
+      "summary": "Detected impact areas: api-surface, models, runtime. Verification is required."
     },
     "verificationPlan": {
       "shouldRun": true,
       "runPhase": "now",
-      "summary": "Detected impact areas: api-surface, models. Verification is required. Run the required verification commands now against the generated SDK output.",
+      "summary": "Detected impact areas: api-surface, models, runtime. Verification is required. Run the required verification commands now against the generated SDK output.",
       "steps": [
         {
           "id": "check",
           "title": "Unified package check",
           "required": true,
-          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models.",
+          "rationale": "Validate the generated package with the unified publish helper. Triggered by: api-surface, models, runtime.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
           "command": "node",
           "args": [
@@ -489,7 +503,7 @@
           "id": "build",
           "title": "Unified package build",
           "required": true,
-          "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models.",
+          "rationale": "Run the full package build because this language uses a lighter check path than the final build. Triggered by: api-surface, models, runtime.",
           "workingDirectory": "D:\\sdkwork-space\\sdkwork-iam\\sdks\\sdkwork-iam-app-sdk\\sdkwork-iam-app-sdk-typescript\\generated\\server-openapi",
           "command": "node",
           "args": [

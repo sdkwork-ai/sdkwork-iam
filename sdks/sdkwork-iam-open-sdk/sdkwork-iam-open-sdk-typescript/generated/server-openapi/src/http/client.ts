@@ -12,6 +12,7 @@ export type HttpRequestOptions = RequestOptions & {
   contentType?: string;
   accessTokenOnly?: boolean;
   sdkworkUnwrapKind?: SdkworkV3UnwrapKind;
+  binaryResponse?: boolean;
 };
 
 export type ApiRequestOptions = Pick<HttpRequestOptions, 'signal' | 'timeout'>;
@@ -345,6 +346,7 @@ export class HttpClient extends BaseHttpClient {
       skipAuth,
       accessTokenOnly,
       sdkworkUnwrapKind = 'data',
+      binaryResponse = false,
       ...rest
     } = options;
     const requestHeaders = headers;
@@ -362,12 +364,19 @@ export class HttpClient extends BaseHttpClient {
         ...(accessTokenOnly !== undefined ? { accessTokenOnly } : {}),
         ...(requestBody !== undefined ? { body: requestBody } : {}),
         ...(preparedHeaders !== undefined ? { headers: preparedHeaders } : {}),
+        ...(binaryResponse ? { rawResponse: true } : {}),
       }),
       // Per-request retry overrides (e.g. disabling 5xx retries for
       // idempotent-terminal operations like turn execution) flow through
-      // options.retry; the default keeps maxRetries: 3.
-      { maxRetries: 3, ...options.retry }
+      // options.retry. The transport defaults are method-aware: POST/PATCH
+      // are not retried after a 5xx or network failure unless explicitly
+      // opted in, so a failed command is never replayed behind the caller.
+      { ...options.retry },
+      method
     );
+    if (binaryResponse) {
+      return new Blob([payload as unknown as BlobPart]) as T;
+    }
     return this.unwrapSdkworkV3Payload<T>(payload, sdkworkUnwrapKind);
   }
 

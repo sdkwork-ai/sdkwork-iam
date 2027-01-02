@@ -84,7 +84,7 @@
     },
     {
       "path": "src/http/client.ts",
-      "sha256": "6c57a21ccb6093c5ed07b49bbe7f7bfef29dc23bbaef6f0c7430b00391227e56"
+      "sha256": "852d73b77fa3c1a57c6e0abf8900ca0d47e6a0b3ab33a66ee2801679ef2e2946"
     },
     {
       "path": "src/http/index.ts",

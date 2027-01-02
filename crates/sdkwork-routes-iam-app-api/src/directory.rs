@@ -360,6 +360,49 @@ async fn tenant_lacks_bootstrap_owner(pg: &PgPool, tenant_id: &str) -> Result<bo
     Ok(owner_count == 0)
 }
 
+/// Removes the account rows created by a registration attempt that failed
+/// after the user credential was persisted.
+///
+/// Registration is a multi-step write (user credential, tenant member,
+/// directory grants, role binding, optional enterprise organization). When a
+/// later step fails, leaving the half-created account behind makes every
+/// retry fail with `iam_account_already_exists` even though the user never
+/// received a usable account. The cleanup runs in one transaction and removes
+/// only rows keyed by the freshly minted user id so a retry starts clean.
+pub(crate) async fn rollback_registered_user(
+    pg: &PgPool,
+    tenant_id: &str,
+    user_id: &str,
+) -> Result<(), String> {
+    let mut tx = pg
+        .begin()
+        .await
+        .map_err(|error| format!("begin registration rollback transaction failed: {error}"))?;
+    let child_deletes = [
+        "DELETE FROM iam_position_assignment WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_department_assignment WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_organization_membership WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_tenant_member WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_role_binding WHERE tenant_id = $1 AND principal_kind = 'user' AND principal_id = $2",
+        "DELETE FROM iam_user_identity WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_password_history WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_credential WHERE tenant_id = $1 AND user_id = $2",
+        "DELETE FROM iam_user WHERE tenant_id = $1 AND id = $2",
+    ];
+    for statement in child_deletes {
+        sqlx::query(statement)
+            .bind(tenant_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| format!("registration rollback statement failed: {error}"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(|error| format!("commit registration rollback transaction failed: {error}"))?;
+    Ok(())
+}
+
 pub(crate) async fn ensure_user_directory_db(
     pg: &PgPool,
     seed: &DirectorySeedContext,
