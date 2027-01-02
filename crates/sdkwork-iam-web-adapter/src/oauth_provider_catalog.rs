@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sdkwork_open::google::scopes::GOOGLE_YOUTUBE_UPLOAD_SCOPE;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -401,7 +402,7 @@ pub fn builtin_content_publish_scopes(provider_code: &str) -> Vec<String> {
         ],
         // Google is the OAuth app for YouTube uploads; the YouTube scope is
         // requested only by the resource-authorization flow.
-        "google" => vec!["https://www.googleapis.com/auth/youtube.upload".to_string()],
+        "google" => vec![GOOGLE_YOUTUBE_UPLOAD_SCOPE.to_string()],
         _ => Vec::new(),
     }
 }
