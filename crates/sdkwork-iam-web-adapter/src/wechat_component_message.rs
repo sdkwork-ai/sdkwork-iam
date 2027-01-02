@@ -15,11 +15,9 @@
 //! A passive reply in secure mode is itself encrypted. The builder below emits
 //! the `Encrypt/MsgSignature/TimeStamp/Nonce` envelope so a plaintext reply is
 //! never sent to a secure-mode URL.
-use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use rand_core::{OsRng, RngCore};
-use sha1::{Digest as Sha1Digest, Sha1};
+use sdkwork_open::wechat::protocol::crypto::{signature, MessageCrypto};
 
-use crate::official_account_notify::{decode_encoding_aes_key, extract_tag, WechatNotifyError};
+use crate::official_account_notify::{extract_tag, WechatNotifyError};
 use crate::wechat_component::{component_full_release_action, WechatComponentTestAction};
 
 /// Upper bound for a message field.
@@ -175,43 +173,19 @@ fn encrypt_blob(
     app_id: &str,
     plain_xml: &str,
 ) -> Result<String, WechatComponentMessageError> {
-    use aes::Aes256;
-    use cbc::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
-    let key = decode_encoding_aes_key(encoding_aes_key)?;
-    let mut payload = vec![0u8; 16];
-    OsRng.fill_bytes(&mut payload);
-    let message = plain_xml.as_bytes();
-    let length = u32::try_from(message.len())
-        .map_err(|_| WechatComponentMessageError::Crypto("reply is too long".to_string()))?;
-    payload.extend_from_slice(&length.to_be_bytes());
-    payload.extend_from_slice(message);
-    payload.extend_from_slice(app_id.as_bytes());
-    let mut buffer = vec![0u8; payload.len() + 16];
-    buffer[..payload.len()].copy_from_slice(&payload);
-    let encryptor = cbc::Encryptor::<Aes256>::new_from_slices(&key, &key[..16])
-        .map_err(|_| WechatComponentMessageError::Crypto("AES key or IV is invalid".to_string()))?;
-    let ciphertext = encryptor
-        .encrypt_padded_mut::<Pkcs7>(&mut buffer, payload.len())
-        .map_err(|_| WechatComponentMessageError::Crypto("AES encryption failed".to_string()))?;
-    Ok(BASE64_STANDARD.encode(ciphertext))
+    let key = encoding_aes_key.trim();
+    let key = key.strip_suffix('=').unwrap_or(key);
+    let crypto = MessageCrypto::new("", key, app_id)
+        .map_err(|error| WechatComponentMessageError::Crypto(error.to_string()))?;
+    crypto
+        .encrypt(plain_xml)
+        .map_err(|error| WechatComponentMessageError::Crypto(error.to_string()))
 }
 
 fn reply_signature(token: &str, timestamp: i64, nonce: &str, encrypt: &str) -> String {
-    let mut parts = [
-        token.to_string(),
-        timestamp.to_string(),
-        nonce.to_string(),
-        encrypt.to_string(),
-    ];
-    parts.sort_unstable();
-    let digest = Sha1::digest(parts.concat().as_bytes());
-    let mut hex = String::with_capacity(40);
-    for byte in digest {
-        hex.push_str(&format!("{byte:02x}"));
-    }
-    hex
+    let timestamp = timestamp.to_string();
+    signature(&[token, &timestamp, nonce, encrypt])
 }
-
 fn required(xml: &str, tag: &'static str) -> Result<String, WechatComponentMessageError> {
     optional(xml, tag)?.ok_or(WechatComponentMessageError::InvalidMessage(tag))
 }

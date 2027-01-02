@@ -1,17 +1,15 @@
-use aes::Aes256;
-use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use sdkwork_open::wechat::protocol::crypto::{decode_encrypted_envelope, verify_signature};
 use serde_json::{json, Map, Value};
-use sha1::{Digest as Sha1Digest, Sha1};
 use sha2::Sha256;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 
 const SECRET_KIND_VERIFICATION_TOKEN: &str = "verification_token";
 const SECRET_KIND_ENCODING_AES_KEY: &str = "encoding_aes_key";
-type Aes256CbcDec = cbc::Decryptor<Aes256>;
+const MAX_WECHAT_CALLBACK_ENCRYPTED_CHARS: usize = 96 * 1024;
+const MAX_WECHAT_CALLBACK_MESSAGE_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct OAuthWebhookConfig {
@@ -434,41 +432,16 @@ fn decrypt_wechat_payload(
     encoding_aes_key: &str,
     expected_app_id: Option<&str>,
 ) -> Result<Value, String> {
-    let mut key_material = encoding_aes_key.trim().to_string();
-    if !key_material.ends_with('=') {
-        key_material.push('=');
-    }
-    let key = BASE64_STANDARD
-        .decode(key_material)
-        .map_err(|error| format!("decode WeChat EncodingAESKey failed: {error}"))?;
-    if key.len() != 32 {
-        return Err("WeChat EncodingAESKey must decode to 32 bytes".to_string());
-    }
-    let cipher_text = BASE64_STANDARD
-        .decode(encrypted)
-        .map_err(|error| format!("decode WeChat encrypted payload failed: {error}"))?;
-    let iv = &key[..16];
-    let mut buffer = cipher_text;
-    let plain = Aes256CbcDec::new_from_slices(&key, iv)
-        .map_err(|error| format!("create WeChat AES decryptor failed: {error}"))?
-        .decrypt_padded_mut::<Pkcs7>(&mut buffer)
-        .map_err(|_| "decrypt WeChat callback payload failed".to_string())?;
-    if plain.len() < 20 {
-        return Err("WeChat decrypted callback payload is too short".to_string());
-    }
-    let message_length = u32::from_be_bytes([plain[16], plain[17], plain[18], plain[19]]) as usize;
-    let message_end = 20usize
-        .checked_add(message_length)
-        .ok_or_else(|| "WeChat callback message length overflow".to_string())?;
-    if message_end > plain.len() {
-        return Err("WeChat callback message length is invalid".to_string());
-    }
-    let message = std::str::from_utf8(&plain[20..message_end])
+    let envelope = decode_encrypted_envelope(
+        encoding_aes_key,
+        encrypted,
+        MAX_WECHAT_CALLBACK_ENCRYPTED_CHARS,
+        MAX_WECHAT_CALLBACK_MESSAGE_BYTES,
+    )
+    .map_err(|error| format!("decode WeChat callback payload failed: {error}"))?;
+    let message = std::str::from_utf8(&envelope.message)
         .map_err(|error| format!("WeChat decrypted callback XML is not UTF-8: {error}"))?;
-    let app_id = std::str::from_utf8(&plain[message_end..])
-        .unwrap_or_default()
-        .trim_matches(char::from(0))
-        .trim();
+    let app_id = envelope.receive_id.trim_matches(char::from(0)).trim();
     if let Some(expected) = expected_app_id.filter(|value| !value.trim().is_empty()) {
         if app_id != expected.trim() {
             return Err(
@@ -478,7 +451,6 @@ fn decrypt_wechat_payload(
     }
     parse_provider_callback_body(message.as_bytes(), Some("application/xml"))
 }
-
 async fn callback_event_exists(
     pg: &PgPool,
     webhook_config_id: &str,
@@ -615,12 +587,7 @@ fn try_generic_challenge_verification(
 }
 
 fn verify_wechat_signature(token: &str, timestamp: &str, nonce: &str, signature: &str) -> bool {
-    let mut parts = [token.to_string(), timestamp.to_string(), nonce.to_string()];
-    parts.sort();
-    let joined = parts.join("");
-    let digest = Sha1::digest(joined.as_bytes());
-    let expected = format!("{:x}", digest);
-    expected.eq_ignore_ascii_case(signature)
+    verify_signature(&[token, timestamp, nonce], signature)
 }
 
 fn verify_wechat_message_signature(
@@ -631,15 +598,7 @@ fn verify_wechat_message_signature(
     signature: &str,
 ) -> bool {
     if let Some(encrypted_payload) = encrypted_payload {
-        let mut parts = [
-            token.to_string(),
-            timestamp.to_string(),
-            nonce.to_string(),
-            encrypted_payload.to_string(),
-        ];
-        parts.sort();
-        let digest = Sha1::digest(parts.join("").as_bytes());
-        return format!("{:x}", digest).eq_ignore_ascii_case(signature);
+        return verify_signature(&[token, timestamp, nonce, encrypted_payload], signature);
     }
     verify_wechat_signature(token, timestamp, nonce, signature)
 }
@@ -819,6 +778,7 @@ fn hash_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha1::{Digest as _, Sha1};
 
     #[test]
     fn wechat_signature_verification_matches_sorted_sha1() {
