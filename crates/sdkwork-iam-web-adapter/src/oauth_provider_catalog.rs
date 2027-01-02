@@ -1,6 +1,6 @@
+use sdkwork_open::google::scopes::GOOGLE_YOUTUBE_UPLOAD_SCOPE;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sdkwork_open::google::scopes::GOOGLE_YOUTUBE_UPLOAD_SCOPE;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
